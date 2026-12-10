@@ -383,6 +383,8 @@ def test_role_action_schemas_and_strict_validation() -> None:
             assert params["type"] == "object"
             assert params["additionalProperties"] is False
             assert params["required"]
+            assert "description" not in params
+            assert "<" not in str(params) and ">" not in str(params)
 
     orch_validators = role_action_validators("orchestrator")
     parsed = orch_validators["delegate"].model_validate(

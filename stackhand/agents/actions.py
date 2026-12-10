@@ -28,8 +28,6 @@ class ActionArguments(BaseModel):
 
 
 class DelegateArgs(ActionArguments):
-    """Arguments for orchestrator `delegate(server-name, prompt)`."""
-
     server_name: NonEmptyStr = Field(
         alias="server-name",
         description="Название целевого сервера из текущих записей.",
@@ -37,44 +35,34 @@ class DelegateArgs(ActionArguments):
     prompt: NonEmptyStr = Field(
         description=(
             "Самодостаточное поручение агенту сервера; при совпадении имён первая строка "
-            "имеет вид 'IP <канонический IP записи>'."
+            "имеет вид 'IP адрес' (канонический IP выбранной записи)."
         ),
     )
 
 
 class AskUserArgs(ActionArguments):
-    """Arguments for `ask-user(question)` (orchestrator and inspector)."""
-
     question: NonEmptyStr = Field(description="Уточняющий вопрос инженеру по-русски.")
 
 
 class AnswerUserArgs(ActionArguments):
-    """Arguments for orchestrator `answer-user(text)`."""
-
     text: NonEmptyStr = Field(
         description="Готовый ответ инженеру с числами, периодом или моментом и источником.",
     )
 
 
 class RejectArgs(ActionArguments):
-    """Arguments for orchestrator `reject(text)`."""
-
     text: NonEmptyStr = Field(
         description="Причина отказа и перечень доступных способов чтения по серверу.",
     )
 
 
 class AnswerArgs(ActionArguments):
-    """Arguments for local_agent `answer(text)`."""
-
     text: NonEmptyStr = Field(
         description="Итог выполнения поручения для оркестратора с фактами, временем и источником.",
     )
 
 
 class EscalateArgs(ActionArguments):
-    """Arguments for local_agent `escalate(kind, text)`."""
-
     kind: EscalationKind = Field(
         description="Вид эскалации: no_template, wrong_addressee, infra или ambiguous.",
     )
@@ -84,8 +72,6 @@ class EscalateArgs(ActionArguments):
 
 
 class SubmitArgs(ActionArguments):
-    """Arguments for inspector `submit(full-desc, tags, tags-full-desc)`."""
-
     full_desc: NonEmptyStr = Field(
         alias="full-desc",
         description="Полное описание назначения и наблюдаемых компонентов сервера.",
@@ -100,16 +86,12 @@ class SubmitArgs(ActionArguments):
 
 
 class QAArgs(ActionArguments):
-    """Arguments for curator `QA(question)`."""
-
     question: NonEmptyStr = Field(
         description="Вопрос инженеру о признаке, отличающем новый сервер от похожих записей.",
     )
 
 
 class ConfirmationArgs(ActionArguments):
-    """Arguments for curator `confirmation(short-desc, server-name, tags-short-desc)`."""
-
     short_desc: NonEmptyStr = Field(
         alias="short-desc",
         description="Краткое назначение сервера (1–49 слов).",
@@ -125,8 +107,6 @@ class ConfirmationArgs(ActionArguments):
 
 
 class DenyArgs(ActionArguments):
-    """Arguments for curator `deny(reason)`."""
-
     reason: NonEmptyStr = Field(
         description="Понятная инженеру причина отмены добавления сервера.",
     )
