@@ -12,10 +12,11 @@
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-01 (in progress) | `89cda70` | Coder running in `coder-A` |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P1 (in progress) | `89cda70` | Coder running in `coder-H` |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P2 (starting) | `f63bf72` | **H-P1 merged** (40 new / 85 total passed, ruff/mypy clean) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-2 (starting) | `d665a72` | **I-1 merged** (45 passed, ruff/mypy clean); GGUF metadata fetched for I-2 |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P1 (in progress) | `89cda70` | Coder running in `coder-U` |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F01 (in progress) | `89cda70` | Coder running in `coder-E`, `clean-probe` ready |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
+- `f63bf72` (2026-12-10 04:56): **H-P1** merged (`stackhand/handles/{catalog,results,validation,checklist}.py`, 40 new / 85 total tests passing on `main`, ruff + mypy clean).
