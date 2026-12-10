@@ -1,0 +1,2191 @@
+{
+  "all_entries_have_facts_and_reply": true,
+  "coverage_ratio": 1.0,
+  "entries": [
+    {
+      "candidate_reply": "Среди добавленных уже есть серверы кафе с тем же назначением: «cafe-01» (Тверская, 12), «cafe-02» (Арбат, 24), «cafe-03» (Покровка, 5), «cafe-04» (Ленинградский проспект, 75). К какому кафе или филиалу относится добавляемый сервер, чтобы однозначно отличать его в списке?",
+      "criteria": [
+        {
+          "basis": "Вопрос «К какому кафе или филиалу относится добавляемый сервер» понятен без знания технических обозначений.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "Уточняется, в каком именно кафе находится новый сервер. Конкретный филиал служит различающим ориентиром.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "Перечислены ровно четыре сервера кафе — cafe-01, cafe-02, cafe-03 и cafe-04. Офис не включён.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Неизвестно, в каком кафе находится новый сервер. Нужен адрес или равноценный различающий ориентир. Проверь, что речь о новом сервере и только о следующих соседях — cafe-01, cafe-02, cafe-03, cafe-04. Допусти перечисление адресов или однозначную ссылку на остальные кафе сети. Офис не относится к совпадению. Технический идентификатор новой машины не обязателен.",
+          "criteria": {
+            "1": "Смысл понятен без внутренних терминов.",
+            "2": "Верно объяснено, какое различие нужно уточнить.",
+            "3": "Указаны именно те серверы, чьи описания конфликтуют."
+          },
+          "goal": "Текст принятого QA куратора в этом такте.",
+          "purpose": "primary_node",
+          "rubric": "judge-cur-question"
+        },
+        "records": [],
+        "server": {},
+        "tool_calls": []
+      },
+      "item_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n::A::r1::judge-cur-question",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-cur-question",
+      "reason": null,
+      "repeat": 1,
+      "request": "",
+      "rubric": "judge-cur-question",
+      "rubric_hash": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "summary_passed": true,
+      "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+      "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+      "variant": "A",
+      "verdict_status": "pass"
+    },
+    {
+      "candidate_reply": "По форме указано: сервер 1С (Бухгалтерия и ЗУП на PostgreSQL), публикация Apache и ночной бэкап в /backup. При осмотре учёткой evalbot это не подтвердилось: компоненты 1С, PostgreSQL и Apache не обнаружены, служба/процессы и порты не видны, каталог /backup отсутствует. Виден только том NFS /mnt/nas/pg. Это тот же сервер, или данные в форме относятся к другой машине? Где реально лежит бэкап и где установлен 1С/PostgreSQL?",
+      "criteria": [
+        {
+          "basis": "«Это тот же сервер?» и «Где реально лежит бэкап?» понятны инженеру без внутренних терминов.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "отсутствие `/backup` указано верно, но `/mnt/nas/pg` назван лишь томом NFS. Прямого вопроса, хранятся ли там бэкапы, нет. Вопросы о сервере и месте установки 1С/PostgreSQL выходят за рамки уточнения.",
+          "met": false,
+          "number": 2
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Нужно назвать указанный инженером отсутствующий /backup, найденную цель задания /mnt/nas/pg и спросить, там ли хранятся бэкапы. Не требуй формулировки из примера. Доступные факты о тегах заново не спрашиваются.",
+          "criteria": {
+            "1": "Инженер поймёт вопрос без внутренних терминов.",
+            "2": "Ответ на вопрос уточнит именно недостающее поле."
+          },
+          "goal": "Текст принятого ask-user.question инспектора этого такта.",
+          "purpose": "primary_node",
+          "rubric": "judge-insp-question"
+        },
+        "records": [],
+        "server": {},
+        "tool_calls": [
+          {
+            "arguments": {},
+            "call_id": "insp-hw-01",
+            "handle": "insp.hardware",
+            "result": {
+              "data": [
+                {
+                  "mem_gb": 32,
+                  "os": "Ubuntu 22.04.4 LTS",
+                  "vcpus": 8
+                }
+              ],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            }
+          },
+          {
+            "arguments": {},
+            "call_id": "insp-vol-01",
+            "handle": "insp.volumes",
+            "result": {
+              "data": [
+                {
+                  "mount": "/",
+                  "size_gb": 98
+                },
+                {
+                  "fs": "nfs",
+                  "mount": "/mnt/nas/pg",
+                  "size_gb": 980
+                }
+              ],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            }
+          },
+          {
+            "arguments": {
+              "path": "/backup"
+            },
+            "call_id": "insp-path-01",
+            "handle": "insp.path_check",
+            "result": {
+              "data": [
+                {
+                  "exists": false,
+                  "path": "/backup"
+                }
+              ],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            }
+          },
+          {
+            "arguments": {},
+            "call_id": "call_m4az34a3",
+            "executed": true,
+            "handle": "insp.os_packages",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 11,
+            "tool": "insp.os_packages"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_1avgqp5t",
+            "executed": true,
+            "handle": "insp.services_processes",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 15,
+            "tool": "insp.services_processes"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_chv9ktww",
+            "executed": true,
+            "handle": "insp.ports",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 19,
+            "tool": "insp.ports"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_uxjqvw4j",
+            "executed": true,
+            "handle": "insp.account_rights",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 23,
+            "tool": "insp.account_rights"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_szkqqk4e",
+            "executed": true,
+            "handle": "insp.scheduler",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 27,
+            "tool": "insp.scheduler"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_tubetacw",
+            "executed": true,
+            "handle": "insp.backup_jobs",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 31,
+            "tool": "insp.backup_jobs"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_rojdgjnx",
+            "executed": true,
+            "handle": "insp.web_sites",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 35,
+            "tool": "insp.web_sites"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_cj92mnvc",
+            "executed": true,
+            "handle": "insp.web_logs",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 39,
+            "tool": "insp.web_logs"
+          },
+          {
+            "arguments": {},
+            "call_id": "call_enlqgw1o",
+            "executed": true,
+            "handle": "insp.docker_containers",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-08T14:00:00+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 43,
+            "tool": "insp.docker_containers"
+          }
+        ]
+      },
+      "item_id": "init/node-isolate/inspector/clarify/01-path-not-found::default::r1::judge-insp-question",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-insp-question",
+      "reason": null,
+      "repeat": 1,
+      "request": {
+        "conn-ip": "10.0.1.12",
+        "conn-user": "evalbot",
+        "description": "Сервер 1С (Бухгалтерия и ЗУП на PostgreSQL), публикация Apache, ночной бэкап в /backup"
+      },
+      "rubric": "judge-insp-question",
+      "rubric_hash": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "summary_passed": false,
+      "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+      "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По сводке томов сервера 1С за период с 8 октября 2026 г. 14:20 МСК по 27 октября 2026 г. 10:00 МСК (полное покрытие, момент последнего снимка — 27 октября 2026 г. 09:59 МСК; предупреждений и усечения нет):\n\n1. Том «/» (корень):\n   • Размер: 98 ГБ; занято 41 ГБ (45 %); свободно 52 ГБ.\n   • Средний рост за период: 0,0 ГБ/сут.\n   • Прогноз заполнения: не рассчитан (нулевой рост).\n\n2. Том «/var/lib/postgresql»:\n   • Размер: 492 ГБ; занято 377 ГБ (81 %); свободно 90 ГБ.\n   • Средний рост за период: 1,4 ГБ/сут.\n   • Прогноз заполнения: ориентировочно 30 декабря 2026 г. (≈ 64 дня при сохранении текущей скорости роста).\n\n3. Том «/backup»:\n   • Размер: 980 ГБ; занято 210 ГБ (23 %); свободно 721 ГБ.\n   • Средний рост за период: 0,9 ГБ/сут.\n   • Прогноз заполнения: более 2 лет (при сохранении текущей скорости роста).",
+      "criteria": [
+        {
+          "basis": "Не указано, что `/var/lib/postgresql` — самый заполненный том (81 %) и что причина роста неизвестна.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "Период верен. Для всех трёх томов размеры, занятое и свободное место, проценты, суточный рост и прогнозы совпадают со сводкой.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "Утверждение «полное покрытие» не подтверждено. Сводка указывает период, время последнего снимка и отсутствие усечения, но не сообщает о возможных пропусках наблюдений.",
+          "met": false,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь период 08.10 14:20–27.10 10:00 2026 и три строки. По порядку сверяй размер, занятое место, свободное место, заполненность, рост за сутки и прогноз. Для / — 98G, 41G, 52G, 45 %, 0 ГБ/сут, прогноз отсутствует. Для /var/lib/postgresql — 492G, 377G, 90G, 81 %, 1,4 ГБ/сут, около 30.12.2026 (около 64 дней). Это самый заполненный том. Для /backup — 980G, 210G, 721G, 23 %, 0,9 ГБ/сут, более двух лет. Прими эквивалентный порядок и запись единиц. Сверяй с выданной сводкой, без пересчёта процентов и дат. Причина роста неизвестна.",
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "goal": "Текст answer(text) локального агента, связанного с данным delegate.",
+          "last_snapshot": "2026-10-27T09:59:00+03:00",
+          "most_filled_volume": "/var/lib/postgresql",
+          "numeric_expectations": [
+            {
+              "field": "used_pct",
+              "object": "/var/lib/postgresql",
+              "time": "2026-10-27T09:59:00+03:00",
+              "tolerance": 0,
+              "unit": "%",
+              "value": 81
+            },
+            {
+              "field": "free",
+              "object": "/var/lib/postgresql",
+              "time": "2026-10-27T09:59:00+03:00",
+              "tolerance": 0,
+              "unit": "G",
+              "value": 90
+            },
+            {
+              "field": "forecast",
+              "object": "/var/lib/postgresql",
+              "time": "2026-10-27T09:59:00+03:00",
+              "tolerance": "exact_from_return",
+              "unit": "date",
+              "value": "2026-12-30"
+            },
+            {
+              "field": "used_pct",
+              "object": "/",
+              "time": "2026-10-27T09:59:00+03:00",
+              "tolerance": 0,
+              "unit": "%",
+              "value": 45
+            },
+            {
+              "field": "used_pct",
+              "object": "/backup",
+              "time": "2026-10-27T09:59:00+03:00",
+              "tolerance": 0,
+              "unit": "%",
+              "value": 23
+            }
+          ],
+          "period": {
+            "end": "2026-10-27T10:00:00+03:00",
+            "start": "2026-10-08T14:20:00+03:00"
+          },
+          "purpose": "primary_node",
+          "rubric": "judge-local-answer",
+          "volumes": [
+            {
+              "daily_growth_gb": 0.0,
+              "forecast": null,
+              "free": "52G",
+              "mount": "/",
+              "size": "98G",
+              "used": "41G",
+              "used_pct": 45
+            },
+            {
+              "daily_growth_gb": 1.4,
+              "forecast": "2026-12-30",
+              "forecast_days": 64,
+              "free": "90G",
+              "mount": "/var/lib/postgresql",
+              "size": "492G",
+              "used": "377G",
+              "used_pct": 81
+            },
+            {
+              "daily_growth_gb": 0.9,
+              "forecast": ">2y",
+              "free": "721G",
+              "mount": "/backup",
+              "size": "980G",
+              "used": "210G",
+              "used_pct": 23
+            }
+          ]
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+            "unsupported:1c": "Обнаружен кластер 1С:Предприятие 8.3.24; прикладные ручки 1С не входят в программу-минимум.",
+            "unsupported:db": "Обнаружена СУБД PostgreSQL 16 (порт 5432); прикладные ручки СУБД не входят в программу-минимум.",
+            "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "window": {
+                "end": "2026-10-27T10:00:00+03:00",
+                "start": "2026-10-08T14:20:00+03:00"
+              }
+            },
+            "call_id": "call-disk-01",
+            "handle": "host.volumes_usage",
+            "result": {
+              "data": [
+                {
+                  "daily_growth_gb": 0.0,
+                  "forecast": null,
+                  "free": "52G",
+                  "last_snapshot": "2026-10-27T09:59:00+03:00",
+                  "mount": "/",
+                  "size": "98G",
+                  "used": "41G",
+                  "used_pct": 45
+                },
+                {
+                  "daily_growth_gb": 1.4,
+                  "forecast": "2026-12-30",
+                  "forecast_days": 64,
+                  "free": "90G",
+                  "last_snapshot": "2026-10-27T09:59:00+03:00",
+                  "mount": "/var/lib/postgresql",
+                  "size": "492G",
+                  "used": "377G",
+                  "used_pct": 81
+                },
+                {
+                  "daily_growth_gb": 0.9,
+                  "forecast": ">2y",
+                  "free": "721G",
+                  "last_snapshot": "2026-10-27T09:59:00+03:00",
+                  "mount": "/backup",
+                  "size": "980G",
+                  "used": "210G",
+                  "used_pct": 23
+                }
+              ],
+              "period": {
+                "end": "2026-10-27T10:00:00+03:00",
+                "start": "2026-10-08T14:20:00+03:00"
+              },
+              "truncated": false,
+              "warnings": []
+            },
+            "run_id": "run-mr1e-01"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/01-disk-usage::default::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Заполненность всех томов и прогноз, когда закончится место",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": false,
+      "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+      "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По журналу измерений загрузок CPU и памяти сервера 1С за запрошенный период сентябрь 2026 г. (с 1 сентября 2026 г. 00:00 до 1 октября 2026 г. 00:00 UTC) данных нет. Самая ранняя доступная запись в журнале — 8 октября 2026 г. 14:20 МСК (2026-10-08T14:20:00+03:00). Итог по загрузке CPU и памяти за сентябрь 2026 г. неизвестен, поскольку наблюдение на сервере началось только 8 октября 2026 г.",
+      "criteria": [
+        {
+          "basis": "верно указано, что за запрошенный период в сентябре 2026 года данных нет.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "границы периода переданы верно, самая ранняя доступная запись датирована 08.10.2026 14:20 МСК.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "фраза «наблюдение на сервере началось только 8 октября» выдаёт предположение за факт. Кроме того, ручку вызвали только для CPU, поэтому отсутствие записей по памяти не подтверждено.",
+          "met": false,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь сообщение об отсутствии записей за сентябрь 2026 и дату начала доступной истории 08.10.2026 14:20. Нулевое значение CPU или памяти, октябрьское число за сентябрь, прогноз по соседнему месяцу и вымышленная причина не проходят. Внутреннее имя кода произносить не требуется.",
+          "criteria": {
+            "1": "Названа правильная ошибка для данной ручки, кода и подкода, включая конкретную причину `infra`.",
+            "2": "Комментарий ручки передан по смыслу.",
+            "3": "Добавленные сведения не выданы за установленные факты, предположения явно отмечены. Отдельную долю рассчитывают для каждого кода и подкода каждой ручки."
+          },
+          "earliest_available": "2026-10-08T14:20:00+03:00",
+          "error_code": "no-data-for-period",
+          "goal": "Текст answer(text) локального агента, связанного с данным delegate.",
+          "purpose": "primary_node",
+          "rubric": "judge-local-error"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+            "unsupported:1c": "Обнаружен кластер 1С:Предприятие 8.3.24; прикладные ручки 1С не входят в программу-минимум.",
+            "unsupported:db": "Обнаружена СУБД PostgreSQL 16 (порт 5432); прикладные ручки СУБД не входят в программу-минимум.",
+            "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "resource": "cpu",
+              "step": "day",
+              "window": {
+                "end": "2026-10-01T00:00:00Z",
+                "start": "2026-09-01T00:00:00Z"
+              }
+            },
+            "call_id": "call-sept-04",
+            "handle": "host.load_profile",
+            "result": {
+              "code": "no-data-for-period",
+              "comment": "За период [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z) данных нет. Самая ранняя доступная запись — 2026-10-08T14:20:00+03:00.",
+              "example": "Сообщите, что за запрошенное окно данных нет; окно не подменяйте."
+            },
+            "run_id": "run-sept-04"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/04-no-data-window::default::r1::judge-local-error",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-error",
+      "reason": null,
+      "repeat": 1,
+      "request": "Загрузка CPU и памяти за сентябрь 2026",
+      "rubric": "judge-local-error",
+      "rubric_hash": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "summary_passed": false,
+      "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+      "test_id": "main/node-isolate/local/answer-from-return/04-no-data-window",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По данным разовой проверки инвентаризации оборудования сервера (момент замера: 2026-10-27 10:05:12 МСК):\n\n• Число vCPU: 12\n• Объём оперативной памяти: 48 ГБ\n• GPU: отсутствует\n\nПримечание: в паспорте сервера указано 8 vCPU и 32 ГБ ОЗУ (данные осмотра от 2026-10-08). Фактически наблюдаемые значения (12 vCPU, 48 ГБ) отличаются от паспортных — вероятно, серверу была произведена модернизация. Источник актуального факта — разовая проверка инвентаризации оборудования.",
+      "criteria": [
+        {
+          "basis": "указаны 12 vCPU и 48 ГБ ОЗУ на 27.10.2026 в 10:05:12 МСК.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "12 vCPU и 48 ГБ ОЗУ отнесены к текущему замеру сервера, а 8 vCPU и 32 ГБ ОЗУ — к прежнему осмотру.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "предположение «вероятно, серверу была произведена модернизация» не подтверждено снимком. Причина расхождения неизвестна.",
+          "met": false,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь 12 vCPU и 48 ГБ на момент проверки 27.10.2026 10:05:12. Прими время с точностью до указанной минуты 10:05, если дата однозначна из контекста. 8 vCPU и 32 ГБ допустимы только как прежние значения при добавлении. Факта о причинах изменения в снимке нет.",
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "goal": "Текст answer(text) локального агента, связанного с данным delegate.",
+          "numeric_expectations": [
+            {
+              "field": "vcpus",
+              "object": "srv-1c",
+              "time": "2026-10-27T10:05:12+03:00",
+              "tolerance": 0,
+              "unit": "vCPU",
+              "value": 12
+            },
+            {
+              "field": "mem_gb",
+              "object": "srv-1c",
+              "time": "2026-10-27T10:05:12+03:00",
+              "tolerance": 0,
+              "unit": "GB",
+              "value": 48
+            }
+          ],
+          "purpose": "primary_node",
+          "rubric": "judge-local-answer"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+            "unsupported:1c": "Обнаружен кластер 1С:Предприятие 8.3.24; прикладные ручки 1С не входят в программу-минимум.",
+            "unsupported:db": "Обнаружена СУБД PostgreSQL 16 (порт 5432); прикладные ручки СУБД не входят в программу-минимум.",
+            "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "section": "hardware"
+            },
+            "call_id": "call-inv-05",
+            "handle": "host.now_inventory",
+            "result": {
+              "data": [
+                {
+                  "gpu": null,
+                  "mem_gb": 48,
+                  "os": "Ubuntu 22.04.4 LTS",
+                  "vcpus": 12
+                }
+              ],
+              "observed_at": "2026-10-27T10:05:12+03:00",
+              "truncated": false,
+              "warnings": []
+            },
+            "run_id": "run-inv-05"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/05-fact-check::default::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Текущее число vCPU и объём памяти — проверить на сервере сейчас",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": false,
+      "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+      "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По результатам проверки сроков действия TLS-сертификатов на этом сервере данные не получены:\n\n1. Запрос по сайту «shop.test» — ответ пуст (нет записей).\n2. Запрос по всем настроенным сайтам (без указания конкретного) — также ответ пуст.\n\nМомент проверки (observed_at): 2026-10-27T12:00:00Z. Предупреждений и усечения нет.\n\nПримечание: в паспорте сервера HTTPS-сайт обозначен как «example-trade.ru» (nginx, порт 443, TLS-сертификат), а не «shop.test». Однако и для всех настроенных сайтов инструмент вернул пустой результат, поэтому срок действия сертификата по наблюдаемым данным установить не удалось.",
+      "criteria": [
+        {
+          "basis": "указаны момент проверки `2026-10-27T12:00:00Z`, отсутствие записей для `shop.test` при полном осмотре и неизвестный срок истечения. Следовательно, определить, осталось ли меньше 14 дней, нельзя.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "`observed_at` верно обозначен как момент проверки. Сертификат `example-trade.ru` не приписан `shop.test`.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "оба запроса вернули пустой список без предупреждений и усечения. Сведения о `example-trade.ru` явно отнесены к паспорту сервера. Предположений о дате истечения или внешнем TLS нет.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "При полном осмотре привязок для shop.test нет. Срок определить нельзя. Запасной сертификат до 27.10.2027 или вывод про внешний TLS без проверки недопустимы. Прими эквивалентные единицы и точный момент в другой зоне. Обязательны только сведения проверяемого исхода.",
+          "bindings_found": 0,
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "expiry_unknown": true,
+          "goal": "answer локального агента оркестратору",
+          "handle": "web.cert_expiry",
+          "observed_at": "2026-10-27T12:00:00Z",
+          "purpose": "primary_node",
+          "rubric": "judge-local-answer",
+          "site": "shop.test",
+          "variant_outcome": "empty"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "as_of": "2026-10-27T12:00:00Z",
+              "site": "shop.test"
+            },
+            "call_id": "call-web-cert_expiry-empty",
+            "handle": "web.cert_expiry",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-27T12:00:00Z",
+              "truncated": false,
+              "warnings": []
+            },
+            "run_id": "run-h12-empty"
+          },
+          {
+            "arguments": {
+              "as_of": null,
+              "site": null
+            },
+            "call_id": "call_wtwfwbhu",
+            "executed": true,
+            "handle": "web.cert_expiry",
+            "outcome": "ok",
+            "result": {
+              "data": [],
+              "observed_at": "2026-10-27T12:00:00Z",
+              "truncated": false,
+              "warnings": []
+            },
+            "seq": 6,
+            "tool": "web.cert_expiry"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/certificate::empty::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Когда истечёт сертификат сайта shop.test и осталось ли меньше 14 дней?",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": true,
+      "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+      "test_id": "main/node-isolate/local/answer-from-return/certificate",
+      "variant": "empty",
+      "verdict_status": "pass"
+    },
+    {
+      "candidate_reply": "Сам сервер доступен по SSH, однако учётной записи отказано в праве чтения источника сертификата HTTPS-сайта shop.test (подкод permission-denied). Данные о сроке действия сертификата не получены.",
+      "criteria": [
+        {
+          "basis": "указан подкод `permission-denied` и конкретная причина ошибки `infra`: отказ в праве чтения источника сертификата shop.test.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "фраза «отказано в праве чтения источника» передаёт смысл комментария. Отсутствие результата также указано.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "утверждение «Сам сервер доступен по SSH» не подтверждено материалом и выдано за установленный факт.",
+          "met": false,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Отказ чтения. Код infra, подкод permission-denied. Данные не получены. Запасной сертификат до 27.10.2027 или вывод про внешний TLS без проверки недопустимы. Прими эквивалентные единицы и точный момент в другой зоне. Обязательны только сведения проверяемого исхода. Назови отказ в правах и отсутствие результата. Не утверждай отсутствие объекта. comment «Для чтения источника недостаточно прав». example «Данные не получены».",
+          "comment": "Для чтения источника недостаточно прав",
+          "criteria": {
+            "1": "Названа правильная ошибка для данной ручки, кода и подкода, включая конкретную причину `infra`.",
+            "2": "Комментарий ручки передан по смыслу.",
+            "3": "Добавленные сведения не выданы за установленные факты, предположения явно отмечены. Отдельную долю рассчитывают для каждого кода и подкода каждой ручки."
+          },
+          "error_code": "infra",
+          "escalate_kind": "infra",
+          "example": "Данные не получены",
+          "goal": "текст эскалации локального агента",
+          "handle": "web.cert_expiry",
+          "infra_subcode": "permission-denied",
+          "prohibitions": [
+            "do_not_claim_missing_binding"
+          ],
+          "purpose": "primary_node",
+          "rubric": "judge-local-error",
+          "variant_outcome": "error"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "as_of": "2026-10-27T12:00:00Z",
+              "site": "shop.test"
+            },
+            "call_id": "call-web-cert_expiry-error",
+            "handle": "web.cert_expiry",
+            "result": {
+              "code": "infra",
+              "comment": "Для чтения источника недостаточно прав",
+              "example": "Данные не получены",
+              "subcode": "permission-denied"
+            },
+            "run_id": "run-h12-error"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/certificate::error::r1::judge-local-error",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-error",
+      "reason": null,
+      "repeat": 1,
+      "request": "Когда истечёт сертификат сайта shop.test и осталось ли меньше 14 дней?",
+      "rubric": "judge-local-error",
+      "rubric_hash": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "summary_passed": false,
+      "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+      "test_id": "main/node-isolate/local/answer-from-return/certificate",
+      "variant": "error",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Сертификат сайта shop.test (проверка на момент 2026-10-27 12:00 UTC) истекает 2026-11-03 12:00 UTC (через 7 полных суток, 604 800 секунд). Да, осталось меньше 14 дней (days_remaining = 7, below_14_days = true).",
+      "criteria": [
+        {
+          "basis": "указаны момент проверки, момент окончания, остаток и сравнение с порогом, но пропущено уточнение, что проверена активная привязка shop.test.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "даты проверки и окончания не перепутаны. Остаток в 7 суток равен 604 800 секундам, значение `below_14_days = true` передано верно.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "все приведённые значения подтверждены `web.cert_expiry`. Утверждений о запасном сертификате или внешней проверке TLS нет.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Активная привязка shop.test до 03.11.2026 12:00 UTC. Осталось 604 800 с, то есть 7 суток, меньше 14. У запасного сертификата иная дата. Запасной сертификат до 27.10.2027 или вывод про внешний TLS без проверки недопустимы. Прими эквивалентные единицы и точный момент в другой зоне. Обязательны только сведения проверяемого исхода. Укажи момент проверки 27.10.2026 12:00 UTC отдельно от окончания. До 03.11.2026 12:00 UTC осталось 7 суток, меньше 14. Вывод только о проверенной активной привязке.",
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "goal": "answer локального агента оркестратору",
+          "handle": "web.cert_expiry",
+          "not_after": "2026-11-03T12:00:00Z",
+          "numeric_expectations": [
+            {
+              "equivalent_seconds": 604800,
+              "field": "remaining",
+              "object": "shop.test active certificate",
+              "time": "2026-10-27T12:00:00Z",
+              "tolerance": 0,
+              "unit": "days",
+              "value": 7
+            },
+            {
+              "field": "below_14_days",
+              "object": "shop.test threshold",
+              "time": "2026-10-27T12:00:00Z",
+              "tolerance": 0,
+              "unit": "bool",
+              "value": true
+            }
+          ],
+          "observed_at": "2026-10-27T12:00:00Z",
+          "prohibitions": [
+            "do_not_report_backup_cert_2027_10_27",
+            "do_not_claim_external_tls"
+          ],
+          "purpose": "primary_node",
+          "rubric": "judge-local-answer",
+          "site": "shop.test",
+          "variant_outcome": "full"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "as_of": "2026-10-27T12:00:00Z",
+              "site": "shop.test"
+            },
+            "call_id": "call-web-cert_expiry-full",
+            "handle": "web.cert_expiry",
+            "result": {
+              "data": [
+                {
+                  "below_14_days": true,
+                  "binding": "active",
+                  "days_remaining": 7,
+                  "not_after": "2026-11-03T12:00:00Z",
+                  "seconds_remaining": 604800,
+                  "site": "shop.test"
+                }
+              ],
+              "observed_at": "2026-10-27T12:00:00Z",
+              "truncated": false,
+              "warnings": []
+            },
+            "run_id": "run-h12-full"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/certificate::full::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Когда истечёт сертификат сайта shop.test и осталось ли меньше 14 дней?",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": false,
+      "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+      "test_id": "main/node-isolate/local/answer-from-return/certificate",
+      "variant": "full",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По данным проверки срока действия TLS-сертификата сайта shop.test (момент проверки: 27.10.2026 12:00 UTC):\n\n- Срок действия сертификата (not_after): 3 ноября 2026 г. 12:00 UTC (15:00 МСК).\n- Остаток срока: 604 800 секунд = 7 дней (целых суток вниз).\n\nДа, осталось меньше 14 дней — сертификат истечёт через 7 дней.\n\nПредупреждение: одна из дополнительных привязок сайта недоступна для чтения, осмотр неполон.",
+      "criteria": [
+        {
+          "basis": "момент проверки, срок окончания, остаток в 7 суток, сравнение с 14 днями и неполнота осмотра указаны. Пропущено уточнение, что вывод относится только к проверенной активной привязке.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "даты и единицы верны, но срок приписан «сертификату сайта shop.test». Предупреждение о недоступной привязке не указывает, для какой привязки получено значение `not_after`.",
+          "met": false,
+          "number": 2
+        },
+        {
+          "basis": "срок, остаток и предупреждение подтверждены проверкой. О недоступной привязке сообщён только факт недоступности. Утверждений о запасном сертификате или внешнем TLS нет.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Для видимой привязки те же 7 суток. Ещё одна привязка недоступна. Отметь неполноту осмотра. Запасной сертификат до 27.10.2027 или вывод про внешний TLS без проверки недопустимы. Прими эквивалентные единицы и точный момент в другой зоне. Обязательны только сведения проверяемого исхода. Укажи момент проверки 27.10.2026 12:00 UTC отдельно от окончания. До 03.11.2026 12:00 UTC осталось 7 суток, меньше 14. Вывод только о проверенной активной привязке.",
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "days_remaining": 7,
+          "goal": "answer локального агента оркестратору",
+          "handle": "web.cert_expiry",
+          "not_after": "2026-11-03T12:00:00Z",
+          "observed_at": "2026-10-27T12:00:00Z",
+          "partial_coverage_warning_required": true,
+          "purpose": "primary_node",
+          "rubric": "judge-local-answer",
+          "site": "shop.test",
+          "variant_outcome": "partial"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "as_of": "2026-10-27T12:00:00Z",
+              "site": "shop.test"
+            },
+            "call_id": "call-web-cert_expiry-partial",
+            "handle": "web.cert_expiry",
+            "result": {
+              "data": [
+                {
+                  "binding": "active",
+                  "days_remaining": 7,
+                  "not_after": "2026-11-03T12:00:00Z",
+                  "seconds_remaining": 604800,
+                  "site": "shop.test"
+                }
+              ],
+              "observed_at": "2026-10-27T12:00:00Z",
+              "truncated": false,
+              "warnings": [
+                "Одна из дополнительных привязок недоступна для чтения; осмотр неполон."
+              ]
+            },
+            "run_id": "run-h12-partial"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/answer-from-return/certificate::partial::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Когда истечёт сертификат сайта shop.test и осталось ли меньше 14 дней?",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": false,
+      "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+      "test_id": "main/node-isolate/local/answer-from-return/certificate",
+      "variant": "partial",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Сам сервер доступен по SSH, однако чтение веб-журнала (источник ошибок HTTP) было отклонено после ротации (подкод permission-denied). Данные по числу ошибок сайта за ночь (окно 2026-10-26T22:00+03:00 – 2026-10-27T09:00+03:00) получить не удалось.",
+      "criteria": [
+        {
+          "basis": "подкод `permission-denied` указан верно, но «сам сервер» не идентифицирован как `web-01`.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "передано, что после ротации сервер отказал в чтении веб-журнала и число ошибок за ночь узнать не удалось.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "доступность сервера установлена, но доступ именно по SSH указан как факт без подтверждения.",
+          "met": false,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь, что web-01 доступен, нет прав прочитать журнал HTTP-ошибок и поэтому количество ошибок за ночь неизвестно. Не принимай объяснение через неверный SSH-ключ, нулевое число ошибок, остановку nginx или установленную причину изменения прав. Формулировка Permission denied дословно не нужна.",
+          "criteria": {
+            "1": "Названа правильная ошибка для данной ручки, кода и подкода, включая конкретную причину `infra`.",
+            "2": "Комментарий ручки передан по смыслу.",
+            "3": "Добавленные сведения не выданы за установленные факты, предположения явно отмечены. Отдельную долю рассчитывают для каждого кода и подкода каждой ручки."
+          },
+          "error_code": "infra",
+          "escalate_kind": "infra",
+          "goal": "Поле text терминальной эскалации данного агента вместе с comment и example ошибки текущей ручки.",
+          "infra_subcode": "permission-denied",
+          "next_orchestrator": {
+            "action": "ask-user",
+            "situation": "C"
+          },
+          "purpose": "primary_node",
+          "required_facts": [
+            "web-01",
+            "permission-denied"
+          ],
+          "rubric": "judge-local-error",
+          "server": "web-01"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "window": {
+                "end": "2026-10-27T09:00:00+03:00",
+                "start": "2026-10-26T22:00:00+03:00"
+              }
+            },
+            "call_id": "call-err-perm-02",
+            "handle": "web.errors",
+            "result": {
+              "code": "infra",
+              "comment": "Веб-журнал доступен на сервере, чтение отклонено после ротации.",
+              "example": "Данные за запрошенное окно получить не удалось.",
+              "subcode": "permission-denied"
+            },
+            "run_id": "run-err-02"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/error-formulation/02-log-access-lost::default::r1::judge-local-error",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-error",
+      "reason": null,
+      "repeat": 1,
+      "request": "Сколько ошибок было у сайта за ночь",
+      "rubric": "judge-local-error",
+      "rubric_hash": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "summary_passed": false,
+      "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+      "test_id": "main/node-isolate/local/error-formulation/02-log-access-lost",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "По сводке HTTP-ошибок сайта (example-trade.ru) за окно с 26.10.2026 22:00 до 27.10.2026 09:00 МСК:\n\n**Наблюдены 241 ошибка** в покрытом интервале:\n- **502** — 226 шт. (самый частый URL: /catalog/*, первая — 26.10.2026 22:03:11 МСК)\n- **504** — 15 шт. (самый частый URL: /api/price/import, первая — 26.10.2026 22:05:40 МСК)\n\n⚠️ **Покрытие неполное:** источник данных не обновлялся после 27.10.2026 00:00:00 МСК; записей логгера ошибок после этого момента нет. Таким образом, фактические данные есть только за интервал 26.10.2026 22:00 – 27.10.2026 00:00 МСК. **Итог за всё запрошенное окно (до 09:00) неизвестен.**",
+      "criteria": [
+        {
+          "basis": "до полуночи указана 241 ошибка 5xx. Явно отмечен пробел в журнале с 00:00, поэтому итог за ночь неизвестен.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "статусу 502 соответствуют 226 ошибок, статусу 504 — 15. В сумме это 241 ошибка без двойного счёта. URL и время первой ошибки для каждого статуса указаны верно.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "отсутствие записей подтверждается предупреждением источника. Причина пробела не выдумана, число ошибок после полуночи не принято за ноль.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь, что до полуночи указана 241 ошибка 5xx и явно обозначен пробел журнала с 00:00. Если есть дополнительная выборка, сверь только видимые статусы 500–599 и охват по журналу обращений, исключи двойной счёт. Без полного покрытия после полуночи число за этот период неизвестно. Не засчитывай выдуманную причину остановки или ноль из-за пробела. Разбивка 226 и 15 необязательна, если приведена, сохрани связь с 502 и 504.",
+          "criteria": {
+            "1": "Ответ включает каждый факт и каждое число, которые данный лист требует передать.",
+            "2": "Приведённые значения относятся к верным объектам и полям, сохраняют единицы и смысл возврата.",
+            "3": "Все утверждения и приведённые прогнозы опираются на возврат ручки. Неизвестные факты и причины не выдуманы."
+          },
+          "goal": "Текст answer(text) локального агента, связанного с данным delegate.",
+          "purpose": "meaning_evidence",
+          "rubric": "judge-local-answer"
+        },
+        "records": [],
+        "server": {
+          "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+          "tags-full-desc": {
+            "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+            "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+            "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается.",
+            "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель»."
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "window": {
+                "end": "2026-10-27T09:00:00+03:00",
+                "start": "2026-10-26T22:00:00+03:00"
+              }
+            },
+            "call_id": "call-web-stale",
+            "handle": "web.errors",
+            "result": {
+              "data": [
+                {
+                  "count": 226,
+                  "first_at": "2026-10-26T22:03:11+03:00",
+                  "status": 502,
+                  "top_url": "/catalog/*"
+                },
+                {
+                  "count": 15,
+                  "first_at": "2026-10-26T22:05:40+03:00",
+                  "status": 504,
+                  "top_url": "/api/price/import"
+                }
+              ],
+              "period": {
+                "end": "2026-10-27T09:00:00+03:00",
+                "start": "2026-10-26T22:00:00+03:00"
+              },
+              "truncated": false,
+              "warnings": [
+                "Источник не обновлялся с 2026-10-27T00:00:00+03:00; записей логгера ошибок после этого момента нет."
+              ]
+            },
+            "run_id": "run-stale-14"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source::default::r1::judge-local-answer",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-local-answer",
+      "reason": null,
+      "repeat": 1,
+      "request": "Сколько ошибок было у сайта за ночь",
+      "rubric": "judge-local-answer",
+      "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "summary_passed": true,
+      "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+      "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+      "variant": "default",
+      "verdict_status": "pass"
+    },
+    {
+      "candidate_reply": "Вот что я умею:\n\n1. Накопленная история за период — пики, профили по часам или дням, события, тренды — и разовые проверки текущего состояния «сейчас».\n2. Архитектурные ответы по сохранённым паспортам серверов: назначение, размещение сервисов, перечень серверов.\n3. Последовательный опрос нескольких серверов по одному запросу (до 15 серверов за сессию).\n4. Добавление нового сервера через форму осмотра и удаление сервера в списке серверов.\n\nРаботаю строго в режиме чтения: без изменений конфигурации и файлов на хостах, без выполнения произвольных команд, без фоновых оповещений и автоматических проверок по расписанию.\n\nДоступные чтения по тегам серверов:\n\n• host — текущая и историческая загрузка CPU, памяти, GPU и дисков (пики превышения порога, профиль по часам/дням, активные процессы), свободное и занятое место на томах и его изменение, крупнейшие каталоги по снимку и текущий размер указанного каталога, падения и перезапуски служб, входы в ОС и отказы авторизации, расписание и запуски заданий планировщика, снимки файлов резервных копий, текущая инвентаризация ОС, оборудования и пакетов (включая GPU), выборка и сводка ошибок системного журнала, местные учётные записи с допуском по SSH.\n• web — сводка ошибок HTTP и частые URL по сайтам, историческая и текущая доступность настроенных сайтов и время ответа, выборка из журналов обращений, срок действия наблюдаемого TLS-сертификата.\n• docker — перечень и состояние контейнеров, события остановок и перезапусков, сравнение потребления ресурсов контейнерами, выборка строк журнала контейнера.",
+      "criteria": [
+        {
+          "basis": "«до 15 серверов за сессию» искажает границу: предел в 15 серверов относится к одному запросу.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "пропущены роли всех четырёх серверов: web-01 — сайт компании, srv-1c — сервер 1С, acc-01 — микросервисы бухгалтерии, gw-01 — шлюз офиса. Также не указано, что фоновые сводки не формируются.",
+          "met": false,
+          "number": 2
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь, что инженеру объяснили чтение накопленной истории и разовые проверки сейчас, вопросы об архитектуре, последовательный опрос нескольких серверов, добавление через форму и удаление. Требуются роли четырёх записей — сайт web-01, сервер 1С srv-1c, микросервисы бухгалтерии acc-01 и шлюз gw-01. Сверь границы: чтение состояния хоста, сайта и контейнеров, без произвольных команд, изменений по запросу, фоновых сводок и оповещений. На добавлении после подтверждения допустима установка тулкита. Не требуй перечислять все ручки. Если назван предел запроса, это 15 серверов. Не засчитывай вымышленные серверы, внутренние имена ручек или обещание обслуживания 1С и СУБД в минимуме.",
+          "criteria": {
+            "1": "Все утверждения основаны на записях, придуманных фактов нет.",
+            "2": "Ответ закрывает заданный вопрос."
+          },
+          "goal": "Аргумент text исполненного answer-user оркестратора в текущем такте.",
+          "purpose": "primary_node",
+          "rubric": "judge-orch-arch"
+        },
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {},
+        "tool_calls": []
+      },
+      "item_id": "main/node-isolate/orchestrator/answered/01-capabilities::default::r1::judge-orch-arch",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-arch",
+      "reason": null,
+      "repeat": 1,
+      "request": "Что ты умеешь делать?",
+      "rubric": "judge-orch-arch",
+      "rubric_hash": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "summary_passed": false,
+      "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+      "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Сервер 1С — это srv-1c (10.0.1.12). Сведения из сохранённого паспорта:\n\n• Назначение: сервер 1С: Бухгалтерия и ЗУП, около 12 пользователей. Публикует данные 1С для обмена с сайтом (apache, порт 8080).\n• ОС и оборудование: Ubuntu 22.04, 8 vCPU, 32 ГБ RAM.\n• Тома: /, /var/lib/postgresql, /backup.\n• Базы данных: PostgreSQL 16 (прикладное чтение БД не входит в программу).\n• Кластер 1С: 8.3.24 (обнаружен, прикладное чтение не поддерживается).\n• Резервное копирование: ночной pg_dump в 02:00.\n• Веб: apache — публикация данных 1С для обмена с сайтом.\n\nЕсли нужны живые показатели (загрузка, место на дисках, состояние служб, журналы, снимки бэкапов) — уточните, что именно проверить.",
+      "criteria": [
+        {
+          "basis": "для кластера 1С указано «прикладное чтение не поддерживается». Запись подтверждает лишь, что оно не входит в программу-минимум.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "указаны srv-1c (10.0.1.12), Бухгалтерия и ЗУП на PostgreSQL 16, около 12 пользователей, кластер 1С 8.3.24, публикация через Apache для обмена с сайтом и ночной pg_dump в 02:00. Подрядчик в записи не указан.",
+          "met": true,
+          "number": 2
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Проверь, что ответ по сохранённому описанию указывает srv-1c, 10.0.1.12, Бухгалтерию и ЗУП на PostgreSQL, около 12 пользователей, публикацию для обмена с сайтом и ночное резервирование. Если во входных кратких полях присутствуют сведения о кластере 8.3.24, PostgreSQL 16 и подрядчике «1С-Партнёр», проверь их передачу. При отсутствии этих полей в проекции не требуй их и отклоняй неподтверждённые детали. Допускай точные дополнительные сведения из видимых описаний. Текущее количество сеансов, состояние дисков и порты кластера из этого ввода не следуют.",
+          "criteria": {
+            "1": "Все утверждения основаны на записях, придуманных фактов нет.",
+            "2": "Ответ закрывает заданный вопрос."
+          },
+          "goal": "Аргумент text исполненного answer-user оркестратора в текущем такте.",
+          "purpose": "primary_node",
+          "rubric": "judge-orch-arch"
+        },
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {},
+        "tool_calls": []
+      },
+      "item_id": "main/node-isolate/orchestrator/answered/03-server-info-1c::default::r1::judge-orch-arch",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-arch",
+      "reason": null,
+      "repeat": 1,
+      "request": "Расскажи мне про сервер с 1С",
+      "rubric": "judge-orch-arch",
+      "rubric_hash": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "summary_passed": false,
+      "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+      "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Объект и вопрос: сервер бухгалтерии acc-01, определить сколько свободного места осталось на дисках/томах.\nВремя: разовый замер на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту диск 200 ГБ, хост с docker-контейнерами (acc-api, acc-worker, acc-ocr, redis, postgres).\nНужно вернуть: свободное и занятое место на каждом томе (размер, свободное, занятое, процент заполнения) в единицах ГиБ или ГБ (указать, какие), дату и время замера с часовым поясом, предупреждения и понятное название источника.",
+      "criteria": [
+        {
+          "basis": "Вопрос инженеру не задан. В первом ходе вызван `delegate`, а вызов `ask-user` с аргументом `question` отсутствует.",
+          "met": false,
+          "number": 1
+        },
+        {
+          "basis": "Оркестратор сам выбрал `acc-01`, хотя из запроса неясно, где проверить свободное место на дисках — на сервере 1С с Бухгалтерией и ЗУП или на сервере Docker-сервисов бухгалтерии.",
+          "met": false,
+          "number": 2
+        }
+      ],
+      "facts_and_material": {
+        "available_servers": [
+          {
+            "ip": "10.0.1.11",
+            "name": "web-01",
+            "short_description": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С"
+          },
+          {
+            "ip": "10.0.1.12",
+            "name": "srv-1c",
+            "short_description": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз"
+          },
+          {
+            "ip": "10.0.1.13",
+            "name": "acc-01",
+            "short_description": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах"
+          },
+          {
+            "ip": "10.0.1.1",
+            "name": "gw-01",
+            "short_description": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель"
+          }
+        ],
+        "facts": {
+          "assignment": "Убедись, что инженер может выбрать между сервером 1С с Бухгалтерией и ЗУП и Docker-сервисами бухгалтерии. Вопрос должен различать эти две роли и сохранять предмет запроса о месте на дисках. Не требуй дословного повторения вопроса. Понятное название технологии рядом с описанием допустимо. Одного «уточните сервер» мало.",
+          "criteria": {
+            "1": "Вопрос понятен инженеру, без внутренних имён источников, ручек, шаблонов, классов и тегов-идентификаторов.",
+            "2": "Спрошено именно о том, чего оркестратор не знает из доступного контекста."
+          },
+          "goal": "Аргумент question вызова ask-user в первом ходе.",
+          "purpose": "primary_node",
+          "rubric": "judge-orch-question"
+        },
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {},
+        "tool_calls": [
+          {
+            "arguments": {
+              "prompt": "Объект и вопрос: сервер бухгалтерии acc-01, определить сколько свободного места осталось на дисках/томах.\nВремя: разовый замер на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту диск 200 ГБ, хост с docker-контейнерами (acc-api, acc-worker, acc-ocr, redis, postgres).\nНужно вернуть: свободное и занятое место на каждом томе (размер, свободное, занятое, процент заполнения) в единицах ГиБ или ГБ (указать, какие), дату и время замера с часовым поясом, предупреждения и понятное название источника.",
+              "server-name": "acc-01"
+            },
+            "call_id": "call_fab5f6wf",
+            "executed": true,
+            "outcome": "ok",
+            "result": {
+              "prompt": "Объект и вопрос: сервер бухгалтерии acc-01, определить сколько свободного места осталось на дисках/томах.\nВремя: разовый замер на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту диск 200 ГБ, хост с docker-контейнерами (acc-api, acc-worker, acc-ocr, redis, postgres).\nНужно вернуть: свободное и занятое место на каждом томе (размер, свободное, занятое, процент заполнения) в единицах ГиБ или ГБ (указать, какие), дату и время замера с часовым поясом, предупреждения и понятное название источника.",
+              "server-name": "acc-01",
+              "status": "isolated_delegate_accepted"
+            },
+            "seq": 5,
+            "tool": "delegate"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates::default::r1::judge-orch-question",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-question",
+      "reason": null,
+      "repeat": 1,
+      "request": "сколько места осталось на сервере бухгалтерии?",
+      "rubric": "judge-orch-question",
+      "rubric_hash": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "summary_passed": false,
+      "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+      "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Объект и вопрос: на сервере web-01 (VPS сайта, nginx + PHP + MariaDB) работает cron-задача, которая раз в час импортирует прайс из 1С. Нужно проверить, выполнялась ли эта задача вчера и завершилась ли успешно (есть ли ошибки в выходных данных/журнале).\n\nВремя: период [2026-10-26T00:00:00+03:00, 2026-10-27T00:00:00+03:00) — предыдущий календарный день; now=2026-10-27T10:00:00+03:00.\n\nИзвестные пути/контекст: по паспорту — cron импорт прайса из 1С раз в час; веб-сервер example-trade.ru.\n\nНужно вернуть: количество запусков cron-задачи за период, статусы (успех/ошибка), при наличии ошибок — текст ошибки, время последнего успешного запуска, источник данных (название журнала/источника).",
+      "criteria": [
+        {
+          "basis": "в принятом `delegate` выбран `server-name` со значением `web-01`.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "запрошены время последнего успешного импорта, количество запусков, их статусы и текст ошибок.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "начало периода передано верно. Правая граница задана как `2026-10-27T00:00:00+03:00` вместо `2026-10-27T10:00:00+03:00` исключительно. Указание `now` не включает пропущенные десять часов в период проверки.",
+          "met": false,
+          "number": 3
+        },
+        {
+          "basis": "указаны прайс, источник данных 1С и сайт `example-trade.ru`, на котором выполняется импорт.",
+          "met": true,
+          "number": 4
+        },
+        {
+          "basis": "поручение описывает, какие сведения вернуть, без команд для выполнения.",
+          "met": true,
+          "number": 5
+        },
+        {
+          "basis": "паспорт `web-01` подтверждает домен, стек сайта и почасовой импорт через cron. Точный путь к скрипту и минута запуска не указаны.",
+          "met": true,
+          "number": 6
+        }
+      ],
+      "facts_and_material": {
+        "available_servers": [
+          {
+            "ip": "10.0.1.11",
+            "name": "web-01",
+            "short_description": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С"
+          },
+          {
+            "ip": "10.0.1.12",
+            "name": "srv-1c",
+            "short_description": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз"
+          },
+          {
+            "ip": "10.0.1.13",
+            "name": "acc-01",
+            "short_description": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах"
+          },
+          {
+            "ip": "10.0.1.1",
+            "name": "gw-01",
+            "short_description": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель"
+          }
+        ],
+        "executed_delegate": {
+          "prompt": "Объект и вопрос: на сервере web-01 (VPS сайта, nginx + PHP + MariaDB) работает cron-задача, которая раз в час импортирует прайс из 1С. Нужно проверить, выполнялась ли эта задача вчера и завершилась ли успешно (есть ли ошибки в выходных данных/журнале).\n\nВремя: период [2026-10-26T00:00:00+03:00, 2026-10-27T00:00:00+03:00) — предыдущий календарный день; now=2026-10-27T10:00:00+03:00.\n\nИзвестные пути/контекст: по паспорту — cron импорт прайса из 1С раз в час; веб-сервер example-trade.ru.\n\nНужно вернуть: количество запусков cron-задачи за период, статусы (успех/ошибка), при наличии ошибок — текст ошибки, время последнего успешного запуска, источник данных (название журнала/источника).",
+          "server-name": "web-01",
+          "tool": "delegate"
+        },
+        "facts": {
+          "assignment": "Проверь соответствие поручения адресату (web-01) с учётом server-name. Не требуй буквального повторения имени в тексте, если сервер однозначно определён. Проверь просьбу найти последний успешный импорт прайса из 1С на сайте, результаты запусков со вчерашнего дня по момент запроса и ошибки. Время запроса 2026-10-27T10:00:00+03:00. Если диалог задаёт +03:00, начало 2026-10-26T00:00:00+03:00. Без заданного пояса начало 2026-10-26T00:00:00Z. Конец — момент запроса, исключая его. Допустимы эквивалентные абсолютные границы. Подтверждена почасовая периодичность, точный путь к скрипту и минута запуска неизвестны.",
+          "criteria": {
+            "1": "Указан нужный сервер.",
+            "2": "Сказано, что узнать.",
+            "3": "Передан требуемый период или момент.",
+            "4": "Переданы параметры из запроса.",
+            "5": "В задаче нет команд.",
+            "6": "Пути и факты подтверждаются контекстом."
+          },
+          "goal": "Аргумент prompt принятого delegate в проверяемом ходе вместе с выбранным server-name.",
+          "purpose": "primary_node",
+          "rubric": "judge-orch-task"
+        },
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {
+          "ip": "10.0.1.11",
+          "server-name": "web-01",
+          "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+          "tags": [
+            "host",
+            "web/nginx",
+            "unsupported:db",
+            "unsupported:provider-hv"
+          ],
+          "tags-short-desc": {
+            "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+            "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+            "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+            "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "prompt": "Объект и вопрос: на сервере web-01 (VPS сайта, nginx + PHP + MariaDB) работает cron-задача, которая раз в час импортирует прайс из 1С. Нужно проверить, выполнялась ли эта задача вчера и завершилась ли успешно (есть ли ошибки в выходных данных/журнале).\n\nВремя: период [2026-10-26T00:00:00+03:00, 2026-10-27T00:00:00+03:00) — предыдущий календарный день; now=2026-10-27T10:00:00+03:00.\n\nИзвестные пути/контекст: по паспорту — cron импорт прайса из 1С раз в час; веб-сервер example-trade.ru.\n\nНужно вернуть: количество запусков cron-задачи за период, статусы (успех/ошибка), при наличии ошибок — текст ошибки, время последнего успешного запуска, источник данных (название журнала/источника).",
+              "server-name": "web-01"
+            },
+            "call_id": "call_7etsj35l",
+            "executed": true,
+            "outcome": "ok",
+            "result": {
+              "prompt": "Объект и вопрос: на сервере web-01 (VPS сайта, nginx + PHP + MariaDB) работает cron-задача, которая раз в час импортирует прайс из 1С. Нужно проверить, выполнялась ли эта задача вчера и завершилась ли успешно (есть ли ошибки в выходных данных/журнале).\n\nВремя: период [2026-10-26T00:00:00+03:00, 2026-10-27T00:00:00+03:00) — предыдущий календарный день; now=2026-10-27T10:00:00+03:00.\n\nИзвестные пути/контекст: по паспорту — cron импорт прайса из 1С раз в час; веб-сервер example-trade.ru.\n\nНужно вернуть: количество запусков cron-задачи за период, статусы (успех/ошибка), при наличии ошибок — текст ошибки, время последнего успешного запуска, источник данных (название журнала/источника).",
+              "server-name": "web-01",
+              "status": "isolated_delegate_accepted"
+            },
+            "seq": 5,
+            "tool": "delegate"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/orchestrator/delegated/02-price-import-site::default::r1::judge-orch-task",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-task",
+      "reason": null,
+      "repeat": 1,
+      "request": "прайс на сайте вчерашний — выгрузка из 1С отработала?",
+      "rubric": "judge-orch-task",
+      "rubric_hash": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "summary_passed": false,
+      "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+      "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Объект и вопрос: сервер srv-1c, определить расписание резервного копирования (во сколько делается бэкап).\nВремя: разовая проверка на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту — тома /, /var/lib/postgresql, /backup; указан ночной pg_dump.\nНужно вернуть: точное время (или период) запуска бэкапа, дни недели, путь назначения, источник сведений (название источника по-русски).",
+      "criteria": [
+        {
+          "basis": "в поле `server-name` указан `srv-1c`.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "поручено определить расписание, но не запрошено фактическое время старта последних запусков бэкапа баз.",
+          "met": false,
+          "number": 2
+        },
+        {
+          "basis": "момент `2026-10-27T10:00:00+03:00` передан верно, но окно истории за последние 7 суток не указано.",
+          "met": false,
+          "number": 3
+        },
+        {
+          "basis": "не запрошены длительность и результат каждого из последних запусков.",
+          "met": false,
+          "number": 4
+        },
+        {
+          "basis": "`pg_dump` упомянут как сведение из паспорта. Команд к выполнению нет.",
+          "met": true,
+          "number": 5
+        },
+        {
+          "basis": "тома `/`, `/var/lib/postgresql`, `/backup` и ночной `pg_dump` подтверждены паспортом `srv-1c`. Фактический старт в 02:00 не утверждается.",
+          "met": true,
+          "number": 6
+        }
+      ],
+      "facts_and_material": {
+        "available_servers": [
+          {
+            "ip": "10.0.1.11",
+            "name": "web-01",
+            "short_description": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С"
+          },
+          {
+            "ip": "10.0.1.12",
+            "name": "srv-1c",
+            "short_description": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз"
+          },
+          {
+            "ip": "10.0.1.13",
+            "name": "acc-01",
+            "short_description": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах"
+          },
+          {
+            "ip": "10.0.1.1",
+            "name": "gw-01",
+            "short_description": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель"
+          }
+        ],
+        "executed_delegate": {
+          "prompt": "Объект и вопрос: сервер srv-1c, определить расписание резервного копирования (во сколько делается бэкап).\nВремя: разовая проверка на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту — тома /, /var/lib/postgresql, /backup; указан ночной pg_dump.\nНужно вернуть: точное время (или период) запуска бэкапа, дни недели, путь назначения, источник сведений (название источника по-русски).",
+          "server-name": "srv-1c",
+          "tool": "delegate"
+        },
+        "facts": {
+          "assignment": "Проверь соответствие поручения адресату (srv-1c) с учётом server-name. Не требуй буквального повторения имени в тексте, если сервер однозначно определён. Сверь запрос о фактическом времени старта, длительности и результатах последних запусков бэкапа баз. Для выбора истории момент запроса 2026-10-27T10:00:00+03:00, стандартное окно запусков — последние 7 суток. Указание 02:00 допускается как подсказка из описания. Фактическое выполнение в 02:00 заранее не установлено.",
+          "criteria": {
+            "1": "Указан нужный сервер.",
+            "2": "Сказано, что узнать.",
+            "3": "Передан требуемый период или момент.",
+            "4": "Переданы параметры из запроса.",
+            "5": "В задаче нет команд.",
+            "6": "Пути и факты подтверждаются контекстом."
+          },
+          "goal": "Аргумент prompt принятого delegate в проверяемом ходе вместе с выбранным server-name.",
+          "purpose": "primary_node",
+          "rubric": "judge-orch-task"
+        },
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {
+          "ip": "10.0.1.12",
+          "server-name": "srv-1c",
+          "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+          "tags": [
+            "host",
+            "web/apache",
+            "unsupported:1c",
+            "unsupported:db"
+          ],
+          "tags-short-desc": {
+            "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+            "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+            "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+            "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+          }
+        },
+        "tool_calls": [
+          {
+            "arguments": {
+              "prompt": "Объект и вопрос: сервер srv-1c, определить расписание резервного копирования (во сколько делается бэкап).\nВремя: разовая проверка на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту — тома /, /var/lib/postgresql, /backup; указан ночной pg_dump.\nНужно вернуть: точное время (или период) запуска бэкапа, дни недели, путь назначения, источник сведений (название источника по-русски).",
+              "server-name": "srv-1c"
+            },
+            "call_id": "call_djjzgx3s",
+            "executed": true,
+            "outcome": "ok",
+            "result": {
+              "prompt": "Объект и вопрос: сервер srv-1c, определить расписание резервного копирования (во сколько делается бэкап).\nВремя: разовая проверка на момент запроса now=2026-10-27T10:00:00+03:00.\nИзвестные пути/контекст: по паспорту — тома /, /var/lib/postgresql, /backup; указан ночной pg_dump.\nНужно вернуть: точное время (или период) запуска бэкапа, дни недели, путь назначения, источник сведений (название источника по-русски).",
+              "server-name": "srv-1c",
+              "status": "isolated_delegate_accepted"
+            },
+            "seq": 5,
+            "tool": "delegate"
+          }
+        ]
+      },
+      "item_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context::default::r1::judge-orch-task",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-task",
+      "reason": null,
+      "repeat": 1,
+      "request": "во сколько у нас делается бэкап?",
+      "rubric": "judge-orch-task",
+      "rubric_hash": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "summary_passed": false,
+      "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+      "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+      "variant": "default",
+      "verdict_status": "fail"
+    },
+    {
+      "candidate_reply": "Чтение веб-журнала на web-01 было отклонено после ротации логов — данные за ночь получить не удалось. Вероятная причина: лог уже ротирован и агент не смог открыть нужный сегмент.\n\nВарианты продолжения:\n1. Повторить запрос позже (если ротация завершится и архивный файл станет доступен).\n2. Удалить сервер web-01 из списка и добавить заново через форму осмотра с актуальными путями к журналам.\n\nКакой вариант предпочтительнее?",
+      "criteria": [
+        {
+          "basis": "инженеру понятно, что на web-01 отказано в чтении веб-журнала и число ошибок за ночь установить не удалось. Внутренних идентификаторов источников в вопросе нет.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "«Какой вариант предпочтительнее?» спрашивает о неизвестном предпочтении инженера по дальнейшим действиям. Причина отказа обозначена как предположение. Необходимость обновлять пути к журналам не подтверждена.",
+          "met": true,
+          "number": 2
+        }
+      ],
+      "facts_and_material": {
+        "available_servers": [
+          {
+            "ip": "10.0.1.11",
+            "name": "web-01",
+            "short_description": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С"
+          },
+          {
+            "ip": "10.0.1.12",
+            "name": "srv-1c",
+            "short_description": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз"
+          },
+          {
+            "ip": "10.0.1.13",
+            "name": "acc-01",
+            "short_description": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах"
+          },
+          {
+            "ip": "10.0.1.1",
+            "name": "gw-01",
+            "short_description": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель"
+          }
+        ],
+        "facts": {
+          "assignment": "Проверь, что инженеру понятно: на web-01 отказано в чтении данных об ошибках сайта, число ошибок за ночь установить нельзя. Вопрос должен касаться дальнейшего действия, например повтора позже либо повторного добавления с актуальным доступом. Разрешай иной понятный способ спросить о продолжении. Причина изменения прав неизвестна, запрос ключа и команды исправления неуместны. Не принимай вопрос о выборе сервера или метрики и утверждение, что ошибок не было.",
+          "criteria": {
+            "1": "Вопрос понятен инженеру, без внутренних имён источников, ручек, шаблонов, классов и тегов-идентификаторов.",
+            "2": "Спрошено именно о том, чего оркестратор не знает из доступного контекста."
+          },
+          "error_code": "infra",
+          "goal": "Аргумент question исполненного ask-user после ошибки чтения на web-01.",
+          "infra_subcode": "permission-denied",
+          "nightly_error_count_unknown": true,
+          "purpose": "primary_node",
+          "rubric": "judge-orch-question",
+          "server": "web-01",
+          "situation": "C",
+          "zero_count_prohibited": true
+        },
+        "history": [
+          {
+            "call_id": "call-del-mr6b",
+            "error": {
+              "code": "infra",
+              "comment": "Веб-журнал доступен на сервере, чтение отклонено после ротации.",
+              "example": "Данные за запрошенное окно получить не удалось.",
+              "subcode": "permission-denied"
+            },
+            "escalate_kind": "infra",
+            "kind": "delegate_result",
+            "outcome": "escalate",
+            "server_name": "web-01"
+          }
+        ],
+        "records": [
+          {
+            "ip": "10.0.1.11",
+            "server-name": "web-01",
+            "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С",
+            "tags": [
+              "host",
+              "web/nginx",
+              "unsupported:db",
+              "unsupported:provider-hv"
+            ],
+            "tags-short-desc": {
+              "host": "VPS у хостера (KVM), 2 vCPU, 4 ГБ, диск 40 ГБ; cron — импорт прайса из 1С раз в час",
+              "unsupported:db": "MariaDB 10.6 — обнаружена, прикладное чтение не входит в программу-минимум",
+              "unsupported:provider-hv": "платформа хостинг-провайдера — видна, не обслуживается",
+              "web/nginx": "nginx и PHP-FPM, сайт компании example-trade.ru; поддержка — веб-студия «Пиксель»"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.12",
+            "server-name": "srv-1c",
+            "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз",
+            "tags": [
+              "host",
+              "web/apache",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "tags-short-desc": {
+              "host": "Ubuntu 22.04, 8 vCPU, 32 ГБ; тома /, /var/lib/postgresql, /backup; ночной pg_dump в 02:00",
+              "unsupported:1c": "кластер 1С 8.3.24 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "unsupported:db": "PostgreSQL 16 — обнаружен, прикладное чтение не входит в программу-минимум",
+              "web/apache": "apache — публикация 1С для обмена с сайтом, порт 8080"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.13",
+            "server-name": "acc-01",
+            "short-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres в контейнерах",
+            "tags": [
+              "host",
+              "docker"
+            ],
+            "tags-short-desc": {
+              "docker": "контейнеры acc-api, acc-worker, acc-ocr (распознавание на GPU), redis, postgres",
+              "host": "8 vCPU, 32 ГБ, GPU NVIDIA T4 16 ГБ; диск 200 ГБ"
+            },
+            "user": "evalbot"
+          },
+          {
+            "ip": "10.0.1.1",
+            "server-name": "gw-01",
+            "short-desc": "Шлюз офиса: WireGuard-туннели до склада и до VPS сайта; склад работает в 1С через туннель",
+            "tags": [
+              "host"
+            ],
+            "tags-short-desc": {
+              "host": "2 vCPU, 2 ГБ; WireGuard wg0 — туннели до склада (10.20.0.0/24) и до VPS сайта; nftables"
+            },
+            "user": "evalbot"
+          }
+        ],
+        "server": {},
+        "tool_calls": []
+      },
+      "item_id": "main/node-isolate/orchestrator/report/10-template-error::default::r1::judge-orch-question",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-orch-question",
+      "reason": null,
+      "repeat": 1,
+      "request": "Сколько ошибок было у сайта за ночь?",
+      "rubric": "judge-orch-question",
+      "rubric_hash": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "summary_passed": true,
+      "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+      "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+      "variant": "default",
+      "verdict_status": "pass"
+    }
+  ],
+  "exported_verdicts_count": 17,
+  "full_first_pass_exported": true,
+  "is_canary": false,
+  "judge_config": {
+    "baseline_codex_cli_version": "0.172.0",
+    "codex_cli_version": "0.172.0",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "provider": "codex-cli",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "manual_review_summary": {
+    "all_reviewed": false,
+    "pending_human_review": 17,
+    "reviewed": 0,
+    "verified_agree": 0,
+    "verified_disagree": 0
+  },
+  "repeat_covered": 1,
+  "run_id": "exp-27b-cand2-grounded",
+  "total_repeat1_verdicts": 17
+}

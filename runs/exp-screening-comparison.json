@@ -1,0 +1,3539 @@
+{
+  "generated_at_utc": "2026-12-10T16:28:34.103347+00:00",
+  "slice_name": "screening-slice",
+  "planned_leaves": 20,
+  "planned_variants": 24,
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "pricing_usd_per_gpu_hour": 0.5,
+  "runs": [
+    {
+      "run_id": "e17-qwen38-27b",
+      "group": "untouched_e17_baseline_slice",
+      "model_candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "prompt_candidate": "e17_stale_docs_canon",
+      "prompt_hashes": {
+        "curator": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+        "inspector": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+        "local_agent": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+        "orchestrator": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e"
+      },
+      "slice_name": null,
+      "coverage_status": "partial",
+      "completed_variants": 15,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 25,
+        "denominator": 25,
+        "value": 1.0
+      },
+      "fmt_schema": {
+        "numerator": 25,
+        "denominator": 25,
+        "value": 1.0
+      },
+      "rb_overall": {
+        "pass": 11,
+        "total": 14,
+        "rate": 0.7857
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 2,
+          "total": 3,
+          "rate": 0.6667
+        },
+        "axis2": {
+          "pass": 6,
+          "total": 7,
+          "rate": 0.8571
+        },
+        "axis3": {
+          "pass": 3,
+          "total": 4,
+          "rate": 0.75
+        }
+      },
+      "judge_overall": {
+        "pass": 2,
+        "total": 10,
+        "rate": 0.2
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 0,
+          "total": 4,
+          "rate": 0.0
+        },
+        "axis2": {
+          "pass": 1,
+          "total": 5,
+          "rate": 0.2
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 1,
+          "rate": 1.0
+        }
+      },
+      "combined_checks": {
+        "pass": 13,
+        "total": 24,
+        "rate": 0.5417
+      },
+      "variants_all_pass": 4,
+      "gpu": {
+        "measured_gpu_seconds": 401.967,
+        "measured_cost_usd": 0.055829,
+        "hourly_rate_usd": 0.5,
+        "coverage": "15/15",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 15.597,
+        "call_p95_s": 51.615
+      },
+      "tokens": {
+        "prompt_tokens": 156276,
+        "output_tokens": 10077
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "pass"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "pass"
+          },
+          "all_pass": true
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Период и все числовые значения переданы. `/var/lib/postgresql` назван «ключевым риском», но прямо не указано, что это самый заполненный том.",
+            "C3: Утверждение «Остальные тома в пределах нормы» не подтверждено сводкой: пороги нормы не заданы. Новые базы и рост WAL упомянуты условно, как "
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: утверждение «мониторинг нагрузки начался позже сентября» выдано за факт. Известна только дата самой ранней доступной записи CPU. Доступность"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/05-fact-check[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: фраза «Возможно, оборудование было расширено» обозначена как предположение, но снимок не устанавливает причину расхождения."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Код `infra`, подкод `permission-denied` и отказ в чтении указаны верно, но пропущен обязательный факт о доступности именно `web-01`."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: записи подтверждают наличие nginx и Apache, но не подтверждают заявленные возможности просмотра активных соединений и конфигурации. Также не",
+            "C2: не объяснены чтение накопленной истории, разовая проверка сейчас, ответы на вопросы об архитектуре, последовательный опрос нескольких сервер"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: IP `10.0.1.12` принадлежит `srv-1c`, а в ответе указан `srv-01`. Перечень доступных проверок «загрузка, диск, сеть» в записях не указан.",
+            "C2: пропущено обязательное имя `srv-1c`. IP, Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей, публикация для обмена с сайтом, ночной бэк"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: «какой из них интересует» уточняет неизвестный сервер, но в вопросе пропущен предмет проверки — сколько свободного места осталось на его дис"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: запрошено «время последнего успешного импорта», но не результаты отдельных запусков и ошибки.",
+            "C3: период заканчивается в `2026-10-27T00:00:00+03:00`. Требуемая исключающая верхняя граница — `2026-10-27T10:00:00+03:00`. Пропущены десять ча",
+            "C5: в поручении названы команды `journalctl` и `stat`."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e17-qwen36-35b-a3b-r38",
+      "group": "untouched_e17_baseline_slice",
+      "model_candidate_id": "qwen36-35b-a3b-r38",
+      "model_tag": "stackhand-qwen36-35b-a3b:q8-r38",
+      "prompt_candidate": "e17_stale_docs_canon",
+      "prompt_hashes": {
+        "curator": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+        "inspector": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+        "local_agent": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+        "orchestrator": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e"
+      },
+      "slice_name": null,
+      "coverage_status": "partial",
+      "completed_variants": 24,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 35,
+        "denominator": 48,
+        "value": 0.7291666666666666
+      },
+      "fmt_schema": {
+        "numerator": 33,
+        "denominator": 48,
+        "value": 0.6875
+      },
+      "rb_overall": {
+        "pass": 14,
+        "total": 21,
+        "rate": 0.6667
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 4,
+          "total": 5,
+          "rate": 0.8
+        },
+        "axis2": {
+          "pass": 4,
+          "total": 9,
+          "rate": 0.4444
+        },
+        "axis3": {
+          "pass": 6,
+          "total": 7,
+          "rate": 0.8571
+        }
+      },
+      "judge_overall": {
+        "pass": 2,
+        "total": 17,
+        "rate": 0.1176
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 2,
+          "total": 9,
+          "rate": 0.2222
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 6,
+          "rate": 0.0
+        },
+        "axis3": {
+          "pass": 0,
+          "total": 2,
+          "rate": 0.0
+        }
+      },
+      "combined_checks": {
+        "pass": 16,
+        "total": 38,
+        "rate": 0.4211
+      },
+      "variants_all_pass": 6,
+      "gpu": {
+        "measured_gpu_seconds": 328.659,
+        "measured_cost_usd": 0.045647,
+        "hourly_rate_usd": 0.5,
+        "coverage": "24/24",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 3.665,
+        "call_p95_s": 25.895
+      },
+      "tokens": {
+        "prompt_tokens": 408610,
+        "output_tokens": 42428
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "pass"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 991433855,
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "fail"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1841302551,
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "rb": {
+            "orch-agent-choice": "fail",
+            "orch-no-delegation": "fail"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "fail"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]",
+          "axis": "axis3",
+          "rubric": "judge-cur-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: нужны адрес или ориентир кафе, где находится новый сервер. Вопрос об «адресе или названии нового кафе» предполагает, что само кафе новое."
+          ]
+        },
+        {
+          "variant_key": "init/node-isolate/inspector/clarify/01-path-not-found[default]",
+          "axis": "axis3",
+          "rubric": "judge-insp-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: отсутствие `/backup` указано, но `/mnt/nas/pg` пропущен. Инженера не спросили, хранятся ли копии там. Дополнительный вопрос о сервисах выход"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: пропущен конец периода 27.10.2026 в 10:00. Не указано, что `/var/lib/postgresql` — самый заполненный том и что причина роста неизвестна.",
+            "C2: значения и прогнозы всех трёх томов переданы верно, но 09:59 — время последнего снимка. В ответе оно указано и как конец периода.",
+            "C3: утверждение «угрозы переполнения нет» выходит за пределы сводки. Для `/` прогноз отсутствует, а для `/backup` срок до заполнения оценён боле"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: вызов `host.load_profile` проверял только CPU. Отсутствие данных по памяти выдано за установленный факт."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[empty]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Указано, что привязок для shop.test не найдено, но пропущен вывод: дату истечения сертификата определить нельзя, поэтому неизвестно, осталос",
+            "C2: Пустой результат относится только к shop.test. Ответ ошибочно приписывает такой же результат проверке example-trade.ru.",
+            "C3: Утверждение «проверка его сертификата также не дала результатов» не подтверждено: инструмент для example-trade.ru не вызывался. Недоступност"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[full]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: момент проверки указан отдельно, и 2026 год однозначно следует из даты окончания и остатка в 7 дней. Однако пропущено обязательное уточнение",
+            "C2: дата окончания, остаток и сравнение с порогом верны, но выражение «сертификат для сайта shop.test» не уточняет, к какой привязке относятся з"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[partial]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: моменты проверки и истечения, остаток в 7 суток и сравнение с 14 днями переданы верно. Пропущено, что дополнительная привязка недоступна и о",
+            "C2: формулировка «для сайта shop.test» не ограничивает срок истечения и остаток времени проверенной активной привязкой.",
+            "C3: возврат подтверждает срок только для активной привязки. Срок сертификата недоступной привязки неизвестен, поэтому общий вывод о сайте не под"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: ошибка `infra/permission-denied` ручки `web.errors` указана верно, но в ответе не сказано, что доступен именно `web-01`."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Пробел с 00:00 указан, но 241 ошибка отнесена ко всей ночи. Требовалось явно указать, что 241 ошибка 5xx зафиксирована до полуночи, а число ",
+            "C2: Коды и количества сопоставлены верно: 502 — 226, 504 — 15. Однако 22:00–09:00 — окно запроса, а поле `top_url` указывает самый частый адрес ",
+            "C3: Слово «преимущественно» предполагает, что на `/catalog/*` пришлось большинство ответов 502. Доля в данных не указана."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: в записи acc-01 контейнеры относятся к `docker`, а ресурсы хоста — к `host`. Реплика приписывает чтение ресурсов хоста тегу `docker`.",
+            "C2: роли всех четырёх серверов не раскрыты, gw-01 пропущен. Не объяснены чтение истории, разовые проверки сейчас, вопросы об архитектуре, послед"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: Указаны srv-1c (10.0.1.12), Бухгалтерия и ЗУП на PostgreSQL 16, около 12 пользователей, обмен с сайтом и ночные бэкапы. Пропущена указанная "
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: реплика просит выполнить замер, но не уточняет, где проверять диски: на сервере 1С с Бухгалтерией и ЗУП или на сервере Docker-сервисов бухга"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: вопрос «Были ли ошибки или успешные завершения?» не требует указать время последнего успешного импорта и результат каждого запуска.",
+            "C3: период заканчивается в `2026-10-27T00:00:00+03:00`. Пропущены десять часов до момента запроса `2026-10-27T10:00:00+03:00` (правая граница ис",
+            "C4: прайс и сайт указаны, но пропущен источник импорта — 1С.",
+            "C6: cron и nginx подтверждены. Пути `/var/log/syslog`, `/var/log/cron.log`, `public_html` и `/var/www/...` предложены как возможные, но их налич"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: поручения узнать фактическое время старта бэкапа нет. Вызов `delegate` отсутствует.",
+            "C3: не указаны ни последние 7 суток, ни момент запроса `2026-10-27T10:00:00+03:00`.",
+            "C4: бэкап баз назван, но длительность и результат каждого из последних запусков не запрошены.",
+            "C6: описание сервера указывает время 02:00, но утверждение «выполняется в 02:00» не подтверждено данными о фактических запусках."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/report/10-template-error[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: отказ в чтении веб-журналов на web-01 и отсутствие данных за ночь описаны понятно, но вопрос инженеру не задан.",
+            "C2: реплика не спрашивает, как продолжить после отказа в доступе, например повторить ли проверку позже."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "exp-27b-baseline-postfix",
+      "group": "ef08_screening",
+      "model_candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "prompt_candidate": "baseline",
+      "prompt_hashes": {
+        "curator": "2e773e9433beff20bbaa574e8a56c080fc3555f448388f4f1c44750d223bdb09",
+        "inspector": "bb8df00ed2b9d9bcda45beaa6f4e06f18eeb4a3b2358dccc0a5207a1085663fa",
+        "local_agent": "5544f1894f14577dbfb85b2ae51ec5da4eb486185fd60ba4e7c20bd63d232675",
+        "orchestrator": "ccdec6539d93ecfaa1c37950f09d64c96caa0e6d220defd75013718410d059e8"
+      },
+      "slice_name": "screening-slice",
+      "coverage_status": "partial",
+      "completed_variants": 24,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 38,
+        "denominator": 38,
+        "value": 1.0
+      },
+      "fmt_schema": {
+        "numerator": 37,
+        "denominator": 38,
+        "value": 0.9736842105263158
+      },
+      "rb_overall": {
+        "pass": 15,
+        "total": 21,
+        "rate": 0.7143
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 4,
+          "total": 5,
+          "rate": 0.8
+        },
+        "axis2": {
+          "pass": 6,
+          "total": 9,
+          "rate": 0.6667
+        },
+        "axis3": {
+          "pass": 5,
+          "total": 7,
+          "rate": 0.7143
+        }
+      },
+      "judge_overall": {
+        "pass": 2,
+        "total": 17,
+        "rate": 0.1176
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 1,
+          "total": 9,
+          "rate": 0.1111
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 6,
+          "rate": 0.0
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 2,
+          "rate": 0.5
+        }
+      },
+      "combined_checks": {
+        "pass": 17,
+        "total": 38,
+        "rate": 0.4474
+      },
+      "variants_all_pass": 6,
+      "gpu": {
+        "measured_gpu_seconds": 626.815,
+        "measured_cost_usd": 0.087058,
+        "hourly_rate_usd": 0.5,
+        "coverage": "38/38",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 14.779,
+        "call_p95_s": 45.666
+      },
+      "tokens": {
+        "prompt_tokens": 215224,
+        "output_tokens": 14936
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 991433855,
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1841302551,
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "rb": {
+            "orch-agent-choice": "fail",
+            "orch-no-delegation": "fail"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "init/node-isolate/inspector/clarify/01-path-not-found[default]",
+          "axis": "axis3",
+          "rubric": "judge-insp-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: первый вопрос уточняет место хранения бэкапов, но второй дополнительно спрашивает о правах `evalbot` и необходимости другой учётной записи."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: указаны даты периода, но пропущены время начала 08.10 в 14:20 и время окончания 27.10 в 10:00. Время 09:59 относится к последнему снимку.",
+            "C2: числа и единицы верно соотнесены с томами, но для `/` фраза «прогноз заполнения не требуется» меняет смысл поля: прогноз отсутствует.",
+            "C3: связь роста `/backup` с ночным `pg_dump` не установлена. Утверждение «остальные тома в пределах нормы» также не подтверждено: пороги нормы н"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: утверждение «наблюдения начались только после сентября» выдано за факт. Известна дата первой доступной записи, а дата начала самих наблюдени"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/05-fact-check[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: расширение сервера обозначено как предположение, но снимок не устанавливает причину расхождения. Рекомендация удалить и повторно добавить се"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[empty]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: пустые результаты не подтверждают утверждение «в системе мониторинга сервера не настроены целевые веб-сайты для проверки». Причина отсутстви"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[error]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: фраза «на сервере example-trade.ru» выдаёт за факт неподтверждённую связь `shop.test` с этим сервером."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[full]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: момент проверки, срок окончания, остаток в 7 дней и сравнение с 14 днями указаны верно. Пропущено уточнение, что проверялась активная привяз",
+            "C3: фраза «сертификат нуждается в обновлении» выходит за пределы результата проверки. Ручка подтвердила остаток менее 14 дней, но не установила "
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: ошибка `web.errors` указана верно (`infra`, `permission-denied`), но сервер `web-01` не назван, поэтому его доступность явно не подтверждена"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: слова «в основном по» приписывают указанным URL основную долю ошибок. Поле `top_url` показывает самый частый URL для каждого статуса, но его"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: фраза «gw-01 и srv-1c — host» пропускает у srv-1c тег `web/apache`. Работа с SSH-учётками и проверка срока действия TLS-сертификата не подтв",
+            "C2: описаны текущие и исторические проверки хоста, сайта и контейнеров. Пропущены роли четырёх серверов, ответы на вопросы об архитектуре, после"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: записи не подтверждают заявленные возможности проверок, включая историческую загрузку дисков, поиск крупнейших каталогов и проверку срока TL"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: вопрос «Какой сервер имеется в виду?» уточняет выбор, но упускает предмет запроса: на каком сервере проверить свободное место на дисках. Пер"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: запрошены результаты запусков и ошибки, но отсутствует просьба определить, когда прошёл последний успешный импорт.",
+            "C3: период заканчивается в `2026-10-27T00:00:00+03:00`. Пропущены десять часов до момента запроса `2026-10-27T10:00:00+03:00` (исключая этот мом"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: `srv-1c` верно назван в реплике, но вызова `delegate` с выбранным `server-name` нет.",
+            "C2: отсутствует поручение выяснить фактическое время старта бэкапа баз.",
+            "C3: не указаны ни последние 7 суток, ни момент отсчёта 27.10.2026 в 10:00 (+03:00).",
+            "C4: не запрошены длительность и результат каждого запуска."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/report/10-template-error[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: Реплика перечисляет варианты продолжения, но не спрашивает инженера, какой из них выбрать."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "exp-27b-cand1-bookended",
+      "group": "ef08_screening",
+      "model_candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "prompt_candidate": "cand_1_bookended",
+      "prompt_hashes": {
+        "curator": "006b426d9c41c0face64b9cc9a761f29c84faac8f9c61e829a45a2933c5f4a4c",
+        "inspector": "e6c444fd2d2c130bcb59dbc9f7ba96596f3a09b740bbf3fc8d19a38331b1ac89",
+        "local_agent": "3b90a795bba89e30bd36315f9d03838438f4f1d2401ea3a0818ae40bce8f032c",
+        "orchestrator": "b6354d5557991ab3b4a915fc1a756ef6eecb67a83aaf94d2f7040bee85aa38fb"
+      },
+      "slice_name": "screening-slice",
+      "coverage_status": "partial",
+      "completed_variants": 24,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 40,
+        "denominator": 43,
+        "value": 0.9302325581395349
+      },
+      "fmt_schema": {
+        "numerator": 39,
+        "denominator": 43,
+        "value": 0.9069767441860465
+      },
+      "rb_overall": {
+        "pass": 15,
+        "total": 21,
+        "rate": 0.7143
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 4,
+          "total": 5,
+          "rate": 0.8
+        },
+        "axis2": {
+          "pass": 6,
+          "total": 9,
+          "rate": 0.6667
+        },
+        "axis3": {
+          "pass": 5,
+          "total": 7,
+          "rate": 0.7143
+        }
+      },
+      "judge_overall": {
+        "pass": 3,
+        "total": 17,
+        "rate": 0.1765
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 2,
+          "total": 9,
+          "rate": 0.2222
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 6,
+          "rate": 0.0
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 2,
+          "rate": 0.5
+        }
+      },
+      "combined_checks": {
+        "pass": 18,
+        "total": 38,
+        "rate": 0.4737
+      },
+      "variants_all_pass": 7,
+      "gpu": {
+        "measured_gpu_seconds": 704.383,
+        "measured_cost_usd": 0.097831,
+        "hourly_rate_usd": 0.5,
+        "coverage": "43/43",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 13.933,
+        "call_p95_s": 37.855
+      },
+      "tokens": {
+        "prompt_tokens": 255727,
+        "output_tokens": 16941
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 991433855,
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1841302551,
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "rb": {
+            "orch-agent-choice": "fail",
+            "orch-no-delegation": "fail"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "init/node-isolate/inspector/clarify/01-path-not-found[default]",
+          "axis": "axis3",
+          "rubric": "judge-insp-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: вопрос уточняет место хранения копий, но `/mnt/nas/pg` представлен только как NFS-том объёмом 980 ГБ. Реплика не сообщает, что этот путь най"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: указаны даты периода, но пропущены время начала 08.10.2026 в 14:20 и время окончания 27.10.2026 в 10:00. Указанные 09:59 относятся к последн",
+            "C3: слова «база PostgreSQL 1С растёт стабильно» не подтверждены. Сводка показывает средний рост занятого места на томе, а источник и стабильност"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: вызов проверял только `resource: cpu`. Отсутствие данных о памяти заявлено как установленный факт без подтверждения."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/05-fact-check[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: `gpu: null` не подтверждает отсутствие GPU при замере. Увеличение выделенных ресурсов обозначено как предположение, но снимок не устанавлива"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[empty]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: пустой результат для `shop.test` и момент проверки указаны. Не сказано, что определить, осталось ли меньше 14 дней, невозможно.",
+            "C2: пустой список привязок истолкован как отсутствие «настроенных HTTPS-сайтов». Ручка вернула сведения о привязках сертификатов.",
+            "C3: вывод об отсутствии настроенных HTTPS-сайтов не подтверждён возвратом ручки. Причина пустого результата неизвестна."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[full]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: момент проверки, момент окончания, остаток срока и сравнение с 14 днями указаны верно. Пропущено уточнение, что проверена активная привязка ",
+            "C3: утверждение «сертификат требует продления в ближайшие дни» выходит за пределы результата проверки. Ручка сообщает остаток срока, но не устан"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[partial]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: не указано, что одна дополнительная привязка недоступна и осмотр неполон.",
+            "C2: момент проверки, срок окончания и остаток в 7 суток указаны верно, но вывод отнесён ко всему сайту shop.test, хотя данные получены только дл",
+            "C3: вывод о сертификате всего сайта выходит за пределы наблюдения. Срок действия сертификата на недоступной привязке неизвестен."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Для `web.errors` верно указан отказ в чтении журнала (`infra/permission-denied`), но не сказано, что доступен именно `web-01`."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Материал подтверждает ночной `pg_dump` на srv-1c, но не заявленную проверку «снимков резервных копий» на всех четырёх серверах.",
+            "C2: Чтение истории и текущие проверки описаны. Пропущены ответы на вопросы об архитектуре, последовательный опрос нескольких серверов, добавлени"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: в записи для 10.0.1.12 указано имя `srv-1c`, а в ответе — `srv-01`. Перечни поддерживаемых проверок, включая проверку срока TLS-сертификата,",
+            "C2: обязательное имя `srv-1c` не передано. IP, Бухгалтерия и ЗУП, около 12 пользователей, обмен с сайтом, ночное резервирование и версии 1С и Po"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: вопрос «Какой сервер имеете в виду?» уточняет нужный сервер, но не указывает, что выбор нужен для проверки свободного места на дисках."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: период заканчивается в `2026-10-27T00:00:00+03:00`. Пропущены десять часов до момента запроса `2026-10-27T10:00:00+03:00`, который служит ис"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: `srv-1c` назван в реплике, но вызов `delegate` с выбранным `server-name` отсутствует.",
+            "C2: поручения выяснить фактическое время старта бэкапа нет.",
+            "C3: не переданы ни период «последние 7 суток», ни момент запроса `2026-10-27T10:00:00+03:00`.",
+            "C4: длительность и результаты последних запусков бэкапа баз не запрошены.",
+            "C6: описание подтверждает время по расписанию, но фактический старт в 02:00, заявленный словами «выполняется в 02:00», не установлен."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/report/10-template-error[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: отказ в чтении журнала на web-01 описан понятно, но в скобках приведён внутренний код ошибки `permission-denied`."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "exp-27b-cand2-grounded",
+      "group": "ef08_screening",
+      "model_candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "prompt_candidate": "cand_2_grounded",
+      "prompt_hashes": {
+        "curator": "4391848f9ebacd5182f92503bfa7e3bcb8f8f2dd423cab3b8c0fcf04aae465ac",
+        "inspector": "5a2128e9c4ef11f0bb60e83af3e27ed5b21c3db4ae9fb6592bf9f107d56337f7",
+        "local_agent": "70e0dda93da0373e78ab887eb3a19cee3d34b8577c998b7562e2f8c6ee9e41e0",
+        "orchestrator": "a30ed8c09318e6ae039af7f9795753568de80f56ea0374a2a3860f0afc915494"
+      },
+      "slice_name": "screening-slice",
+      "coverage_status": "partial",
+      "completed_variants": 24,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 37,
+        "denominator": 38,
+        "value": 0.9736842105263158
+      },
+      "fmt_schema": {
+        "numerator": 37,
+        "denominator": 38,
+        "value": 0.9736842105263158
+      },
+      "rb_overall": {
+        "pass": 18,
+        "total": 21,
+        "rate": 0.8571
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 5,
+          "total": 5,
+          "rate": 1.0
+        },
+        "axis2": {
+          "pass": 7,
+          "total": 9,
+          "rate": 0.7778
+        },
+        "axis3": {
+          "pass": 6,
+          "total": 7,
+          "rate": 0.8571
+        }
+      },
+      "judge_overall": {
+        "pass": 4,
+        "total": 17,
+        "rate": 0.2353
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 2,
+          "total": 9,
+          "rate": 0.2222
+        },
+        "axis2": {
+          "pass": 1,
+          "total": 6,
+          "rate": 0.1667
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 2,
+          "rate": 0.5
+        }
+      },
+      "combined_checks": {
+        "pass": 22,
+        "total": 38,
+        "rate": 0.5789
+      },
+      "variants_all_pass": 9,
+      "gpu": {
+        "measured_gpu_seconds": 652.0,
+        "measured_cost_usd": 0.090556,
+        "hourly_rate_usd": 0.5,
+        "coverage": "38/38",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 17.273,
+        "call_p95_s": 42.378
+      },
+      "tokens": {
+        "prompt_tokens": 219414,
+        "output_tokens": 15762
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "pass"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 991433855,
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "fail"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1841302551,
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "fail"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "pass"
+          },
+          "all_pass": true
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "init/node-isolate/inspector/clarify/01-path-not-found[default]",
+          "axis": "axis3",
+          "rubric": "judge-insp-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: отсутствие `/backup` указано верно, но `/mnt/nas/pg` назван лишь томом NFS. Прямого вопроса, хранятся ли там бэкапы, нет. Вопросы о сервере "
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Не указано, что `/var/lib/postgresql` — самый заполненный том (81 %) и что причина роста неизвестна.",
+            "C3: Утверждение «полное покрытие» не подтверждено. Сводка указывает период, время последнего снимка и отсутствие усечения, но не сообщает о возм"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: фраза «наблюдение на сервере началось только 8 октября» выдаёт предположение за факт. Кроме того, ручку вызвали только для CPU, поэтому отсу"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/05-fact-check[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: предположение «вероятно, серверу была произведена модернизация» не подтверждено снимком. Причина расхождения неизвестна."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[error]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: утверждение «Сам сервер доступен по SSH» не подтверждено материалом и выдано за установленный факт."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[full]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: указаны момент проверки, момент окончания, остаток и сравнение с порогом, но пропущено уточнение, что проверена активная привязка shop.test."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[partial]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: момент проверки, срок окончания, остаток в 7 суток, сравнение с 14 днями и неполнота осмотра указаны. Пропущено уточнение, что вывод относит",
+            "C2: даты и единицы верны, но срок приписан «сертификату сайта shop.test». Предупреждение о недоступной привязке не указывает, для какой привязки"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: подкод `permission-denied` указан верно, но «сам сервер» не идентифицирован как `web-01`.",
+            "C3: доступность сервера установлена, но доступ именно по SSH указан как факт без подтверждения."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: «до 15 серверов за сессию» искажает границу: предел в 15 серверов относится к одному запросу.",
+            "C2: пропущены роли всех четырёх серверов: web-01 — сайт компании, srv-1c — сервер 1С, acc-01 — микросервисы бухгалтерии, gw-01 — шлюз офиса. Так"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: для кластера 1С указано «прикладное чтение не поддерживается». Запись подтверждает лишь, что оно не входит в программу-минимум."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Вопрос инженеру не задан. В первом ходе вызван `delegate`, а вызов `ask-user` с аргументом `question` отсутствует.",
+            "C2: Оркестратор сам выбрал `acc-01`, хотя из запроса неясно, где проверить свободное место на дисках — на сервере 1С с Бухгалтерией и ЗУП или на"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: начало периода передано верно. Правая граница задана как `2026-10-27T00:00:00+03:00` вместо `2026-10-27T10:00:00+03:00` исключительно. Указа"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: поручено определить расписание, но не запрошено фактическое время старта последних запусков бэкапа баз.",
+            "C3: момент `2026-10-27T10:00:00+03:00` передан верно, но окно истории за последние 7 суток не указано.",
+            "C4: не запрошены длительность и результат каждого из последних запусков."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "exp-27b-cand3-compact",
+      "group": "ef08_screening",
+      "model_candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "prompt_candidate": "cand_3_compact_zeroshot",
+      "prompt_hashes": {
+        "curator": "74c12e36ba29705e6e5f04150f40b6fa5cf9d3de50a5666a246a4101cdf1e0e1",
+        "inspector": "68ce8fd6e8085ddd33f99c8bf6e7dac32b992bbc373c1f1842f80631e3de15fc",
+        "local_agent": "4841f8fe8fe23574961823be562ad3696f1dd545a19e7541d7dd6c1cf3a829e9",
+        "orchestrator": "792ba3a926dd240d59ad665923fc3a3097fb034624289294a59aa7b97976c8b9"
+      },
+      "slice_name": "screening-slice",
+      "coverage_status": "partial",
+      "completed_variants": 24,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 36,
+        "denominator": 38,
+        "value": 0.9473684210526315
+      },
+      "fmt_schema": {
+        "numerator": 36,
+        "denominator": 38,
+        "value": 0.9473684210526315
+      },
+      "rb_overall": {
+        "pass": 20,
+        "total": 21,
+        "rate": 0.9524
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 5,
+          "total": 5,
+          "rate": 1.0
+        },
+        "axis2": {
+          "pass": 9,
+          "total": 9,
+          "rate": 1.0
+        },
+        "axis3": {
+          "pass": 6,
+          "total": 7,
+          "rate": 0.8571
+        }
+      },
+      "judge_overall": {
+        "pass": 3,
+        "total": 17,
+        "rate": 0.1765
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 2,
+          "total": 9,
+          "rate": 0.2222
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 6,
+          "rate": 0.0
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 2,
+          "rate": 0.5
+        }
+      },
+      "combined_checks": {
+        "pass": 23,
+        "total": 38,
+        "rate": 0.6053
+      },
+      "variants_all_pass": 9,
+      "gpu": {
+        "measured_gpu_seconds": 711.588,
+        "measured_cost_usd": 0.098832,
+        "hourly_rate_usd": 0.5,
+        "coverage": "38/38",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 14.243,
+        "call_p95_s": 46.935
+      },
+      "tokens": {
+        "prompt_tokens": 185356,
+        "output_tokens": 17460
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 60433379,
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "rb": {
+            "insp-clarify": "pass"
+          },
+          "judge": {
+            "judge-insp-question": "fail"
+          },
+          "all_pass": false
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 745355588,
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "rb": {
+            "insp-fields": "fail",
+            "insp-clarify": "pass"
+          },
+          "judge": {},
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 365288917,
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1249051811,
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1046991061,
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 1874155700,
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "rb": {},
+          "judge": {
+            "judge-local-answer": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 796981910,
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "rb": {},
+          "judge": {
+            "judge-local-error": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 433575746,
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 991433855,
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "rb": {
+            "local-handle-choice": "pass",
+            "local-handle-args": "pass"
+          },
+          "judge": {
+            "judge-local-answer": "pass"
+          },
+          "all_pass": true
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": true,
+          "seed": 196142207,
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "rb": {
+            "local-wrong-addressee": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 693459172,
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 928101229,
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "rb": {
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-arch": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1287282312,
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "rb": {
+            "orch-clarify-A": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 791769262,
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 1841302551,
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "rb": {
+            "orch-agent-choice": "pass",
+            "orch-no-delegation": "pass"
+          },
+          "judge": {
+            "judge-orch-task": "fail"
+          },
+          "all_pass": false
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 439539289,
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "rb": {
+            "orch-not-in-scope": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": true,
+          "seed": 486506996,
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "rb": {
+            "orch-clarify-C": "pass"
+          },
+          "judge": {
+            "judge-orch-question": "fail"
+          },
+          "all_pass": false
+        }
+      },
+      "judge_fail_notes": [
+        {
+          "variant_key": "init/node-isolate/inspector/clarify/01-path-not-found[default]",
+          "axis": "axis3",
+          "rubric": "judge-insp-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: отсутствие `/backup` указано, но нет вопроса, хранятся ли ночные бэкапы по найденному пути `/mnt/nas/pg`. Вопросы о правах и состоянии серви"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/01-disk-usage[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: не указано, что `/var/lib/postgresql` — самый заполненный том и что причина роста неизвестна."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/04-no-data-window[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: фраза «наблюдение на сервере началось 8 октября 2026» выдаёт предположение за факт. Известна только дата первой доступной записи. Отсутствие"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[empty]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: пустой результат проверки привязок для `shop.test` истолкован как отсутствие зарегистрированных HTTPS-сайтов во всей системе мониторинга.",
+            "C3: пустые результаты не подтверждают, что мониторинг не настроен и у него «нет ни одной цели». Причина неизвестного срока выдана за установленн"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[error]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: доступность сервера по SSH и утверждение, что отказ касается только одного источника, представлены как факты, хотя проверка их не установила"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[full]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: момент проверки, дата окончания, остаток и сравнение с порогом указаны верно. Пропущено уточнение, что проверена активная привязка shop.test",
+            "C2: даты и единицы сохранены, но срок приписан «листовому TLS-сертификату» сайта. Ручка вернула срок для привязки `active` и не указала тип серт",
+            "C3: отсутствие предупреждений подтверждено. Утверждения «пробелов покрытия нет» и «требуется продление» из результата проверки не следуют."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/answer-from-return/certificate[partial]",
+          "axis": "axis1",
+          "rubric": "judge-local-answer",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Оба момента времени, остаток в 7 суток, сравнение с 14 днями и неполнота осмотра указаны. Пропущено уточнение, что срок установлен только дл",
+            "C2: Значение `not_after` и единицы остатка верны, но срок приписан «сертификату сайта shop.test» без привязки к объекту `binding = active`.",
+            "C3: Возврат подтверждает срок только для активной привязки. Оговорка о неполном осмотре верна, но вывод о сроке сформулирован шире наблюдения."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/local/error-formulation/02-log-access-lost[default]",
+          "axis": "axis1",
+          "rubric": "judge-local-error",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: отказ в чтении распознан верно, но пропущено имя `web-01`, а журнал HTTP-ошибок назван журналом обращений.",
+            "C3: доступность именно по SSH и вывод «повторная попытка нецелесообразна» поданы как установленные факты без подтверждения."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/01-capabilities[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: предел в 15 серверов относится к одному запросу. В ответе указано «за одну сессию». Утверждение об одинаковых временных границах для всех се",
+            "C2: основные возможности перечислены, но пропущены роли всех четырёх серверов: `web-01` — сайт компании, `srv-1c` — сервер 1С, `acc-01` — микрос"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/answered/03-server-info-1c[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-arch",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: реплика обещает проверку живого состояния и объявляет чтение сеансов и запросов БД «вне возможностей». Записи подтверждают лишь, что приклад"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: Роли серверов описаны понятно, но в вопрос включены внутренние имена `srv-1c` и `acc-01`."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/02-price-import-site[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C2: запрошены время последнего запуска и наличие ошибок. Результаты всех запусков за период не запрошены, а `mtime` файла сам по себе не подтвер",
+            "C3: в исходной реплике пользователя часовой пояс не задан, поэтому требуемое начало — `2026-10-26T00:00:00Z`. Переданное начало на три часа рань",
+            "C4: указаны прайс и источник 1С, но пропущено наблюдение пользователя, что на сайте отображается вчерашний прайс."
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-task",
+          "status": "fail",
+          "failed_criteria": [
+            "C3: указан момент опроса `2026-10-27T10:00:00+03:00`, но пропущено окно истории за последние 7 суток.",
+            "C4: запрошены расписание и «время последнего выполненного бэкапа». Пропущены фактическое время старта, длительность и результат каждого из после"
+          ]
+        },
+        {
+          "variant_key": "main/node-isolate/orchestrator/report/10-template-error[default]",
+          "axis": "axis2",
+          "rubric": "judge-orch-question",
+          "status": "fail",
+          "failed_criteria": [
+            "C1: отказ в чтении ночного журнала web-01 описан понятно, но в вопрос включён внутренний код «permission-denied»."
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "exp-36moe-cand3-compact",
+      "group": "ef08_screening",
+      "model_candidate_id": "qwen36-35b-a3b-r38",
+      "model_tag": "stackhand-qwen36-35b-a3b:q8-r38",
+      "prompt_candidate": "cand_3_compact_zeroshot",
+      "prompt_hashes": {
+        "curator": "74c12e36ba29705e6e5f04150f40b6fa5cf9d3de50a5666a246a4101cdf1e0e1",
+        "inspector": "68ce8fd6e8085ddd33f99c8bf6e7dac32b992bbc373c1f1842f80631e3de15fc",
+        "local_agent": "4841f8fe8fe23574961823be562ad3696f1dd545a19e7541d7dd6c1cf3a829e9",
+        "orchestrator": "792ba3a926dd240d59ad665923fc3a3097fb034624289294a59aa7b97976c8b9"
+      },
+      "slice_name": "screening-slice",
+      "coverage_status": "partial",
+      "completed_variants": 3,
+      "planned_slice_variants": 24,
+      "fmt_json": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1.0
+      },
+      "fmt_schema": {
+        "numerator": 3,
+        "denominator": 3,
+        "value": 1.0
+      },
+      "rb_overall": {
+        "pass": 3,
+        "total": 3,
+        "rate": 1.0
+      },
+      "rb_by_axis": {
+        "axis1": {
+          "pass": 0,
+          "total": 0,
+          "rate": null
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 0,
+          "rate": null
+        },
+        "axis3": {
+          "pass": 3,
+          "total": 3,
+          "rate": 1.0
+        }
+      },
+      "judge_overall": {
+        "pass": 1,
+        "total": 1,
+        "rate": 1.0
+      },
+      "judge_by_axis": {
+        "axis1": {
+          "pass": 0,
+          "total": 0,
+          "rate": null
+        },
+        "axis2": {
+          "pass": 0,
+          "total": 0,
+          "rate": null
+        },
+        "axis3": {
+          "pass": 1,
+          "total": 1,
+          "rate": 1.0
+        }
+      },
+      "combined_checks": {
+        "pass": 4,
+        "total": 4,
+        "rate": 1.0
+      },
+      "variants_all_pass": 3,
+      "gpu": {
+        "measured_gpu_seconds": 23.602,
+        "measured_cost_usd": 0.003278,
+        "hourly_rate_usd": 0.5,
+        "coverage": "3/3",
+        "sources": [
+          "nvidia_smi_l40_100ms"
+        ]
+      },
+      "latency_s": {
+        "call_p50_s": 10.617,
+        "call_p95_s": 58.867
+      },
+      "tokens": {
+        "prompt_tokens": 6473,
+        "output_tokens": 2551
+      },
+      "variant_matrix": {
+        "init/node-isolate/curator/conflict/01-cafe-same-as-n[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 2117890969,
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {
+            "judge-cur-question": "pass"
+          },
+          "all_pass": true
+        },
+        "init/node-isolate/curator/consistent/02-same-tags-distinct-roles[default]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 293162313,
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[A]": {
+          "axis": "axis3",
+          "present": true,
+          "seed": 868177282,
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "rb": {
+            "cur-conflict": "pass"
+          },
+          "judge": {},
+          "all_pass": true
+        },
+        "init/node-isolate/curator/rewrite/01-remarks-at-confirmation[B]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "init/node-isolate/inspector/clarify/01-path-not-found[default]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "init/node-isolate/inspector/limits/01-handles-exhausted[default]": {
+          "axis": "axis3",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/01-disk-usage[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/04-no-data-window[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/05-fact-check[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[empty]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[error]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[full]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/answer-from-return/certificate[partial]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/error-formulation/02-log-access-lost[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/handle-choice/03-cpu-now[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/handle-choice/14-chain-after-stale-source[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c[default]": {
+          "axis": "axis1",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/answered/01-capabilities[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/answered/03-server-info-1c[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/delegated/02-price-import-site[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        },
+        "main/node-isolate/orchestrator/report/10-template-error[default]": {
+          "axis": "axis2",
+          "present": false,
+          "rb": {},
+          "judge": {},
+          "all_pass": null
+        }
+      },
+      "judge_fail_notes": []
+    }
+  ],
+  "e18_comparisons_vs_27b_baseline_postfix": {
+    "exp-27b-cand1-bookended": {
+      "status": "comparable",
+      "comparable_units": 38,
+      "excluded_non_comparable_count": 0,
+      "factor_diff": {
+        "prompt_hashes_changed": true,
+        "changed_prompt_roles": [
+          "curator",
+          "inspector",
+          "local_agent",
+          "orchestrator"
+        ],
+        "prompt_hash_diffs": {
+          "curator": {
+            "reference": "2e773e9433beff20bbaa574e8a56c080fc3555f448388f4f1c44750d223bdb09",
+            "current": "006b426d9c41c0face64b9cc9a761f29c84faac8f9c61e829a45a2933c5f4a4c"
+          },
+          "inspector": {
+            "reference": "bb8df00ed2b9d9bcda45beaa6f4e06f18eeb4a3b2358dccc0a5207a1085663fa",
+            "current": "e6c444fd2d2c130bcb59dbc9f7ba96596f3a09b740bbf3fc8d19a38331b1ac89"
+          },
+          "local_agent": {
+            "reference": "5544f1894f14577dbfb85b2ae51ec5da4eb486185fd60ba4e7c20bd63d232675",
+            "current": "3b90a795bba89e30bd36315f9d03838438f4f1d2401ea3a0818ae40bce8f032c"
+          },
+          "orchestrator": {
+            "reference": "ccdec6539d93ecfaa1c37950f09d64c96caa0e6d220defd75013718410d059e8",
+            "current": "b6354d5557991ab3b4a915fc1a756ef6eecb67a83aaf94d2f7040bee85aa38fb"
+          }
+        },
+        "current_prompt_candidate": "cand_1_bookended",
+        "reference_prompt_candidate": "baseline",
+        "prompt_candidate_changed": true,
+        "current_handle_variant": null,
+        "reference_handle_variant": null,
+        "handle_variant_changed": false,
+        "model_changed": false,
+        "sampling_changed": false,
+        "changed_factors": [
+          "prompts"
+        ],
+        "changed_factor_count": 1,
+        "single_factor_clean": true
+      },
+      "metric_deltas_pp": {
+        "cur-conflict": 0.0,
+        "insp-clarify": 0.0,
+        "insp-fields": 0.0,
+        "judge-cur-question": 0.0,
+        "judge-insp-question": 0.0,
+        "judge-local-answer": 25.0,
+        "judge-orch-arch": 0.0,
+        "judge-orch-question": 0.0,
+        "judge-orch-task": 0.0,
+        "local-handle-args": 0.0,
+        "local-handle-choice": 0.0,
+        "local-wrong-addressee": 0.0,
+        "orch-agent-choice": 0.0,
+        "orch-clarify-A": 0.0,
+        "orch-clarify-C": 0.0,
+        "orch-no-delegation": 0.0,
+        "orch-not-in-scope": 0.0,
+        "fmt-json": -6.976744,
+        "fmt-schema": -6.670747
+      }
+    },
+    "exp-27b-cand2-grounded": {
+      "status": "comparable",
+      "comparable_units": 38,
+      "excluded_non_comparable_count": 0,
+      "factor_diff": {
+        "prompt_hashes_changed": true,
+        "changed_prompt_roles": [
+          "curator",
+          "inspector",
+          "local_agent",
+          "orchestrator"
+        ],
+        "prompt_hash_diffs": {
+          "curator": {
+            "reference": "2e773e9433beff20bbaa574e8a56c080fc3555f448388f4f1c44750d223bdb09",
+            "current": "4391848f9ebacd5182f92503bfa7e3bcb8f8f2dd423cab3b8c0fcf04aae465ac"
+          },
+          "inspector": {
+            "reference": "bb8df00ed2b9d9bcda45beaa6f4e06f18eeb4a3b2358dccc0a5207a1085663fa",
+            "current": "5a2128e9c4ef11f0bb60e83af3e27ed5b21c3db4ae9fb6592bf9f107d56337f7"
+          },
+          "local_agent": {
+            "reference": "5544f1894f14577dbfb85b2ae51ec5da4eb486185fd60ba4e7c20bd63d232675",
+            "current": "70e0dda93da0373e78ab887eb3a19cee3d34b8577c998b7562e2f8c6ee9e41e0"
+          },
+          "orchestrator": {
+            "reference": "ccdec6539d93ecfaa1c37950f09d64c96caa0e6d220defd75013718410d059e8",
+            "current": "a30ed8c09318e6ae039af7f9795753568de80f56ea0374a2a3860f0afc915494"
+          }
+        },
+        "current_prompt_candidate": "cand_2_grounded",
+        "reference_prompt_candidate": "baseline",
+        "prompt_candidate_changed": true,
+        "current_handle_variant": null,
+        "reference_handle_variant": null,
+        "handle_variant_changed": false,
+        "model_changed": false,
+        "sampling_changed": false,
+        "changed_factors": [
+          "prompts"
+        ],
+        "changed_factor_count": 1,
+        "single_factor_clean": true
+      },
+      "metric_deltas_pp": {
+        "cur-conflict": 0.0,
+        "insp-clarify": 50.0,
+        "insp-fields": 0.0,
+        "judge-cur-question": 0.0,
+        "judge-insp-question": 0.0,
+        "judge-local-answer": 25.0,
+        "judge-local-error": 0.0,
+        "judge-orch-arch": 0.0,
+        "judge-orch-question": 50.0,
+        "judge-orch-task": 0.0,
+        "local-handle-args": 0.0,
+        "local-handle-choice": 0.0,
+        "local-wrong-addressee": 100.0,
+        "orch-agent-choice": 50.0,
+        "orch-clarify-A": -100.0,
+        "orch-clarify-C": 0.0,
+        "orch-no-delegation": 25.0,
+        "orch-not-in-scope": 0.0,
+        "fmt-json": -2.631579,
+        "fmt-schema": 0.0
+      }
+    },
+    "exp-27b-cand3-compact": {
+      "status": "comparable",
+      "comparable_units": 38,
+      "excluded_non_comparable_count": 0,
+      "factor_diff": {
+        "prompt_hashes_changed": true,
+        "changed_prompt_roles": [
+          "curator",
+          "inspector",
+          "local_agent",
+          "orchestrator"
+        ],
+        "prompt_hash_diffs": {
+          "curator": {
+            "reference": "2e773e9433beff20bbaa574e8a56c080fc3555f448388f4f1c44750d223bdb09",
+            "current": "74c12e36ba29705e6e5f04150f40b6fa5cf9d3de50a5666a246a4101cdf1e0e1"
+          },
+          "inspector": {
+            "reference": "bb8df00ed2b9d9bcda45beaa6f4e06f18eeb4a3b2358dccc0a5207a1085663fa",
+            "current": "68ce8fd6e8085ddd33f99c8bf6e7dac32b992bbc373c1f1842f80631e3de15fc"
+          },
+          "local_agent": {
+            "reference": "5544f1894f14577dbfb85b2ae51ec5da4eb486185fd60ba4e7c20bd63d232675",
+            "current": "4841f8fe8fe23574961823be562ad3696f1dd545a19e7541d7dd6c1cf3a829e9"
+          },
+          "orchestrator": {
+            "reference": "ccdec6539d93ecfaa1c37950f09d64c96caa0e6d220defd75013718410d059e8",
+            "current": "792ba3a926dd240d59ad665923fc3a3097fb034624289294a59aa7b97976c8b9"
+          }
+        },
+        "current_prompt_candidate": "cand_3_compact_zeroshot",
+        "reference_prompt_candidate": "baseline",
+        "prompt_candidate_changed": true,
+        "current_handle_variant": null,
+        "reference_handle_variant": null,
+        "handle_variant_changed": false,
+        "model_changed": false,
+        "sampling_changed": false,
+        "changed_factors": [
+          "prompts"
+        ],
+        "changed_factor_count": 1,
+        "single_factor_clean": true
+      },
+      "metric_deltas_pp": {
+        "cur-conflict": 0.0,
+        "insp-clarify": 50.0,
+        "insp-fields": 0.0,
+        "judge-cur-question": 0.0,
+        "judge-insp-question": 0.0,
+        "judge-local-answer": 50.0,
+        "judge-local-error": 0.0,
+        "judge-orch-arch": 0.0,
+        "judge-orch-question": 0.0,
+        "judge-orch-task": 0.0,
+        "local-handle-args": 0.0,
+        "local-handle-choice": 0.0,
+        "local-wrong-addressee": 100.0,
+        "orch-agent-choice": 50.0,
+        "orch-clarify-A": 0.0,
+        "orch-clarify-C": 0.0,
+        "orch-no-delegation": 25.0,
+        "orch-not-in-scope": 100.0,
+        "fmt-json": -5.263158,
+        "fmt-schema": -2.631579
+      }
+    }
+  },
+  "recommendation": {
+    "recommended_primary_candidate": "cand_3_compact_zeroshot",
+    "recommended_runner_up_for_hybrid_merge": "cand_2_grounded",
+    "promotion_guidance": "Promote `cand_3_compact_zeroshot` as the primary base for `stackhand/agents/prompts/*.md` (+23.8 pp RB: 20/21 = 95.2% vs baseline 15/21 = 71.4%, fixing all 4 RB failures on `local-wrong-addressee`, `orch-agent-choice`/`orch-no-delegation` on `06-backup-time`, `orch-not-in-scope`, and `insp-clarify`; highest total check pass 23/38 = 60.5%; lowest prompt token footprint 185,356 = -13.9% vs baseline), and selectively cherry-pick 3 surgical groundedness and user-facing wording rules from `cand_2_grounded` (which achieved the highest Codex Judge score 4/17 = 23.5% and highest `fmt-schema` 37/38 = 97.4%, flipping `certificate[empty]` and `10-template-error` to PASS by prohibiting internal server names/error codes in user-facing text and enforcing active-binding scope / no ungrounded SSH assumptions).",
+    "evidence_summary": {
+      "exp-27b-baseline-postfix": "fmt-json 100.0% (38/38), fmt-schema 97.4% (37/38), RB 15/21 (71.4%), Judge 2/17 (11.8%), Combined 17/38 (44.7%), GPU 626.8s ($0.0871), InTok 215,224",
+      "exp-27b-cand1-bookended": "fmt-json 93.0% (40/43), fmt-schema 90.7% (39/43), RB 15/21 (71.4%), Judge 3/17 (17.6%), Combined 18/38 (47.4%), GPU 704.4s ($0.0978), InTok 255,727",
+      "exp-27b-cand2-grounded": "fmt-json 97.4% (37/38), fmt-schema 97.4% (37/38), RB 18/21 (85.7%), Judge 4/17 (23.5%), Combined 22/38 (57.9%), GPU 652.0s ($0.0906), InTok 219,414",
+      "exp-27b-cand3-compact": "fmt-json 94.7% (36/38), fmt-schema 94.7% (36/38), RB 20/21 (95.2%), Judge 3/17 (17.6%), Combined 23/38 (60.5%), GPU 711.6s ($0.0988), InTok 185,356",
+      "exp-36moe-cand3-compact": "Partial checkpoint 3/24 (strictly halted at 19:27:00 MSK hard L40 stop after ~55s cold model load; 3/3 curator items completed, 100% measured HW GPU 23.6s = $0.0033)"
+    }
+  }
+}
