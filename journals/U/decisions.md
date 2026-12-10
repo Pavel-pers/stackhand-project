@@ -30,11 +30,11 @@
 
 ## UD-008 · Client vs Stand Environment Isolation, Loopback Phoenix OTLP, & RD-003 Parameterized GPU Cost (U-P3)
 - **Date:** 2026-12-10 · **Phase:** U-P3
-- **Decision:** Strictly block tracing/Phoenix/external judge in `env="client"`; isolate `TracerProvider` in `env="eval"` (verified live in `U-P3`, `I-5` 12/12 Ollama attempts, and `I-6` Part 1 bit-for-bit R-7/GPU-cost parity); mount `StaticFiles(html=True)` after API routes; parameterize `gpu_hourly_rate_usd=0.50` (RD-003); block `env="client"` in `export_observations_bundle` and validate replayed returns against real Group H `Observation`/`HandleError`.
+- **Decision:** Strictly block tracing/Phoenix/external judge in `env="client"`; isolate `TracerProvider` in `env="eval"` (verified live in `U-P3`, `I-5`, `I-6` Part 1, & `U-P7`); mount `StaticFiles(html=True)` after API routes; parameterize `gpu_hourly_rate_usd=0.50` (RD-003); block `env="client"` in `export_observations_bundle` and validate replayed returns against real Group H `Observation`/`HandleError`.
 
 ## UD-009 · Real `H04PreflightChecker`, `LangGraphSessionRunner(recursion_limit=1000)`, & Production React 19 Client Architecture (U-P4)
 - **Date:** 2026-12-10 · **Phase:** U-P4
-- **Decision:** Wire `H04PreflightChecker` onto `stackhand.handles.ssh.HostReader.preflight`; raise `LangGraphSessionRunner` default `recursion_limit` to `1000` (closed `A-04` 15/16 delegate `DC-A03-03`); build production React 19/TS/Vite 6 client strictly over generated OpenAPI types without demo chrome.
+- **Decision:** Wire `H04PreflightChecker` onto `stackhand.handles.ssh.HostReader.preflight`; raise `LangGraphSessionRunner` default `recursion_limit` to `1000`; build production React 19/TS/Vite 6 client strictly over generated OpenAPI types without demo chrome.
 
 ## UD-010 · `InstallCommitCoordinator` (`U09`), Strict `InstallReceipt` Validation, RD-005 Timeouts, & Interactive `CardReviewPanel` (`U08`) (U-P5)
 - **Date:** 2026-12-10 · **Phase:** U-P5
@@ -42,9 +42,15 @@
 
 ## UD-011 · `ServerDeletionService` (`U10`), Stale-Compensation Guard, & Zero-Restart Outage Recovery (`U11`) (U-P6)
 - **Date:** 2026-12-10 · **Phase:** U-P6
+- **Decision:** Encapsulate `DELETE /servers/{server_id}` in `ServerDeletionService` (`60 s` RD-005 timeout, per-`server_id` lock, guaranteed SQLite deletion & ID retirement); guard `InstallCommitCoordinator.compensate_install` against retired IDs/foreign IP; harden `SessionManager` for zero-restart recovery after SQLite/engine outages.
+
+## UD-012 · Zero-Mock Production Assembly, CP2 `manifest_version="1"` Seam, Non-Contextvar Stand Span Correlation, & Browser Polish (U-P7)
+- **Date:** 2026-12-10 · **Phase:** U-P7
 - **Decision:**
-  1. Encapsulate `DELETE /servers/{server_id}` orchestration in `stackhand/app/removal.py` (`ServerDeletionService`) with per-`server_id` ref-counted `asyncio.Lock` serialization (preventing duplicate concurrent uninstalls), RD-005 `uninstall_timeout_s=60.0` via `asyncio.wait_for`, backward-compatible `supported_tags` pass-through to `ServerRemover` (`H14`), guaranteed SQLite row deletion + permanent `server_id` retirement across clean/unreachable/partial/timeout outcomes, clear secret-scrubbed Russian warnings, and operation-scoped `server.deleted` journal persistence with JSON fallback logging.
-  2. Add `ServerRepository.is_server_id_retired` and guarded `InstallCommitCoordinator.compensate_install(operation_id=..., server_id=...)` so delayed compensation from a retired or superseded operation can NEVER touch a freshly re-added server at the same canonical IP.
-  3. Harden `SessionManager` (`_close_session_internal_error_locked` + pre-execution storage failure guards in `submit_input` and `create_session`) so SQLite or inference outages before/during request processing close the session cleanly with `internal_error` + `"Внутренняя ошибка, попробуйте снова"` + secret-free JSON fallback log, clear `active_session_id = None` with zero LLM/delegate calls, and allow subsequent chats to recover cleanly WITHOUT restarting FastAPI.
-  4. Enforce exact `frontend-servers.md` delete-modal focus restoration (cancel -> exact tile `"Удалить"` button; post-delete -> next/prev tile or `"Добавить сервер"` on empty list), synchronous `isDeletingServerRef` double-click guard, and monotonic 8.5 s `.registry-warning` banner timers.
-- **Rationale:** Gives `A-07`, `H-P7`, and `E-F06` (`F06-T07`, `F06-T18`) a rock-solid, pluggable `U10` deletion boundary and verifies every single §2.2 public outcome across backend and React UI.
+  1. Provide `build_production_services` / `create_production_app` (`stackhand/app/production.py`) and `python -m stackhand.app` (`stackhand/app/__main__.py`) wiring ALL 5 groups' real production components with zero mocks by default (default model `stackhand-qwen38-27b:q8` per RD-006; RD-005 `120 s`/`60 s` timeouts; `recursion_limit=1000`; built `frontend/dist` SPA).
+  2. Wire `AddGraphDeps(..., manifest_version="1", manifest_spec_factory=...)` directly through `stackhand.handles.manifest_to_install_spec(build_toolkit_manifest(...))` and `ToolkitInstanceMetadata.to_host_runtime_context(...)` so `A-06` + `H-P6` `SystemToolkitInstaller` + `validate_install_receipt` verify all real Telegraf sources (`v="1"`, `kind="metric"`/`"event"`) seamlessly while preserving backward compatibility of existing `U-P5` tests.
+  3. Re-export `production.py` symbols from `stackhand/app/__init__.py` via PEP 562 lazy `__getattr__` + `TYPE_CHECKING`, preventing circular imports when `stackhand.agents` is imported before `stackhand.app`.
+  4. Use explicit `ActiveTelemetrySpan` handles (`start_model_span`/`start_tool_span`) inside `JournalStore.append` when `env="eval"` so OTel spans correlate cleanly across LangGraph async node boundaries without leaking spans into `env="client"` or unexecuted `model.preflight(sent=False)` / `tool.rejected` events.
+  5. Add inline SVG `<link rel="icon">` matching `StackhandLogo` in `frontend/index.html` and `GET /favicon.ico` (`include_in_schema=False`, `200`, OpenAPI byte-identical) in `stackhand/app/api.py`, eliminating browser 404 console warnings observed in live Chromium CP2 testing.
+  6. Deliver the Russian Operator Runbook & Pilot Plan in `stackhand/app/OPERATIONS.md` (inside Group U owned paths, untouched `docs/canon/`), programmatically validated for `U-P7-T17` & `U-P7-T18`.
+- **Rationale:** Gives engineers and Root's CP3/CP4 acceptance harness a single out-of-the-box production launch command with zero mocks, zero console 404s, verified real OS subprocess crash durability, and complete operational documentation.

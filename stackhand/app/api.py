@@ -280,6 +280,8 @@ def create_app(
     config: AppRuntimeConfig | None = None,
     static_dir: str | FilePath | None = None,
     telemetry: TelemetryRecorder | None = None,
+    app_logger: logging.Logger | None = None,
+    close_logger_on_shutdown: bool = False,
 ) -> FastAPI:
     """Create and wire the Stackhand U03/U04/U12 FastAPI application."""
     if config is not None and env is not None and env != config.env:
@@ -307,9 +309,9 @@ def create_app(
         )
 
     owns_logger = False
-    app_logger: logging.Logger | None = None
-    if config is not None and config.log_file is not None:
-        app_logger = configure_json_file_logger(
+    resolved_logger: logging.Logger | None = app_logger
+    if resolved_logger is None and config is not None and config.log_file is not None:
+        resolved_logger = configure_json_file_logger(
             config.log_file,
             logger_name=f"stackhand.app.runtime.{uuid4().hex}",
         )
@@ -328,7 +330,12 @@ def create_app(
             create_schema(engine)
 
     repo = server_repo or ServerRepository(engine)
-    store = journal or JournalStore(engine, env=effective_env, fallback_logger=app_logger)
+    store = journal or JournalStore(
+        engine,
+        env=effective_env,
+        fallback_logger=resolved_logger,
+        telemetry=effective_telemetry if effective_telemetry.is_enabled else None,
+    )
     checker: PreflightChecker = preflight_checker or AllowAllPreflightChecker()
     if server_remover is not None and remover is not None and server_remover is not remover:
         raise ValueError("Pass only one of 'server_remover' or 'remover' to create_app.")
@@ -362,7 +369,7 @@ def create_app(
         config=config,
         telemetry=effective_telemetry,
         static_dir=effective_static_dir,
-        app_logger=app_logger,
+        app_logger=resolved_logger,
     )
 
     @asynccontextmanager
@@ -373,7 +380,7 @@ def create_app(
             services.telemetry.shutdown()
         elif services.telemetry is not None:
             services.telemetry.force_flush()
-        if owns_logger and services.app_logger is not None:
+        if (owns_logger or close_logger_on_shutdown) and services.app_logger is not None:
             close_logger_handlers(services.app_logger)
 
     app = FastAPI(
@@ -915,6 +922,24 @@ def create_app(
         )
 
     _attach_custom_openapi(app)
+
+    _favicon_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">'
+        '<path d="M2 10.5 18 2l16 8.5L18 19Z" fill="#215fd0"/>'
+        '<path d="M2 15.2 18 23l16-7.8v5L18 28 2 20.2Z" fill="#376fde"/>'
+        '<path d="M2 24 18 31.6 34 24v3.8L18 35 2 27.8Z" fill="#183959"/>'
+        '<path d="m12 10.6 6-3.1 6 3.1-6 3.2Z" fill="white"/>'
+        "</svg>"
+    )
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        return Response(
+            content=_favicon_svg,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     if effective_static_dir is not None:
         app.mount(
             "/",

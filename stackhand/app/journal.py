@@ -7,9 +7,9 @@ import json
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from pydantic import SecretStr
@@ -33,6 +33,9 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from stackhand.app.db import Base, immediate_transaction, normalize_utc_timestamp, utc_now_iso
 from stackhand.app.servers import TransportCredentials, validate_card_draft
+
+if TYPE_CHECKING:
+    from stackhand.app.telemetry import ActiveTelemetrySpan, TelemetryRecorder
 
 # ---------------------------------------------------------------------------
 # Constants (aligned with journal.md, session-api.md, handles.md, operations.md)
@@ -1231,15 +1234,29 @@ class JournalStore:
         env: str = "client",
         series_id: str | None = None,
         fallback_logger: logging.Logger | None = None,
+        telemetry: TelemetryRecorder | None = None,
     ) -> None:
         if env not in VALID_ENVS:
             raise JournalValidationError(f"Unsupported default env {env!r}.")
         if series_id is not None:
             _require_non_empty_str(series_id, "series_id")
+        if env == "client" and telemetry is not None and (
+            telemetry.is_enabled or telemetry.exporter_count > 0
+        ):
+            raise ValueError(
+                "Client journal forbids an enabled TelemetryRecorder or external exporters."
+            )
         self._engine = engine
         self._env = env
         self._series_id = series_id
         self._fallback_logger = fallback_logger or logging.getLogger("stackhand.app.fallback")
+        self._telemetry = telemetry
+        self._active_model_spans: dict[tuple[str, str, int], ActiveTelemetrySpan] = {}
+        self._active_tool_spans: dict[tuple[str, str], ActiveTelemetrySpan] = {}
+
+    @property
+    def telemetry(self) -> TelemetryRecorder | None:
+        return self._telemetry
 
     @property
     def engine(self) -> Engine:
@@ -1436,20 +1453,221 @@ class JournalStore:
         )
         session.flush()
 
+    def _prepare_telemetry_for_append(
+        self,
+        event: JournalEventInput,
+    ) -> tuple[
+        JournalEventInput,
+        tuple[str, str, int] | None,
+        tuple[str, str] | None,
+        ActiveTelemetrySpan | None,
+        ActiveTelemetrySpan | None,
+    ]:
+        """Start/lookup stand OTel spans ONLY for actually executed model/tool calls."""
+        if self._telemetry is None or not self._telemetry.is_enabled:
+            return event, None, None, None, None
+        eff_env = event.env if event.env is not None else self._env
+        if eff_env != "eval":
+            return event, None, None, None, None
+
+        opened_model_key: tuple[str, str, int] | None = None
+        opened_tool_key: tuple[str, str] | None = None
+        closing_model_span: ActiveTelemetrySpan | None = None
+        closing_tool_span: ActiveTelemetrySpan | None = None
+
+        if (
+            event.kind == "model.started"
+            and event.trace_id is None
+            and event.span_id is None
+            and isinstance(event.model_call_id, str)
+            and event.model_call_id.strip()
+            and isinstance(event.attempt_no, int)
+            and not isinstance(event.attempt_no, bool)
+            and event.attempt_no >= 1
+            and isinstance(event.role, str)
+            and isinstance(event.turn_id, str)
+            and event.turn_id.strip()
+        ):
+            parent_span = (
+                self._active_tool_spans.get((event.scope_id, event.parent_call_id))
+                if isinstance(event.parent_call_id, str)
+                else None
+            )
+            extra_attrs: dict[str, Any] = {"stackhand.is_fixture": bool(event.is_fixture)}
+            if event.fixture_ref is not None:
+                extra_attrs["stackhand.fixture_ref"] = event.fixture_ref
+            raw_model = event.payload.get("model") if isinstance(event.payload, Mapping) else None
+            span = self._telemetry.start_model_span(
+                session_id=event.scope_id,
+                role=event.role,
+                turn_id=event.turn_id,
+                model_call_id=event.model_call_id,
+                attempt_no=event.attempt_no,
+                model=raw_model if isinstance(raw_model, str) else None,
+                run_id=event.run_id,
+                server_id=event.server_id,
+                attributes=extra_attrs,
+                parent_span=parent_span,
+            )
+            if span is not None:
+                opened_model_key = (event.scope_id, event.model_call_id, event.attempt_no)
+                self._active_model_spans[opened_model_key] = span
+                event = replace(event, trace_id=span.trace_id, span_id=span.span_id)
+
+        elif (
+            event.kind == "model.finished"
+            and isinstance(event.model_call_id, str)
+            and isinstance(event.attempt_no, int)
+            and not isinstance(event.attempt_no, bool)
+        ):
+            mkey = (event.scope_id, event.model_call_id, event.attempt_no)
+            existing_span = self._active_model_spans.get(mkey)
+            if existing_span is not None:
+                closing_model_span = existing_span
+                if event.trace_id is None and event.span_id is None:
+                    event = replace(
+                        event,
+                        trace_id=existing_span.trace_id,
+                        span_id=existing_span.span_id,
+                    )
+
+        elif (
+            event.kind == "tool.started"
+            and event.trace_id is None
+            and event.span_id is None
+            and isinstance(event.call_id, str)
+            and event.call_id.strip()
+            and isinstance(event.payload, Mapping)
+            and isinstance(event.payload.get("name"), str)
+            and str(event.payload["name"]).strip()
+        ):
+            parent_span = (
+                self._active_tool_spans.get((event.scope_id, event.parent_call_id))
+                if isinstance(event.parent_call_id, str)
+                else None
+            )
+            extra_attrs = {"stackhand.is_fixture": bool(event.is_fixture)}
+            if event.fixture_ref is not None:
+                extra_attrs["stackhand.fixture_ref"] = event.fixture_ref
+            span = self._telemetry.start_tool_span(
+                session_id=event.scope_id,
+                call_id=event.call_id,
+                tool_name=str(event.payload["name"]),
+                run_id=event.run_id,
+                parent_call_id=event.parent_call_id,
+                model_call_id=event.model_call_id,
+                server_id=event.server_id,
+                attributes=extra_attrs,
+                parent_span=parent_span,
+            )
+            if span is not None:
+                opened_tool_key = (event.scope_id, event.call_id)
+                self._active_tool_spans[opened_tool_key] = span
+                event = replace(event, trace_id=span.trace_id, span_id=span.span_id)
+
+        elif event.kind == "tool.finished" and isinstance(event.call_id, str):
+            tkey = (event.scope_id, event.call_id)
+            existing_tool = self._active_tool_spans.get(tkey)
+            if existing_tool is not None:
+                closing_tool_span = existing_tool
+                if event.trace_id is None and event.span_id is None:
+                    event = replace(
+                        event,
+                        trace_id=existing_tool.trace_id,
+                        span_id=existing_tool.span_id,
+                    )
+
+        return event, opened_model_key, opened_tool_key, closing_model_span, closing_tool_span
+
+    def _finalize_telemetry_after_append(
+        self,
+        norm: _NormalizedEvent,
+        *,
+        closing_model_span: ActiveTelemetrySpan | None,
+        closing_tool_span: ActiveTelemetrySpan | None,
+    ) -> None:
+        if closing_model_span is not None and norm.model_call_id is not None and norm.attempt_no is not None:
+            self._active_model_spans.pop((norm.scope_id, norm.model_call_id, norm.attempt_no), None)
+            status = str(norm.payload.get("status") or "")
+            err_msg = (
+                str(norm.payload.get("error_detail") or status)
+                if status and status != "ok"
+                else None
+            )
+            closing_model_span.end(
+                error_message=err_msg,
+                attributes={"stackhand.model.status": status},
+            )
+        if closing_tool_span is not None and norm.call_id is not None:
+            self._active_tool_spans.pop((norm.scope_id, norm.call_id), None)
+            outcome = str(norm.payload.get("outcome") or "")
+            err_obj = norm.payload.get("error")
+            err_msg = (
+                str(err_obj.get("comment") or err_obj.get("code") or "tool_error")
+                if outcome == "error" and isinstance(err_obj, Mapping)
+                else ("tool_error" if outcome == "error" else None)
+            )
+            closing_tool_span.end(
+                error_message=err_msg,
+                attributes={
+                    "stackhand.tool.outcome": outcome,
+                    "stackhand.is_fixture": bool(norm.is_fixture),
+                },
+            )
+        if norm.kind == "system.error" and norm.call_id is not None:
+            errored_span = self._active_tool_spans.pop((norm.scope_id, norm.call_id), None)
+            if errored_span is not None:
+                errored_span.end(error_message=str(norm.payload.get("detail") or "system.error"))
+        if norm.kind == "session.closed":
+            for mkey in [k for k in self._active_model_spans if k[0] == norm.scope_id]:
+                self._active_model_spans.pop(mkey).end()
+            for tkey in [k for k in self._active_tool_spans if k[0] == norm.scope_id]:
+                self._active_tool_spans.pop(tkey).end()
+
     def append(self, event: JournalEventInput) -> JournalPosition:
         """Append one validated event transactionally, assigning ``seq`` (and ``public_seq``)."""
-        norm = _validate_and_normalize_event(
-            event,
-            default_env=self._env,
-            default_series_id=self._series_id,
-        )
+        (
+            enriched_event,
+            opened_model_key,
+            opened_tool_key,
+            closing_model_span,
+            closing_tool_span,
+        ) = self._prepare_telemetry_for_append(event)
         try:
+            norm = _validate_and_normalize_event(
+                enriched_event,
+                default_env=self._env,
+                default_series_id=self._series_id,
+            )
             with immediate_transaction(self._engine) as session:
-                return self._append_in_session(session, norm)
+                pos = self._append_in_session(session, norm)
         except (JournalValidationError, JournalConflictError):
+            if opened_model_key is not None:
+                sp = self._active_model_spans.pop(opened_model_key, None)
+                if sp is not None:
+                    sp.end(error_message="journal_validation_error")
+            if opened_tool_key is not None:
+                sp = self._active_tool_spans.pop(opened_tool_key, None)
+                if sp is not None:
+                    sp.end(error_message="journal_validation_error")
             raise
         except (SQLAlchemyError, OSError) as exc:
+            if opened_model_key is not None:
+                sp = self._active_model_spans.pop(opened_model_key, None)
+                if sp is not None:
+                    sp.end(error_message="journal_storage_error")
+            if opened_tool_key is not None:
+                sp = self._active_tool_spans.pop(opened_tool_key, None)
+                if sp is not None:
+                    sp.end(error_message="journal_storage_error")
             raise JournalStorageError("Failed to persist journal event.") from exc
+
+        self._finalize_telemetry_after_append(
+            norm,
+            closing_model_span=closing_model_span,
+            closing_tool_span=closing_tool_span,
+        )
+        return pos
 
     def record_dispatch_validation(
         self,
