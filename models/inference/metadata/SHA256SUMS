@@ -1,0 +1,5 @@
+69bca99b53a3db8d599bb9ec8eadf65ce9a72868566a89bfac44d31fe3b565e0  models/inference/metadata/ollama_v0.40.21_qwen35.go
+64ba504f8be71cd2151f5983bf1482a94ec5eba77f0776fa868bcc43c9aba158  models/inference/metadata/ollama_v0.40.21_qwen38_test.go
+f2e41b9f77153f7b0b7b05dd3ffbd7993dd30449a3aae599413deaab876fb5f2  models/inference/metadata/qwen36-35b-a3b-gguf-meta.json.gz
+023900ce655f33437a08688d7513c50583baa45b71715a45edcb2d0eabdc4238  models/inference/metadata/qwen38-27b-gguf-meta.json.gz
+2ef7ea7101d72410a3c6b7051f627e1eae59559d9f8bb8af9fd2e6235f5888f5  models/inference/metadata/SHA256SUMS.gz

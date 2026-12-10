@@ -22,7 +22,7 @@ Priority order (agreed with user):
   - Root Check: Comparable baseline runs on both models, latency/cost table at `$0.50/h`, ADR 008 finalized in `docs/canon/decisions.md`, final canary & clean stand verification, `git push origin main`.
 
 ## Open Promises / Watchpoints
-- [ ] Monitor L40 background setup task (`task-79`): confirm Ollama `0.40.21`, both GGUF SHA-256 verified, Phoenix running.
+- [x] Monitor L40 background setup task (`task-97`): confirmed Ollama `0.40.21`, both GGUF SHA-256 verified, Phoenix HTTP 200, persistent local SSH tunnel running (`11434`, `6006`, `4317`).
 - [ ] Set up `clean-probe` (`164.92.107.75`) `evalbot` & `eval-seed` accounts as soon as E-F01/H-P2 specify exact sudoers/argv permissions (`docs/sources/attachments/H/stackhand-H05-probe-argv.json`), so E07 → H05 unblocks immediately.
 - [ ] Resolve §11 install timeout right after H-P3 report and broadcast to H, U, A, E.
 - [ ] Verify `codex exec` judge rubric fidelity manually on first real pass (per `judge.md`).
