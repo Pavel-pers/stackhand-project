@@ -342,3 +342,84 @@ async def test_fixed_readonly_allowlist_blocks_shell_and_mutations() -> None:
 
         assert host.commands == []
         assert host.write_operations == []
+
+
+async def test_procfs_zero_st_size_chunked_sftp_read_and_handles() -> None:
+    """Regression: Linux procfs/sysfs files report st_size==0 on stat/fstat; chunked SFTP read must read all bytes."""
+    from stackhand.handles import HandleExecutor, HostRuntimeContext, Observation
+
+    proc_stat_t1 = (
+        b"cpu  1000 0 500 8500 0 0 0 0 0 0\n"
+        b"cpu0 500 0 250 4250 0 0 0 0 0 0\n"
+        b"cpu1 500 0 250 4250 0 0 0 0 0 0\n"
+    )
+    proc_stat_t2 = (
+        b"cpu  1200 0 600 9200 0 0 0 0 0 0\n"
+        b"cpu0 600 0 300 4600 0 0 0 0 0 0\n"
+        b"cpu1 600 0 300 4600 0 0 0 0 0 0\n"
+    )
+    proc_meminfo = (
+        b"MemTotal:        4096000 kB\n"
+        b"MemFree:         1024000 kB\n"
+        b"MemAvailable:    2048000 kB\n"
+        b"Buffers:          128000 kB\n"
+        b"Cached:           896000 kB\n"
+    )
+    proc_cpuinfo = (
+        b"processor\t: 0\nmodel name\t: Intel(R) Xeon(R) Virtual CPU\n\n"
+        b"processor\t: 1\nmodel name\t: Intel(R) Xeon(R) Virtual CPU\n\n"
+    )
+    large_procfs_payload = b"line-entry=value\n" * 6000  # > 65536 bytes -> proves multi-chunk loop!
+
+    async with FixtureHost() as host:
+        host.write_fixture_file("/proc/stat", proc_stat_t1)
+        host.sequential_file_bytes["/proc/stat"] = [proc_stat_t1, proc_stat_t2]
+        host.write_fixture_file("/proc/meminfo", proc_meminfo)
+        host.write_fixture_file("/proc/cpuinfo", proc_cpuinfo)
+        host.write_fixture_file("/proc/large_virtual", large_procfs_payload)
+
+        # Simulate Linux procfs/sysfs reporting st_size == 0 on stat/lstat/fstat!
+        for vpath in ("/proc/stat", "/proc/meminfo", "/proc/cpuinfo", "/proc/large_virtual"):
+            host.zero_size_stat_paths.add(vpath)
+
+        import shlex
+
+        host.exact_commands[
+            shlex.join(("/usr/bin/ps", "-eo", "pid=,comm=,%cpu=,%mem=,rss=,user=", "--sort=-%cpu", "--no-headers"))
+        ] = (
+            0,
+            "101 nginx 12.5 1.2 40960 www-data\n202 python3 4.0 2.5 81920 app\n",
+            "",
+        )
+
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        # 1. Direct HostSession.read_file reads full single-chunk & multi-chunk st_size==0 files and respects max_bytes
+        async with reader.open_session(10.0) as session:
+            assert await session.read_file("/proc/meminfo") == proc_meminfo
+            assert await session.read_file("/proc/large_virtual") == large_procfs_payload
+            assert await session.read_file("/proc/large_virtual", max_bytes=100) == large_procfs_payload[:100]
+            assert await session.read_file("/proc/large_virtual", max_bytes=0) == b""
+
+        # 2. host.now_resources returns genuine non-null cpu_pct (30.0%) and mem_pct (50.0%) over st_size==0 procfs!
+        executor = HandleExecutor()
+        now_res = await executor.execute(
+            "host.now_resources",
+            {},
+            reader,
+            HostRuntimeContext(cpu_sample_interval_s=0.0),
+        )
+        assert isinstance(now_res, Observation)
+        row = now_res.data[0]
+        assert isinstance(row["cpu_pct"], float) and row["cpu_pct"] == pytest.approx(30.0, abs=0.1)
+        assert isinstance(row["mem_pct"], float) and row["mem_pct"] == pytest.approx(50.0, abs=0.1)
+        assert isinstance(row["mem_total_bytes"], int) and row["mem_total_bytes"] == 4_096_000 * 1024
+        assert isinstance(row["top_processes"], list) and len(row["top_processes"]) == 2
+
+        # 3. insp.hardware returns genuine non-null cpu_cores, cpu_model, and mem_total_bytes over st_size==0 procfs!
+        hw_res = await executor.execute("insp.hardware", {}, reader, HostRuntimeContext())
+        assert isinstance(hw_res, Observation)
+        hw = hw_res.data[0]
+        assert isinstance(hw["cpu_cores"], int) and hw["cpu_cores"] == 2
+        assert hw["cpu_model"] == "Intel(R) Xeon(R) Virtual CPU"
+        assert isinstance(hw["mem_total_bytes"], int) and hw["mem_total_bytes"] == 4_096_000 * 1024
