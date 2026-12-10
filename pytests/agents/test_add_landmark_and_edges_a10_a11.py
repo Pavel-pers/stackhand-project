@@ -1021,8 +1021,24 @@ async def test_row16_strict_msgpack_checkpoint_hygiene_and_shared_400_call_ceili
 def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Row 16c: Group H `Window` inlining compatibility in `dispatch.py` works with `$ref`, inline object, and nullable inline `['object','null']` / `anyOf`."""
-    # 1. Verify current H01 schema ($ref) enforces Pydantic model strictly.
+    """Row 16c: Group H `Window` inlining compatibility in `dispatch.py` works with `$ref`, inline object, and nullable inline `['object','null']` / `anyOf` (both pre- and post-`H-P4`)."""
+
+    def _extract_window_object_schema(params: dict[str, Any]) -> dict[str, Any]:
+        defs = params.pop("$defs", None)
+        if isinstance(defs, dict) and "Window" in defs:
+            return copy.deepcopy(defs["Window"])
+        win_prop = copy.deepcopy(params["properties"]["window"])
+        if isinstance(win_prop.get("anyOf"), list):
+            for branch in win_prop["anyOf"]:
+                if isinstance(branch, dict) and (
+                    branch.get("type") == "object" or "properties" in branch
+                ):
+                    return copy.deepcopy(branch)
+        win_copy = copy.deepcopy(win_prop)
+        win_copy["type"] = "object"
+        return win_copy
+
+    # 1. Verify current H schema enforces Pydantic model strictly.
     lp_handle = HANDLES_BY_NAME["host.load_profile"]
     orig_tool = lp_handle.tool_schema()
     orig_params = orig_tool["function"]["parameters"]
@@ -1032,16 +1048,21 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
     assert model_cls is lp_handle.arguments
     assert enforce_orig is True
 
-    # 2. Simulate Group H-P4 inlining `Window` in `Handle.tool_schema()` (no `$defs`, no `$ref`).
+    # 2. Construct explicit inlined (`no $defs / no $ref`) AND explicit `$defs` + `$ref` forms.
     inlined_lp_tool = copy.deepcopy(orig_tool)
     inlined_lp_params = inlined_lp_tool["function"]["parameters"]
-    defs_lp = inlined_lp_params.pop("$defs", None)
-    window_def = copy.deepcopy(
-        defs_lp["Window"] if isinstance(defs_lp, dict) and "Window" in defs_lp else inlined_lp_params["properties"]["window"]
-    )
-    inlined_lp_params["properties"]["window"] = window_def
+    window_def = _extract_window_object_schema(inlined_lp_params)
+    inlined_lp_params["properties"]["window"] = copy.deepcopy(window_def)
 
-    # Patch Handle.tool_schema for this test to simulate H-P4 inlined output!
+    ref_lp_tool = copy.deepcopy(inlined_lp_tool)
+    ref_lp_params = ref_lp_tool["function"]["parameters"]
+    ref_lp_params["$defs"] = {"Window": copy.deepcopy(window_def)}
+    ref_win_prop: dict[str, Any] = {"$ref": "#/$defs/Window"}
+    if isinstance(orig_params["properties"]["window"].get("description"), str):
+        ref_win_prop["description"] = orig_params["properties"]["window"]["description"]
+    ref_lp_params["properties"]["window"] = ref_win_prop
+
+    # Patch Handle.tool_schema for this test to enforce explicit inlined output (works pre- & post-H-P4).
     orig_tool_schema_method = type(lp_handle).tool_schema
 
     def _mock_inlined_tool_schema(self: Any) -> dict[str, Any]:
@@ -1050,17 +1071,7 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
         if self.name == "host.log_errors":
             t = copy.deepcopy(orig_tool_schema_method(self))
             p = t["function"]["parameters"]
-            defs_le = p.pop("$defs", None)
-            if isinstance(defs_le, dict) and "Window" in defs_le:
-                w_def = copy.deepcopy(defs_le["Window"])
-            else:
-                win_prop = p["properties"]["window"]
-                w_def = copy.deepcopy(
-                    next(
-                        (item for item in win_prop.get("anyOf", []) if item.get("type") == "object"),
-                        win_prop,
-                    )
-                )
+            w_def = _extract_window_object_schema(p)
             # Simulate nullable inlined window using type: ["object", "null"]
             nullable_win = copy.deepcopy(w_def)
             nullable_win["type"] = ["object", "null"]
@@ -1070,17 +1081,17 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
 
     monkeypatch.setattr(type(lp_handle), "tool_schema", _mock_inlined_tool_schema)
 
-    # Now `_resolve_model_for_validation` MUST return enforce_model=True for BOTH inlined AND legacy `$defs`!
+    # `_resolve_model_for_validation` MUST return enforce_model=True for BOTH inlined AND canonical schema!
     _, enforce_inlined = _resolve_model_for_validation(
         "host.load_profile", inlined_lp_params, role="local_agent", validators=None
     )
     assert enforce_inlined is True
-    _, enforce_legacy_still_ok = _resolve_model_for_validation(
+    _, enforce_canonical_still_ok = _resolve_model_for_validation(
         "host.load_profile", orig_params, role="local_agent", validators=None
     )
-    assert enforce_legacy_still_ok is True
+    assert enforce_canonical_still_ok is True
 
-    # Validate bad & good arguments against inlined non-null `host.load_profile`
+    # Validate bad & good arguments against BOTH inlined AND explicit `$defs/$ref` schemas!
     bad_start_msg = make_scripted_tool_reply(
         "host.load_profile",
         {
@@ -1090,10 +1101,11 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
         },
         call_id="win-bad-1",
     ).message
-    insp_bad = parse_reply_message(bad_start_msg, [inlined_lp_tool], role="local_agent")
-    assert insp_bad.problem is not None
-    assert insp_bad.problem.path == "window.start"
-    assert insp_bad.format_valid is False
+    for variant_tool in (inlined_lp_tool, ref_lp_tool):
+        insp_bad = parse_reply_message(bad_start_msg, [variant_tool], role="local_agent")
+        assert insp_bad.problem is not None
+        assert insp_bad.problem.path == "window.start"
+        assert insp_bad.format_valid is False
 
     bad_extra_msg = make_scripted_tool_reply(
         "host.load_profile",
@@ -1108,9 +1120,10 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
         },
         call_id="win-bad-2",
     ).message
-    insp_extra = parse_reply_message(bad_extra_msg, [inlined_lp_tool], role="local_agent")
-    assert insp_extra.problem is not None
-    assert insp_extra.problem.path == "window[extra:1]"
+    for variant_tool in (inlined_lp_tool, ref_lp_tool):
+        insp_extra = parse_reply_message(bad_extra_msg, [variant_tool], role="local_agent")
+        assert insp_extra.problem is not None
+        assert insp_extra.problem.path == "window[extra:1]"
 
     good_msg = make_scripted_tool_reply(
         "host.load_profile",
@@ -1121,9 +1134,10 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
         },
         call_id="win-ok",
     ).message
-    insp_good = parse_reply_message(good_msg, [inlined_lp_tool], role="local_agent")
-    assert insp_good.passed_format_and_state is True
-    assert insp_good.parsed_model is not None
+    for variant_tool in (inlined_lp_tool, ref_lp_tool):
+        insp_good = parse_reply_message(good_msg, [variant_tool], role="local_agent")
+        assert insp_good.passed_format_and_state is True
+        assert insp_good.parsed_model is not None
 
     # Validate nullable inlined `host.log_errors` (`type: ["object", "null"]`)
     log_err_tool = HANDLES_BY_NAME["host.log_errors"].tool_schema()
@@ -1143,18 +1157,8 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
     # Also check `anyOf` with inline object branch (another valid JSON Schema inlining form)
     anyof_tool = copy.deepcopy(orig_tool_schema_method(HANDLES_BY_NAME["host.log_errors"]))
     anyof_params = anyof_tool["function"]["parameters"]
-    defs_2 = anyof_params.pop("$defs", None)
-    if isinstance(defs_2, dict) and "Window" in defs_2:
-        w_def_2 = copy.deepcopy(defs_2["Window"])
-    else:
-        win_prop_2 = anyof_params["properties"]["window"]
-        w_def_2 = copy.deepcopy(
-            next(
-                (item for item in win_prop_2.get("anyOf", []) if item.get("type") == "object"),
-                win_prop_2,
-            )
-        )
-    anyof_params["properties"]["window"]["anyOf"] = [w_def_2, {"type": "null"}]
+    w_def_2 = _extract_window_object_schema(anyof_params)
+    anyof_params["properties"]["window"] = {"anyOf": [w_def_2, {"type": "null"}]}
     bad_end_msg = make_scripted_tool_reply(
         "host.log_errors",
         {"unit": "nginx.service", "window": {"start": "2026-10-27T00:00:00Z"}},

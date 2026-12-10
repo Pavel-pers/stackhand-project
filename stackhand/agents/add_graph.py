@@ -1,4 +1,4 @@
-"""A10 & A11. Real LangGraph `StateGraph` for server onboarding (inspection -> curator -> card approval).
+"""A10, A11 & A12. Real LangGraph `StateGraph` for server onboarding (inspection -> curator -> card -> install -> commit).
 
 Implements:
 - Admitted-form gating (requires `preflight_status == "admitted"` with `operation_id` and 3 form
@@ -16,9 +16,15 @@ Implements:
   BEFORE incrementing `shown_cards` or generating `wait_id`, separated `prepare_wait` -> pure
   `wait_card` `interrupt()`, `remark` handling including 3rd-card `after_third_card_remark` ->
   `last_card` / `deny`, code-handled `decline` -> `deny` and `Stop` -> `stopped`.
-- Dedicated post-wait `handle_consent` node (0 model calls) handing `AddConsentPayload` to an
-  injectable `ConsentReceiver` (tested in A-05 without host installation, SQLite writes, or
-  `added`; wired to protected H13 install + U09 commit in A-06).
+- Protected installation & commit boundary (A12): strictly separated post-wait `install_toolkit`
+  and `save_server` nodes (0 model calls after `confirm`), reusing U09 primitives
+  (`InstallManifestSpec`, `build_default_manifest_spec`, `validate_install_receipt`,
+  `RightsRechecker` / `H04RightsRechecker`, `ReconcilableToolkitInstaller`,
+  `ServerRepository.create_install_intent` / `commit_server_from_intent` / `reconcile_commit`,
+  `UnsettledCommitTransactionError`, `record_system_error_safe`, RD-005 timeouts
+  `install_timeout_s=120.0` / `rollback_timeout_s=60.0` strictly separate from 30 s read checks).
+  Backward-compatible `handle_consent` node preserved whenever explicit `deps.consent_receiver`
+  is injected.
 - 100% pure JSON-native checkpoint serialization (`AddLangGraphState`) safe under
   `LANGGRAPH_STRICT_MSGPACK=true` and directly pluggable into `LangGraphSessionRunner(add_graph=...)`
   and `SessionManager`.
@@ -31,7 +37,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast, runtime_checkable
 from uuid import uuid4
 
@@ -48,7 +54,16 @@ from stackhand.app.journal import (
     assert_no_secrets,
     redact_secrets,
 )
-from stackhand.app.servers import ServerRepository, TransportCredentials
+from stackhand.app.servers import (
+    DuplicateServerIPError,
+    InstallIntent,
+    IntentMismatchError,
+    ServerError,
+    ServerRepository,
+    StorageUnavailableError,
+    TransportCredentials,
+    validate_tags,
+)
 from stackhand.handles import (
     INSPECTOR_CHECKLIST,
     ChecklistItem,
@@ -77,7 +92,18 @@ from stackhand.inference import (
 )
 
 if TYPE_CHECKING:
-    from stackhand.app.graph_adapter import SessionRuntimeContext
+    from stackhand.app.graph_adapter import (
+        InstallReceipt,
+        SessionRuntimeContext,
+        ToolkitInstaller,
+    )
+    from stackhand.app.install import (
+        CommitHook,
+        CompensationReceipt,
+        InstallManifestSpec,
+        RightsRechecker,
+        RightsRecheckResult,
+    )
 
 from .context import InstructionTemplate
 from .executor import (
@@ -142,6 +168,11 @@ from .work_graph import (
 
 DEFAULT_ADD_RECURSION_LIMIT = 1500
 
+# Authoritative RD-005 toolkit lifecycle timeouts (strictly separated from 30.0 s read/SSH checks).
+DEFAULT_ADD_INSTALL_TIMEOUT_S: float = 120.0
+DEFAULT_ADD_ROLLBACK_TIMEOUT_S: float = 60.0
+DEFAULT_ADD_MANIFEST_VERSION: str = "v0.4-min"
+
 FATAL_INSPECTION_INFRA_SUBCODES: frozenset[str] = frozenset(
     {"unreachable", "auth-rejected", "timeout"}
 )
@@ -187,6 +218,8 @@ AddRoute = Literal[
     "wait_question",
     "wait_card",
     "handle_consent",
+    "install_toolkit",
+    "save_server",
     "end",
 ]
 
@@ -307,6 +340,8 @@ ConsentReceiver = Callable[
     Awaitable[ConsentHandoffResult | None] | ConsentHandoffResult | None,
 ]
 
+ManifestSpecFactory = Callable[[AddConsentPayload], "InstallManifestSpec"]
+
 RecheckInstallRightsHandler = Callable[
     [
         InspectorFormProjection,
@@ -316,6 +351,25 @@ RecheckInstallRightsHandler = Callable[
     ],
     Awaitable[None] | None,
 ]
+
+
+@dataclass(frozen=True)
+class VerifiedInstallHandoff:
+    """Pure JSON-safe verified-ready handoff passed from `install_toolkit` to `save_server`.
+
+    Physically excludes SSH credentials and is emitted ONLY after strict U09
+    ``validate_install_receipt`` confirms ``effective_outcome == "ready"``.
+    """
+
+    operation_id: str
+    server_id: str
+    manifest_version: str
+    server_name: str
+    ip: str
+    card_revision: int
+    applied: tuple[str, ...] = ()
+    records_count: int = 0
+    ready_verified: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +531,41 @@ def consent_payload_from_dict(data: Mapping[str, Any] | None) -> AddConsentPaylo
         supported_manifest_tags=tuple(str(t) for t in data["supported_manifest_tags"]),
         consent_text=str(data["consent_text"]),
         form=project_inspector_form(data["form"]),
+    )
+
+
+def verified_install_to_dict(handoff: VerifiedInstallHandoff | None) -> dict[str, Any] | None:
+    if handoff is None:
+        return None
+    return {
+        "operation_id": handoff.operation_id,
+        "server_id": handoff.server_id,
+        "manifest_version": handoff.manifest_version,
+        "server_name": handoff.server_name,
+        "ip": handoff.ip,
+        "card_revision": handoff.card_revision,
+        "applied": list(handoff.applied),
+        "records_count": handoff.records_count,
+        "ready_verified": handoff.ready_verified,
+    }
+
+
+def verified_install_from_dict(data: Mapping[str, Any] | None) -> VerifiedInstallHandoff | None:
+    if data is None:
+        return None
+    raw_applied = data.get("applied", ())
+    applied = tuple(str(step) for step in raw_applied) if isinstance(raw_applied, Sequence) and not isinstance(raw_applied, (str, bytes)) else ()
+    raw_ready = data.get("ready_verified")
+    return VerifiedInstallHandoff(
+        operation_id=str(data["operation_id"]),
+        server_id=str(data["server_id"]),
+        manifest_version=str(data["manifest_version"]),
+        server_name=str(data["server_name"]),
+        ip=str(data["ip"]),
+        card_revision=int(data["card_revision"]),
+        applied=applied,
+        records_count=int(data.get("records_count", 0)),
+        ready_verified=raw_ready is True,
     )
 
 
@@ -723,6 +812,16 @@ class AddGraphDeps:
     )
     recheck_install_rights_handler: RecheckInstallRightsHandler | None = None
     consent_receiver: ConsentReceiver | None = None
+    installer: ToolkitInstaller | None = None
+    rights_rechecker: RightsRechecker | None = None
+    manifest_version: str = DEFAULT_ADD_MANIFEST_VERSION
+    manifest_spec: InstallManifestSpec | None = None
+    manifest_spec_factory: ManifestSpecFactory | None = None
+    commit_hook: CommitHook | None = None
+    install_timeout_s: float = DEFAULT_ADD_INSTALL_TIMEOUT_S
+    rollback_timeout_s: float = DEFAULT_ADD_ROLLBACK_TIMEOUT_S
+    fixed_server_id: str | None = None
+    inspected_on_factory: Callable[[], date] | None = None
     transport_credentials: TransportCredentials | None = None
     known_hosts: str | None = None
     ssh_port: int = 22
@@ -739,6 +838,7 @@ class AddGraphDeps:
     wait_id_factory: Callable[[str, WaitKind, int], str] = _default_add_wait_id_factory
     emit_statuses: bool = True
     on_prepare_wait: Callable[[WaitState], None] | None = None
+    on_node_entered: Callable[[str, Mapping[str, Any]], None] | None = None
 
     def __post_init__(self) -> None:
         if self.inspector_instruction is None:
@@ -755,6 +855,22 @@ class AddGraphDeps:
                 f"AddGraphDeps.curator_instruction must target 'curator', "
                 f"got {self.curator_instruction.role!r}"
             )
+        if (
+            isinstance(self.install_timeout_s, bool)
+            or not isinstance(self.install_timeout_s, (int, float))
+            or self.install_timeout_s <= 0
+        ):
+            raise ValueError("AddGraphDeps.install_timeout_s must be a positive number.")
+        if (
+            isinstance(self.rollback_timeout_s, bool)
+            or not isinstance(self.rollback_timeout_s, (int, float))
+            or self.rollback_timeout_s <= 0
+        ):
+            raise ValueError("AddGraphDeps.rollback_timeout_s must be a positive number.")
+        if not isinstance(self.manifest_version, str) or not self.manifest_version.strip():
+            raise ValueError("AddGraphDeps.manifest_version must be a non-empty string.")
+        self.install_timeout_s = float(self.install_timeout_s)
+        self.rollback_timeout_s = float(self.rollback_timeout_s)
 
     @property
     def resolved_inspector_instruction(self) -> InstructionTemplate:
@@ -815,6 +931,16 @@ class AddLangGraphState(TypedDict, total=False):
     confirmed_command_id: str | None
     confirmed_consent_text: str | None
     consent_handoff: dict[str, Any] | None
+
+    # Protected A12 install & commit state (100% pure JSON-native, zero SSH keys)
+    verified_install: dict[str, Any] | None
+    install_operation_id: str | None
+    install_server_id: str | None
+    install_manifest_version: str | None
+    install_compensated: bool
+    install_compensation_outcome: str | None
+    install_residual: list[str]
+    install_failure_step: str | None
 
     # Last turn observability summary
     last_turn_id: str | None
@@ -929,6 +1055,309 @@ def _resolve_transport_credentials(
     if runtime is not None and runtime.transport_credentials is not None:
         return runtime.transport_credentials
     return deps.transport_credentials
+
+
+def _resolve_installer(
+    deps: AddGraphDeps,
+    runtime: SessionRuntimeContext | None,
+) -> ToolkitInstaller | None:
+    if deps.installer is not None:
+        return deps.installer
+    if runtime is not None:
+        return cast("ToolkitInstaller | None", getattr(runtime, "installer", None))
+    return None
+
+
+def _scrub_for_credentials(text: str, credentials: TransportCredentials | None) -> str:
+    raw_key = credentials.get_ssh_key() if credentials is not None else None
+    return _scrub_secret_text(text, raw_key=raw_key)
+
+
+def _format_install_failed_clean_message(
+    warning: str | None,
+    *,
+    detail: str | None = None,
+) -> str:
+    if warning and warning.strip():
+        return warning.strip()
+    if detail and detail.strip():
+        return f"Установка компонентов мониторинга не выполнена: {detail.strip()} Сервер не добавлен."
+    return "Установка компонентов мониторинга не выполнена. Изменения отменены, сервер не добавлен."
+
+
+def _format_install_failed_residual_message(
+    warning: str | None,
+    residual: Sequence[str],
+) -> str:
+    if warning and warning.strip():
+        return warning.strip()
+    remnants = ", ".join(residual) if residual else "компоненты тулкита"
+    return (
+        "Установка компонентов мониторинга не завершена, сервер не добавлен. "
+        f"Предупреждение: на хосте остались компоненты ({remnants})."
+    )
+
+
+def _safe_journal_add_step(
+    journal: JournalStore | None,
+    *,
+    session_id: str,
+    step: str,
+    outcome: str,
+    details: Mapping[str, Any] | None = None,
+    operation_id: str | None = None,
+    server_id: str | None = None,
+    role: str | None = None,
+    turn_id: str | None = None,
+    ts: datetime | None = None,
+    env: JournalEnv = "client",
+    credentials: TransportCredentials | None = None,
+) -> None:
+    """Record an `add.step` journal entry with strict secret scrubbing & fallback on DB outage."""
+    if journal is None:
+        return
+    clean_details: dict[str, Any] | None = None
+    if details is not None:
+        clean_details = {}
+        for key, val in details.items():
+            if isinstance(val, str):
+                clean_details[key] = _scrub_for_credentials(val, credentials)
+            else:
+                clean_details[key] = redact_secrets(val)
+    try:
+        journal.record_add_step(
+            scope_kind="session",
+            scope_id=session_id,
+            step=step,
+            outcome=outcome,
+            details=clean_details,
+            operation_id=operation_id,
+            server_id=server_id,
+            role=role,
+            turn_id=turn_id,
+            ts=ts,
+            env=env,
+        )
+    except JournalStorageError as exc:
+        journal.record_system_error_safe(
+            scope_kind="session",
+            scope_id=session_id,
+            step=step,
+            detail=_scrub_for_credentials(
+                f"Failed to record add.step ({step}={outcome}): {exc}",
+                credentials,
+            ),
+            exception_type=type(exc).__name__,
+            needs_reconciliation=True,
+            context={
+                "operation_id": operation_id,
+                "server_id": server_id,
+                "step": step,
+                "outcome": outcome,
+                "details": clean_details,
+            },
+            close_session=False,
+        )
+
+
+def _safe_journal_system_error(
+    journal: JournalStore | None,
+    *,
+    session_id: str,
+    step: str,
+    detail: str,
+    exception_type: str | None = None,
+    needs_reconciliation: bool = False,
+    context: Mapping[str, Any] | None = None,
+    credentials: TransportCredentials | None = None,
+) -> None:
+    """Record a `system.error` entry safely (falling back to JSON app log if SQLite is down)."""
+    if journal is None:
+        return
+    safe_detail = _scrub_for_credentials(detail, credentials)
+    safe_ctx: dict[str, Any] | None = None
+    if context is not None:
+        safe_ctx = {}
+        for key, val in context.items():
+            if isinstance(val, str):
+                safe_ctx[key] = _scrub_for_credentials(val, credentials)
+            else:
+                safe_ctx[key] = redact_secrets(val)
+    journal.record_system_error_safe(
+        scope_kind="session",
+        scope_id=session_id,
+        step=step,
+        detail=safe_detail,
+        exception_type=exception_type,
+        needs_reconciliation=needs_reconciliation,
+        context=safe_ctx,
+        close_session=False,
+    )
+
+
+def _safe_update_intent_status(
+    server_repo: ServerRepository,
+    operation_id: str,
+    status: str,
+) -> None:
+    try:
+        server_repo.update_install_intent_status(operation_id, status)
+    except ServerError:
+        return
+
+
+async def _reconcile_host_install(
+    installer: ToolkitInstaller,
+    *,
+    intent: InstallIntent,
+    credentials: TransportCredentials,
+    timeout_s: float,
+) -> InstallReceipt | None:
+    from stackhand.app.graph_adapter import InstallReceipt as RuntimeInstallReceipt
+
+    reconcile_fn = getattr(installer, "reconcile_install", None)
+    if not callable(reconcile_fn):
+        return None
+    result = reconcile_fn(intent=intent, credentials=credentials)
+    if inspect.isawaitable(result):
+        result = await asyncio.wait_for(result, timeout=timeout_s)
+    if not isinstance(result, RuntimeInstallReceipt):
+        return None
+    return result
+
+
+async def _compensate_host_install(
+    installer: ToolkitInstaller,
+    *,
+    intent: InstallIntent,
+    credentials: TransportCredentials,
+    timeout_s: float,
+) -> CompensationReceipt:
+    from stackhand.app.install import CompensationReceipt as RuntimeCompensationReceipt
+
+    valid_outcomes = frozenset({"cleaned", "partial", "unknown"})
+
+    async def _run_comp() -> CompensationReceipt:
+        typed_fn = getattr(installer, "compensate_install", None)
+        if callable(typed_fn):
+            res = typed_fn(intent=intent, credentials=credentials)
+            if inspect.isawaitable(res):
+                res = await res
+            if isinstance(res, RuntimeCompensationReceipt):
+                return RuntimeCompensationReceipt(
+                    outcome=res.outcome,
+                    residual=tuple(res.residual),
+                    detail=_scrub_for_credentials(res.detail, credentials),
+                )
+            return RuntimeCompensationReceipt(
+                outcome="unknown",
+                detail="Installer returned unexpected compensation receipt type.",
+            )
+
+        raw_outcome, raw_residual = await installer.compensate(
+            intent=intent,
+            credentials=credentials,
+        )
+        norm_outcome = cast(
+            Literal["cleaned", "partial", "unknown"],
+            raw_outcome if raw_outcome in valid_outcomes else "unknown",
+        )
+        return RuntimeCompensationReceipt(
+            outcome=norm_outcome,
+            residual=tuple(str(item) for item in raw_residual),
+            detail="",
+        )
+
+    try:
+        return await asyncio.wait_for(_run_comp(), timeout=timeout_s)
+    except TimeoutError:
+        return RuntimeCompensationReceipt(
+            outcome="unknown",
+            residual=(),
+            detail=f"Compensation timed out after {timeout_s:g}s.",
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — compensation faults map cleanly to unknown outcome
+        return RuntimeCompensationReceipt(
+            outcome="unknown",
+            residual=(),
+            detail=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+        )
+
+
+async def _recheck_install_rights_post_confirm(
+    deps: AddGraphDeps,
+    runtime: SessionRuntimeContext | None,
+    *,
+    admitted_form: InspectorFormProjection,
+    credentials: TransportCredentials,
+    supported_tags: tuple[str, ...],
+) -> tuple[RightsRecheckResult, str]:
+    """Re-verify exact install rights after `confirm` and strictly before first host mutation."""
+    from stackhand.app.install import RightsRecheckResult as RuntimeRightsRecheckResult
+
+    if deps.rights_rechecker is not None:
+        try:
+            res = await deps.rights_rechecker.recheck(credentials, supported_tags)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — failed pre-mutation rights check leaves host clean
+            res = RuntimeRightsRecheckResult(
+                ok=False,
+                code="recheck_error",
+                detail=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+            )
+        return res, "rights_rechecker"
+
+    has_reader_config = (
+        deps.recheck_install_rights_handler is not None
+        or deps.host_reader_factory is not None
+        or deps.connection_factory is not None
+        or bool(deps.known_hosts)
+    )
+    if has_reader_config:
+        raw_key: str | None = credentials.get_ssh_key()
+        try:
+            reader, _, raw_key = _resolve_host_reader_and_context(deps, runtime, admitted_form)
+            if deps.recheck_install_rights_handler is not None:
+                maybe = deps.recheck_install_rights_handler(
+                    admitted_form,
+                    supported_tags,
+                    reader,
+                    deps.install_policies,
+                )
+                if inspect.isawaitable(maybe):
+                    await maybe
+            else:
+                await reader.recheck_install_rights(
+                    supported_tags,
+                    deps.install_policies,
+                    timeout_s=deps.ssh_check_timeout_s,
+                )
+        except asyncio.CancelledError:
+            raise
+        except TransportFailure as exc:
+            return (
+                RuntimeRightsRecheckResult(
+                    ok=False,
+                    code=exc.error.subcode,
+                    detail=_scrub_secret_text(exc.error.comment, raw_key=raw_key),
+                ),
+                "host_reader",
+            )
+        except Exception as exc:  # noqa: BLE001 — failed pre-mutation rights check leaves host clean
+            return (
+                RuntimeRightsRecheckResult(
+                    ok=False,
+                    code="recheck_error",
+                    detail=_scrub_secret_text(str(exc) or type(exc).__name__, raw_key=raw_key),
+                ),
+                "host_reader",
+            )
+        return RuntimeRightsRecheckResult(ok=True, detail="", code=None), "host_reader"
+
+    return RuntimeRightsRecheckResult(ok=True, detail="", code=None), "unconfigured_passthrough"
 
 
 def _resolve_host_reader_and_context(
@@ -1200,6 +1629,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "confirmed_command_id": None,
             "confirmed_consent_text": None,
             "consent_handoff": None,
+            "verified_install": None,
+            "install_operation_id": None,
+            "install_server_id": None,
+            "install_manifest_version": None,
+            "install_compensated": False,
+            "install_compensation_outcome": None,
+            "install_residual": [],
+            "install_failure_step": None,
             "close_reason": None,
             "final_message": None,
             "final_speaker": "system",
@@ -1983,6 +2420,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         if input_type == "confirm":
             add_state.wait = None
             command_id = resume_payload.get("command_id")
+            confirm_route: AddRoute = (
+                "handle_consent" if deps.consent_receiver is not None else "install_toolkit"
+            )
             return {
                 "add_state": add_state_to_dict(add_state),
                 "prepared_wait": None,
@@ -1991,7 +2431,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "confirmed_wait_id": prepared.wait_id,
                 "confirmed_command_id": str(command_id) if isinstance(command_id, str) else None,
                 "confirmed_consent_text": str(prepared.wait_payload.get("consent_text", "")),
-                "next_route": "handle_consent",
+                "verified_install": None,
+                "next_route": confirm_route,
             }
 
         if input_type == "remark":
@@ -2133,6 +2574,1030 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "needs_reconciliation": needs_reconcile,
         }
 
+    async def install_toolkit(
+        state: AddLangGraphState,
+        config: RunnableConfig,
+    ) -> dict[str, Any]:
+        """Protected A12 installation node (0 model calls; strictly separated from `wait_card` & `save_server`).
+
+        Executes:
+        1. Persists `InstallIntent` with exact `InstallManifestSpec` BEFORE any host mutation.
+        2. Re-verifies exact install rights for supported profiles BEFORE first host change.
+        3. Runs `installer.install` AT MOST ONCE under `deps.install_timeout_s` (RD-005: 120.0 s).
+        4. Validates receipt strictly via `stackhand.app.install.validate_install_receipt` and
+           reconciles exact operation on uncertainty (`unknown` / lost response / invalid receipt)
+           under `deps.rollback_timeout_s` (RD-005: 60.0 s) without ever retrying install or
+           running premature cleanup.
+        5. Routes to `save_server` ONLY on validated `ready` for the exact `(operation_id, server_id)`.
+        """
+        from stackhand.app.graph_adapter import InstallReceipt as RuntimeInstallReceipt
+        from stackhand.app.install import (
+            build_default_manifest_spec,
+            validate_install_receipt,
+        )
+
+        if deps.on_node_entered is not None:
+            deps.on_node_entered("install_toolkit", state)
+
+        add_state = add_state_from_dict(state["add_state"])
+        if add_state.closed_reason is not None:
+            return _closed_add_update(
+                add_state, reason=add_state.closed_reason, step_name="closed_guard"
+            )
+        if (
+            add_state.current_card is None
+            or add_state.artifact is None
+            or add_state.admitted_form is None
+        ):
+            raise InvalidStateError(
+                "install_toolkit requires current_card, artifact, and admitted_form"
+            )
+
+        runtime = _extract_runtime(config)
+        journal = _resolve_journal(deps, runtime)
+        server_repo = _resolve_server_repo(deps, runtime)
+        installer = _resolve_installer(deps, runtime)
+        credentials = _resolve_transport_credentials(deps, runtime)
+
+        raw_op = state.get("operation_id") or (
+            runtime.operation_id if runtime is not None else None
+        )
+        operation_id = raw_op if isinstance(raw_op, str) and raw_op.strip() else ""
+        wait_id = state.get("confirmed_wait_id") or ""
+        revision = add_state.curator_quotas.shown_cards
+        manifest_tags = supported_manifest_tags(add_state.artifact.tags)
+        consent_text = state.get("confirmed_consent_text") or build_card_consent_text(
+            add_state.current_card.tags
+        )
+
+        payload = AddConsentPayload(
+            session_id=add_state.thread_id,
+            operation_id=operation_id,
+            command_id=state.get("confirmed_command_id"),
+            wait_id=wait_id,
+            revision=revision,
+            card=add_state.current_card,
+            artifact=add_state.artifact,
+            supported_manifest_tags=manifest_tags,
+            consent_text=consent_text,
+            form=add_state.admitted_form,
+        )
+        consent_dict = consent_payload_to_dict(payload)
+
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            operation_id=operation_id or None,
+            step="consent",
+            outcome="accepted",
+            details={
+                "revision": revision,
+                "wait_id": wait_id,
+                "supported_manifest_tags": list(manifest_tags),
+            },
+            role="curator",
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+
+        if (
+            not operation_id
+            or server_repo is None
+            or installer is None
+            or credentials is None
+        ):
+            missing_parts = [
+                name
+                for name, val in (
+                    ("operation_id", operation_id),
+                    ("server_repo", server_repo),
+                    ("installer", installer),
+                    ("transport_credentials", credentials),
+                )
+                if not val
+            ]
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="install_precondition",
+                detail=f"Cannot start protected install: missing {', '.join(missing_parts)}.",
+                needs_reconciliation=False,
+                context={"operation_id": operation_id or None, "missing": missing_parts},
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": operation_id or None,
+                "install_server_id": deps.fixed_server_id,
+                "install_manifest_version": deps.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "install_precondition",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="install_precondition",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        # 0. Resolve exact InstallManifestSpec & verify alignment with confirmed card supported tags.
+        #    Informational `unsupported:*` tags remain in the passport but NEVER enter supported_tags.
+        try:
+            clean_tags = validate_tags(add_state.current_card.tags)
+            if deps.manifest_spec is not None:
+                manifest_spec = deps.manifest_spec
+            elif deps.manifest_spec_factory is not None:
+                manifest_spec = deps.manifest_spec_factory(payload)
+            else:
+                manifest_spec = build_default_manifest_spec(deps.manifest_version, clean_tags)
+        except Exception as exc:  # noqa: BLE001 — invalid manifest spec aborts before host mutation
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="intent_saved",
+                detail=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+                exception_type=type(exc).__name__,
+                needs_reconciliation=False,
+                context={"operation_id": operation_id, "card_revision": revision},
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": operation_id,
+                "install_server_id": deps.fixed_server_id,
+                "install_manifest_version": deps.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "intent_saved",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="intent_saved",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        card_supported = {tag for tag in clean_tags if not tag.startswith("unsupported:")}
+        if card_supported != set(manifest_spec.supported_tags):
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="intent_saved",
+                detail=(
+                    f"Manifest supported_tags {manifest_spec.supported_tags!r} do not match "
+                    f"confirmed card supported tags {sorted(card_supported)!r}."
+                ),
+                needs_reconciliation=False,
+                context={"operation_id": operation_id, "card_revision": revision},
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": operation_id,
+                "install_server_id": deps.fixed_server_id,
+                "install_manifest_version": manifest_spec.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "intent_saved",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="intent_saved",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        # 1. Persist InstallIntent BEFORE touching the host.
+        inspected_on = (
+            deps.inspected_on_factory()
+            if deps.inspected_on_factory is not None
+            else deps.utc_now().date()
+        )
+        try:
+            intent = server_repo.create_install_intent(
+                operation_id=operation_id,
+                session_id=add_state.thread_id,
+                card_revision=revision,
+                manifest_version=manifest_spec.manifest_version,
+                conn_ip=credentials.ip,
+                conn_user=credentials.user,
+                ssh_key=credentials.get_ssh_key(),
+                server_name=add_state.current_card.server_name,
+                short_desc=add_state.current_card.short_desc,
+                full_desc=add_state.artifact.full_desc,
+                tags=clean_tags,
+                tags_short_desc=add_state.current_card.tags_short_desc,
+                tags_full_desc=add_state.artifact.tags_full_desc,
+                inspected_on=inspected_on,
+                server_id=deps.fixed_server_id,
+                install_spec=manifest_spec.to_install_spec_dict(),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — intent persistence failure aborts BEFORE host mutation
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="intent_saved",
+                detail=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+                exception_type=type(exc).__name__,
+                needs_reconciliation=False,
+                context={
+                    "operation_id": operation_id,
+                    "server_id": deps.fixed_server_id,
+                    "card_revision": revision,
+                    "manifest_version": manifest_spec.manifest_version,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": operation_id,
+                "install_server_id": deps.fixed_server_id,
+                "install_manifest_version": manifest_spec.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "intent_saved",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="intent_saved",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            step="intent_saved",
+            outcome="saved",
+            details={
+                "card_revision": intent.card_revision,
+                "manifest_version": intent.manifest_version,
+                "supported_tags": list(manifest_spec.supported_tags),
+                "required_sources": [spec.describe() for spec in manifest_spec.required_sources],
+            },
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+
+        # 2. Re-check install rights BEFORE first host change.
+        recheck, recheck_mode = await _recheck_install_rights_post_confirm(
+            deps,
+            runtime,
+            admitted_form=add_state.admitted_form,
+            credentials=credentials,
+            supported_tags=manifest_spec.supported_tags,
+        )
+        safe_recheck_detail = _scrub_for_credentials(recheck.detail, credentials)
+        recheck_details: dict[str, Any] = {
+            "supported_tags": list(manifest_spec.supported_tags),
+            "mode": recheck_mode,
+        }
+        if recheck_mode != "unconfigured_passthrough":
+            recheck_details["code"] = recheck.code
+            recheck_details["detail"] = safe_recheck_detail
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            step="recheck_rights",
+            outcome="ok" if recheck.ok else "failed_clean",
+            details=recheck_details,
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+        if not recheck.ok:
+            _safe_update_intent_status(server_repo, intent.operation_id, "failed_clean")
+            add_state.closed_reason = "install_failed"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": intent.operation_id,
+                "install_server_id": intent.server_id,
+                "install_manifest_version": intent.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "recheck_rights",
+                **_closed_add_update(
+                    add_state,
+                    reason="install_failed",
+                    final_message=_format_install_failed_clean_message(
+                        None,
+                        detail=safe_recheck_detail,
+                    ),
+                    final_speaker="system",
+                    step_name="recheck_rights",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        # 3. Run installer AT MOST ONCE under RD-005 `install_timeout_s` (default 120.0 s).
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            step="install",
+            outcome="started",
+            details={
+                "card_revision": intent.card_revision,
+                "manifest_version": intent.manifest_version,
+                "supported_tags": list(manifest_spec.supported_tags),
+                "install_timeout_s": deps.install_timeout_s,
+            },
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+
+        try:
+            raw_receipt = await asyncio.wait_for(
+                installer.install(intent=intent, credentials=credentials),
+                timeout=deps.install_timeout_s,
+            )
+            if isinstance(raw_receipt, RuntimeInstallReceipt):
+                receipt = raw_receipt
+            else:
+                receipt = RuntimeInstallReceipt(
+                    operation_id=intent.operation_id,
+                    server_id=intent.server_id,
+                    outcome="unknown",
+                    failure_step="invalid_receipt_type",
+                    warning="Installer returned unexpected receipt type.",
+                )
+        except TimeoutError:
+            receipt = RuntimeInstallReceipt(
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                outcome="unknown",
+                failure_step="install_timeout",
+                warning=f"Install timed out after {deps.install_timeout_s:g}s.",
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — lost response / transport crash -> unknown -> reconcile
+            receipt = RuntimeInstallReceipt(
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                outcome="unknown",
+                failure_step="install_exception",
+                warning=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+            )
+
+        # 4. Strict U09 receipt validation & exact-operation reconciliation on unknown/invalid receipt.
+        validation = validate_install_receipt(
+            receipt,
+            expected_operation_id=intent.operation_id,
+            expected_server_id=intent.server_id,
+            manifest_spec=manifest_spec,
+        )
+
+        if validation.effective_outcome == "unknown":
+            _safe_journal_add_step(
+                journal,
+                session_id=add_state.thread_id,
+                step="install",
+                outcome="unknown",
+                details={
+                    "reported_outcome": receipt.outcome,
+                    "reason": validation.reason,
+                    "missing_sources": list(validation.missing_sources),
+                    "failure_step": receipt.failure_step,
+                },
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                ts=deps.utc_now(),
+                env=deps.env,
+                credentials=credentials,
+            )
+
+            try:
+                reconciled_receipt = await _reconcile_host_install(
+                    installer,
+                    intent=intent,
+                    credentials=credentials,
+                    timeout_s=deps.rollback_timeout_s,
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — reconcile fault preserves uncertainty
+                reconciled_receipt = None
+                _safe_journal_add_step(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="install_reconcile",
+                    outcome="unknown",
+                    details={
+                        "reason": "reconcile_exception",
+                        "detail": _scrub_for_credentials(
+                            str(exc) or type(exc).__name__,
+                            credentials,
+                        ),
+                    },
+                    operation_id=intent.operation_id,
+                    server_id=intent.server_id,
+                    ts=deps.utc_now(),
+                    env=deps.env,
+                    credentials=credentials,
+                )
+
+            if reconciled_receipt is not None:
+                reconciled_validation = validate_install_receipt(
+                    reconciled_receipt,
+                    expected_operation_id=intent.operation_id,
+                    expected_server_id=intent.server_id,
+                    manifest_spec=manifest_spec,
+                )
+                _safe_journal_add_step(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="install_reconcile",
+                    outcome=reconciled_validation.effective_outcome,
+                    details={
+                        "valid": reconciled_validation.valid,
+                        "reason": reconciled_validation.reason,
+                        "missing_sources": list(reconciled_validation.missing_sources),
+                        "failure_step": reconciled_receipt.failure_step,
+                        "residual": list(reconciled_receipt.residual),
+                    },
+                    operation_id=intent.operation_id,
+                    server_id=intent.server_id,
+                    ts=deps.utc_now(),
+                    env=deps.env,
+                    credentials=credentials,
+                )
+                receipt = reconciled_receipt
+                validation = reconciled_validation
+            else:
+                _safe_journal_add_step(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="install_reconcile",
+                    outcome="unknown",
+                    details={"reason": "reconcile_unavailable_or_unconfirmed"},
+                    operation_id=intent.operation_id,
+                    server_id=intent.server_id,
+                    ts=deps.utc_now(),
+                    env=deps.env,
+                    credentials=credentials,
+                )
+
+        if validation.effective_outcome == "failed_clean":
+            _safe_update_intent_status(server_repo, intent.operation_id, "failed_clean")
+            _safe_journal_add_step(
+                journal,
+                session_id=add_state.thread_id,
+                step="install",
+                outcome="failed_clean",
+                details={
+                    "failure_step": receipt.failure_step,
+                    "applied": list(receipt.applied),
+                    "residual": [],
+                },
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                ts=deps.utc_now(),
+                env=deps.env,
+                credentials=credentials,
+            )
+            add_state.closed_reason = "install_failed"
+            safe_warning = (
+                _scrub_for_credentials(receipt.warning, credentials) if receipt.warning else None
+            )
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": intent.operation_id,
+                "install_server_id": intent.server_id,
+                "install_manifest_version": intent.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": receipt.failure_step,
+                **_closed_add_update(
+                    add_state,
+                    reason="install_failed",
+                    final_message=_format_install_failed_clean_message(safe_warning),
+                    final_speaker="system",
+                    step_name=receipt.failure_step or "install_failed_clean",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        if validation.effective_outcome == "failed_residual":
+            _safe_update_intent_status(server_repo, intent.operation_id, "failed_residual")
+            _safe_journal_add_step(
+                journal,
+                session_id=add_state.thread_id,
+                step="install",
+                outcome="failed_residual",
+                details={
+                    "failure_step": receipt.failure_step,
+                    "applied": list(receipt.applied),
+                    "residual": list(receipt.residual),
+                },
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                ts=deps.utc_now(),
+                env=deps.env,
+                credentials=credentials,
+            )
+            add_state.closed_reason = "install_failed"
+            safe_warning = (
+                _scrub_for_credentials(receipt.warning, credentials) if receipt.warning else None
+            )
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": intent.operation_id,
+                "install_server_id": intent.server_id,
+                "install_manifest_version": intent.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": list(receipt.residual),
+                "install_failure_step": receipt.failure_step,
+                **_closed_add_update(
+                    add_state,
+                    reason="install_failed",
+                    final_message=_format_install_failed_residual_message(
+                        safe_warning,
+                        receipt.residual,
+                    ),
+                    final_speaker="system",
+                    step_name=receipt.failure_step or "install_failed_residual",
+                    needs_reconciliation=False,
+                ),
+            }
+
+        if validation.effective_outcome != "ready":
+            # Unresolved uncertainty: NEVER enter `save_server`, NEVER retry install, NEVER auto-clean!
+            _safe_update_intent_status(server_repo, intent.operation_id, "unknown")
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="install_reconcile",
+                detail=(
+                    f"Install outcome remained uncertain ({validation.reason}); "
+                    "commit and automatic cleanup skipped pending manual reconciliation."
+                ),
+                needs_reconciliation=True,
+                context={
+                    "operation_id": intent.operation_id,
+                    "server_id": intent.server_id,
+                    "reason": validation.reason,
+                    "missing_sources": list(validation.missing_sources),
+                    "failure_step": receipt.failure_step,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "consent_handoff": consent_dict,
+                "verified_install": None,
+                "install_operation_id": intent.operation_id,
+                "install_server_id": intent.server_id,
+                "install_manifest_version": intent.manifest_version,
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": list(receipt.residual),
+                "install_failure_step": receipt.failure_step,
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="install_reconcile",
+                    needs_reconciliation=True,
+                ),
+            }
+
+        # Strictly validated `ready`! Hand off to dedicated `save_server` node.
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            step="install",
+            outcome="ready",
+            details={
+                "applied": list(receipt.applied),
+                "records_count": len(receipt.records),
+                "residual": [],
+            },
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+        verified = VerifiedInstallHandoff(
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            manifest_version=intent.manifest_version,
+            server_name=intent.server_name,
+            ip=intent.ip,
+            card_revision=intent.card_revision,
+            applied=tuple(receipt.applied),
+            records_count=len(receipt.records),
+            ready_verified=True,
+        )
+        return {
+            "add_state": add_state_to_dict(add_state),
+            "consent_handoff": consent_dict,
+            "verified_install": verified_install_to_dict(verified),
+            "install_operation_id": intent.operation_id,
+            "install_server_id": intent.server_id,
+            "install_manifest_version": intent.manifest_version,
+            "install_compensated": False,
+            "install_compensation_outcome": None,
+            "install_residual": [],
+            "install_failure_step": None,
+            "next_route": "save_server",
+            "step_name": "install_ready",
+        }
+
+    async def save_server(
+        state: AddLangGraphState,
+        config: RunnableConfig,
+    ) -> dict[str, Any]:
+        """Protected A12 SQLite commit & independent reconciliation node (0 model calls).
+
+        Reachable ONLY after `install_toolkit` strictly validates `ready` for `(operation_id, server_id)`.
+        """
+        from stackhand.app.install import UnsettledCommitTransactionError
+
+        if deps.on_node_entered is not None:
+            deps.on_node_entered("save_server", state)
+
+        add_state = add_state_from_dict(state["add_state"])
+        if add_state.closed_reason is not None:
+            return _closed_add_update(
+                add_state, reason=add_state.closed_reason, step_name="closed_guard"
+            )
+
+        runtime = _extract_runtime(config)
+        journal = _resolve_journal(deps, runtime)
+        server_repo = _resolve_server_repo(deps, runtime)
+        installer = _resolve_installer(deps, runtime)
+        credentials = _resolve_transport_credentials(deps, runtime)
+
+        verified = verified_install_from_dict(state.get("verified_install"))
+        expected_op = state.get("install_operation_id") or state.get("operation_id")
+        if (
+            verified is None
+            or not verified.ready_verified
+            or (isinstance(expected_op, str) and expected_op and verified.operation_id != expected_op)
+            or server_repo is None
+            or installer is None
+            or credentials is None
+        ):
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_precondition",
+                detail="save_server refused commit without verified ready receipt and runtime handles.",
+                needs_reconciliation=True,
+                context={
+                    "operation_id": verified.operation_id if verified is not None else expected_op,
+                    "server_id": verified.server_id if verified is not None else None,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_failure_step": "commit_precondition",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="commit_precondition",
+                    needs_reconciliation=True,
+                ),
+            }
+
+        intent: InstallIntent | None = None
+        try:
+            intent = server_repo.get_install_intent(verified.operation_id)
+            if intent.server_id != verified.server_id:
+                raise IntentMismatchError(
+                    f"Install intent {intent.operation_id!r} targets server_id={intent.server_id!r}, "
+                    f"not {verified.server_id!r}."
+                )
+            if deps.commit_hook is not None:
+                hook_res = deps.commit_hook(server_repo, intent)
+                if inspect.isawaitable(hook_res):
+                    await hook_res
+            else:
+                server_repo.commit_server_from_intent(
+                    intent.operation_id,
+                    intent.server_id,
+                    ready_verified=True,
+                )
+        except asyncio.CancelledError:
+            raise
+        except UnsettledCommitTransactionError as exc:
+            # Original SQLite transaction is still in-flight/unsettled -> ZERO compensation!
+            _safe_journal_add_step(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_reconcile",
+                outcome="unsettled_transaction",
+                details={
+                    "commit_tx_finished": False,
+                    "needs_reconciliation": True,
+                    "detail": exc.detail,
+                },
+                operation_id=verified.operation_id,
+                server_id=verified.server_id,
+                ts=deps.utc_now(),
+                env=deps.env,
+                credentials=credentials,
+            )
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_reconcile",
+                detail=exc.detail,
+                exception_type=type(exc).__name__,
+                needs_reconciliation=True,
+                context={
+                    "operation_id": verified.operation_id,
+                    "server_id": verified.server_id,
+                    "commit_tx_finished": False,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "commit",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="commit_reconcile",
+                    needs_reconciliation=True,
+                ),
+            }
+        except (
+            StorageUnavailableError,
+            DuplicateServerIPError,
+            IntentMismatchError,
+            ServerError,
+            OSError,
+        ) as exc:
+            # Finished transaction with lost response or commit failure ->
+            # independent read through brand-new SQLite connection!
+            reconciled = server_repo.reconcile_commit(
+                verified.operation_id,
+                verified.server_id,
+                conn_ip=verified.ip,
+            )
+            _safe_journal_add_step(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_reconcile",
+                outcome=reconciled.status,
+                details={
+                    "can_compensate": reconciled.can_compensate,
+                    "needs_reconciliation": reconciled.needs_reconciliation,
+                    "observed_server_id": reconciled.observed_server_id,
+                    "observed_operation_id": reconciled.observed_operation_id,
+                    "commit_error_type": type(exc).__name__,
+                },
+                operation_id=verified.operation_id,
+                server_id=verified.server_id,
+                ts=deps.utc_now(),
+                env=deps.env,
+                credentials=credentials,
+            )
+
+            if reconciled.status == "owned_committed":
+                _safe_journal_add_step(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="commit",
+                    outcome="reconciled_committed",
+                    details={"manifest_version": reconciled.manifest_version},
+                    operation_id=verified.operation_id,
+                    server_id=verified.server_id,
+                    ts=deps.utc_now(),
+                    env=deps.env,
+                    credentials=credentials,
+                )
+                add_state.closed_reason = "added"
+                return {
+                    "install_compensated": False,
+                    "install_compensation_outcome": None,
+                    "install_residual": [],
+                    "install_failure_step": None,
+                    **_closed_add_update(
+                        add_state,
+                        reason="added",
+                        final_message=(
+                            f"Сервер «{verified.server_name}» добавлен в список. Логгеры установлены."
+                        ),
+                        final_speaker="system",
+                        step_name="commit_reconciled",
+                        needs_reconciliation=False,
+                    ),
+                }
+
+            if (
+                reconciled.status == "absent"
+                and reconciled.can_compensate
+                and intent is not None
+            ):
+                _safe_update_intent_status(server_repo, verified.operation_id, "aborted")
+                comp = await _compensate_host_install(
+                    installer,
+                    intent=intent,
+                    credentials=credentials,
+                    timeout_s=deps.rollback_timeout_s,
+                )
+                _safe_journal_add_step(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="commit_compensate",
+                    outcome=comp.outcome,
+                    details={
+                        "residual": list(comp.residual),
+                        "detail": comp.detail,
+                        "rollback_timeout_s": deps.rollback_timeout_s,
+                    },
+                    operation_id=verified.operation_id,
+                    server_id=verified.server_id,
+                    ts=deps.utc_now(),
+                    env=deps.env,
+                    credentials=credentials,
+                )
+                comp_needs_reconcile = comp.outcome != "cleaned" or len(comp.residual) > 0
+                _safe_journal_system_error(
+                    journal,
+                    session_id=add_state.thread_id,
+                    step="commit_compensate",
+                    detail=(
+                        f"Commit failed and row confirmed absent; compensation outcome={comp.outcome}"
+                        + (f", residual={list(comp.residual)}" if comp.residual else "")
+                    ),
+                    exception_type=type(exc).__name__,
+                    needs_reconciliation=comp_needs_reconcile,
+                    context={
+                        "operation_id": verified.operation_id,
+                        "server_id": verified.server_id,
+                        "compensation_outcome": comp.outcome,
+                        "residual": list(comp.residual),
+                    },
+                    credentials=credentials,
+                )
+                add_state.closed_reason = "internal_error"
+                return {
+                    "install_compensated": True,
+                    "install_compensation_outcome": comp.outcome,
+                    "install_residual": list(comp.residual),
+                    "install_failure_step": "commit",
+                    **_closed_add_update(
+                        add_state,
+                        reason="internal_error",
+                        final_message=INTERNAL_ERROR_USER_MESSAGE,
+                        final_speaker="system",
+                        step_name="commit_compensate",
+                        needs_reconciliation=comp_needs_reconcile,
+                    ),
+                }
+
+            # foreign_conflict, storage_unavailable, or missing intent -> ZERO compensation!
+            if reconciled.status == "foreign_conflict":
+                _safe_update_intent_status(server_repo, verified.operation_id, "unknown")
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_reconcile",
+                detail=(
+                    f"Commit reconciliation returned {reconciled.status}; "
+                    "automatic host compensation blocked pending reconciliation."
+                ),
+                exception_type=type(exc).__name__,
+                needs_reconciliation=True,
+                context={
+                    "operation_id": verified.operation_id,
+                    "server_id": verified.server_id,
+                    "reconcile_status": reconciled.status,
+                    "observed_server_id": reconciled.observed_server_id,
+                    "observed_operation_id": reconciled.observed_operation_id,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "commit",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="commit_reconcile",
+                    needs_reconciliation=True,
+                ),
+            }
+        except Exception as exc:  # noqa: BLE001 — unknown commit fault -> treat as unsettled, 0 compensation
+            _safe_journal_system_error(
+                journal,
+                session_id=add_state.thread_id,
+                step="commit_reconcile",
+                detail=_scrub_for_credentials(str(exc) or type(exc).__name__, credentials),
+                exception_type=type(exc).__name__,
+                needs_reconciliation=True,
+                context={
+                    "operation_id": verified.operation_id,
+                    "server_id": verified.server_id,
+                    "commit_tx_finished": False,
+                },
+                credentials=credentials,
+            )
+            add_state.closed_reason = "internal_error"
+            return {
+                "install_compensated": False,
+                "install_compensation_outcome": None,
+                "install_residual": [],
+                "install_failure_step": "commit",
+                **_closed_add_update(
+                    add_state,
+                    reason="internal_error",
+                    final_message=INTERNAL_ERROR_USER_MESSAGE,
+                    final_speaker="system",
+                    step_name="commit_reconcile",
+                    needs_reconciliation=True,
+                ),
+            }
+
+        # Confirmed SQLite commit of own row -> `added`!
+        _safe_journal_add_step(
+            journal,
+            session_id=add_state.thread_id,
+            step="commit",
+            outcome="committed",
+            details={"manifest_version": intent.manifest_version},
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            ts=deps.utc_now(),
+            env=deps.env,
+            credentials=credentials,
+        )
+        add_state.closed_reason = "added"
+        return {
+            "install_compensated": False,
+            "install_compensation_outcome": None,
+            "install_residual": [],
+            "install_failure_step": None,
+            **_closed_add_update(
+                add_state,
+                reason="added",
+                final_message=(
+                    f"Сервер «{intent.server_name}» добавлен в список. Логгеры установлены."
+                ),
+                final_speaker="system",
+                step_name="commit",
+                needs_reconciliation=False,
+            ),
+        }
+
     def _route(state: AddLangGraphState) -> str:
         nxt = state.get("next_route", "end")
         return END if nxt == "end" else nxt
@@ -2147,6 +3612,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
     graph.add_node("wait_question", wait_question)
     graph.add_node("wait_card", wait_card)
     graph.add_node("handle_consent", handle_consent)
+    graph.add_node("install_toolkit", install_toolkit)
+    graph.add_node("save_server", save_server)
 
     graph.add_edge(START, "init_session")
     graph.add_conditional_edges(
@@ -2208,10 +3675,17 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         {
             "curator_turn": "curator_turn",
             "handle_consent": "handle_consent",
+            "install_toolkit": "install_toolkit",
             END: END,
         },
     )
     graph.add_edge("handle_consent", END)
+    graph.add_conditional_edges(
+        "install_toolkit",
+        _route,
+        {"save_server": "save_server", END: END},
+    )
+    graph.add_edge("save_server", END)
     return graph
 
 
@@ -2231,7 +3705,10 @@ __all__ = [
     "CARD_DECLINED_USER_MESSAGE",
     "CONSENT_HANDOFF_A05_MESSAGE",
     "DEFAULT_ADD_INSTALL_POLICIES",
+    "DEFAULT_ADD_INSTALL_TIMEOUT_S",
+    "DEFAULT_ADD_MANIFEST_VERSION",
     "DEFAULT_ADD_RECURSION_LIMIT",
+    "DEFAULT_ADD_ROLLBACK_TIMEOUT_S",
     "FATAL_INSPECTION_INFRA_SUBCODES",
     "AddConsentPayload",
     "AddGraphDeps",
@@ -2240,7 +3717,9 @@ __all__ = [
     "ConsentHandoffResult",
     "ConsentReceiver",
     "InspectorHandleDispatcher",
+    "ManifestSpecFactory",
     "RecheckInstallRightsHandler",
+    "VerifiedInstallHandoff",
     "add_state_from_dict",
     "add_state_to_dict",
     "build_add_graph",
@@ -2254,4 +3733,6 @@ __all__ = [
     "inspector_artifact_from_dict",
     "inspector_artifact_to_dict",
     "supported_manifest_tags",
+    "verified_install_from_dict",
+    "verified_install_to_dict",
 ]
