@@ -47,9 +47,8 @@ from stackhand.agents.acceptance import (
 )
 from stackhand.app.db import create_sqlite_engine
 from stackhand.app.graph_adapter import LangGraphSessionRunner
-from stackhand.app.install import InstallManifestSpec
+from stackhand.app.install import H04RightsRechecker, InstallManifestSpec
 from stackhand.app.journal import JournalStore
-from stackhand.app.preflight import H04PreflightChecker
 from stackhand.app.replay import BuildIdentity, ManifestIdentity
 from stackhand.app.schemas import CreateSessionRequest
 from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
@@ -326,6 +325,7 @@ async def open_optional_hardware_gpu_sampler(
     kwargs: dict[str, Any] = {
         "ssh_target": str(ssh_target).strip(),
         "interval_ms": int(interval_ms),
+        "max_gap_ns": 5_000_000_000,
     }
     if ssh_key is not None:
         kwargs["ssh_key"] = Path(ssh_key).expanduser()
@@ -2053,7 +2053,7 @@ def build_add_server_e2e_executor(
                 # Configure AddGraphDeps & WorkGraphDeps for live vs virtual mode
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
-                    rights_rechecker: Any = H04PreflightChecker(
+                    rights_rechecker: Any = H04RightsRechecker(
                         known_hosts=str(cfg.known_hosts_path),
                         connection_resolver=ssh_resolver.connection_for_creds,
                     )
@@ -2626,7 +2626,7 @@ def build_chains_executor(
 
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
-                    rights_rechecker: Any = H04PreflightChecker(
+                    rights_rechecker: Any = H04RightsRechecker(
                         known_hosts=str(cfg.known_hosts_path),
                         connection_resolver=ssh_resolver.connection_for_creds,
                     )
