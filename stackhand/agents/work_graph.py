@@ -892,6 +892,35 @@ def _closed_state_update(
     }
 
 
+def _handle_delegate_exception(
+    exc: Exception,
+    *,
+    ws: WorkGraphState,
+    pending: PendingDelegateCall,
+    event_sink: DispatchEventSink | None,
+    meta: TurnMetadata,
+) -> dict[str, Any]:
+    """Handle an unexpected delegation fault with secret redaction, `system.error`, and `internal_error` close."""
+    safe_detail = str(redact_secrets(f"{type(exc).__name__}: {exc}"))
+    if event_sink is not None:
+        event_sink.on_system_error(
+            session_id=ws.thread_id,
+            role="orchestrator",
+            turn_id=pending.turn_id,
+            model_call_id=pending.model_call_id,
+            step="execute:delegate",
+            detail=safe_detail,
+            exception_type=type(exc).__name__,
+            format_valid=True,
+            fmt_json=True,
+            fmt_schema=True,
+            call_id=pending.call_id,
+            meta=meta,
+        )
+    ws.closed_reason = "internal_error"
+    return _closed_state_update(ws, reason="internal_error", step_name="execute:delegate")
+
+
 # ---------------------------------------------------------------------------
 # Real LangGraph StateGraph Builder (A06 + A09)
 # ---------------------------------------------------------------------------
@@ -1221,24 +1250,13 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             except JournalStorageError:
                 raise
             except Exception as exc:  # noqa: BLE001 — unexpected delegate bug maps to system.error + internal_error
-                safe_detail = str(redact_secrets(f"{type(exc).__name__}: {exc}"))
-                if event_sink is not None:
-                    event_sink.on_system_error(
-                        session_id=ws.thread_id,
-                        role="orchestrator",
-                        turn_id=pending.turn_id,
-                        model_call_id=pending.model_call_id,
-                        step="execute:delegate",
-                        detail=safe_detail,
-                        exception_type=type(exc).__name__,
-                        format_valid=True,
-                        fmt_json=True,
-                        fmt_schema=True,
-                        call_id=pending.call_id,
-                        meta=meta,
-                    )
-                ws.closed_reason = "internal_error"
-                return _closed_state_update(ws, reason="internal_error", step_name="execute:delegate")
+                return _handle_delegate_exception(
+                    exc,
+                    ws=ws,
+                    pending=pending,
+                    event_sink=event_sink,
+                    meta=meta,
+                )
 
             decision = pending.to_dispatch_decision(ws.consecutive_failures)
             apply_delegate_result(
@@ -1328,24 +1346,13 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         except JournalStorageError:
             raise
         except Exception as exc:  # noqa: BLE001 — unexpected delegate bug maps to system.error + internal_error
-            safe_detail = str(redact_secrets(f"{type(exc).__name__}: {exc}"))
-            if event_sink is not None:
-                event_sink.on_system_error(
-                    session_id=ws.thread_id,
-                    role="orchestrator",
-                    turn_id=pending.turn_id,
-                    model_call_id=pending.model_call_id,
-                    step="execute:delegate",
-                    detail=safe_detail,
-                    exception_type=type(exc).__name__,
-                    format_valid=True,
-                    fmt_json=True,
-                    fmt_schema=True,
-                    call_id=pending.call_id,
-                    meta=meta,
-                )
-            ws.closed_reason = "internal_error"
-            return _closed_state_update(ws, reason="internal_error", step_name="execute:delegate")
+            return _handle_delegate_exception(
+                exc,
+                ws=ws,
+                pending=pending,
+                event_sink=event_sink,
+                meta=meta,
+            )
 
         # 3. Sync shared session counters (POST ceiling 100 & consecutive failure streaks) back to parent.
         ws.session_model_calls = run_result.session_model_calls

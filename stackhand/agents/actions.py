@@ -273,3 +273,23 @@ def role_action_validators(
     names = allowed_actions_for_role(role, curator_branch=curator_branch)
     specs = ROLE_ACTION_SPECS[role]
     return {name: specs[name].arguments for name in names}
+
+
+__all__ = [
+    "ROLE_ACTION_SPECS",
+    "ActionArguments",
+    "AnswerArgs",
+    "AnswerUserArgs",
+    "AskUserArgs",
+    "ConfirmationArgs",
+    "DelegateArgs",
+    "DenyArgs",
+    "EscalateArgs",
+    "NonEmptyStr",
+    "QAArgs",
+    "RejectArgs",
+    "RoleActionSpec",
+    "SubmitArgs",
+    "role_action_schemas",
+    "role_action_validators",
+]

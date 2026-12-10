@@ -770,7 +770,7 @@ def _build_session_proxy(state: LocalAgentLangGraphState) -> WorkGraphState:
             consecutive_quota_refusal=int(state.get("consecutive_quota_refusal", 0)),
         ),
         session_model_calls=int(state.get("session_model_calls", 0)),
-        closed_reason=cast(CloseReason | None, state.get("closed_reason")),
+        closed_reason=state.get("closed_reason"),
     )
 
 
@@ -1109,7 +1109,7 @@ def build_local_agent_subgraph(
         state: LocalAgentLangGraphState,
         config: RunnableConfig,
     ) -> dict[str, Any]:
-        outcome = cast(LocalAgentOutcomeKind, state.get("outcome_kind") or "closed")
+        outcome: LocalAgentOutcomeKind = state.get("outcome_kind") or "closed"
         session_id = str(state["session_id"])
         run_id = str(state["run_id"])
         parent_call_id = str(state["parent_call_id"])
