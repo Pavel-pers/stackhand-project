@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import type { ServerSandboxConfig, StandId } from "../api/types";
-import { CAFE_COUNT_OPTIONS, validateServerLocal } from "../utils/sandbox";
+import {
+  CAFE_COUNT_OPTIONS,
+  formatRecordsCountRu,
+  getRussianHostRole,
+  validateServerLocal,
+} from "../utils/sandbox";
 
 const DEFAULT_COLLAPSED_LIMIT = 6;
 
@@ -132,75 +137,97 @@ export function DbOnlyServerList({
             {visibleServers.map((srv) => {
               const isModified = modifiedHostNames.has(srv.host_name);
               const errors = validateServerLocal(srv);
+              const russianRole = getRussianHostRole(srv);
+              const handleRowKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+                if (event.target !== event.currentTarget) {
+                  return;
+                }
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onConfigure(srv.host_name);
+                }
+              };
               return (
-                <li
-                  key={srv.host_name}
-                  className={`sb-db-row ${
-                    isModified ? "sb-db-row--modified" : ""
-                  }`}
-                  onClick={() => onConfigure(srv.host_name)}
-                  data-testid={`db-row-${srv.host_name}`}
-                >
-                  <div className="sb-db-row__main">
-                    <div className="sb-db-row__identity">
-                      <span className="sb-db-row__name">
-                        {srv.passport.server_name || srv.host_name}
-                      </span>
-                      <code className="sb-db-row__ip">{srv.ip}</code>
-                      <span
-                        className={`sb-pill sb-pill--sm ${
-                          srv.authorized_in_stackhand
-                            ? "sb-pill--authorized"
-                            : "sb-pill--unknown"
-                        }`}
-                      >
-                        {srv.authorized_in_stackhand
-                          ? "В Stackhand"
-                          : "Неизвестен"}
-                      </span>
-                      {isModified && (
-                        <span
-                          className="sb-pill sb-pill--sm sb-pill--modified"
-                          data-testid={`modified-badge-${srv.host_name}`}
-                        >
-                          Изменён
+                <li key={srv.host_name} className="sb-db-item">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Настроить сервер ${srv.host_name}`}
+                    className={`sb-db-row ${
+                      isModified ? "sb-db-row--modified" : ""
+                    }`}
+                    onClick={() => onConfigure(srv.host_name)}
+                    onKeyDown={handleRowKeyDown}
+                    data-testid={`db-row-${srv.host_name}`}
+                  >
+                    <div className="sb-db-row__main">
+                      <div className="sb-db-row__identity">
+                        <span className="sb-db-row__name">
+                          {srv.passport.server_name || srv.host_name}
                         </span>
-                      )}
-                      {errors.length > 0 && (
-                        <span className="sb-pill sb-pill--sm sb-pill--danger">
-                          Ошибки: {errors.length}
-                        </span>
-                      )}
-                    </div>
-                    <p className="sb-db-row__desc">{srv.passport.short_desc}</p>
-                  </div>
-
-                  <div className="sb-db-row__right">
-                    <div className="sb-db-row__tags">
-                      {srv.passport.tags.map((tag) => (
+                        <code className="sb-db-row__ip">{srv.ip}</code>
                         <span
-                          key={tag}
-                          className={`sb-tag-chip sb-tag-chip--sm ${
-                            tag.startsWith("unsupported:")
-                              ? "sb-tag-chip--unsupported"
-                              : ""
+                          className={`sb-pill sb-pill--sm ${
+                            srv.authorized_in_stackhand
+                              ? "sb-pill--authorized"
+                              : "sb-pill--unknown"
                           }`}
                         >
-                          {tag}
+                          {srv.authorized_in_stackhand
+                            ? "В Stackhand"
+                            : "Неизвестен"}
                         </span>
-                      ))}
+                        {isModified && (
+                          <span
+                            className="sb-pill sb-pill--sm sb-pill--modified"
+                            data-testid={`modified-badge-${srv.host_name}`}
+                          >
+                            Изменён
+                          </span>
+                        )}
+                        {errors.length > 0 && (
+                          <span className="sb-pill sb-pill--sm sb-pill--danger">
+                            Ошибки: {errors.length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="sb-db-row__desc">
+                        {srv.passport.short_desc || russianRole}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      className="sb-btn sb-btn--ghost sb-btn--sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onConfigure(srv.host_name);
-                      }}
-                      data-testid={`configure-${srv.host_name}`}
-                    >
-                      Настроить
-                    </button>
+
+                    <div className="sb-db-row__right">
+                      <div className="sb-db-row__tags">
+                        {srv.passport.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className={`sb-tag-chip sb-tag-chip--sm ${
+                              tag.startsWith("unsupported:")
+                                ? "sb-tag-chip--unsupported"
+                                : ""
+                            }`}
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="sb-btn sb-btn--ghost sb-btn--sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onConfigure(srv.host_name);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                          }
+                        }}
+                        data-testid={`configure-${srv.host_name}`}
+                      >
+                        Настроить
+                      </button>
+                    </div>
                   </div>
                 </li>
               );
@@ -218,7 +245,7 @@ export function DbOnlyServerList({
                 >
                   {expanded
                     ? "Свернуть"
-                    : `Показать все ${filteredServers.length} записей`}
+                    : `Показать все ${formatRecordsCountRu(filteredServers.length)}`}
                 </button>
               </div>
             )}

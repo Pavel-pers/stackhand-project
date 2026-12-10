@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   HandleMatrixEntry,
+  ServerIncidentPreset,
   ServerSandboxConfig,
 } from "../api/types";
-import { validateServerLocal } from "../utils/sandbox";
+import { serverMatchesCapabilities } from "../utils/presets";
+import { getRussianHostRole, validateServerLocal } from "../utils/sandbox";
 import { HistoryStateTab } from "./drawer/HistoryStateTab";
 import { LiveStateTab } from "./drawer/LiveStateTab";
 import { PassportPresenceSection } from "./drawer/PassportPresenceSection";
@@ -11,7 +13,9 @@ import { PassportPresenceSection } from "./drawer/PassportPresenceSection";
 export interface ServerConfigDrawerProps {
   server: ServerSandboxConfig | null;
   matrixEntries: HandleMatrixEntry[];
+  serverPresets: ServerIncidentPreset[];
   onChange: (updated: ServerSandboxConfig) => void;
+  onApplyServerPreset: (hostName: string, preset: ServerIncidentPreset) => void;
   onResetServer: (hostName: string) => void;
   onClose: () => void;
 }
@@ -21,14 +25,20 @@ type DrawerTab = "passport" | "live" | "history";
 export function ServerConfigDrawer({
   server,
   matrixEntries,
+  serverPresets,
   onChange,
+  onApplyServerPreset,
   onResetServer,
   onClose,
 }: ServerConfigDrawerProps) {
   const [activeTab, setActiveTab] = useState<DrawerTab>("passport");
+  const [appliedPresetNote, setAppliedPresetNote] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     setActiveTab("passport");
+    setAppliedPresetNote(null);
   }, [server?.host_name]);
 
   useEffect(() => {
@@ -44,17 +54,34 @@ export function ServerConfigDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [server, onClose]);
 
+  const applicablePresets = useMemo(() => {
+    if (!server) {
+      return [];
+    }
+    return serverPresets.filter((preset) =>
+      serverMatchesCapabilities(server, preset.required_capabilities),
+    );
+  }, [server, serverPresets]);
+
   if (!server) {
     return null;
   }
 
   const errors = validateServerLocal(server);
+  const russianRole = getRussianHostRole(server);
   const hostKindLabel =
     server.host_kind === "live_vps"
       ? "Живой VPS"
       : server.host_kind === "virtual_target"
         ? "Виртуальная цель (stand_wg)"
         : "Только в БД Stackhand";
+
+  const handleClickPreset = (preset: ServerIncidentPreset) => {
+    onApplyServerPreset(server.host_name, preset);
+    setAppliedPresetNote(
+      `Пресет «${preset.title}» применён к черновику — нажмите «Применить состояние» для разворачивания.`,
+    );
+  };
 
   return (
     <div
@@ -83,7 +110,9 @@ export function ServerConfigDrawer({
                 {hostKindLabel}
               </span>
             </div>
-            <p className="sb-drawer__subtitle">{server.role_summary}</p>
+            <p className="sb-drawer__subtitle" data-testid="drawer-server-role">
+              {russianRole}
+            </p>
           </div>
           <button
             type="button"
@@ -140,6 +169,46 @@ export function ServerConfigDrawer({
         </nav>
 
         <div className="sb-drawer__body">
+          {applicablePresets.length > 0 && (
+            <section
+              className="sb-drawer-presets"
+              aria-label="Быстрые пресеты сервера"
+              data-testid="drawer-server-presets"
+            >
+              <div className="sb-drawer-presets__head">
+                <span className="sb-drawer-presets__title">
+                  Быстрые пресеты сервера
+                </span>
+                <span className="sb-drawer-presets__hint">
+                  Только в черновик (без авто-применения)
+                </span>
+              </div>
+              <div className="sb-drawer-presets__list">
+                {applicablePresets.map((preset) => (
+                  <button
+                    key={preset.preset_id}
+                    type="button"
+                    className={`sb-preset-pill sb-preset-pill--${preset.category}`}
+                    onClick={() => handleClickPreset(preset)}
+                    title={preset.description}
+                    data-testid={`server-preset-${preset.preset_id}`}
+                  >
+                    {preset.title}
+                  </button>
+                ))}
+              </div>
+              {appliedPresetNote && (
+                <p
+                  className="sb-drawer-presets__note"
+                  role="status"
+                  data-testid="drawer-preset-applied-note"
+                >
+                  {appliedPresetNote}
+                </p>
+              )}
+            </section>
+          )}
+
           {activeTab === "passport" && (
             <PassportPresenceSection
               key={server.host_name}

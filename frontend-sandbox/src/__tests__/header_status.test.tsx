@@ -88,7 +88,7 @@ describe("S-P3-T03: Header /api/status indicators (eval_ready, client_mode, prot
     expect(screen.getByTestId("status-keys")).toHaveTextContent("Ключи: OK");
 
     const refreshBtn = screen.getByRole("button", {
-      name: /Обновить статус окружения/i,
+      name: "Обновить статус",
     });
 
     // 2. client_mode + Ollama unreachable + missing keys (booleans only, 0 secrets)

@@ -1328,6 +1328,28 @@
         "title": "OnboardingHint",
         "type": "object"
       },
+      "PresetsCatalogResponse": {
+        "additionalProperties": false,
+        "description": "Response from GET /api/presets (capability-scoped server presets + stand demo scenarios).",
+        "properties": {
+          "server_presets": {
+            "items": {
+              "$ref": "#/components/schemas/ServerIncidentPreset"
+            },
+            "title": "Server Presets",
+            "type": "array"
+          },
+          "stand_presets": {
+            "items": {
+              "$ref": "#/components/schemas/StandDemoPreset"
+            },
+            "title": "Stand Presets",
+            "type": "array"
+          }
+        },
+        "title": "PresetsCatalogResponse",
+        "type": "object"
+      },
       "ProcessHistoryEntry": {
         "additionalProperties": false,
         "description": "Synthetic historical top process resource consumption (process source).",
@@ -1636,6 +1658,79 @@
         "title": "ServerCapabilities",
         "type": "object"
       },
+      "ServerIncidentPreset": {
+        "additionalProperties": false,
+        "description": "Capability-scoped 1-click incident preset for a single server in draft.",
+        "properties": {
+          "authorized_override": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorized Override"
+          },
+          "category": {
+            "enum": [
+              "host",
+              "web",
+              "docker",
+              "1c",
+              "reset"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "history_patch": {
+            "additionalProperties": true,
+            "title": "History Patch",
+            "type": "object"
+          },
+          "live_patch": {
+            "additionalProperties": true,
+            "title": "Live Patch",
+            "type": "object"
+          },
+          "preset_id": {
+            "minLength": 1,
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          },
+          "reset_to_default": {
+            "default": false,
+            "title": "Reset To Default",
+            "type": "boolean"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id",
+          "title",
+          "description",
+          "category"
+        ],
+        "title": "ServerIncidentPreset",
+        "type": "object"
+      },
       "ServerPassportConfig": {
         "additionalProperties": false,
         "description": "Server passport fields (strictly validated against U01 when authorized_in_stackhand=True).",
@@ -1916,6 +2011,56 @@
           "diagnostic"
         ],
         "title": "StackhandStatusInfo",
+        "type": "object"
+      },
+      "StandDemoPreset": {
+        "additionalProperties": false,
+        "description": "Ready-to-demo multi-server stand scenario loaded into draft via GET /api/presets.",
+        "properties": {
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "desired_state": {
+            "$ref": "#/components/schemas/SandboxDesiredState"
+          },
+          "highlights": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Highlights",
+            "type": "array"
+          },
+          "preset_id": {
+            "minLength": 1,
+            "title": "Preset Id",
+            "type": "string"
+          },
+          "stand_id": {
+            "enum": [
+              "M",
+              "I",
+              "K",
+              "K-20"
+            ],
+            "title": "Stand Id",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset_id",
+          "title",
+          "description",
+          "stand_id",
+          "desired_state"
+        ],
+        "title": "StandDemoPreset",
         "type": "object"
       },
       "StandSummary": {
@@ -2669,6 +2814,53 @@
         "summary": "Stream Job Events",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/presets": {
+      "get": {
+        "operationId": "get_presets_api_presets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "connection_mode",
+            "required": false,
+            "schema": {
+              "default": "public",
+              "enum": [
+                "public",
+                "stand_wg"
+              ],
+              "title": "Connection Mode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetsCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Presets",
+        "tags": [
+          "presets"
         ]
       }
     },

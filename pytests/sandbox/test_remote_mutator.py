@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from cryptography import x509
 
-from stackhand.eval.stand_provision import FORBIDDEN_STAND_IPS
+from stackhand.eval.stand_provision import FORBIDDEN_STAND_IPS, load_stand_topology
 from stackhand.handles import (
     CommandResult,
     DirEntry,
@@ -453,11 +453,13 @@ async def test_forbidden_hosts_rejected_before_ssh() -> None:
         with pytest.raises(ForbiddenHostError):
             await mutator.apply_host(bad_ip_srv, apply_started_at=anchor, history_bundle=bundle)
 
-    # 3. bastion-svc by name and by IP
-    bad_bastion = base_web.model_copy(update={"host_name": "bastion-svc", "ip": "64.23.172.72"})
+    # 3. bastion-svc by name and by IP (static RFC1918 + dynamically loaded topology public_ip)
+    bastion = load_stand_topology().get_host("bastion-svc")
+    bad_bastion = base_web.model_copy(update={"host_name": "bastion-svc", "ip": bastion.public_ip})
     with pytest.raises(ForbiddenHostError):
         await mutator.apply_host(bad_bastion, apply_started_at=anchor, history_bundle=bundle)
-    for b_ip in sorted(DEFAULT_BASTION_IPS):
+    all_bastion_ips = DEFAULT_BASTION_IPS | {bastion.public_ip, bastion.vpc_ip, bastion.stand_ip}
+    for b_ip in sorted(all_bastion_ips):
         with pytest.raises(ForbiddenHostError):
             await mutator.restore_host_stand_i(host_name="web-01", ip=b_ip)
 

@@ -5,6 +5,7 @@ import {
   type ApplyStepEvent,
   type ConnectionMode,
   type HandlesMatrixResponse,
+  type PresetsCatalogResponse,
   type RestoreStandIRequest,
   type SandboxDesiredState,
   type SandboxErrorResponse,
@@ -144,6 +145,14 @@ export async function fetchStandDefaults(
 
 export async function fetchHandlesMatrix(): Promise<HandlesMatrixResponse> {
   return requestJson<HandlesMatrixResponse>(SANDBOX_API_ROUTES.handlesMatrix);
+}
+
+export async function fetchPresets(
+  connectionMode: ConnectionMode = "public",
+): Promise<PresetsCatalogResponse> {
+  return requestJson<PresetsCatalogResponse>(
+    `${SANDBOX_API_ROUTES.presets}?connection_mode=${encodeURIComponent(connectionMode)}`,
+  );
 }
 
 export async function fetchStatus(): Promise<SandboxStatusResponse> {

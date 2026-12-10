@@ -47,7 +47,7 @@ describe("S-P3-T01: Stand switching, two-tier workspace, K-20 cafe_count & no cl
     const list = screen.getByTestId("db-only-list");
     expect(within(list).getAllByRole("listitem")).toHaveLength(6);
     const expandBtn = screen.getByTestId("db-only-expand-toggle");
-    expect(expandBtn).toHaveTextContent("Показать все 21 записей");
+    expect(expandBtn).toHaveTextContent("Показать все 21 запись");
 
     // Expand shows all 21 rows
     await user.click(expandBtn);
