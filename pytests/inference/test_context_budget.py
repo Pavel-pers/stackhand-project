@@ -35,6 +35,7 @@ from stackhand.inference import (
     DEFAULT_TOP_P,
     OLLAMA_TARGET_VERSION,
     QWEN36_35B_A3B_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE,
     QWEN38_27B_PROFILE,
     QWEN38_LOW_REASONING_INSTRUCTIONS,
     RAW_TOOL_CALLS_KEY,
@@ -64,7 +65,7 @@ from stackhand.inference import (
     sha256_file,
 )
 
-CANDIDATE_IDS = ("qwen38-27b", "qwen36-35b-a3b")
+CANDIDATE_IDS = ("qwen38-27b", "qwen36-35b-a3b", "qwen36-35b-a3b-r38")
 
 
 @pytest.fixture(scope="module")
@@ -116,7 +117,7 @@ def test_profiles_and_modelfiles_match_baseline(candidate_id: str) -> None:
         )
         assert profile.renderer_name == "qwen3.8"
         assert profile.parser_name == "qwen3.5"
-    else:
+    elif candidate_id == "qwen36-35b-a3b":
         assert profile is QWEN36_35B_A3B_PROFILE
         assert profile.gguf_commit == "eb0b3cc"
         assert profile.gguf_size_bytes == 36_903_139_616
@@ -125,6 +126,28 @@ def test_profiles_and_modelfiles_match_baseline(candidate_id: str) -> None:
             == "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570"
         )
         assert profile.renderer_name == "qwen3.5"
+        assert profile.parser_name == "qwen3.5"
+    else:
+        assert candidate_id == "qwen36-35b-a3b-r38"
+        assert profile is QWEN36_35B_A3B_R38_PROFILE
+        assert profile.model_tag == "stackhand-qwen36-35b-a3b:q8-r38"
+        assert profile.gguf_commit == QWEN36_35B_A3B_PROFILE.gguf_commit == "eb0b3cc"
+        assert profile.gguf_size_bytes == QWEN36_35B_A3B_PROFILE.gguf_size_bytes == 36_903_139_616
+        assert (
+            profile.expected_gguf_sha256
+            == QWEN36_35B_A3B_PROFILE.expected_gguf_sha256
+            == "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570"
+        )
+        assert profile.metadata_relpath == QWEN36_35B_A3B_PROFILE.metadata_relpath
+        assert (
+            profile.expected_metadata_gz_sha256
+            == QWEN36_35B_A3B_PROFILE.expected_metadata_gz_sha256
+        )
+        assert (
+            profile.expected_metadata_json_sha256
+            == QWEN36_35B_A3B_PROFILE.expected_metadata_json_sha256
+        )
+        assert profile.renderer_name == "qwen3.8"
         assert profile.parser_name == "qwen3.5"
 
     # Tracked Modelfile exists and matches baseline directives & parameters exactly.
@@ -197,6 +220,29 @@ def test_manifest_identity_distinguishes_gguf_modelfile_metadata_and_runtime_dig
     assert build_a.model_tag == build_b.model_tag == profile.model_tag
     assert build_a.runtime_tag_digest != build_b.runtime_tag_digest
     assert profile.runtime_tag_digest is None
+
+
+def test_qwen36_r38_modelfile_is_single_variable_renderer_change() -> None:
+    """RD-006: `qwen36-35b-a3b-r38` differs from stock `qwen36-35b-a3b` ONLY in `RENDERER qwen3.8`."""
+    stock_spec = parse_modelfile(QWEN36_35B_A3B_PROFILE.modelfile_path())
+    r38_spec = parse_modelfile(QWEN36_35B_A3B_R38_PROFILE.modelfile_path())
+
+    assert stock_spec.from_target == r38_spec.from_target
+    assert stock_spec.parser == r38_spec.parser == "qwen3.5"
+    assert stock_spec.parameters == r38_spec.parameters
+    assert stock_spec.renderer == "qwen3.5"
+    assert r38_spec.renderer == "qwen3.8"
+
+    # Distinct Modelfile SHA-256 while preserving non-destructive lookup for all 3 profiles.
+    assert QWEN36_35B_A3B_PROFILE.modelfile_sha256() != QWEN36_35B_A3B_R38_PROFILE.modelfile_sha256()
+    assert get_build_profile("Qwen3.6-35B-A3B") is QWEN36_35B_A3B_PROFILE
+    assert get_build_profile("stackhand-qwen36-35b-a3b:q8") is QWEN36_35B_A3B_PROFILE
+    assert get_build_profile("qwen36-35b-a3b-r38") is QWEN36_35B_A3B_R38_PROFILE
+    assert get_build_profile("stackhand-qwen36-35b-a3b:q8-r38") is QWEN36_35B_A3B_R38_PROFILE
+    assert (
+        get_build_profile(QWEN36_35B_A3B_R38_PROFILE.display_name)
+        is QWEN36_35B_A3B_R38_PROFILE
+    )
 
 
 def test_metadata_sha256sums_file_validates_all_tracked_metadata_files() -> None:
@@ -311,7 +357,7 @@ def test_short_input_render_and_token_ids_match_gguf_reference(
     assert '"truncated":true' in rendered
     assert rendered.endswith("<|im_start|>assistant\n<think>\n")
 
-    if candidate_id == "qwen38-27b":
+    if profile.renderer_name == "qwen3.8":
         assert QWEN38_LOW_REASONING_INSTRUCTIONS in rendered
     else:
         assert QWEN38_LOW_REASONING_INSTRUCTIONS not in rendered

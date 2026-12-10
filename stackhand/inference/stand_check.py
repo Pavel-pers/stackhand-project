@@ -202,6 +202,7 @@ class StandCheckConfig:
     seed: int = 42
     attempt_timeout_s: float = DEFAULT_ATTEMPT_TIMEOUT_S
     run_i10: bool = True
+    run_i10_on_protocol_compatible: bool = False
     run_incompatible_diagnostics: bool = True
     verify_gguf_sha256_via_ssh: bool = False
     ssh_target: str | None = None
@@ -1785,6 +1786,13 @@ async def verify_native_russian_local_agent_chain(
     )
     ps_snap = await _fetch_ollama_ps(http_client, profile.model_tag)
 
+    turn2_reply_content_excerpt = (
+        str(out2.message.content)[:400]
+        if isinstance(out2, Reply) and out2.message.content is not None
+        else None
+    )
+    turn2_first_problem_code = dec2.problem.kind if dec2.problem is not None else None
+
     return {
         "passed": bool(
             turn1_ok
@@ -1805,6 +1813,10 @@ async def verify_native_russian_local_agent_chain(
         "turn2_wire_prior_thinking_present": bool(assistant_msg_wire.get("thinking")),
         "turn2_ok": turn2_ok,
         "turn2_action": dec2.action_name,
+        "turn2_decision_kind": dec2.kind,
+        "turn2_format_valid": dec2.format_valid,
+        "turn2_first_problem_code": turn2_first_problem_code,
+        "turn2_reply_content_excerpt": turn2_reply_content_excerpt,
         "turn2_answer_text": answer_text,
         "turn2_value_grounded": value_grounded,
         "turn2_process_grounded": proc_grounded,
@@ -2673,6 +2685,12 @@ async def verify_i10_local_agent_long_context(
             out_full, local_input_tokens=pre_full.input_tokens, ctx=ctx_full
         ),
         "dispatch_format_valid": dec_full.format_valid,
+        "first_problem_code": dec_full.problem.kind if dec_full.problem is not None else None,
+        "reply_content_excerpt": (
+            str(out_full.message.content)[:400]
+            if isinstance(out_full, Reply) and out_full.message.content is not None
+            else None
+        ),
         "chosen_action": dec_full.action_name,
         "answer_text": full_answer,
         "fact_grounding": {
@@ -3446,18 +3464,52 @@ async def verify_candidate(
 
             # Check actual loaded `/api/ps` context_length & VRAM fit.
             ps_after_i09 = await _fetch_ollama_ps(http_client, profile.model_tag)
+            protocol_incompat_reasons: list[str] = list(incompatibility_reasons)
             if ps_after_i09.get("context_length") is not None and ps_after_i09["context_length"] != DEFAULT_NUM_CTX:
-                incompatibility_reasons.append(
+                ctx_reason = (
                     f"Loaded /api/ps context_length={ps_after_i09['context_length']} != {DEFAULT_NUM_CTX}"
                 )
+                incompatibility_reasons.append(ctx_reason)
+                protocol_incompat_reasons.append(ctx_reason)
+            if not calibration_report["calibration_closed"]:
+                cal_reason = "Calibration on short/57344/57345 did not close"
+                incompatibility_reasons.append(cal_reason)
+                protocol_incompat_reasons.append(cal_reason)
+            cal_b57_ps = (
+                (calibration_report.get("cases") or {})
+                .get("boundary_ok_57344", {})
+                .get("ollama_ps")
+                or {}
+            )
+            vram_fit_ok = (
+                ps_after_i09.get("full_vram_fit") is True
+                or cal_b57_ps.get("full_vram_fit") is True
+            )
             if not native_chain_report["passed"]:
                 incompatibility_reasons.append("Native Russian local-agent chain failed")
-            if not calibration_report["calibration_closed"]:
-                incompatibility_reasons.append("Calibration on short/57344/57345 did not close")
 
-            # 6. I10 Long-Context Verification (when enabled and baseline checks pass).
+            protocol_compatible = (len(protocol_incompat_reasons) == 0) and vram_fit_ok
+            run_i10_diagnostic_only = bool(
+                check_config.run_i10
+                and check_config.run_i10_on_protocol_compatible
+                and bool(incompatibility_reasons)
+                and protocol_compatible
+            )
+            should_run_i10 = bool(
+                check_config.run_i10
+                and ((not incompatibility_reasons) or run_i10_diagnostic_only)
+            )
+
+            # 6. I10 Long-Context Verification (canonical when compatible, or explicit diagnostic-only
+            # when `--run-i10-on-protocol-compatible` is set and protocol/calibration/VRAM gates passed).
             i10_report: dict[str, Any]
-            if check_config.run_i10 and not incompatibility_reasons:
+            if should_run_i10:
+                if run_i10_diagnostic_only:
+                    _log(
+                        "Step 6 (diagnostic-only I10): protocol/calibration/VRAM passed while "
+                        "I09 native_russian_local_agent failed; collecting empirical I10 evidence "
+                        "with compatible=False"
+                    )
                 _log("Step 6a: I10 catalog parity (host-only vs host+web)")
                 catalog_parity = verify_i10_catalog_parity(
                     instruction=instructions["local_agent"],
@@ -3497,6 +3549,15 @@ async def verify_candidate(
                 )
                 i10_report = {
                     "executed": True,
+                    "diagnostic_only": run_i10_diagnostic_only,
+                    "diagnostic_reason": (
+                        "I09 native_russian_local_agent Turn 2 failed "
+                        f"(action={native_chain_report.get('turn2_action')}, "
+                        f"problem={native_chain_report.get('turn2_first_problem_code')}); "
+                        "I10 executed for ADR 008 empirical evidence while keeping compatible=False"
+                        if run_i10_diagnostic_only
+                        else None
+                    ),
                     "passed": bool(
                         catalog_parity["passed"]
                         and local_agent_i10["passed"]
@@ -3691,6 +3752,30 @@ def _summarize_journal_sessions(
 # ---------------------------------------------------------------------------
 
 
+def _is_comparable_pair_ready(
+    compatible_candidates: Sequence[str],
+    candidate_reports: Mapping[str, Any],
+) -> bool:
+    """Return True iff every pinned GGUF weight family in `BUILD_PROFILES` has a compatible build.
+
+    Preserving an earlier incompatible build (e.g. stock `qwen36-35b-a3b` under `RENDERER qwen3.5`)
+    alongside a verified compatible build of the same GGUF weights (`qwen36-35b-a3b-r38` under
+    `RENDERER qwen3.8`) still yields `True` once both `Qwen3.8-27B` and `Qwen3.6-35B-A3B` GGUFs
+    have empirically compatible builds.
+    """
+    required_ggufs = {prof.expected_gguf_sha256 for prof in BUILD_PROFILES.values()}
+    compatible_ggufs: set[str] = set()
+    for cid in compatible_candidates:
+        if cid in BUILD_PROFILES:
+            compatible_ggufs.add(BUILD_PROFILES[cid].expected_gguf_sha256)
+            continue
+        ident = (candidate_reports.get(cid) or {}).get("identity") or {}
+        sha = ident.get("expected_gguf_sha256")
+        if isinstance(sha, str) and sha:
+            compatible_ggufs.add(sha)
+    return bool(required_ggufs) and required_ggufs.issubset(compatible_ggufs)
+
+
 async def run_stand_verification(
     config: StandCheckConfig,
     *,
@@ -3802,7 +3887,9 @@ async def run_stand_verification(
         "execution_order": execution_order,
         "compatible_candidates": compatible_candidates,
         "incompatible_candidates": incompatible_candidates,
-        "i6_comparable_pair_ready": len(compatible_candidates) == len(BUILD_PROFILES),
+        "i6_comparable_pair_ready": _is_comparable_pair_ready(
+            compatible_candidates, candidate_reports
+        ),
         "candidates": candidate_reports,
     }
 
@@ -3841,7 +3928,7 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
         "",
         "## Candidate Summary Matrix",
         "",
-        "| Candidate | Tag | Digest (prefix) | Renderer | `thinking.values` | `think=\"low\"` | Orch 4-case | Calib (`short`/`57344`/`57345`) | VRAM Fit @ 64k | I10 | Verdict |",
+        "| Candidate | Tag | Digest (prefix) | Renderer | `thinking.values` | `think=\"low\"` | Orch 5-case | Calib (`short`/`57344`/`57345`) | VRAM Fit @ 64k | I10 | Verdict |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
@@ -3884,11 +3971,15 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
         else:
             vram_str = "n/a"
 
-        i10_str = (
-            ("PASS" if i10.get("passed") else "FAIL")
-            if i10.get("executed")
-            else "SKIPPED (incompatible)"
-        )
+        if i10.get("executed"):
+            verdict_i10 = "PASS" if i10.get("passed") else "FAIL"
+            i10_str = (
+                f"DIAG-ONLY ({verdict_i10})"
+                if i10.get("diagnostic_only")
+                else verdict_i10
+            )
+        else:
+            i10_str = "SKIPPED (incompatible)"
         verdict = "COMPATIBLE" if rep.get("compatible") else "INCOMPATIBLE"
         lines.append(
             f"| `{cid}` | `{rep.get('model_tag')}` | `{digest}…` | `{renderer}` | `{tvals}` | "
@@ -3922,6 +4013,36 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
             lines.append("- **Incompatibility reasons:**")
             for reason in rep["incompatibility_reasons"]:
                 lines.append(f"  - {reason}")
+
+        native_chain = rep.get("native_russian_local_agent") or {}
+        if native_chain and native_chain.get("passed") is False:
+            t2m = native_chain.get("turn2_metrics") or {}
+            lines.extend(
+                [
+                    "",
+                    "### Native Russian Local-Agent Chain Finding (`I09 Step 4`)",
+                    "",
+                    (
+                        f"- **Turn 1:** `ok={native_chain.get('turn1_ok')}`, "
+                        f"`action={native_chain.get('turn1_action')}`, "
+                        f"`wire_order_ok={native_chain.get('turn2_wire_preserves_order')}`, "
+                        f"`wire_tool_name_ok={native_chain.get('turn2_wire_preserves_tool_name')}`, "
+                        f"`call_id_preserved={native_chain.get('turn2_call_id_preserved')}`"
+                    ),
+                    (
+                        f"- **Turn 2:** `ok={native_chain.get('turn2_ok')}`, "
+                        f"`action={native_chain.get('turn2_action')}`, "
+                        f"`decision_kind={native_chain.get('turn2_decision_kind')}`, "
+                        f"`format_valid={native_chain.get('turn2_format_valid')}`, "
+                        f"`first_problem={native_chain.get('turn2_first_problem_code')}`, "
+                        f"`raw_tool_call_count={t2m.get('raw_tool_call_count')}`"
+                    ),
+                ]
+            )
+            excerpt = native_chain.get("turn2_reply_content_excerpt")
+            if isinstance(excerpt, str) and excerpt:
+                compact_excerpt = " ".join(excerpt.splitlines())[:240]
+                lines.append(f"- **Turn 2 reply excerpt:** `{compact_excerpt}`")
 
         # Calibration table (baseline or diagnostic-only)
         cal = rep.get("calibration") or (rep.get("diagnostic_probes") or {}).get("calibration_and_vram_think_true")
@@ -3971,11 +4092,16 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
             cp = i10["catalog_parity"]
             la = i10["local_agent_long_context"]
             add = i10["long_add_server"]
+            i10_heading = (
+                "### I10 Long-Context Verification — Diagnostic-Only"
+                if i10.get("diagnostic_only")
+                else "### I10 Long-Context Verification"
+            )
+            lines.extend(["", i10_heading, ""])
+            if i10.get("diagnostic_only") and i10.get("diagnostic_reason"):
+                lines.append(f"- **Diagnostic-only note:** {i10['diagnostic_reason']}")
             lines.extend(
                 [
-                    "",
-                    "### I10 Long-Context Verification",
-                    "",
                     (
                         f"- **Catalog parity:** `passed={cp['passed']}` (`host`-only={cp['host_only_tool_count']} tools, "
                         f"`host`+`web`={cp['host_web_tool_count']} tools, `web.cert_expiry` web-only=`{cp['web_cert_expiry_only_with_web_tag']}`, "
@@ -4013,9 +4139,17 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
             for sname in ("first_turn", "optional_window_log_errors", "mid_accumulation_10", "full_accumulation_20"):
                 st = la["stages"].get(sname) or {}
                 if st.get("dispatch_format_valid") is False or st.get("passed") is False:
+                    extra_parts: list[str] = []
+                    if st.get("first_problem_code"):
+                        extra_parts.append(f"first_problem=`{st['first_problem_code']}`")
+                    excerpt = st.get("reply_content_excerpt")
+                    if isinstance(excerpt, str) and excerpt:
+                        compact_ex = " ".join(excerpt.splitlines())[:200]
+                        extra_parts.append(f"reply_excerpt=`{compact_ex}`")
+                    suffix = (", " + ", ".join(extra_parts)) if extra_parts else ""
                     lines.append(
                         f"- **I10 format/selection finding (`{sname}`):** action=`{st.get('chosen_action')}`, "
-                        f"raw `chosen_arguments={json.dumps(st.get('chosen_arguments'), ensure_ascii=False)}`"
+                        f"raw `chosen_arguments={json.dumps(st.get('chosen_arguments'), ensure_ascii=False)}`{suffix}"
                     )
             lines.extend(
                 [
@@ -4111,7 +4245,9 @@ def merge_stand_report_with_existing(
     merged["execution_order"] = order
     merged["compatible_candidates"] = compatible_candidates
     merged["incompatible_candidates"] = incompatible_candidates
-    merged["i6_comparable_pair_ready"] = len(compatible_candidates) == len(BUILD_PROFILES)
+    merged["i6_comparable_pair_ready"] = _is_comparable_pair_ready(
+        compatible_candidates, merged_candidates
+    )
     merged["candidates"] = merged_candidates
     if preserved:
         merged["preserved_candidates"] = preserved
@@ -4198,6 +4334,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Skip I10 long-context suite and run I09 compatibility/calibration only.",
     )
     parser.add_argument(
+        "--run-i10-on-protocol-compatible",
+        action="store_true",
+        help=(
+            "Run diagnostic-only I10 even if I09 native_russian_local_agent failed, provided "
+            "all protocol/renderer/calibration/VRAM gates passed (keeps compatible=False)."
+        ),
+    )
+    parser.add_argument(
         "--no-incompatible-diagnostics",
         action="store_true",
         help="Do not run secondary think=True diagnostic probes on incompatible candidates.",
@@ -4255,6 +4399,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         attempt_timeout_s=args.timeout_s,
         run_i10=not args.skip_i10,
+        run_i10_on_protocol_compatible=bool(args.run_i10_on_protocol_compatible),
         run_incompatible_diagnostics=not args.no_incompatible_diagnostics,
         verify_gguf_sha256_via_ssh=bool(args.verify_gguf_sha256),
         ssh_target=args.ssh_target,
