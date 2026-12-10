@@ -1,0 +1,641 @@
+diff --git a/requirements-handles.txt b/requirements-handles.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..b55ad67f780f938ae3df3d336d22e36efcb243a3
+--- /dev/null
++++ b/requirements-handles.txt
+@@ -0,0 +1,2 @@
++pydantic>=2.11,<3
++asyncssh==2.24.2
+diff --git a/stackhand/__init__.py b/stackhand/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/stackhand/handles/__init__.py b/stackhand/handles/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/stackhand/handles/catalog.py b/stackhand/handles/catalog.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b68bd399053cf8e0f49961b5eb6d3cd75d88451
+--- /dev/null
++++ b/stackhand/handles/catalog.py
+@@ -0,0 +1,124 @@
++"""H01. Catalog shared by schema binding, runtime lookup and eval fixtures."""
++from dataclasses import dataclass
++from typing import Annotated, Iterable, Literal
++
++from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, StrictStr, create_model
++
++
++class Arguments(BaseModel):
++    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
++
++
++class Window(Arguments):
++    start: AwareDatetime = Field(description="Начало окна включительно, ISO 8601 с часовым поясом.")
++    end: AwareDatetime = Field(description="Конец окна исключительно, ISO 8601 с часовым поясом.")
++
++
++@dataclass(frozen=True)
++class Handle:
++    name: str
++    kind: Literal['A', 'B', 'inspection']
++    description: str
++    arguments: type[Arguments]
++    source: str
++    result: str
++    timeout_s: int = 30
++
++    def tool_schema(self) -> dict:
++        return {'type': 'function', 'function': {'name': self.name, 'description': self.description,
++                'parameters': self.arguments.model_json_schema()}}
++
++
++def args(label: str, **fields) -> type[Arguments]:
++    return create_model(label, __base__=Arguments, **fields)
++
++
++Resource = Literal['cpu', 'mem', 'gpu', 'disk_io']
++Text = Annotated[StrictStr, Field(min_length=1)]
++Lines = Annotated[StrictInt, Field(ge=1)]
++WindowArgs = args('WindowArgs', window=(Window, ...))
++ResourceWindow = args('ResourceWindow', resource=(Resource, ...), window=(Window, ...))
++Path = args('Path', path=(Text, ...))
++OptionalPath = args('OptionalPath', path=(Text | None, Field(default=None, description='При пропуске используются пути бэкапов из паспорта.')))
++Excerpt = args('Excerpt', filter=(str, ...), window=(Window, ...), max_lines=(Lines, ...))
++
++
++CATALOG = (
++    Handle('host.load_peaks', 'A', 'Найти интервалы нагрузки выше порога за окно.',
++           args('Peaks', resource=(Resource, ...), threshold_pct=(Annotated[float, Field(ge=0, le=100)], ...), window=(Window, ...)),
++           'История метрик выбранного ресурса; для процессов нужны их замеры.', 'интервалы, средняя и пиковая нагрузка (%), процессы'),
++    Handle('host.load_profile', 'A', 'Сравнить нагрузку за период с разбивкой по часам или дням.',
++           args('Profile', resource=(Resource, ...), window=(Window, ...), step=(Literal['hour', 'day'], ...)),
++           'История метрик выбранного ресурса.', 'среднее, p95, максимум (%), спокойные и загруженные интервалы'),
++    Handle('host.volumes_usage', 'A', 'Оценить заполнение томов и рост за период.', WindowArgs,
++           'Снимки ёмкости томов с метками времени.', 'ёмкость, занято, свободно (байты), доля (%), рост (байт/сут), прогноз при достаточной истории'),
++    Handle('host.dir_sizes', 'A', 'Назвать крупнейшие каталоги по последнему сохранённому снимку.', Arguments,
++           'Датированный снимок размеров каталогов.', 'время снимка, каталоги и размеры в байтах'),
++    Handle('host.process_top', 'A', 'Найти процессы с наибольшим потреблением ресурса за окно.', ResourceWindow,
++           'Замеры процессов с выбранной метрикой.', 'процессы, значения и единицы выбранной метрики'),
++    Handle('host.service_events', 'A', 'Свести смены состояния служб за окно.', WindowArgs,
++           'События служб с временем и состоянием.', 'служба, время, переход, число перезапусков'),
++    Handle('host.auth_events', 'A', 'Свести фактические входы на хост за окно.',
++           args('Auth', window=(Window, ...), result=(Literal['all', 'success', 'failed'], ...)),
++           'Доступные события аутентификации хоста.', 'успешные входы, счётчики отказов по имени и адресу'),
++    Handle('host.sched_jobs', 'A', 'Сверить расписание задания с зарегистрированными запусками.',
++           args('Jobs', window=(Window, ...), job=(Text | None, None)),
++           'Расписание и журнал фактических запусков.', 'расписание, время запуска, длительность, код завершения, выдержка'),
++    Handle('host.backup_files', 'A', 'Проверить свежесть файлов резервных копий по датированному снимку.', OptionalPath,
++           'Снимок файлов в каталогах резервных копий.', 'каталог, файлы, время изменения и размер в байтах'),
++    Handle('host.now_resources', 'B', 'Измерить загрузку CPU и памяти прямо сейчас.', Arguments,
++           'Доступные счётчики ОС и текущие процессы.', 'загрузка CPU и памяти (%), наиболее активные процессы'),
++    Handle('host.now_inventory', 'B', 'Уточнить текущий состав оборудования и ПО.',
++           args('Inventory', section=(Literal['all', 'hardware', 'os', 'packages'], ...)),
++           'Инвентарные данные ОС по выбранному разделу.', 'ОС, CPU, память, GPU, диски или пакеты'),
++    Handle('host.path_size', 'B', 'Измерить размер известного каталога сейчас.', Path,
++           'Указанный каталог доступен на выбранном хосте.', 'путь, размер в байтах и крупнейшие файлы'),
++    Handle('host.log_excerpt', 'B', 'Прочитать ограниченную выдержку журнала за окно.',
++           create_model('FileExcerpt', __base__=Excerpt, path=(Text, ...)),
++           'Известный читаемый журнал с временными метками.', 'строки за окно, момент чтения, признак усечения'),
++    Handle('web.errors', 'A', 'Свести зарегистрированные HTTP-ошибки за окно.',
++           args('WebErrors', window=(Window, ...), status=(Annotated[int, Field(ge=400, le=599)] | None, None)),
++           'Записи веб-сервера с кодом HTTP и URL.', 'число по кодам, частые URL, первые и последние события'),
++    Handle('web.probes', 'A', 'Оценить доступность сайта по истории синтетических проверок.', WindowArgs,
++           'История проб для сайта из паспорта.', 'доля успешных проб, задержка, интервалы провалов'),
++    Handle('web.now_probe', 'B', 'Проверить доступность настроенного сайта сейчас.', Arguments,
++           'Цель проверки закреплена за выбранным сайтом.', 'результат пробы, код HTTP при наличии, задержка'),
++    Handle('web.access_excerpt', 'B', 'Прочитать ограниченную выдержку журнала обращений за окно.', Excerpt,
++           'Журнал обращений сайта доступен для чтения.', 'строки по фильтру, момент чтения, признак усечения'),
++    Handle('docker.container_events', 'A', 'Свести смены состояния контейнеров за окно.', WindowArgs,
++           'История событий Docker.', 'контейнер, событие, время, число перезапусков'),
++    Handle('docker.container_resources', 'A', 'Сравнить ресурсы контейнеров за окно.', WindowArgs,
++           'Замеры ресурсов контейнеров.', 'контейнер, метрика, значение и единицы'),
++    Handle('docker.now_containers', 'B', 'Показать текущее состояние контейнеров.', Arguments,
++           'Доступен источник состояния Docker.', 'контейнер, образ, наблюдаемое состояние'),
++    Handle('docker.log_excerpt', 'B', 'Прочитать ограниченную выдержку журнала указанного контейнера.',
++           create_model('ContainerExcerpt', __base__=Excerpt, container=(Text, ...)),
++           'Известный контейнер и доступный журнал.', 'строки за окно, момент чтения, признак усечения'),
++    Handle('insp.hardware', 'inspection', 'Проверить оборудование хоста.', Arguments, 'Инвентаризация ОС.', 'CPU, память, GPU, диски, признаки виртуализации'),
++    Handle('insp.os_packages', 'inspection', 'Проверить ОС и установленные пакеты.', Arguments, 'Сведения ОС и пакетного менеджера.', 'ОС, ядро, группы пакетов'),
++    Handle('insp.services_processes', 'inspection', 'Проверить работающие службы.', Arguments, 'Состояния служб и процессов ОС.', 'обнаруженные службы и процессы'),
++    Handle('insp.ports', 'inspection', 'Проверить слушающие порты по данным самого хоста.', Arguments, 'Локальные сведения ОС.', 'локальные слушающие порты и службы, если видны'),
++    Handle('insp.volumes', 'inspection', 'Проверить подключённые тома.', Arguments, 'Таблица томов и монтирования.', 'том, точка монтирования, ёмкость, сетевой том'),
++    Handle('insp.scheduler', 'inspection', 'Проверить расписание работ.', Arguments, 'Настройки системного планировщика.', 'название задания, расписание, назначение'),
++    Handle('insp.backup_jobs', 'inspection', 'Проверить признаки заданий резервного копирования.', Arguments, 'Доступные описания заданий.', 'задание, расписание, целевой каталог или репозиторий'),
++    Handle('insp.web_sites', 'inspection', 'Проверить сайты на этом хосте.', Arguments, 'Доступная конфигурация веб-сервера.', 'домены, корни сайтов, ссылки на сертификаты'),
++    Handle('insp.web_logs', 'inspection', 'Проверить журналы сайтов.', Arguments, 'Пути из конфигурации и метаданные журналов.', 'путь, вид журнала, время обновления'),
++    Handle('insp.docker_containers', 'inspection', 'Проверить контейнеры хоста.', Arguments, 'Доступный источник Docker.', 'контейнеры, образы, тома, устройства GPU'),
++    Handle('insp.path_check', 'inspection', 'Проверить путь из описания инженера.', Path, 'Указанный путь и права учётки.', 'наличие, вид, размер, свежие файлы'),
++    Handle('insp.account_rights', 'inspection', 'Проверить доступ учётки подключения к источникам осмотра.', Arguments, 'Учётка подключения на выбранном хосте.', 'проверенная операция и доступность'),
++)
++
++
++def available(role: str, tags: Iterable[str] = ()) -> dict[str, Handle]:
++    """Resolve before schema binding AND before dispatch, with server-owned tags."""
++    if role == 'inspector':
++        return {h.name: h for h in CATALOG if h.kind == 'inspection'}
++    if role != 'local':
++        return {}
++    supported = {'host'}
++    for tag in tags:
++        if tag in {'web', 'web/nginx', 'web/apache'}:
++            supported.add('web')
++        elif tag == 'docker':
++            supported.add('docker')
++    return {h.name: h for h in CATALOG if h.name.partition('.')[0] in supported}
+diff --git a/stackhand/handles/results.py b/stackhand/handles/results.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..76cfde5afc24d1eed58258c2510119628610ce0b
+--- /dev/null
++++ b/stackhand/handles/results.py
+@@ -0,0 +1,79 @@
++"""H02. Wire results for a handle. The runtime handles schema and system errors separately."""
++from typing import Annotated, Callable, Literal, Self
++
++from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
++
++from .catalog import Window
++
++
++class WireModel(BaseModel):
++    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
++
++
++class Observation(WireModel):
++    data: list[dict[str, JsonValue]]
++    period: Window | None = None
++    observed_at: AwareDatetime | None = None
++    warnings: list[str] = Field(default_factory=list)
++    truncated: bool = False
++
++    @model_validator(mode='after')
++    def valid_time(self) -> Self:
++        if (self.period is None) == (self.observed_at is None):
++            raise ValueError('Требуется период или момент наблюдения.')
++        if self.period is not None and self.period.start >= self.period.end:
++            raise ValueError('Период результата должен иметь положительную длительность.')
++        return self
++
++    def wire(self) -> str:
++        return self.model_dump_json(exclude_none=True)
++
++    def bounded(self, count_tokens: Callable[[str], int], limit: int = 2000) -> Self:
++        """Rows are ordered by significance by the handle. Count the entire wire payload."""
++        if count_tokens(self.wire()) <= limit:
++            return self
++        best = self.model_copy(update={'data': [], 'truncated': True})
++        if count_tokens(best.wire()) > limit:
++            raise ValueError('Служебные поля результата превышают лимит ручки.')
++        lo, hi = 1, len(self.data)
++        while lo <= hi:
++            size = (lo + hi) // 2
++            candidate = self.model_copy(update={'data': self.data[:size], 'truncated': True})
++            if count_tokens(candidate.wire()) <= limit:
++                best = candidate
++                lo = size + 1
++            else:
++                hi = size - 1
++        return best
++
++
++InfraCode = Literal['unreachable', 'auth-rejected', 'permission-denied',
++                    'source-missing', 'timeout', 'command-failed']
++Nonempty = Annotated[str, Field(min_length=1)]
++
++
++class HandleError(WireModel):
++    code: Literal['invalid-param', 'no-data-for-period', 'infra']
++    comment: Nonempty
++    example: Nonempty
++    subcode: InfraCode | None = None
++
++    @model_validator(mode='after')
++    def check_subcode(self) -> Self:
++        if (self.code == 'infra') != (self.subcode is not None):
++            raise ValueError('Подкод требуется только для infra.')
++        return self
++
++
++def no_data(window: Window, earliest: AwareDatetime | None = None) -> HandleError:
++    hint = f'Первая доступная запись — {earliest.isoformat()}.' if earliest else 'Самая ранняя доступная запись неизвестна.'
++    return HandleError(code='no-data-for-period',
++                       comment=f'За [{window.start.isoformat()}, {window.end.isoformat()}) данных нет. {hint}',
++                       example='За запрошенный период измерений нет.')
++
++
++def check_window(window: Window) -> HandleError | None:
++    if window.start >= window.end:
++        return HandleError(code='invalid-param', comment='Начало окна должно предшествовать концу.',
++                           example='{"start":"2026-10-26T07:00:00Z","end":"2026-10-27T07:00:00Z"}')
++    return None
+diff --git a/stackhand/handles/ssh.py b/stackhand/handles/ssh.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0a30d698280551317936cda8c2c82630b195f94
+--- /dev/null
++++ b/stackhand/handles/ssh.py
+@@ -0,0 +1,127 @@
++"""H04. Backend-only transport for one selected host; no agent-callable command tool."""
++import asyncio
++import shlex
++from contextlib import asynccontextmanager
++from dataclasses import dataclass, field
++from typing import Mapping
++
++import asyncssh
++
++from .results import HandleError, InfraCode
++
++
++class TransportFailure(Exception):
++    def __init__(self, subcode: InfraCode, comment: str, example: str):
++        self.error = HandleError(code='infra', subcode=subcode, comment=comment, example=example)
++        super().__init__(comment)
++
++
++@dataclass(frozen=True)
++class Connection:
++    host: str
++    user: str
++    private_key: bytes = field(repr=False)
++    known_hosts: str  # Local trust file, set by the backend.
++    port: int = 22
++
++
++@dataclass(frozen=True)
++class InstallPolicy:
++    """Exact privileged argv from the backend release manifest. Only sudo list mode is used."""
++    steps: tuple[tuple[str, ...], ...]
++
++    def __post_init__(self):
++        if not self.steps or any(not step or not step[0].startswith('/') for step in self.steps):
++            raise ValueError('Для проверки прав нужен непустой манифест с абсолютными путями.')
++
++
++class HostReader:
++    def __init__(self, connection: Connection, sources: Mapping[str, str]):
++        self.connection = connection
++        self._sources = dict(sources)  # Source id -> trusted remote path from backend/inspection.
++        if not connection.known_hosts or any(not p.startswith('/') for p in self._sources.values()):
++            raise ValueError('Требуются файл доверенных ключей хостов и абсолютные пути источников.')
++
++    async def _connect(self, timeout_s):
++        target = self.connection
++        try:
++            key = asyncssh.import_private_key(target.private_key)
++        except asyncssh.KeyImportError:
++            raise TransportFailure('auth-rejected', 'Формат ключа подключения не принят.',
++                                   'Проверьте ключ, указанный в форме.') from None
++        for attempt in (1, 2):
++            try:
++                return await asyncssh.connect(target.host, port=target.port, username=target.user,
++                                              client_keys=[key], known_hosts=target.known_hosts,
++                                              config=None, agent_path=None, preferred_auth='publickey',
++                                              connect_timeout=timeout_s)
++            except asyncssh.HostKeyNotVerifiable:
++                raise TransportFailure('unreachable', 'Подлинность выбранного сервера не подтверждена.',
++                                       'Сверьте ключ сервера с доверенной записью.') from None
++            except (OSError, asyncssh.DisconnectError) as exc:
++                if attempt == 2:
++                    if isinstance(exc, asyncssh.PermissionDenied):
++                        raise TransportFailure('auth-rejected', 'Ключ или учётка отклонены после двух попыток.',
++                                               'Проверьте учётку и ключ в форме.') from None
++                    if isinstance(exc, TimeoutError):
++                        raise TransportFailure('timeout', 'Время подключения по SSH истекло.',
++                                               'Проверка связи не завершилась вовремя.') from None
++                    raise TransportFailure('unreachable', 'Не удалось установить SSH-соединение после двух попыток.',
++                                           'Проверьте доступность выбранного сервера.') from None
++                await asyncio.sleep(5)
++
++    @asynccontextmanager
++    async def _session(self, timeout_s):
++        if timeout_s <= 0:
++            raise ValueError('Таймаут должен быть положительным.')
++        try:
++            async with asyncio.timeout(timeout_s):
++                # Share the call deadline across both logins, retry pause, read and close.
++                connect_s = max(0.1, (timeout_s - 5) / 2)
++                async with await self._connect(connect_s) as conn:
++                    yield conn
++        except TimeoutError:
++            raise TransportFailure('timeout', 'Время выполнения ручки истекло.',
++                                   'Данные за запрошенное время не получены.') from None
++        except asyncssh.SFTPPermissionDenied:
++            raise TransportFailure('permission-denied', 'Сервер отклонил чтение источника.',
++                                   'Подключение установлено, но у учётки нет доступа к файлу.') from None
++        except (asyncssh.SFTPNoSuchFile, asyncssh.SFTPNoSuchPath):
++            raise TransportFailure('source-missing', 'Файл источника отсутствует.',
++                                   'Историю не удалось прочитать.') from None
++        except (asyncssh.SFTPConnectionLost, asyncssh.SFTPNoConnection, asyncssh.DisconnectError, ConnectionError):
++            raise TransportFailure('unreachable', 'SSH-соединение потеряно.',
++                                   'Не удалось завершить чтение.') from None
++        except (asyncssh.SFTPError, asyncssh.ChannelOpenError):
++            raise TransportFailure('command-failed', 'Сервер не выполнил операцию чтения.',
++                                   'Результат осмотра не получен.') from None
++
++    async def before_delegate(self, timeout_s=30):
++        async with self._session(timeout_s):
++            pass
++
++    async def preflight(self, policy: InstallPolicy, timeout_s=30):
++        """Check SSH and sudo policy, without running installation commands."""
++        async with self._session(timeout_s) as conn:
++            uid = await conn.run('/usr/bin/id -u', check=False)
++            if uid.exit_status != 0 or not uid.stdout.strip().isdigit():
++                raise TransportFailure('command-failed', 'Не удалось проверить учётку подключения.',
++                                       'Форма добавления не прошла проверку.')
++            if uid.stdout.strip() == '0':
++                return
++            for step in policy.steps:
++                command = shlex.join(('/usr/bin/sudo', '-n', '-l', '-u', 'root', '--', *step))
++                check = await conn.run(command, check=False)
++                if check.exit_status in (126, 127):
++                    raise TransportFailure('source-missing', 'Проверка прав sudo недоступна.',
++                                           'Форма добавления не прошла проверку.')
++                if check.exit_status != 0:
++                    raise TransportFailure('permission-denied', 'Не подтверждено право на шаг установки.',
++                                           'Проверьте права учётки для операций тулкита.')
++
++    async def read_source(self, source_id: str, timeout_s=30) -> bytes:
++        path = self._sources[source_id]
++        async with self._session(timeout_s) as conn:
++            async with conn.start_sftp_client() as sftp:
++                async with sftp.open(path, 'rb') as file:
++                    return await file.read()
+diff --git a/tests/handles/inspection_checklist.py b/tests/handles/inspection_checklist.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c183ad269b60271ddc6f6833fbd736a412ce8ceb
+--- /dev/null
++++ b/tests/handles/inspection_checklist.py
+@@ -0,0 +1,16 @@
++"""H03. Reference for trajectory-based eval; not an agent script or a runtime gate."""
++from stackhand.handles.catalog import available
++
++HOST = ('hardware', 'os_packages', 'services_processes', 'ports', 'volumes', 'scheduler', 'backup_jobs')
++
++
++def expected_checks(tags, declared_paths):
++    """Expected successful calls; the order of independent observations is free."""
++    local = available('local', tags)
++    names = list(HOST) + ['account_rights']
++    if 'web.errors' in local:
++        names.extend(('web_sites', 'web_logs'))
++    if 'docker.now_containers' in local:
++        names.append('docker_containers')
++    checks = {('insp.' + name, None) for name in names}
++    return checks | {('insp.path_check', path) for path in declared_paths}
+diff --git a/tests/handles/test_catalog.py b/tests/handles/test_catalog.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4afcbb563f7330131eea14982e3949261b22b95
+--- /dev/null
++++ b/tests/handles/test_catalog.py
+@@ -0,0 +1,54 @@
++import importlib.util
++import json
++import re
++import unittest
++from pathlib import Path
++
++from pydantic import ValidationError
++
++from stackhand.handles.catalog import CATALOG, available
++
++ROOT = Path(__file__).resolve().parents[2]
++
++
++class CatalogTests(unittest.TestCase):
++    def test_independent_oracles(self):
++        design = (ROOT / 'docs/design_doc.md').read_text()
++        minimum = design.split('**Каталог ручек.**')[1].split('**Допуски сравнения')[0]
++        names = set(re.findall(r'`((?:host|web|docker|insp)\.[a-z_]+)`', minimum))
++        self.assertEqual(names, {h.name for h in CATALOG})
++        self.assertEqual(len(names), len(CATALOG))
++        spec = importlib.util.spec_from_file_location('old_fixtures', ROOT / 'tests/_generator/common.py')
++        legacy = importlib.util.module_from_spec(spec)
++        spec.loader.exec_module(legacy)
++        for tag in ('host', 'web', 'docker'):
++            for kind, rows in legacy.HANDLES[tag].items():
++                for name, params, _ in rows:
++                    with self.subTest(name=name):
++                        h = available('local', [tag])[name]
++                        self.assertEqual((h.kind, h.timeout_s), (kind, 30))
++                        fields = [] if params == '—' else [part.strip().split(' ')[0] for part in params.split(',')]
++                        self.assertEqual(set(h.arguments.model_fields), set(fields))
++                        self.assertTrue(h.source and h.result)
++
++    def test_roles_and_tags(self):
++        for tags, expected in [([], 13), (['unsupported:web', '1c/cluster', 'db/pg', 'backup'], 13),
++                               (['web/nginx', 'web/apache', 'web'], 17), (['docker'], 17),
++                               (['web', 'docker'], 21), (['web/unknown'], 13)]:
++            self.assertEqual(len(available('local', tags)), expected)
++            self.assertFalse(any(k.startswith('insp.') for k in available('local', tags)))
++        self.assertEqual(len(available('inspector')), 12)
++        self.assertEqual(available('orchestrator', ['host']), {})
++        self.assertEqual(available('curator'), {})
++
++    def test_cpu_contract(self):
++        handle = available('local')['host.load_profile']
++        window = {'start': '2026-10-26T10:00:00+03:00', 'end': '2026-10-27T10:00:00+03:00'}
++        payload = dict(resource='cpu', window=window, step='hour')
++        args = handle.arguments.model_validate_json(json.dumps(payload))
++        self.assertEqual(args.step, 'hour')
++        self.assertEqual(set(handle.tool_schema()['function']['parameters']['required']), set(payload))
++        for bad in [dict(payload, step='minute'), dict(payload, server='other'), {'resource': 'cpu'}]:
++            with self.assertRaises(ValidationError):
++                handle.arguments.model_validate_json(json.dumps(bad))
++        self.assertIsNone(available('local')['host.backup_files'].arguments().path)
+diff --git a/tests/handles/test_inspection.py b/tests/handles/test_inspection.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a2ecca025826ff2a329d66d6b9a5e3f9206a5b3
+--- /dev/null
++++ b/tests/handles/test_inspection.py
+@@ -0,0 +1,19 @@
++import unittest
++
++from inspection_checklist import expected_checks
++from stackhand.handles.catalog import available
++
++
++class InspectionTests(unittest.TestCase):
++    def test_scope_and_successful_trajectory(self):
++        needed = expected_checks(['web/nginx', 'unsupported:db/pg'], ['/backup/pg'])
++        calls = needed - {('insp.web_logs', None), ('insp.path_check', '/backup/pg')}
++        calls.add(('insp.path_check', '/backup'))
++        self.assertEqual(needed - calls, {('insp.web_logs', None), ('insp.path_check', '/backup/pg')})
++        self.assertIn(('insp.backup_jobs', None), needed)
++        self.assertNotIn(('insp.docker_containers', None), needed)
++        self.assertFalse(any('db_' in name for name, _ in needed))
++
++    def test_complete_minimum(self):
++        all_checks = expected_checks(['web', 'docker'], ['/path'])
++        self.assertEqual({name for name, _ in all_checks}, set(available('inspector')))
+diff --git a/tests/handles/test_results.py b/tests/handles/test_results.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b78d89c1b7277f1cd5a762d1eab0673d6712bc0
+--- /dev/null
++++ b/tests/handles/test_results.py
+@@ -0,0 +1,45 @@
++import unittest
++from datetime import datetime, timedelta, timezone
++
++from pydantic import ValidationError
++
++from stackhand.handles.catalog import Window
++from stackhand.handles.results import HandleError, Observation, check_window, no_data
++
++
++class ResultTests(unittest.TestCase):
++    def setUp(self):
++        self.end = datetime(2026, 10, 27, 7, tzinfo=timezone.utc)
++        self.window = Window(start=self.end - timedelta(days=1), end=self.end)
++
++    def test_moment_and_period(self):
++        self.assertIn('observed_at', Observation(data=[{'cpu_pct': 13.4}], observed_at=self.end).wire())
++        stale = Observation(data=[{'count': 241}], period=self.window, warnings=['Последняя запись в 23:59.'])
++        self.assertNotIn('observed_at', stale.wire())
++        self.assertNotIn('source', stale.wire())
++        for fields in [{}, {'period': self.window, 'observed_at': self.end}]:
++            with self.assertRaises(ValidationError):
++                Observation(data=[], **fields)
++
++    def test_limit_preserves_time_warnings_and_complete_rows(self):
++        obj = Observation(data=[{'row': i} for i in range(20)], period=self.window, warnings=['Неполное окно.'])
++        # Synthetic counter; production injects the tokenizer of the selected model.
++        count = lambda value: len(value.encode())
++        small = obj.bounded(count, count(obj.wire()) - 30)
++        self.assertTrue(small.truncated)
++        self.assertEqual(small.data, obj.data[:len(small.data)])
++        self.assertEqual(small.warnings, obj.warnings)
++        self.assertLessEqual(count(small.wire()), count(obj.wire()) - 30)
++        with self.assertRaises(ValueError):
++            obj.bounded(count, 5)
++
++    def test_empty_no_matches_and_invalid_window(self):
++        self.assertEqual(Observation(data=[], period=self.window).data, [])
++        self.assertIn(self.end.isoformat(), no_data(self.window, self.end).comment)
++        self.assertEqual(no_data(self.window).code, 'no-data-for-period')
++        self.assertIsNone(check_window(self.window))
++        self.assertEqual(check_window(Window(start=self.end, end=self.window.start)).code, 'invalid-param')
++        with self.assertRaises(ValidationError):
++            HandleError(code='infra', comment='Сбой', example='…')
++        with self.assertRaises(ValidationError):
++            HandleError(code='invalid-param', subcode='timeout', comment='Сбой', example='…')
+diff --git a/tests/handles/test_ssh.py b/tests/handles/test_ssh.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..19f33c8dc8c675d63ae920e8bc549bb4de3e2f23
+--- /dev/null
++++ b/tests/handles/test_ssh.py
+@@ -0,0 +1,115 @@
++import asyncio
++import os
++import tempfile
++import unittest
++from dataclasses import replace
++from pathlib import Path
++
++import asyncssh
++
++from stackhand.handles.ssh import Connection, HostReader, InstallPolicy, TransportFailure
++
++
++class AuthServer(asyncssh.SSHServer):
++    def __init__(self, allowed_key, attempts):
++        self.allowed_key = allowed_key
++        self.attempts = attempts
++
++    def begin_auth(self, username):
++        self.attempts.append((username, asyncio.get_running_loop().time()))
++        return True
++
++    def public_key_auth_supported(self):
++        return True
++
++    def validate_public_key(self, username, key):
++        return username == 'reader' and key == self.allowed_key
++
++
++class TestFiles(asyncssh.SFTPServer):
++    def open(self, path, pflags, attrs):
++        if path == b'/denied':
++            raise asyncssh.SFTPPermissionDenied('test')
++        return super().open(path, pflags, attrs)
++
++
++class TransportTests(unittest.IsolatedAsyncioTestCase):
++    async def asyncSetUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        root = Path(temp.name)
++        (root / 'os-release').write_bytes(b'NAME=fixture\n')
++        self.calls = []
++        self.attempts = []
++        self.uid = '1000'
++        self.policy = InstallPolicy((('/usr/bin/example-install', 'bundle'),))
++        host_key = asyncssh.generate_private_key('ssh-ed25519')
++        user_key = asyncssh.generate_private_key('ssh-ed25519')
++
++        async def command(process):
++            self.calls.append(process.command)
++            if process.command == '/usr/bin/id -u':
++                process.stdout.write(self.uid + '\n')
++                process.exit(0)
++            elif process.command == '/usr/bin/sudo -n -l -u root -- /usr/bin/example-install bundle':
++                process.exit(0)
++            else:
++                process.exit(1)
++
++        self.server = await asyncssh.create_server(
++            lambda: AuthServer(user_key.convert_to_public(), self.attempts), '127.0.0.1', 0,
++            server_host_keys=[host_key], process_factory=command,
++            sftp_factory=lambda channel: TestFiles(channel, chroot=os.fsencode(root)))
++        self.addAsyncCleanup(self.close_server)
++        port = self.server.get_port()
++        known_hosts = root / 'known_hosts'
++        known_hosts.write_bytes(f'[127.0.0.1]:{port} '.encode() + host_key.export_public_key())
++        self.target = Connection('127.0.0.1', 'reader', user_key.export_private_key(), str(known_hosts), port)
++        self.reader = HostReader(self.target, {'os': '/os-release', 'blocked': '/denied', 'absent': '/missing'})
++
++    async def close_server(self):
++        self.server.close()
++        await self.server.wait_closed()
++
++    async def test_preflight_and_delegation(self):
++        await self.reader.before_delegate()
++        self.assertEqual(self.calls, [])
++        await self.reader.preflight(self.policy)
++        self.assertTrue(self.calls[-1].startswith('/usr/bin/sudo -n -l '))
++        denied = InstallPolicy(self.policy.steps + (('/usr/bin/example-install', 'another'),))
++        with self.assertRaises(TransportFailure) as error:
++            await self.reader.preflight(denied)
++        self.assertEqual(error.exception.error.subcode, 'permission-denied')
++        self.uid = '0'
++        self.calls.clear()
++        await self.reader.preflight(self.policy)
++        self.assertEqual(self.calls, ['/usr/bin/id -u'])
++
++    async def test_read_and_distinct_failures(self):
++        self.assertEqual(await self.reader.read_source('os'), b'NAME=fixture\n')
++        for source, subcode in [('blocked', 'permission-denied'), ('absent', 'source-missing')]:
++            with self.assertRaises(TransportFailure) as error:
++                await self.reader.read_source(source)
++            self.assertEqual(error.exception.error.subcode, subcode)
++        self.assertEqual(len(self.attempts), 3)
++        with self.assertRaises(KeyError):
++            await self.reader.read_source('/etc/other')
++        self.assertEqual(self.calls, [])
++
++    async def test_key_rejection_and_real_retry_delay(self):
++        key = asyncssh.generate_private_key('ssh-ed25519').export_private_key()
++        target = replace(self.target, private_key=key)
++        with self.assertRaises(TransportFailure) as error:
++            await HostReader(target, {}).before_delegate()
++        self.assertEqual(error.exception.error.subcode, 'auth-rejected')
++        self.assertEqual(len(self.attempts), 2)
++        self.assertGreaterEqual(self.attempts[1][1] - self.attempts[0][1], 5)
++        self.assertNotIn('PRIVATE', repr(target))
++        self.assertNotIn('PRIVATE', str(error.exception))
++
++    async def test_unknown_host_key(self):
++        Path(self.target.known_hosts).write_text('')
++        with self.assertRaises(TransportFailure) as error:
++            await self.reader.before_delegate()
++        self.assertEqual(error.exception.error.subcode, 'unreachable')
++        self.assertFalse(self.attempts)

@@ -1,0 +1,901 @@
+diff --git a/stackhand/agents/__init__.py b/stackhand/agents/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/stackhand/agents/confirmation.py b/stackhand/agents/confirmation.py
+new file mode 100644
+index 0000000..22c48a0
+--- /dev/null
++++ b/stackhand/agents/confirmation.py
+@@ -0,0 +1,179 @@
++"""A's confirmation boundary, for U03's single-process, single-active-chat runner."""
++
++import asyncio
++from typing import Literal, TypedDict
++from uuid import uuid4
++
++from langgraph.checkpoint.memory import InMemorySaver
++from langgraph.graph import END, START, StateGraph
++from langgraph.types import Command, interrupt
++from pydantic import BaseModel, ConfigDict, Field
++
++
++class CardInput(BaseModel):
++    model_config = ConfigDict(extra="forbid", strict=True)
++    type: Literal["confirm", "decline"]
++    wait_id: str = Field(min_length=1)
++
++
++class Remark(BaseModel):
++    model_config = ConfigDict(extra="forbid", strict=True)
++    type: Literal["remark"]
++    wait_id: str = Field(min_length=1)
++    text: str = Field(min_length=1)
++
++
++class Stop(BaseModel):
++    model_config = ConfigDict(extra="forbid", strict=True)
++    type: Literal["stop"]
++
++
++class InputCommand(BaseModel):
++    model_config = ConfigDict(extra="forbid", strict=True)
++    command_id: str = Field(min_length=1)
++    input: CardInput | Remark | Stop = Field(discriminator="type")
++
++
++class State(TypedDict, total=False):
++    card: dict
++    revision: int
++    wait_id: str
++    response: dict
++    result: str
++
++
++def confirmation_graph(revise, install, save):
++    """revise returns the proposed card or None (deny). install returns H's success boolean."""
++
++    def prepare(state):
++        return {"revision": state.get("revision", 0) + 1, "wait_id": str(uuid4())}
++
++    def wait_card(state):
++        response = interrupt(
++            {"card": state["card"], "revision": state["revision"], "wait_id": state["wait_id"]}
++        )
++        if response["wait_id"] != state["wait_id"]:
++            raise ValueError("stale wait")
++        return {"response": response}
++
++    def route(state):
++        kind = state["response"]["type"]
++        if kind == "confirm":
++            return "install"
++        if kind == "decline":
++            return "deny"
++        if kind == "remark":
++            return "last_card" if state["revision"] >= 3 else "revise"
++        raise ValueError("unsupported card input")
++
++    async def revise_node(state):
++        card = await revise(state["card"], state["response"]["text"])
++        return {"result": "deny"} if card is None else {"card": card}
++
++    async def install_node(state):
++        return {"result": "installed" if await install(state["card"]) else "install_failed"}
++
++    async def save_node(state):
++        await save(state["card"])
++        return {"result": "added"}
++
++    g = StateGraph(State)
++    for name, fn in (
++        ("prepare", prepare),
++        ("wait_card", wait_card),
++        ("revise", revise_node),
++        ("install", install_node),
++        ("save", save_node),
++    ):
++        g.add_node(name, fn)
++    g.add_node("deny", lambda _: {"result": "deny"})
++    g.add_node("last_card", lambda _: {"result": "last_card"})
++    g.add_edge(START, "prepare")
++    g.add_edge("prepare", "wait_card")
++    g.add_conditional_edges("wait_card", route, ["install", "deny", "last_card", "revise"])
++    g.add_conditional_edges("revise", lambda s: END if s.get("result") == "deny" else "prepare")
++    g.add_conditional_edges("install", lambda s: "save" if s["result"] == "installed" else END)
++    for terminal in ("deny", "last_card", "save"):
++        g.add_edge(terminal, END)
++    return g.compile(checkpointer=InMemorySaver())
++
++
++class Conflict(Exception):
++    """Map to U03 HTTP 409."""
++
++
++class CardSession:
++    """Reference bridge for one session in one event loop. U owns the HTTP/SSE transport."""
++
++    def __init__(self, sid, graph):
++        self.sid = sid
++        self.config = {"configurable": {"thread_id": sid}}
++        self.graph = graph
++        self.phase = "new"
++        self.wait = None
++        self.events = []
++        self.receipts = {}
++        self.worker = None
++
++    def emit(self, kind, **fields):
++        self.events.append({"id": len(self.events) + 1, "event": kind, **fields})
++
++    def _observe(self, state):
++        if state.get("__interrupt__"):
++            self.wait = state["__interrupt__"][0].value
++            self.phase = "waiting"
++            self.emit("card", **self.wait)
++        else:
++            self.phase = "closed"
++            self.emit("closed", reason=state["result"])
++
++    async def start(self, card):
++        if self.phase != "new":
++            raise Conflict()
++        self.phase = "working"
++        self._observe(await self.graph.ainvoke({"card": card}, self.config))
++
++    @property
++    def can_stop(self):
++        return self.phase in {"waiting", "working"}
++
++    def accept(self, command: InputCommand):
++        # No await between checking the command and publishing its receipt. All callers
++        # of this per-session object must be on the same event loop (design section 4.6).
++        cid, payload = command.command_id, command.input.model_dump()
++        if cid in self.receipts:
++            previous, receipt = self.receipts[cid]
++            if payload != previous:
++                raise Conflict()
++            return receipt
++        kind = payload["type"]
++        if kind == "stop":
++            if not self.can_stop:
++                raise Conflict()
++            self.phase, self.wait = "closed", None
++            if self.worker is not None:
++                self.worker.cancel()
++            self.emit("closed", reason="stopped")
++        else:
++            if self.phase != "waiting" or self.wait["wait_id"] != payload["wait_id"]:
++                raise Conflict()
++            self.wait = None
++            self.phase = "installing" if kind == "confirm" else "working"
++            self.emit("status", can_stop=self.can_stop, phase=self.phase)
++            self.worker = asyncio.create_task(self._resume(payload))
++        receipt = {"session_id": self.sid, "cursor": self.events[-1]["id"]}
++        self.receipts[cid] = (payload, receipt)
++        return receipt
++
++    async def _resume(self, payload):
++        try:
++            state = await self.graph.ainvoke(Command(resume=payload), self.config)
++        except asyncio.CancelledError:
++            raise
++        except Exception:
++            if self.phase != "closed":
++                self.phase = "closed"
++                self.emit("closed", reason="internal_error")
++            raise
++        if self.phase != "closed":
++            self._observe(state)
+diff --git a/stackhand/agents/context.py b/stackhand/agents/context.py
+new file mode 100644
+index 0000000..aab1711
+--- /dev/null
++++ b/stackhand/agents/context.py
+@@ -0,0 +1,134 @@
++"""A02. Assemble a single role's ModelInput from the U01 projections."""
++
++import json
++from dataclasses import dataclass, field
++from typing import Literal
++
++from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
++from pydantic import BaseModel, Field, create_model
++
++from stackhand.handles.catalog import Arguments, available
++from stackhand.inference import ModelInput
++
++
++class Question(Arguments):
++    question: str = Field(min_length=1)
++
++
++class Answer(Arguments):
++    text: str = Field(min_length=1)
++
++
++class Escalation(Answer):
++    kind: Literal["no_template", "wrong_addressee", "infra", "ambiguous"]
++
++
++class Deny(Arguments):
++    reason: str = Field(min_length=1)
++
++
++class Delegate(Arguments):
++    server_name: str = Field(alias="server-name", min_length=1)
++    prompt: str = Field(min_length=1)
++
++
++Submit = create_model(
++    "Submit",
++    __base__=Arguments,
++    **{"full-desc": (str, ...), "tags": (list[str], ...), "tags-full-desc": (dict[str, str], ...)},
++)
++Confirmation = create_model(
++    "Confirmation",
++    __base__=Arguments,
++    **{
++        "short-desc": (str, ...),
++        "server-name": (str, ...),
++        "tags-short-desc": (dict[str, str], ...),
++    },
++)
++
++ACTIONS = {
++    "orchestrator": {
++        "delegate": (Delegate, "Поручить работу агенту одного сервера."),
++        "ask-user": (Question, "Задать уточняющий вопрос инженеру."),
++        "answer-user": (Answer, "Передать готовый ответ инженеру."),
++        "reject": (Answer, "Сообщить причину отказа."),
++    },
++    "local": {
++        "answer": (Answer, "Вернуть результат оркестратору."),
++        "escalate": (Escalation, "Передать причину и собранные факты оркестратору."),
++    },
++    "inspector": {
++        "ask-user": (Question, "Уточнить данные осмотра у инженера."),
++        "submit": (Submit, "Передать куратору проверенные сведения."),
++    },
++    "curator": {
++        "QA": (Question, "Уточнить отличие от другого сервера."),
++        "confirmation": (Confirmation, "Предложить карточку инженеру."),
++        "deny": (Deny, "Завершить добавление с причиной."),
++    },
++}
++
++
++def select_fields(source, keys):
++    return {key: source[key] for key in keys}
++
++
++@dataclass
++class RoleTurn:
++    """Owned by one LangGraph role in one thread, or by one local subgraph invocation."""
++
++    instruction: str
++    projection: dict | list
++    validators: dict[str, type[BaseModel]]
++    schemas: tuple[dict, ...]
++    history: list[BaseMessage] = field(default_factory=list)
++
++    def request(self):
++        context = json.dumps(self.projection, ensure_ascii=False, allow_nan=False)
++        return ModelInput(
++            (SystemMessage(self.instruction), HumanMessage(context), *self.history), self.schemas
++        )
++
++
++def begin(role, subject, *, instruction, tags=(), task=None):
++    """subject is U01 output; a call always creates a new, empty role transcript."""
++    if role == "orchestrator":
++        projection = [
++            select_fields(s, ("server-name", "short-desc", "tags", "tags-short-desc", "ip", "user"))
++            for s in subject
++        ]
++    elif role == "local":
++        if not isinstance(task, str) or not task.strip():
++            raise ValueError("a local invocation needs its own delegation")
++        projection = {
++            "server": select_fields(subject, ("full-desc", "tags-full-desc")),
++            "task": task,
++        }
++    elif role == "inspector":
++        projection = select_fields(subject, ("conn-ip", "conn-user", "description"))
++    elif role == "curator":
++        projection = {
++            "artifact": select_fields(subject["artifact"], ("full-desc", "tags", "tags-full-desc")),
++            "others": [
++                select_fields(s, ("server-name", "tags", "short-desc")) for s in subject["others"]
++            ],
++        }
++    else:
++        raise ValueError("unknown role")
++    handles = available(role, tags)
++    validators = {name: handle.arguments for name, handle in handles.items()}
++    schemas = [handle.tool_schema() for handle in handles.values()]
++    for name, (model, description) in ACTIONS[role].items():
++        validators[name] = model
++        schemas.append(
++            {
++                "type": "function",
++                "function": {
++                    "name": name,
++                    "description": description,
++                    "parameters": model.model_json_schema(),
++                },
++            }
++        )
++    return RoleTurn(instruction, projection, validators, tuple(schemas))
+diff --git a/stackhand/agents/dispatch.py b/stackhand/agents/dispatch.py
+new file mode 100644
+index 0000000..1ca36f4
+--- /dev/null
++++ b/stackhand/agents/dispatch.py
+@@ -0,0 +1,56 @@
++"""A03. Validate the single proposed action without running it."""
++
++import json
++from collections.abc import Mapping
++from dataclasses import dataclass
++
++from langchain_core.messages import AIMessage
++from pydantic import BaseModel, ValidationError
++
++
++@dataclass(frozen=True)
++class Action:
++    name: str
++    call_id: str
++    arguments: dict
++
++
++@dataclass(frozen=True)
++class InvalidAction:
++    kind: str
++    name: str | None = None
++    call_id: str | None = None
++    path: tuple = ()
++    detail: str = ""
++
++
++def parse_action(
++    message: AIMessage, allowed: Mapping[str, type[BaseModel]]
++) -> Action | InvalidAction:
++    valid, invalid = message.tool_calls, message.invalid_tool_calls
++    count = len(valid) + len(invalid)
++    raw = message.additional_kwargs.get("ollama_tool_calls")
++    if raw is not None and (not isinstance(raw, list) or len(raw) != count):
++        return InvalidAction("protocol", detail="native and decoded call counts differ")
++    if count != 1:
++        return InvalidAction("call_count", detail=f"expected one, got {count}")
++    call = (valid or invalid)[0]
++    name, call_id = call.get("name"), call.get("id")
++    if message.content and not (isinstance(message.content, str) and not message.content.strip()):
++        return InvalidAction("unexpected_text", name, call_id)
++    if name not in allowed:
++        return InvalidAction("unknown_name", name, call_id)
++    if invalid or not isinstance(call.get("args"), dict):
++        return InvalidAction("malformed_arguments", name, call_id, detail="expected JSON object")
++    if not call_id:
++        return InvalidAction("missing_call_id", name)
++    try:
++        # Validate in JSON mode so ISO timestamps are accepted on the wire in strict mode.
++        payload = json.dumps(call["args"], allow_nan=False)
++        args = allowed[name].model_validate_json(payload, strict=True)
++    except ValidationError as exc:
++        first = exc.errors(include_input=False, include_url=False)[0]
++        return InvalidAction("schema", name, call_id, tuple(first["loc"]), first["msg"])
++    except (TypeError, ValueError):
++        return InvalidAction("malformed_arguments", name, call_id, detail="invalid JSON value")
++    return Action(name, call_id, args.model_dump(by_alias=True, mode="json", exclude_unset=True))
+diff --git a/tests/agents/test_interfaces.py b/tests/agents/test_interfaces.py
+new file mode 100644
+index 0000000..78380fb
+--- /dev/null
++++ b/tests/agents/test_interfaces.py
+@@ -0,0 +1,505 @@
++import asyncio
++import json
++import unittest
++from datetime import date
++from uuid import uuid4
++
++import httpx
++import u01_a02_projections as u
++from fastapi import FastAPI, HTTPException
++from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
++from pydantic import ValidationError
++from sqlalchemy import create_engine, select
++from sqlalchemy.orm import Session
++from stackhand.agents.confirmation import (
++    CardSession,
++    Conflict,
++    InputCommand,
++    confirmation_graph,
++)
++from stackhand.agents.context import begin
++from stackhand.agents.dispatch import Action, InvalidAction, parse_action
++from stackhand.handles.catalog import available
++from stackhand.inference import OllamaAttempt, Reply
++
++
++def native(name, args, call_id="native-1"):
++    return {"id": call_id, "function": {"name": name, "arguments": args}}
++
++
++class ModelBoundary(unittest.IsolatedAsyncioTestCase):
++    async def test_u01_six_inputs_through_actual_i01_http_serialization(self):
++        engine = create_engine("sqlite://")
++        self.addCleanup(engine.dispose)
++        u.Base.metadata.create_all(engine)
++        captured = []
++
++        def transport(req):
++            captured.append(json.loads(req.content))
++            return httpx.Response(
++                200,
++                json={
++                    "done": True,
++                    "message": {
++                        "role": "assistant",
++                        "content": "",
++                        "tool_calls": [native("answer", {"text": "fixture"})],
++                    },
++                },
++            )
++
++        client = OllamaAttempt("fixture", 1, transport=httpx.MockTransport(transport))
++        self.addAsyncCleanup(client.close)
++        with Session(engine) as db:
++            for i, (label, tag) in enumerate((("A", "web"), ("B", "docker")), 1):
++                db.add(
++                    u.Server(
++                        server_name=f"name-{label}",
++                        conn_ip=f"192.0.2.{i}",
++                        conn_user=f"user-{label}",
++                        ssh_key=f"key-{label}",
++                        short_desc=f"short-{label}",
++                        full_desc=f"full-{label}",
++                        tags=["host", tag],
++                        tags_short_desc={"host": "shared", tag: f"short-tag-{label}"},
++                        tags_full_desc={"host": "shared", tag: f"full-tag-{label}"},
++                        inspected_on=date(2026, 12, 8),
++                    )
++                )
++            db.commit()
++            a, b = db.scalars(select(u.Server).order_by(u.Server.conn_ip)).all()
++            rows = [u.orchestrator(x) for x in (a, b)]
++            w1 = begin("orchestrator", rows, instruction="orchestrator")
++            w1.history.append(HumanMessage("closed-W1"))
++            w2 = begin("orchestrator", rows, instruction="orchestrator")
++            w2.history.append(HumanMessage("active-W2"))
++
++            def local(host, label):
++                return begin(
++                    "local",
++                    u.local_agent(host),
++                    tags=host.tags,
++                    task=f"task-{label}",
++                    instruction="local",
++                )
++
++            b1, a1, a2 = local(b, "B1"), local(a, "A1"), local(a, "A2")
++            for label, turn in (("B1", b1), ("A1", a1)):
++                turn.history.append(
++                    AIMessage(
++                        content="",
++                        additional_kwargs={"reasoning_content": f"thinking-{label}"},
++                        tool_calls=[dict(name="host.now_resources", args={}, id=label)],
++                    )
++                )
++                turn.history.append(
++                    ToolMessage(
++                        content=f"result-{label}", name="host.now_resources", tool_call_id=label
++                    )
++                )
++            form = u.Form.model_validate(
++                {
++                    "conn-ip": "192.0.2.3",
++                    "conn-user": "form-user",
++                    "conn-ssh-key": "form-key",
++                    "description": "form-description",
++                }
++            )
++            inspector = begin("inspector", u.inspector(form), instruction="inspection-checklist")
++            inspector.history.append(HumanMessage("raw-observation"))
++            artifact = {
++                "full-desc": "submitted-detail",
++                "tags": ["host"],
++                "tags-full-desc": {"host": "submitted-tag"},
++            }
++            curator = begin("curator", u.curator(artifact, [a, b]), instruction="curator")
++            curator.history.append(HumanMessage("card-remark"))
++        turns = [w2, b1, a1, a2, inspector, curator]
++        sentinels = [
++            {
++                "name-A",
++                "name-B",
++                "short-A",
++                "short-B",
++                "short-tag-A",
++                "short-tag-B",
++                "user-A",
++                "user-B",
++                "192.0.2.1",
++                "192.0.2.2",
++                "active-W2",
++            },
++            {"full-B", "full-tag-B", "task-B1", "result-B1", "thinking-B1"},
++            {"full-A", "full-tag-A", "task-A1", "result-A1", "thinking-A1"},
++            {"full-A", "full-tag-A", "task-A2"},
++            {
++                "192.0.2.3",
++                "form-user",
++                "form-description",
++                "inspection-checklist",
++                "raw-observation",
++            },
++            {
++                "name-A",
++                "name-B",
++                "short-A",
++                "short-B",
++                "submitted-detail",
++                "submitted-tag",
++                "card-remark",
++            },
++        ]
++        all_marks = set.union(*sentinels) | {"key-A", "key-B", "form-key", "closed-W1"}
++        expected_names = [
++            {"delegate", "ask-user", "answer-user", "reject"},
++            set(available("local", ["host", "docker"])) | {"answer", "escalate"},
++            set(available("local", ["host", "web"])) | {"answer", "escalate"},
++            set(available("local", ["host", "web"])) | {"answer", "escalate"},
++            set(available("inspector")) | {"ask-user", "submit"},
++            {"QA", "confirmation", "deny"},
++        ]
++        for turn, want, names in zip(turns, sentinels, expected_names, strict=True):
++            result = await client.attempt(turn.request())
++            self.assertIsInstance(result, Reply)
++            data = captured[-1]
++            # Decode structured projection before checking complete string values.
++            content = str(
++                [
++                    json.loads(m["content"])
++                    if m["role"] == "user" and m["content"].startswith(("{", "["))
++                    else m
++                    for m in data["messages"]
++                ]
++            )
++            self.assertEqual({m for m in all_marks if m in content}, want)
++            self.assertEqual({s["function"]["name"] for s in data["tools"]}, names)
++            self.assertFalse(
++                any(x in str(data) for x in ("form-key", "key-A", "key-B", "closed-W1"))
++            )
++        self.assertEqual(len(captured), 6)
++
++    async def test_h01_i01_a03_wire_and_parser(self):
++        kind = "host.load_profile"
++        window = {"start": "2026-12-06T00:00:00Z", "end": "2026-12-07T00:00:00Z"}
++        args = {"window": window, "resource": "cpu", "step": "hour"}
++        cases = [
++            ([native(kind, args)], "", None, ()),
++            ([], "text", "call_count", ()),
++            ([native(kind, args), native("answer", {"text": "ok"}, "other")], "", "call_count", ()),
++            ([native(kind, args), native(kind, "corrupt", "other")], "", "call_count", ()),
++            ([native("docker.now_containers", {})], "", "unknown_name", ()),
++            ([native(kind, args)], "public-text", "unexpected_text", ()),
++            ([native(kind, "corrupt")], "", "malformed_arguments", ()),
++            ([native(kind, {"resource": "cpu", "window": window})], "", "schema", ("step",)),
++            (
++                [native(kind, {**args, "window": {"start": False, "end": window["end"]}})],
++                "",
++                "schema",
++                ("window", "start"),
++            ),
++            (
++                [native(kind, {**args, "window": {**window, "oops": 1}})],
++                "",
++                "schema",
++                ("window", "oops"),
++            ),
++            (
++                [
++                    native(
++                        "host.log_excerpt",
++                        {"window": window, "filter": "", "max_lines": "3", "path": "/fixture"},
++                    )
++                ],
++                "",
++                "schema",
++                ("max_lines",),
++            ),
++            (
++                [
++                    native(
++                        "host.log_excerpt",
++                        {"window": window, "filter": "", "max_lines": True, "path": "/fixture"},
++                    )
++                ],
++                "",
++                "schema",
++                ("max_lines",),
++            ),
++        ]
++        turn = begin(
++            "local",
++            {"full-desc": "fixture", "tags-full-desc": {}},
++            tags=["web"],
++            instruction="local",
++            task="cpu",
++        )
++        for calls, text, expected, path in cases:
++            with self.subTest(calls=calls, text=text):
++
++                def transport(req):
++                    self.assertEqual(json.loads(req.content)["tools"], list(turn.schemas))
++                    return httpx.Response(
++                        200,
++                        json={
++                            "done": True,
++                            "message": {
++                                "role": "assistant",
++                                "thinking": "internal",
++                                "content": text,
++                                "tool_calls": calls,
++                            },
++                        },
++                    )
++
++                cli = OllamaAttempt("fixture", 1, transport=httpx.MockTransport(transport))
++                try:
++                    reply = await cli.attempt(turn.request())
++                finally:
++                    await cli.close()
++                self.assertIsInstance(reply, Reply)
++                result = parse_action(reply.message, turn.validators)
++                if expected:
++                    self.assertIsInstance(result, InvalidAction)
++                    self.assertEqual((result.kind, result.path), (expected, path))
++                else:
++                    self.assertIsInstance(result, Action)
++                    self.assertEqual(
++                        (result.name, result.call_id, result.arguments), (kind, "native-1", args)
++                    )
++                    scripted = AIMessage(
++                        content="", tool_calls=[dict(name=kind, args=args, id="native-1")]
++                    )
++                    self.assertEqual(parse_action(scripted, turn.validators), result)
++        for role, subject in (
++            ("orchestrator", []),
++            (
++                "curator",
++                {"artifact": {"full-desc": "ok", "tags": [], "tags-full-desc": {}}, "others": []},
++            ),
++        ):
++            context = begin(role, subject, instruction=role)
++            action = AIMessage(
++                content="", tool_calls=[dict(name="host.now_resources", id="1", args={})]
++            )
++            self.assertEqual(parse_action(action, context.validators).kind, "unknown_name")
++
++
++class Confirmation(unittest.IsolatedAsyncioTestCase):
++    async def asyncSetUp(self):
++        self.calls, self.saved = [], []
++        self.started, self.release = asyncio.Event(), asyncio.Event()
++        self.ok = True
++
++        async def revise(card, text):
++            return None if text == "change-tags" else {**card, "server-name": text}
++
++        async def install(card):
++            self.calls.append(card.copy())
++            self.started.set()
++            await self.release.wait()
++            return self.ok
++
++        async def save(card):
++            self.saved.append(card.copy())
++
++        self.s = CardSession(str(uuid4()), confirmation_graph(revise, install, save))
++        await self.s.start(
++            {
++                "server-name": "One",
++                "short-desc": "fixture",
++                "tags": ["host"],
++                "tags-short-desc": {"host": "CPU"},
++            }
++        )
++
++    def command(self, kind, **fields):
++        if kind != "stop":
++            fields = {"wait_id": self.s.wait["wait_id"], **fields}
++        return InputCommand.model_validate(
++            {"command_id": str(uuid4()), "input": {"type": kind, **fields}}
++        )
++
++    async def submit(self, kind, **fields):
++        cmd = self.command(kind, **fields)
++        self.s.accept(cmd)
++        await self.s.worker
++        return cmd
++
++    async def test_double_confirm_and_reconnect(self):
++        first = self.command("confirm")
++        waits = {self.s.wait["wait_id"]}
++        for name in ("Two", "Three"):
++            cmd = await self.submit("remark", text=name)
++            self.assertTrue(self.s.can_stop)
++            self.assertEqual(self.s.accept(cmd)["session_id"], self.s.sid)
++            waits.add(self.s.wait["wait_id"])
++        self.assertEqual((self.s.wait["revision"], len(waits)), (3, 3))
++        with self.assertRaises(Conflict):
++            self.s.accept(first)
++        confirm = self.command("confirm")
++
++        async def click(cmd):
++            await asyncio.sleep(0)
++            return self.s.accept(cmd)
++
++        receipt, duplicate = await asyncio.gather(click(confirm), click(confirm))
++        await self.started.wait()
++        self.assertEqual(receipt, duplicate)
++        self.assertFalse(self.s.can_stop)
++        self.assertIsNone(self.s.wait)
++        self.assertEqual(self.saved, [])
++        self.assertEqual(self.s.events[-1]["can_stop"], False)
++        with self.assertRaises(Conflict):
++            self.s.accept(self.command("stop"))
++        for cmd in [
++            confirm.model_copy(update={"command_id": str(uuid4())}),
++            InputCommand.model_validate(
++                {
++                    "command_id": confirm.command_id,
++                    "input": {"type": "decline", "wait_id": confirm.input.wait_id},
++                }
++            ),
++        ]:
++            with self.assertRaises(Conflict):
++                self.s.accept(cmd)
++        self.release.set()
++        await self.s.worker
++        self.assertEqual(self.s.events[-1]["reason"], "added")
++        self.assertEqual(self.s.accept(confirm), receipt)
++        self.assertEqual((len(self.calls), len(self.saved)), (1, 1))
++        self.assertEqual(self.saved[0]["server-name"], "Three")
++        self.assertEqual([e["revision"] for e in self.s.events if e["event"] == "card"], [1, 2, 3])
++
++    async def test_decline(self):
++        await self.submit("decline")
++        self.assertEqual((self.s.events[-1]["reason"], self.calls, self.saved), ("deny", [], []))
++
++    async def test_stop_before_confirm(self):
++        confirm = self.command("confirm")
++        self.s.accept(self.command("stop"))
++        with self.assertRaises(Conflict):
++            self.s.accept(confirm)
++        self.assertEqual((self.s.events[-1]["reason"], self.calls, self.saved), ("stopped", [], []))
++
++    async def test_third_unconfirmed(self):
++        for name in ("Two", "Three", "Four"):
++            await self.submit("remark", text=name)
++        self.assertEqual(
++            (self.s.events[-1]["reason"], self.calls, self.saved), ("last_card", [], [])
++        )
++
++    async def test_rewrite_out_of_scope(self):
++        await self.submit("remark", text="change-tags")
++        self.assertEqual((self.s.events[-1]["reason"], self.calls, self.saved), ("deny", [], []))
++
++    async def test_install_failure(self):
++        self.ok = False
++        self.release.set()
++        cmd = await self.submit("confirm")
++        self.s.accept(cmd)
++        self.assertEqual(
++            (self.s.events[-1]["reason"], len(self.calls), self.saved), ("install_failed", 1, [])
++        )
++
++    async def test_invalid_types(self):
++        for body in (
++            {"type": "confirm"},
++            {"type": "remark", "wait_id": "a"},
++            {"type": "confirm", "wait_id": "a", "text": "extra"},
++        ):
++            with self.assertRaises(ValidationError):
++                InputCommand.model_validate({"command_id": "id", "input": body})
++
++
++class CardAPI(unittest.IsolatedAsyncioTestCase):
++    async def test_u03_input_to_graph_and_real_sqlite_commit(self):
++        import sqlite3
++
++        db = sqlite3.connect(":memory:")
++        self.addCleanup(db.close)
++        db.execute("create table saved(name text)")
++        calls = []
++        entered, release = asyncio.Event(), asyncio.Event()
++
++        async def revise(card, text):
++            return {**card, "server-name": text}
++
++        async def install(card):
++            calls.append(card["server-name"])
++            entered.set()
++            await release.wait()
++            return True
++
++        async def persist(card):
++            with db:
++                db.execute("insert into saved values (?)", (card["server-name"],))
++
++        s = CardSession("interop", confirmation_graph(revise, install, persist))
++        app = FastAPI()
++
++        @app.post("/sessions/{sid}/input")
++        async def input_route(sid: str, body: InputCommand):
++            if sid != s.sid:
++                raise HTTPException(404)
++            try:
++                return s.accept(body)
++            except Conflict:
++                raise HTTPException(409) from None
++
++        @app.get("/sessions/{sid}")
++        async def snapshot(sid: str):
++            if sid != s.sid:
++                raise HTTPException(404)
++            return {"can_stop": s.can_stop, "wait": s.wait, "cursor": len(s.events)}
++
++        await s.start(
++            {
++                "server-name": "One",
++                "short-desc": "fixture",
++                "tags": ["host"],
++                "tags-short-desc": {"host": "CPU"},
++            }
++        )
++        async with httpx.AsyncClient(
++            transport=httpx.ASGITransport(app=app), base_url="http://fixture"
++        ) as api:
++            url = "/sessions/interop/input"
++            for revision, text in ((1, "Two"), (2, "Three")):
++                card = (await api.get("/sessions/interop")).json()["wait"]
++                self.assertEqual(card["revision"], revision)
++                body = {
++                    "command_id": str(uuid4()),
++                    "input": {"type": "remark", "wait_id": card["wait_id"], "text": text},
++                }
++                self.assertEqual((await api.post(url, json=body)).status_code, 200)
++                await s.worker
++            last = (await api.get("/sessions/interop")).json()["wait"]
++            confirm = {
++                "command_id": "final",
++                "input": {"type": "confirm", "wait_id": last["wait_id"]},
++            }
++            result, duplicate = await asyncio.gather(
++                *(api.post(url, json=confirm) for _ in range(2))
++            )
++            self.assertEqual((result.status_code, duplicate.status_code), (200, 200))
++            self.assertEqual(result.json(), duplicate.json())
++            await asyncio.wait_for(entered.wait(), timeout=3)
++            snap = (await api.get("/sessions/interop")).json()
++            self.assertFalse(snap["can_stop"])
++            self.assertIsNone(snap["wait"])
++            self.assertEqual(db.execute("select count(*) from saved").fetchone(), (0,))
++            fresh = {"command_id": "again", "input": confirm["input"]}
++            self.assertEqual((await api.post(url, json=fresh)).status_code, 409)
++            self.assertEqual(
++                (
++                    await api.post(url, json={"command_id": "cancel", "input": {"type": "stop"}})
++                ).status_code,
++                409,
++            )
++            release.set()
++            await s.worker
++            receipt = await api.post(url, json=confirm)
++            self.assertEqual((receipt.status_code, receipt.json()), (200, result.json()))
++            self.assertEqual(db.execute("select name from saved").fetchall(), [("Three",)])
++            self.assertEqual(calls, ["Three"])
++            self.assertEqual(s.events[-1]["reason"], "added")

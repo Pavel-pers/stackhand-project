@@ -1,0 +1,416 @@
+From e603a8ca0c310d6cbb635976f527d249702892d0 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Tue, 8 Dec 2026 01:22:09 +0300
+Subject: [PATCH] Define one inference attempt and verify the two-turn Ollama
+ protocol
+
+---
+ models/inference/README.md                |  30 +++++
+ models/inference/SHA256SUMS               |   2 +
+ models/inference/qwen36-35b-a3b.Modelfile |   6 +
+ models/inference/qwen38-27b.Modelfile     |   6 +
+ requirements-inference.txt                |   4 +
+ stackhand/inference.py                    | 146 ++++++++++++++++++++
+ tests/inference/test_contract.py          | 157 ++++++++++++++++++++++
+ 7 files changed, 351 insertions(+)
+ create mode 100644 models/inference/README.md
+ create mode 100644 models/inference/SHA256SUMS
+ create mode 100644 models/inference/qwen36-35b-a3b.Modelfile
+ create mode 100644 models/inference/qwen38-27b.Modelfile
+ create mode 100644 requirements-inference.txt
+ create mode 100644 stackhand/inference.py
+ create mode 100644 tests/inference/test_contract.py
+
+diff --git a/models/inference/README.md b/models/inference/README.md
+new file mode 100644
+index 0000000..593dade
+--- /dev/null
++++ b/models/inference/README.md
+@@ -0,0 +1,30 @@
++# Сборки для проверки I04
++
++Кандидаты из §4.4 дизайна v0.4. Для первого прогона выбрана версия сервера Ollama 0.40.21. Совместимость моделей с этой версией, память и режим low проверяются на стенде с GPU 48 ГБ. Сборку для внедрения выбирают в ADR 008 после eval.
++
++| Имя для прогона | Исходный файл | Размер в байтах |
++|---|---|---:|
++| `stackhand-qwen38-27b:q8` | [Qwen3.8-27B Q8_0, ревизия 04022f6](https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/blob/04022f64f79dd60cc01a1916a0021683f6bf5a06/Qwen3.8-27B-Q8_0.gguf) | 28 595 758 336 |
++| `stackhand-qwen36-35b-a3b:q8` | [Qwen3.6-35B-A3B Q8_0, ревизия eb0b3cc](https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF/blob/eb0b3cc97fecddab7eee6e6ffdbe92d2a00afcea/Qwen3.6-35B-A3B-Q8_0.gguf) | 36 903 139 616 |
++
++## На стенде
++
++Рядом с Modelfile разместить соответствующий GGUF. На GPU-сервере выставить `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1` и loopback-адрес Ollama. Запускать каждого кандидата отдельным циклом. Пример для плотной модели из каталога этого файла:
++
++```sh
++set -eu
++test "$(curl -fsS http://127.0.0.1:11434/api/version | python -c 'import sys,json; print(json.load(sys.stdin)["version"])')" = 0.40.21
++awk '$2 == "Qwen3.8-27B-Q8_0.gguf"' SHA256SUMS | sha256sum --check --strict -
++ollama create stackhand-qwen38-27b:q8 -f qwen38-27b.Modelfile
++ollama show --modelfile stackhand-qwen38-27b:q8
++```
++
++Для MoE использовать второй файл весов, его строку в SHA256SUMS, имя из таблицы и `qwen36-35b-a3b.Modelfile`. Записать digest установленного тега из `/api/tags`, результат `/api/show` (квантизация Q8_0, capabilities, шаблон, параметры и исходный blob) и SHA-256 локального Modelfile. При запуске через туннель сверить версию, зарегистрированный digest и исходный blob с записью текущего цикла. Результат сверки относится к конкретной установке.
++
++## Что должно пройти перед baseline
++
++1. Клиент отправляет `stream=false`, `think="low"` и seed прогона в каждый вызов. Проверить, что движок и кандидат принимают именно этот уровень и возвращают раздельные поля. Если движок отвергает уровень или поддерживает только вкл./выкл., зафиксировать исход I04/I09 и версию. Автоподстановка `true` исказила бы сравнение.
++2. Выполнить короткий ход по-русски с нативным вызовом. Отправить его историю с результатом и проверить второй нативный вызов с ожидаемым значением. Сохранить сериализованные тела, ответы, digest и наблюдаемые счётчики. Качество и задержку оценивает отдельный цикл eval.
++3. I05 сверяет токенизацию полного входа с рендерингом закреплённого шаблона и `prompt_eval_count`. При окне 65 536 и резерве 8 192 граница входа равна 57 344 токенам. При 57 345 вызов движка запрещён. Эти числа вычислены из конфигурации. Свидетельство приёмки — два реальных входа с измеренной длиной и число отправок.
++
++GPU-прогон и измерения в репозитории пока отсутствуют. Применимость Q6_K рассматривается только после измеренной нехватки памяти MoE в Q8.
+diff --git a/models/inference/SHA256SUMS b/models/inference/SHA256SUMS
+new file mode 100644
+index 0000000..f7d4e5c
+--- /dev/null
++++ b/models/inference/SHA256SUMS
+@@ -0,0 +1,2 @@
++33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7  Qwen3.8-27B-Q8_0.gguf
++f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570  Qwen3.6-35B-A3B-Q8_0.gguf
+diff --git a/models/inference/qwen36-35b-a3b.Modelfile b/models/inference/qwen36-35b-a3b.Modelfile
+new file mode 100644
+index 0000000..5c44b9a
+--- /dev/null
++++ b/models/inference/qwen36-35b-a3b.Modelfile
+@@ -0,0 +1,6 @@
++FROM ./Qwen3.6-35B-A3B-Q8_0.gguf
++PARAMETER num_ctx 65536
++PARAMETER num_predict 8192
++PARAMETER temperature 1.0
++PARAMETER top_p 0.95
++PARAMETER top_k 20
+diff --git a/models/inference/qwen38-27b.Modelfile b/models/inference/qwen38-27b.Modelfile
+new file mode 100644
+index 0000000..3f76f9c
+--- /dev/null
++++ b/models/inference/qwen38-27b.Modelfile
+@@ -0,0 +1,6 @@
++FROM ./Qwen3.8-27B-Q8_0.gguf
++PARAMETER num_ctx 65536
++PARAMETER num_predict 8192
++PARAMETER temperature 1.0
++PARAMETER top_p 0.95
++PARAMETER top_k 20
+diff --git a/requirements-inference.txt b/requirements-inference.txt
+new file mode 100644
+index 0000000..dcfee64
+--- /dev/null
++++ b/requirements-inference.txt
+@@ -0,0 +1,4 @@
++langchain-core==1.9.2
++langchain-ollama==1.2.0
++ollama==0.6.5
++httpx==0.28.1
+diff --git a/stackhand/inference.py b/stackhand/inference.py
+new file mode 100644
+index 0000000..5381ad2
+--- /dev/null
++++ b/stackhand/inference.py
+@@ -0,0 +1,146 @@
++"""One internal, non-streaming model attempt (Stackhand I01–I03).
++
++The session runner owns preflight, attempt admission, retries and graph transitions.
++This transport owns neither role history nor tool execution.
++"""
++
++import asyncio
++import json
++from dataclasses import dataclass
++from time import monotonic_ns
++from typing import Any, Literal, Protocol
++from uuid import uuid4
++
++import httpx
++from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
++from langchain_ollama import ChatOllama
++from ollama import ResponseError
++
++
++@dataclass(frozen=True)
++class ModelInput:
++    messages: tuple[BaseMessage, ...]
++    tools: tuple[dict[str, Any], ...]  # Native function definitions for this role.
++
++
++@dataclass(frozen=True)
++class Reply:
++    message: AIMessage
++    elapsed_ns: int
++
++
++@dataclass(frozen=True)
++class Failure:
++    kind: Literal['network', 'timeout', 'http', 'protocol']
++    detail: str
++    elapsed_ns: int
++    status: int | None = None
++
++
++class InferenceClient(Protocol):
++    async def attempt(self, request: ModelInput) -> Reply | Failure: ...
++
++
++_RAW_CALLS = 'ollama_tool_calls'
++
++
++def _decode_reply(body: dict) -> AIMessage:
++    msg = body.get('message')
++    if body.get('done') is not True or body.get('done_reason') in {'load', 'unload'}:
++        raise ValueError('Expected a complete model generation')
++    if not isinstance(msg, dict) or msg.get('role') != 'assistant':
++        raise ValueError('Expected an assistant message')
++    content = msg.get('content', '')
++    reasoning = msg.get('thinking')
++    if not isinstance(content, str) or (reasoning is not None and not isinstance(reasoning, str)):
++        raise ValueError('Expected text content and thinking')
++    raw = msg.get('tool_calls', [])
++    if not isinstance(raw, list):
++        raise ValueError('Expected a list of tool calls')
++    calls, invalid = [], []
++    for item in raw:
++        function = item.get('function') if isinstance(item, dict) else None
++        fields = function if isinstance(function, dict) else {}
++        name, args = fields.get('name'), fields.get('arguments')
++        call_id = item.get('id') if isinstance(item, dict) else None
++        if not isinstance(call_id, str) or not call_id:
++            call_id = str(uuid4())
++        if isinstance(name, str) and isinstance(args, dict):
++            calls.append(dict(name=name, args=args, id=call_id))
++        else:
++            invalid.append(dict(name=name if isinstance(name, str) else None,
++                                args=json.dumps(item, ensure_ascii=False), id=call_id,
++                                error='Expected function.name and object arguments'))
++    extra = {_RAW_CALLS: raw}
++    if reasoning is not None:
++        extra['reasoning_content'] = reasoning
++    metadata = {key: val for key, val in body.items() if key != 'message'}
++    usage = None
++    tokens_in, tokens_out = body.get('prompt_eval_count'), body.get('eval_count')
++    if type(tokens_in) is int and type(tokens_out) is int:
++        usage = dict(input_tokens=tokens_in, output_tokens=tokens_out,
++                     total_tokens=tokens_in + tokens_out)
++    return AIMessage(content=content, tool_calls=calls, invalid_tool_calls=invalid,
++                     additional_kwargs=extra, response_metadata=metadata, usage_metadata=usage)
++
++
++class OllamaAttempt:
++    """Bind one candidate and seed per run. All four roles share this instance."""
++
++    def __init__(self, model: str, seed: int, *, base_url: str = 'http://127.0.0.1:11434',
++                 transport: httpx.AsyncBaseTransport | None = None):
++        self._model = ChatOllama(
++            model=model, base_url=base_url, reasoning='low', seed=seed, num_ctx=65536,
++            num_predict=8192, temperature=1.0, top_p=0.95, top_k=20,
++            client_kwargs={'timeout': 120, 'trust_env': False, 'follow_redirects': False},
++            async_client_kwargs={'transport': transport} if transport is not None else {},
++        )
++        self._slot = asyncio.Lock()
++
++    def payload(self, request: ModelInput) -> dict:
++        # Keep the pinned LangChain conversion for text, thinking and options. The
++        # typed SDK drops schema keywords and native IDs on a second serialization.
++        body = self._model._chat_params(list(request.messages), tools=list(request.tools), stream=False)
++        native_ids = set()
++        for source, wire in zip(request.messages, body['messages'], strict=True):
++            if isinstance(source, ToolMessage):
++                if not source.name:
++                    raise ValueError('A tool result requires its tool name and call ID')
++                wire['tool_name'] = source.name
++                if source.tool_call_id not in native_ids:
++                    wire.pop('tool_call_id', None)  # This engine correlated the call by name.
++            if isinstance(source, AIMessage) and _RAW_CALLS in source.additional_kwargs:
++                wire.pop('tool_calls', None)
++                if raw := source.additional_kwargs[_RAW_CALLS]:
++                    wire['tool_calls'] = raw
++            if isinstance(source, AIMessage):
++                native_ids = {c.get('id') for c in wire.get('tool_calls', [])
++                              if isinstance(c, dict) and isinstance(c.get('id'), str)}
++        return {k: v for k, v in body.items() if v is not None}
++
++    async def attempt(self, request: ModelInput) -> Reply | Failure:
++        body = self.payload(request)
++        async with self._slot:
++            start = monotonic_ns()
++            try:
++                async with asyncio.timeout(120):
++                    # Same HTTP client and endpoint as AsyncClient.chat. Work at the
++                    # JSON boundary so A03 sees invalid calls and original arg types.
++                    response = await self._model._async_client._request_raw('POST', '/api/chat', json=body)
++                    data = response.json()
++                    if not isinstance(data, dict):
++                        raise ValueError('Expected an Ollama response object')
++                    message = _decode_reply(data)
++            except (TimeoutError, httpx.TimeoutException) as exc:
++                return Failure('timeout', str(exc), monotonic_ns() - start)
++            except (ConnectionError, httpx.TransportError) as exc:
++                return Failure('network', str(exc), monotonic_ns() - start)
++            except ResponseError as exc:
++                return Failure('http', str(exc), monotonic_ns() - start, exc.status_code)
++            except ValueError as exc:
++                return Failure('protocol', str(exc), monotonic_ns() - start)
++            return Reply(message, monotonic_ns() - start)
++
++    async def close(self) -> None:
++        await self._model._async_client.close()
++        self._model._client.close()
+diff --git a/tests/inference/test_contract.py b/tests/inference/test_contract.py
+new file mode 100644
+index 0000000..af06095
+--- /dev/null
++++ b/tests/inference/test_contract.py
+@@ -0,0 +1,157 @@
++"""Wire-level regression for the pinned SDK. No model, telemetry or host access."""
++
++import json
++import unittest
++
++import httpx
++from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
++from langchain_ollama import ChatOllama
++
++from stackhand.inference import Failure, ModelInput, OllamaAttempt, Reply
++
++
++# Schema for the protocol fixture only. H owns production handle schemas.
++NAME = 'host.now_resources'
++TOOL = {'type': 'function', 'function': {
++    'name': NAME, 'parameters': {'type': 'object', 'additionalProperties': False,
++                                 'properties': {'label': {'type': 'string'}},
++                                 'required': ['label']}}}
++ANSWER = {'type': 'function', 'function': {'name': 'answer', 'parameters': {
++    'type': 'object', 'properties': {'text': {'type': 'string'}}, 'required': ['text']}}}
++ARGS = {'label': '["cpu"]'}
++CALL = {'id': 'from-engine-7', 'function': {'name': NAME, 'arguments': ARGS}}
++THINKING = 'synthetic-history-marker'
++MESSAGES = (SystemMessage('Роль локального агента'), HumanMessage('Какая нагрузка сейчас?'))
++
++
++def body(calls, *, usage=False, text=''):
++    message = dict(role='assistant', content=text, tool_calls=calls, thinking=THINKING)
++    result = dict(model='fixture', done=True, done_reason='stop', message=message)
++    if usage:
++        result.update(prompt_eval_count=40, eval_count=7, total_duration=12_000)
++    return result
++
++
++class Wire:
++    def __init__(self, *steps):
++        self.steps = list(steps)
++        self.payloads = []
++
++    def handle(self, request):
++        assert request.method == 'POST' and request.url.path == '/api/chat'
++        self.payloads.append(json.loads(request.content))
++        if not self.steps:
++            raise AssertionError('Unexpected model call')
++        step = self.steps.pop(0)
++        if isinstance(step, Exception):
++            raise step
++        return httpx.Response(200, json=step)
++
++
++class ContractTests(unittest.IsolatedAsyncioTestCase):
++    def client(self, wire):
++        adapter = OllamaAttempt('fixture', seed=4, transport=httpx.MockTransport(wire.handle))
++        self.addAsyncCleanup(adapter.close)
++        return adapter
++
++    async def test_standard_client_reproduces_loss(self):
++        wire = Wire(body([CALL]), body([]))
++        sdk = ChatOllama(model='fixture', reasoning='low', base_url='http://127.0.0.1:11434',
++                         client_kwargs={'trust_env': False},
++                         async_client_kwargs={'transport': httpx.MockTransport(wire.handle)})
++        self.addAsyncCleanup(sdk._async_client.close)
++        self.addCleanup(sdk._client.close)
++        model = sdk.bind_tools([TOOL])
++        first = await model.ainvoke(MESSAGES, stream=False)
++        call = first.tool_calls[0]
++        result = ToolMessage(content='42%', name=NAME, tool_call_id=call['id'])
++        await model.ainvoke([*MESSAGES, first, result], stream=False)
++        self.assertNotEqual(call['id'], CALL['id'])
++        self.assertEqual(call['args']['label'], ['cpu'])
++        self.assertNotIn('tool_name', wire.payloads[1]['messages'][-1])
++        self.assertNotIn('additionalProperties', wire.payloads[0]['tools'][0]['function']['parameters'])
++
++    async def test_client_and_script_share_an_a03_input_and_preserve_two_turns(self):
++        wire = Wire(body([CALL], usage=True), body([{'function': {'name': 'answer',
++                                                                'arguments': {'text': '42%'}}}]))
++        client = self.client(wire)
++        first = await client.attempt(ModelInput(MESSAGES, (TOOL,)))
++        self.assertIsInstance(first, Reply)
++        scripted = AIMessage(content='', tool_calls=[dict(name=NAME, args=ARGS, id=CALL['id'])])
++
++        # The consumer models the A03 input boundary; the graph belongs to A.
++        def read_action(msg: AIMessage):
++            self.assertIsInstance(msg, AIMessage)
++            self.assertEqual(len(msg.tool_calls), 1)
++            return msg.tool_calls[0]
++
++        call = read_action(first.message)
++        self.assertEqual(call, read_action(scripted))
++        self.assertEqual(first.message.usage_metadata['total_tokens'], 47)
++        self.assertEqual(first.message.response_metadata['total_duration'], 12_000)
++        result = ToolMessage(content='42%', name=NAME, tool_call_id=call['id'])
++        second = await client.attempt(ModelInput((*MESSAGES, first.message, result), (TOOL, ANSWER)))
++        self.assertEqual(read_action(second.message)['name'], 'answer')
++        self.assertTrue(second.message.tool_calls[0]['id'])
++        self.assertIsNone(second.message.usage_metadata)
++        self.assertEqual(len(wire.payloads), 2)
++        sent = wire.payloads[-1]
++        self.assertEqual(sent['tools'], [TOOL, ANSWER])
++        self.assertEqual(sent['think'], 'low')
++        self.assertEqual(sent['options'], dict(num_ctx=65536, num_predict=8192, seed=4,
++                                               temperature=1.0, top_k=20, top_p=.95))
++        self.assertFalse(sent['stream'])
++        messages = sent['messages']
++        self.assertEqual([m['role'] for m in messages], ['system', 'user', 'assistant', 'tool'])
++        self.assertEqual(messages[2]['tool_calls'], [CALL])
++        self.assertEqual(messages[2]['thinking'], THINKING)
++        self.assertEqual(messages[2]['content'], '')
++        self.assertEqual(messages[3]['content'], '42%')
++        self.assertEqual(messages[3]['tool_name'], NAME)
++        self.assertEqual(messages[3]['tool_call_id'], CALL['id'])
++
++    async def test_zero_multiple_malformed_and_unknown_are_observable(self):
++        invalid = {'function': {'name': NAME, 'arguments': '{broken'}}
++        other = {'function': {'name': 'unknown', 'arguments': {'nested': {'count': 2}}}}
++        wire = Wire(body([], text='обычный текст'), body([CALL, other, invalid]))
++        client = self.client(wire)
++        empty = await client.attempt(ModelInput(MESSAGES, (TOOL,)))
++        self.assertEqual(empty.message.content, 'обычный текст')
++        self.assertEqual(empty.message.tool_calls, [])
++        many = await client.attempt(ModelInput(MESSAGES, (TOOL,)))
++        msg = many.message
++        self.assertEqual([c['name'] for c in msg.tool_calls], [NAME, 'unknown'])
++        self.assertEqual(msg.tool_calls[1]['args'], other['function']['arguments'])
++        self.assertEqual(len(msg.invalid_tool_calls), 1)
++        self.assertEqual(json.loads(msg.invalid_tool_calls[0]['args']), invalid)
++        self.assertEqual(msg.additional_kwargs['ollama_tool_calls'], [CALL, other, invalid])
++        self.assertNotIn(THINKING, msg.content)
++
++    async def test_engine_without_native_id_links_result_by_name(self):
++        wire = Wire(body([{'function': CALL['function']}]), body([]))
++        client = self.client(wire)
++        first = await client.attempt(ModelInput(MESSAGES, (TOOL,)))
++        correlation = first.message.tool_calls[0]['id']
++        self.assertTrue(correlation)
++        result = ToolMessage(content='42%', name=NAME, tool_call_id=correlation)
++        await client.attempt(ModelInput((*MESSAGES, first.message, result), (TOOL,)))
++        previous, returned = wire.payloads[1]['messages'][-2:]
++        self.assertNotIn('id', previous['tool_calls'][0])
++        self.assertNotIn('tool_call_id', returned)
++        self.assertEqual(returned['tool_name'], NAME)
++
++    async def test_failures_finish_one_attempt(self):
++        for step, kind in [(httpx.ConnectError('offline'), 'network'),
++                           (httpx.ReadTimeout('late'), 'timeout'),
++                           ({'done': True}, 'protocol')]:
++            with self.subTest(kind=kind):
++                wire = Wire(step)
++                outcome = await self.client(wire).attempt(ModelInput(MESSAGES, (TOOL,)))
++                self.assertIsInstance(outcome, Failure)
++                self.assertEqual(outcome.kind, kind)
++                self.assertGreater(outcome.elapsed_ns, 0)
++                self.assertEqual(len(wire.payloads), 1)
++
++
++if __name__ == '__main__':
++    unittest.main()

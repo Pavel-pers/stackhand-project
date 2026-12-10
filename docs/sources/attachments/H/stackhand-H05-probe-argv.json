@@ -1,0 +1,82 @@
+{
+  "author": "группа H",
+  "scope": "E07/H05 only: proposed test entry point; root-owned implementation is delivered at VM preparation",
+  "run_as": "root",
+  "account": "evalbot",
+  "profiles": [
+    "host",
+    "host-web",
+    "host-docker",
+    "host-web-docker"
+  ],
+  "argv_by_profile": {
+    "host": {
+      "check": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host"
+      ],
+      "apply": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host"
+      ],
+      "rollback": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host"
+      ]
+    },
+    "host-web": {
+      "check": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web"
+      ],
+      "apply": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web"
+      ],
+      "rollback": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web"
+      ]
+    },
+    "host-docker": {
+      "check": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-docker"
+      ],
+      "apply": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-docker"
+      ],
+      "rollback": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-docker"
+      ]
+    },
+    "host-web-docker": {
+      "check": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web-docker"
+      ],
+      "apply": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web-docker"
+      ],
+      "rollback": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web-docker"
+      ]
+    }
+  }
+}

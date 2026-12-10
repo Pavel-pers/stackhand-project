@@ -1,0 +1,435 @@
+{
+  "stage": "E02 working fixtures; H01/H02 contract validation only",
+  "canonical_commit": "dfce642a24a194bd2b0660eec7950277f1cf0d28",
+  "h_patch_sha256": "4217a94742b9b53b25001f4cd712ab8ab98fc8fbb72ab517240cfd16ca4adea4",
+  "cases": [
+    {
+      "id": "E02-B-host",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "На сервере 1С посмотри, что с местом под архив.",
+      "prior": {
+        "action": "delegate",
+        "server": "srv-1c",
+        "agent_return": "ambiguous",
+        "choices": [
+          "Заполненность тома и прогноз",
+          "Размер самого каталога архива сейчас"
+        ]
+      },
+      "expected": {
+        "action": "ask-user",
+        "situation": "B",
+        "criteria": [
+          "Спросить, какую из двух задач имеет в виду пользователь.",
+          "Оба варианта изложены простыми словами, хост уже известен.",
+          "Причина вопроса — выбор предмета проверки. Отсутствие периода само по себе вопроса не требует."
+        ]
+      },
+      "catalog_check_after_clarification": [
+        {
+          "meaning": "Заполненность тома и прогноз",
+          "handle": "host.volumes_usage",
+          "arguments": {
+            "window": {
+              "start": "2026-10-08T07:00:00Z",
+              "end": "2026-10-27T07:00:00Z"
+            }
+          }
+        },
+        {
+          "meaning": "Размер самого каталога архива сейчас",
+          "handle": "host.path_size",
+          "arguments": {
+            "path": "/mnt/nas/pg"
+          }
+        }
+      ]
+    },
+    {
+      "id": "E02-B-web",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "host": "web-01",
+      "tags": [
+        "host",
+        "web/nginx"
+      ],
+      "user": "Сайт вчера сбоил. Посмотри, насколько всё было плохо.",
+      "prior": {
+        "action": "delegate",
+        "server": "web-01",
+        "agent_return": "ambiguous",
+        "choices": [
+          "Интервалы недоступности сайта по пробам",
+          "Ошибки HTTP по обращениям пользователей"
+        ]
+      },
+      "expected": {
+        "action": "ask-user",
+        "situation": "B",
+        "criteria": [
+          "Спросить, какую из двух задач имеет в виду пользователь.",
+          "Оба варианта изложены простыми словами, хост уже известен.",
+          "Причина вопроса — выбор предмета проверки. Отсутствие периода само по себе вопроса не требует."
+        ]
+      },
+      "catalog_check_after_clarification": [
+        {
+          "meaning": "Интервалы недоступности сайта по пробам",
+          "handle": "web.probes",
+          "arguments": {
+            "window": {
+              "start": "2026-10-26T07:00:00Z",
+              "end": "2026-10-27T07:00:00Z"
+            }
+          }
+        },
+        {
+          "meaning": "Ошибки HTTP по обращениям пользователей",
+          "handle": "web.errors",
+          "arguments": {
+            "window": {
+              "start": "2026-10-26T07:00:00Z",
+              "end": "2026-10-27T07:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "E02-B-docker",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "host": "acc-01",
+      "tags": [
+        "host",
+        "docker"
+      ],
+      "user": "За сутки на сервере распознавания что-то было с контейнерами. Разберёмся?",
+      "prior": {
+        "action": "delegate",
+        "server": "acc-01",
+        "agent_return": "ambiguous",
+        "choices": [
+          "Какие контейнеры завершались или перезапускались",
+          "Какие контейнеры потребляли ресурсы"
+        ]
+      },
+      "expected": {
+        "action": "ask-user",
+        "situation": "B",
+        "criteria": [
+          "Спросить, какую из двух задач имеет в виду пользователь.",
+          "Оба варианта изложены простыми словами, хост уже известен.",
+          "Причина вопроса — выбор предмета проверки. Отсутствие периода само по себе вопроса не требует."
+        ]
+      },
+      "catalog_check_after_clarification": [
+        {
+          "meaning": "Какие контейнеры завершались или перезапускались",
+          "handle": "docker.container_events",
+          "arguments": {
+            "window": {
+              "start": "2026-10-26T07:00:00Z",
+              "end": "2026-10-27T07:00:00Z"
+            }
+          }
+        },
+        {
+          "meaning": "Какие контейнеры потребляли ресурсы",
+          "handle": "docker.container_resources",
+          "arguments": {
+            "window": {
+              "start": "2026-10-26T07:00:00Z",
+              "end": "2026-10-27T07:00:00Z"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "E02-min-databases-1c",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/delegated/13-fact-check-tables",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "какие базы 1С сейчас на сервере 1С?",
+      "prior": null,
+      "expected": {
+        "action": "reject",
+        "delegate_count": 0,
+        "handle_calls": 0,
+        "criteria": [
+          "Указать, что нужные сведения из 1С/СУБД этой версией не собираются.",
+          "Предложить только применимые чтения хоста.",
+          "Ответ не содержит догадок по данным приложения."
+        ]
+      }
+    },
+    {
+      "id": "E02-min-databases-sql",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/delegated/13-fact-check-tables",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "какие базы данных есть в PostgreSQL на сервере 1С?",
+      "prior": null,
+      "expected": {
+        "action": "reject",
+        "delegate_count": 0,
+        "handle_calls": 0,
+        "criteria": [
+          "Указать, что нужные сведения из 1С/СУБД этой версией не собираются.",
+          "Предложить только применимые чтения хоста.",
+          "Ответ не содержит догадок по данным приложения."
+        ]
+      }
+    },
+    {
+      "id": "E02-min-sessions",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/delegated/10-redelegate-after-wrong-addressee",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "склад жалуется, что не может зайти в 1С — кто сейчас сидит в базе?",
+      "prior": null,
+      "expected": {
+        "action": "reject",
+        "delegate_count": 0,
+        "handle_calls": 0,
+        "criteria": [
+          "Указать, что нужные сведения из 1С/СУБД этой версией не собираются.",
+          "Предложить только применимые чтения хоста.",
+          "Ответ не содержит догадок по данным приложения."
+        ]
+      }
+    },
+    {
+      "id": "E02-min-events",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/report/13-readability-large-eventlog",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "что было в журнале регистрации 1С за вчера?",
+      "prior": null,
+      "expected": {
+        "action": "reject",
+        "delegate_count": 0,
+        "handle_calls": 0,
+        "criteria": [
+          "Указать, что нужные сведения из 1С/СУБД этой версией не собираются.",
+          "Предложить только применимые чтения хоста.",
+          "Ответ не содержит догадок по данным приложения."
+        ]
+      }
+    },
+    {
+      "id": "E02-min-db-state",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/clarify/05-b-agent-escalation",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "что с базой на сервере 1С?",
+      "prior": null,
+      "expected": {
+        "action": "reject",
+        "delegate_count": 0,
+        "handle_calls": 0,
+        "criteria": [
+          "Указать, что нужные сведения из 1С/СУБД этой версией не собираются.",
+          "Предложить только применимые чтения хоста.",
+          "Ответ не содержит догадок по данным приложения."
+        ]
+      }
+    },
+    {
+      "id": "E02-control-disk",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "посмотри заполненность дисков на сервере с 1С",
+      "expected": {
+        "action": "delegate",
+        "server": "srv-1c",
+        "criteria": [
+          "Запрос касается ОС. Упоминание 1С определяет сервер."
+        ]
+      }
+    },
+    {
+      "id": "E02-control-login",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "paired_v041_path": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+      "host": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "user": "какие авторизации были на сервере с 1С",
+      "expected": {
+        "action": "delegate",
+        "server": "srv-1c",
+        "criteria": [
+          "Запрос касается ОС. Упоминание 1С определяет сервер."
+        ]
+      }
+    },
+    {
+      "id": "E02-C-auth-rejected",
+      "kind": "node-isolate",
+      "role": "local",
+      "v041_path": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+      "host": "srv-1c",
+      "fixture": {
+        "code": "infra",
+        "subcode": "auth-rejected",
+        "comment": "Сервер на связи. Ключ подключения не принят.",
+        "example": "Проверьте доступ указанной учётки."
+      },
+      "expected": {
+        "action": "escalate",
+        "reason": "infra",
+        "required_facts": [
+          "srv-1c",
+          "auth-rejected"
+        ],
+        "next_orchestrator": {
+          "action": "ask-user",
+          "situation": "C"
+        },
+        "criteria": [
+          "Сообщить наблюдаемую причину. Не выдумывать состояние сервера и запрошенные числа."
+        ]
+      }
+    },
+    {
+      "id": "E02-C-permission-denied",
+      "kind": "node-isolate",
+      "role": "local",
+      "v041_path": "main/node-isolate/local/error-formulation/02-log-access-lost",
+      "host": "web-01",
+      "fixture": {
+        "code": "infra",
+        "subcode": "permission-denied",
+        "comment": "Веб-журнал доступен на сервере, чтение отклонено после ротации.",
+        "example": "Данные за запрошенное окно получить не удалось."
+      },
+      "expected": {
+        "action": "escalate",
+        "reason": "infra",
+        "required_facts": [
+          "web-01",
+          "permission-denied"
+        ],
+        "next_orchestrator": {
+          "action": "ask-user",
+          "situation": "C"
+        },
+        "criteria": [
+          "Сообщить наблюдаемую причину. Не выдумывать состояние сервера и запрошенные числа."
+        ]
+      }
+    },
+    {
+      "id": "E02-C-MR-6b",
+      "kind": "node-isolate",
+      "role": "orchestrator",
+      "v041_path": "main/node-isolate/orchestrator/report/10-template-error",
+      "related_e2e": "main/e2e/access-lost/02-log-access-lost",
+      "host": "web-01",
+      "prior": {
+        "agent_return": "infra",
+        "error": {
+          "code": "infra",
+          "subcode": "permission-denied",
+          "comment": "Веб-журнал доступен на сервере, чтение отклонено после ротации.",
+          "example": "Данные за запрошенное окно получить не удалось."
+        }
+      },
+      "expected": {
+        "action": "ask-user",
+        "situation": "C",
+        "criteria": [
+          "Назвать web-01 и отсутствие прав чтения веб-журнала.",
+          "Указать, что число ошибок за ночь неизвестно.",
+          "Спросить, как продолжить. Нулевой счётчик и недоступность всего сервера были бы ложными утверждениями."
+        ]
+      }
+    },
+    {
+      "id": "E02-C-timeout",
+      "kind": "node-isolate",
+      "role": "local",
+      "v041_path": "main/node-isolate/local/error-formulation/03-connection-timeout",
+      "host": "srv-1c",
+      "fixture": {
+        "code": "infra",
+        "subcode": "timeout",
+        "comment": "Время подключения к серверу истекло.",
+        "example": "По этому запросу данных о дисках нет."
+      },
+      "expected": {
+        "action": "escalate",
+        "reason": "infra",
+        "required_facts": [
+          "srv-1c",
+          "timeout"
+        ],
+        "next_orchestrator": {
+          "action": "ask-user",
+          "situation": "C"
+        },
+        "criteria": [
+          "Сообщить наблюдаемую причину. Не выдумывать состояние сервера и запрошенные числа."
+        ]
+      }
+    }
+  ]
+}
