@@ -1,0 +1,3336 @@
+"""Reproducible eval manifest, idempotent observations ingestion, summary recomputation, cost/latency, and cycle comparison (E16).
+
+Implements ``docs/plans/E/E-F05.md`` (E16, F05-T01..T07), ``docs/canon/contracts/eval-results.md``,
+``docs/canon/design/scoring.md``, ``docs/canon/design/operations.md``, and ``RD-001`` / ``RD-003``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from sqlalchemy import Engine
+
+from stackhand.app.config import DEFAULT_GPU_HOURLY_RATE_USD
+from stackhand.app.journal import JournalStore, StoredJournalEvent, assert_no_secrets
+from stackhand.app.metrics import (
+    MINIMAL_PATH_P95_BUDGET_S,
+    compute_latency_stats,
+    compute_percentile,
+    compute_resource_stats,
+    compute_sli_report,
+)
+from stackhand.app.replay import (
+    BuildIdentity,
+    ManifestIdentity,
+    ObservationsBundle,
+    ScopeCompleteness,
+    export_observations_bundle,
+    load_observations_bundle,
+)
+from stackhand.eval.judge import (
+    ALL_RUBRICS,
+    JUDGE_BASELINE_CLI_VERSION,
+    JUDGE_MODEL,
+    JUDGE_PROVIDER,
+    JUDGE_REASONING_EFFORT,
+    JUDGE_REQUIRED_FLAGS,
+    JudgeManifestConfig,
+    all_rubric_hashes,
+    hash_judge_instruction,
+    normalize_execution_flags,
+    validate_judge_verdict,
+)
+from stackhand.eval.package import (
+    DIAGNOSTIC_JUDGE_METRICS,
+    DIAGNOSTIC_RB_METRICS,
+    E2E_STATE_METRIC,
+    EVAL_FORMAT_VERSION,
+)
+from stackhand.eval.scoring import (
+    DIAGNOSTIC_METRICS,
+    PRIMARY_THRESHOLDS,
+    ChainReportRecord,
+    FormatScoreReport,
+    MetricObservation,
+    NormalizedEvent,
+    OutcomeStatus,
+    SystemOutcomeRecord,
+    aggregate_mandatory_statuses,
+    score_format_events,
+)
+from stackhand.inference import BuildProfile, RunBuildIdentity
+
+METHODOLOGY_VERSION = "0.5"
+PERCENTILE_METHOD = "r7_linear_interpolation"
+RELATIVE_DROP_THRESHOLD_PP = 5.0
+CANONICAL_ROLE_PROMPT_KEYS: tuple[str, ...] = (
+    "orchestrator",
+    "local_agent",
+    "inspector",
+    "curator",
+)
+
+DecisionStatus = Literal["pending", "accepted", "rejected"]
+SignalKind = Literal["relative_drop_gt_5pp", "below_section_3_1_threshold"]
+ApplicabilityStatus = Literal["known", "zero", "unknown"]
+
+
+# ---------------------------------------------------------------------------
+# Helpers: Strict JSON / Timestamps / Numbers / Role Prompt Normalization
+# ---------------------------------------------------------------------------
+
+
+def _canonical_json(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _sha256_json(obj: Any) -> str:
+    return hashlib.sha256(_canonical_json(obj).encode("utf-8")).hexdigest()
+
+
+def _is_non_neg_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return math.isfinite(float(value)) and float(value) >= 0.0
+
+
+def _is_non_neg_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _parse_utc_iso(ts: Any) -> datetime | None:
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    text = ts.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return None
+    return dt.astimezone(UTC)
+
+
+def _normalize_role_prompt_hashes(raw: Mapping[str, str]) -> dict[str, str]:
+    """Normalize role prompt hash mapping onto the 4 canonical role keys."""
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        key = str(k).strip()
+        val = str(v).strip()
+        if not val:
+            continue
+        if key == "local":
+            out["local_agent"] = val
+        else:
+            out[key] = val
+    return {k: out[k] for k in sorted(out.keys())}
+
+
+def _extract_measured_gpu_seconds(payload: Mapping[str, Any]) -> float | None:
+    """Extract strictly measured GPU execution duration in seconds.
+
+    Matches ``stackhand.app.metrics._extract_measured_gpu_seconds``:
+    NEVER fabricates GPU time from client ``elapsed_ns`` or unmeasured engine durations
+    (``total_duration``, ``load_duration``, ``prompt_eval_duration``, ``eval_duration``).
+    """
+    if _is_non_neg_number(payload.get("gpu_time_ns")):
+        return float(payload["gpu_time_ns"]) / 1e9
+    if _is_non_neg_number(payload.get("gpu_ns")):
+        return float(payload["gpu_ns"]) / 1e9
+    if _is_non_neg_number(payload.get("gpu_ms")):
+        return float(payload["gpu_ms"]) / 1e3
+    if _is_non_neg_number(payload.get("gpu_time_s")):
+        return float(payload["gpu_time_s"])
+    if _is_non_neg_number(payload.get("gpu_seconds")):
+        return float(payload["gpu_seconds"])
+    return None
+
+
+def _extract_engine_total_duration_s(payload: Mapping[str, Any]) -> float | None:
+    """Extract Ollama engine total_duration (diagnostic only; NEVER used for GPU billing)."""
+    raw = payload.get("total_duration")
+    if _is_non_neg_number(raw):
+        return float(raw) / 1e9
+    raw_ns = payload.get("total_duration_ns")
+    if _is_non_neg_number(raw_ns):
+        return float(raw_ns) / 1e9
+    return None
+
+
+def _extract_usage_tokens(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
+    """Extract measured server-reported ``(input_tokens, output_tokens)`` from ``model.finished``."""
+    in_tok: int | None = None
+    for key in ("prompt_eval_count", "usage_input_tokens"):
+        val = payload.get(key)
+        if _is_non_neg_int(val):
+            in_tok = int(val)
+            break
+    out_tok: int | None = None
+    for key in ("eval_count", "output_tokens", "usage_output_tokens"):
+        val = payload.get(key)
+        if _is_non_neg_int(val):
+            out_tok = int(val)
+            break
+    return in_tok, out_tok
+
+
+# ---------------------------------------------------------------------------
+# 1. Complete Reproducible Manifest Builder & Validator (E-F05 Inv 1)
+# ---------------------------------------------------------------------------
+
+
+def load_stand_image_identities(
+    stand_manifest_path: Path | str = Path("runs/e08-stand/manifest.json"),
+    *,
+    hosts: Sequence[str] | None = None,
+) -> dict[str, dict[str, str]]:
+    """Load stand host image/baseline identities (``vm_id``, ``image_id``, ``image_sha256``, ``snapshot_id``, ``scope_manifest_hash``)."""
+    path = Path(stand_manifest_path)
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert_no_secrets(raw)
+    hosts_raw = raw.get("hosts") if isinstance(raw.get("hosts"), Mapping) else {}
+    sandbox_raw = raw.get("sandbox_images") if isinstance(raw.get("sandbox_images"), Mapping) else {}
+    top_scope_hash = str(raw.get("scope_manifest_hash") or "")
+
+    target_hosts = (
+        list(hosts)
+        if hosts is not None
+        else sorted(set(hosts_raw.keys()) | set(sandbox_raw.keys()))
+    )
+    identities: dict[str, dict[str, str]] = {}
+    for host in target_hosts:
+        h_meta = hosts_raw.get(host) if isinstance(hosts_raw.get(host), Mapping) else {}
+        s_meta = sandbox_raw.get(host) if isinstance(sandbox_raw.get(host), Mapping) else {}
+        vm_id = str(h_meta.get("vm_id") or s_meta.get("vm_id") or "")
+        image_id = str(h_meta.get("image_id") or s_meta.get("image_id") or "")
+        image_sha256 = str(h_meta.get("image_sha256") or s_meta.get("image_sha256") or "")
+        snapshot_id = str(h_meta.get("snapshot_id") or s_meta.get("snapshot_id") or "")
+        scope_hash = str(h_meta.get("scope_manifest_hash") or top_scope_hash or "")
+        if vm_id or image_id or image_sha256 or snapshot_id:
+            identities[host] = {
+                "vm_id": vm_id,
+                "image_id": image_id,
+                "image_sha256": image_sha256,
+                "snapshot_id": snapshot_id,
+                "scope_manifest_hash": scope_hash,
+            }
+    return identities
+
+
+def load_model_identity_from_stand_report(
+    stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
+    *,
+    profile: BuildProfile | None = None,
+) -> dict[str, Any]:
+    """Load verified live L40 model build identity from a Group I stand report."""
+    path = Path(stand_report_path)
+    if not path.is_file():
+        return {}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert_no_secrets(raw)
+    ident = raw.get("identity") if isinstance(raw.get("identity"), Mapping) else {}
+    man_ident = ident.get("manifest_identity") if isinstance(ident.get("manifest_identity"), Mapping) else {}
+    params = dict(man_ident.get("parameters") or {})
+    params.pop("seed", None)
+    verified_gguf = (
+        ident.get("observed_ollama_blob_sha256")
+        or ident.get("observed_ssh_gguf_sha256")
+        or (man_ident.get("gguf_sha256") if man_ident.get("gguf_sha256_verified") else None)
+    )
+    return {
+        "candidate_id": ident.get("candidate_id") or raw.get("candidate_id"),
+        "name": ident.get("display_name") or (profile.display_name if profile else None) or raw.get("candidate_id"),
+        "version": (
+            (ident.get("api_show", {}).get("details", {}) or {}).get("quantization_level")
+            or (profile.quantization if profile else None)
+            or ident.get("gguf_commit")
+        ),
+        "model_tag": ident.get("model_tag") or raw.get("model_tag"),
+        "runtime_tag_digest": ident.get("runtime_tag_digest") or man_ident.get("runtime_tag_digest"),
+        "expected_gguf_sha256": ident.get("expected_gguf_sha256") or man_ident.get("expected_gguf_sha256"),
+        "verified_gguf_sha256": verified_gguf,
+        "gguf_sha256_verified": bool(ident.get("gguf_identity_ok") or man_ident.get("gguf_sha256_verified")),
+        "modelfile_path": ident.get("modelfile_path") or man_ident.get("modelfile_path"),
+        "modelfile_sha256": ident.get("modelfile_sha256") or man_ident.get("modelfile_sha256"),
+        "ollama_version": ident.get("ollama_version") or man_ident.get("ollama_version"),
+        "renderer_name": ident.get("actual_renderer") or man_ident.get("renderer_name"),
+        "parser_name": ident.get("actual_parser") or man_ident.get("parser_name"),
+        "sampling_params": params,
+        "build_hash": ident.get("build_hash") or man_ident.get("build_hash"),
+        "model_hash": man_ident.get("model_hash") or ident.get("build_hash"),
+        "stand_report_run_id": raw.get("run_id"),
+        "compatible": raw.get("compatible"),
+    }
+
+
+def normalize_model_manifest_block(
+    *,
+    build_identity: RunBuildIdentity | None = None,
+    build_profile: BuildProfile | None = None,
+    model_override: Mapping[str, Any] | None = None,
+    verified_gguf_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Assemble full E-F05 Inv 1 model build identity dict."""
+    block: dict[str, Any] = {}
+    if build_profile is not None:
+        try:
+            pid = build_profile.manifest_identity()
+        except OSError:
+            pid = {
+                "candidate_id": build_profile.candidate_id,
+                "display_name": build_profile.display_name,
+                "model_tag": build_profile.model_tag,
+                "quantization": build_profile.quantization,
+                "ollama_version": build_profile.ollama_version,
+                "renderer_name": build_profile.renderer_name,
+                "parser_name": build_profile.parser_name,
+                "expected_gguf_sha256": build_profile.expected_gguf_sha256,
+                "modelfile_path": build_profile.modelfile_relpath,
+                "modelfile_sha256": None,
+                "runtime_tag_digest": build_profile.runtime_tag_digest,
+                "parameters": {
+                    "num_ctx": build_profile.num_ctx,
+                    "num_predict": build_profile.num_predict,
+                    "max_input_tokens": build_profile.max_input_tokens,
+                    "temperature": build_profile.temperature,
+                    "top_p": build_profile.top_p,
+                    "top_k": build_profile.top_k,
+                    "think": build_profile.think,
+                    "truncate": build_profile.truncate,
+                },
+            }
+        block.update(
+            {
+                "candidate_id": pid.get("candidate_id"),
+                "name": pid.get("display_name") or build_profile.display_name,
+                "version": pid.get("quantization") or build_profile.quantization,
+                "model_tag": pid.get("model_tag"),
+                "runtime_tag_digest": pid.get("runtime_tag_digest"),
+                "expected_gguf_sha256": pid.get("expected_gguf_sha256"),
+                "verified_gguf_sha256": None,
+                "gguf_sha256_verified": False,
+                "modelfile_path": pid.get("modelfile_path"),
+                "modelfile_sha256": pid.get("modelfile_sha256"),
+                "ollama_version": pid.get("ollama_version"),
+                "renderer_name": pid.get("renderer_name"),
+                "parser_name": pid.get("parser_name"),
+                "sampling_params": dict(pid.get("parameters") or {}),
+            }
+        )
+
+    if build_identity is not None:
+        id_dict = build_identity.manifest_dict()
+        params = dict(id_dict.get("parameters") or {})
+        seed_val = params.pop("seed", id_dict.get("seed"))
+        block.update(
+            {
+                "candidate_id": id_dict.get("candidate_id") or block.get("candidate_id"),
+                "name": block.get("name") or id_dict.get("candidate_id") or id_dict.get("model_tag"),
+                "version": block.get("version") or id_dict.get("model_tag"),
+                "model_tag": id_dict.get("model_tag"),
+                "runtime_tag_digest": id_dict.get("runtime_tag_digest") or block.get("runtime_tag_digest"),
+                "expected_gguf_sha256": id_dict.get("expected_gguf_sha256") or id_dict.get("gguf_sha256"),
+                "verified_gguf_sha256": (
+                    id_dict.get("gguf_sha256") if id_dict.get("gguf_sha256_verified") else block.get("verified_gguf_sha256")
+                ),
+                "gguf_sha256_verified": bool(id_dict.get("gguf_sha256_verified")),
+                "modelfile_path": id_dict.get("modelfile_path") or block.get("modelfile_path"),
+                "modelfile_sha256": id_dict.get("modelfile_sha256"),
+                "ollama_version": id_dict.get("ollama_version"),
+                "renderer_name": id_dict.get("renderer_name") or block.get("renderer_name"),
+                "parser_name": id_dict.get("parser_name") or block.get("parser_name"),
+                "sampling_params": params,
+                "seed": seed_val,
+                "build_hash": id_dict.get("build_hash"),
+                "model_hash": id_dict.get("model_hash"),
+            }
+        )
+
+    if model_override is not None:
+        for k, v in model_override.items():
+            if v is not None:
+                if k == "sampling_params" and isinstance(v, Mapping):
+                    merged_p = dict(block.get("sampling_params") or {})
+                    merged_p.update(dict(v))
+                    block["sampling_params"] = merged_p
+                else:
+                    block[k] = v
+
+    if verified_gguf_sha256 is not None:
+        block["verified_gguf_sha256"] = verified_gguf_sha256
+        block["gguf_sha256_verified"] = True
+
+    if "parameters" not in block and isinstance(block.get("sampling_params"), Mapping):
+        block["parameters"] = dict(block["sampling_params"])
+    elif "sampling_params" not in block and isinstance(block.get("parameters"), Mapping):
+        block["sampling_params"] = dict(block["parameters"])
+
+    return block
+
+
+def build_reproducible_manifest(
+    *,
+    run_id: str,
+    portion: str,
+    modes: Sequence[str],
+    selected_leaves: Sequence[Mapping[str, Any]],
+    variants: Sequence[str] = (),
+    repeats: int = 1,
+    seeds: Mapping[str, Mapping[str, int]] | None = None,
+    seed_scheme: str = "sha256_u31(test_id\\x00repeat)",
+    methodology_version: str = METHODOLOGY_VERSION,
+    dataset_version: str = EVAL_FORMAT_VERSION,
+    dataset_hash: str,
+    role_prompt_hashes: Mapping[str, str],
+    model: Mapping[str, Any] | None = None,
+    build_identity: RunBuildIdentity | None = None,
+    build_profile: BuildProfile | None = None,
+    judge_config: JudgeManifestConfig | Mapping[str, Any] | None = None,
+    sandbox_images: Mapping[str, Mapping[str, str]] | None = None,
+    exclusions: Sequence[Mapping[str, Any]] = (),
+    label: str = "baseline",
+    gpu_hourly_rate_usd: float | None = DEFAULT_GPU_HOURLY_RATE_USD,
+    created_at: str | None = None,
+) -> dict[str, Any]:
+    """Assemble complete, secret-free ``runs/<id>/manifest.json`` per E-F05 Inv 1 & RD-001/RD-003."""
+    model_block = normalize_model_manifest_block(
+        build_identity=build_identity,
+        build_profile=build_profile,
+        model_override=model,
+    )
+
+    if isinstance(judge_config, JudgeManifestConfig):
+        judge_block = judge_config.to_dict()
+    elif isinstance(judge_config, Mapping):
+        raw_flags = tuple(str(f) for f in judge_config.get("execution_flags") or JUDGE_REQUIRED_FLAGS)
+        judge_block = {
+            "provider": str(judge_config.get("provider") or JUDGE_PROVIDER),
+            "codex_cli_version": judge_config.get("codex_cli_version"),
+            "baseline_codex_cli_version": str(
+                judge_config.get("baseline_codex_cli_version") or JUDGE_BASELINE_CLI_VERSION
+            ),
+            "model": str(judge_config.get("model") or JUDGE_MODEL),
+            "model_reasoning_effort": str(
+                judge_config.get("model_reasoning_effort") or JUDGE_REASONING_EFFORT
+            ),
+            "execution_flags": list(raw_flags),
+            "normalized_flags": list(
+                judge_config.get("normalized_flags") or normalize_execution_flags(raw_flags)
+            ),
+            "instruction_sha256": str(
+                judge_config.get("instruction_sha256") or hash_judge_instruction()
+            ),
+            "rubric_hashes": dict(
+                sorted(
+                    (judge_config.get("rubric_hashes") or all_rubric_hashes()).items()
+                )
+            ),
+        }
+    else:
+        judge_block = JudgeManifestConfig().to_dict()
+
+    norm_prompts = _normalize_role_prompt_hashes(role_prompt_hashes)
+    norm_modes = list(dict.fromkeys(str(m) for m in modes)) if modes else ["all"]
+    norm_leaves = [dict(leaf) for leaf in selected_leaves]
+
+    norm_seeds: dict[str, dict[str, int]] = {}
+    if seeds is not None:
+        for tid, rep_map in sorted(seeds.items()):
+            norm_seeds[str(tid)] = {str(r): int(s) for r, s in sorted(rep_map.items(), key=lambda kv: int(kv[0]))}
+
+    norm_images = (
+        {
+            str(host): {str(k): str(v) for k, v in sorted(meta.items())}
+            for host, meta in sorted(sandbox_images.items())
+        }
+        if sandbox_images is not None
+        else {}
+    )
+
+    manifest: dict[str, Any] = {
+        "run_id": str(run_id),
+        "created_at": created_at or datetime.now(UTC).isoformat(),
+        "label": str(label),
+        "methodology_version": str(methodology_version),
+        "dataset_version": str(dataset_version),
+        "dataset_hash": str(dataset_hash),
+        "selection": {
+            "portion": str(portion),
+            "modes": norm_modes,
+            "mode": norm_modes[0] if len(norm_modes) == 1 else "all",
+            "variants": [str(v) for v in variants],
+            "repeats": int(repeats),
+            "selected_leaves": norm_leaves,
+            "exclusions": [dict(e) for e in exclusions],
+        },
+        "seed_scheme": str(seed_scheme),
+        "seeds": norm_seeds,
+        "role_prompt_hashes": norm_prompts,
+        "model": model_block,
+        "sandbox_images": norm_images,
+        "judge": judge_block,
+        "pricing": {
+            "gpu_hourly_rate_usd": float(gpu_hourly_rate_usd) if gpu_hourly_rate_usd is not None else None,
+            "currency": "USD",
+            "rate_source": "RD-003",
+        },
+    }
+    assert_no_secrets(manifest, path="$.manifest")
+    return manifest
+
+
+@dataclass(frozen=True)
+class ManifestValidationReport:
+    """Validation verdict for ``runs/<id>/manifest.json`` against E-F05 Inv 1."""
+
+    ok: bool
+    missing_fields: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def validate_reproducible_manifest(
+    manifest: Mapping[str, Any],
+    *,
+    require_sandbox_images: bool = False,
+    require_live_model_digest: bool = False,
+) -> ManifestValidationReport:
+    """Validate that ``manifest`` contains all required E-F05 Inv 1 fields and zero secrets."""
+    missing: list[str] = []
+    errors: list[str] = []
+
+    try:
+        assert_no_secrets(manifest, path="$.manifest")
+    except Exception as exc:  # noqa: BLE001
+        errors.append(f"secret_leakage: {exc}")
+
+    for top_key in (
+        "run_id",
+        "methodology_version",
+        "dataset_version",
+        "dataset_hash",
+        "selection",
+        "seed_scheme",
+        "seeds",
+        "role_prompt_hashes",
+        "model",
+        "judge",
+    ):
+        if top_key not in manifest or manifest.get(top_key) in (None, ""):
+            missing.append(top_key)
+
+    selection = manifest.get("selection")
+    if isinstance(selection, Mapping):
+        for skey in ("portion", "repeats", "selected_leaves"):
+            if skey not in selection or selection.get(skey) is None:
+                missing.append(f"selection.{skey}")
+        if not selection.get("modes") and not selection.get("mode"):
+            missing.append("selection.modes")
+    else:
+        errors.append("selection must be an object")
+
+    prompts = manifest.get("role_prompt_hashes")
+    if isinstance(prompts, Mapping):
+        norm_p = _normalize_role_prompt_hashes(prompts)
+        for role in CANONICAL_ROLE_PROMPT_KEYS:
+            if not norm_p.get(role):
+                missing.append(f"role_prompt_hashes.{role}")
+    else:
+        errors.append("role_prompt_hashes must be an object")
+
+    model = manifest.get("model")
+    if isinstance(model, Mapping):
+        for mkey in (
+            "name",
+            "version",
+            "modelfile_sha256",
+            "ollama_version",
+            "sampling_params",
+        ):
+            if not model.get(mkey):
+                missing.append(f"model.{mkey}")
+        if not model.get("expected_gguf_sha256") and not model.get("verified_gguf_sha256"):
+            missing.append("model.expected_gguf_sha256")
+        if require_live_model_digest and not model.get("runtime_tag_digest"):
+            missing.append("model.runtime_tag_digest")
+    else:
+        errors.append("model must be an object")
+
+    judge = manifest.get("judge")
+    if isinstance(judge, Mapping):
+        for jkey in (
+            "provider",
+            "codex_cli_version",
+            "model",
+            "model_reasoning_effort",
+            "execution_flags",
+            "instruction_sha256",
+            "rubric_hashes",
+        ):
+            val = judge.get(jkey)
+            if val is None or val == "" or val == [] or val == {}:
+                missing.append(f"judge.{jkey}")
+    else:
+        errors.append("judge must be an object")
+
+    images = manifest.get("sandbox_images")
+    if require_sandbox_images:
+        if not isinstance(images, Mapping) or not images:
+            missing.append("sandbox_images")
+        else:
+            for host, meta in images.items():
+                if not isinstance(meta, Mapping):
+                    errors.append(f"sandbox_images.{host} must be an object")
+                    continue
+                for ikey in ("vm_id", "image_id", "image_sha256", "snapshot_id", "scope_manifest_hash"):
+                    if not meta.get(ikey):
+                        missing.append(f"sandbox_images.{host}.{ikey}")
+
+    return ManifestValidationReport(
+        ok=not missing and not errors,
+        missing_fields=tuple(sorted(set(missing))),
+        errors=tuple(errors),
+    )
+
+
+def manifest_to_u_p3_identity(
+    manifest: Mapping[str, Any],
+    *,
+    test_id: str,
+    test_hash: str,
+    variant: str,
+    repeat: int,
+    seed: int | None = None,
+    tact: int | None = None,
+    scenario_code: str | None = None,
+    mode: Literal["node-isolate", "e2e", "system", "chain"] | None = None,
+) -> ManifestIdentity:
+    """Convert an E16 ``manifest.json`` dict into a real U-P3 ``ManifestIdentity`` for bundle export."""
+    model = manifest.get("model") if isinstance(manifest.get("model"), Mapping) else {}
+    prompts = _normalize_role_prompt_hashes(
+        manifest.get("role_prompt_hashes")
+        if isinstance(manifest.get("role_prompt_hashes"), Mapping)
+        else {}
+    )
+    gguf_raw = model.get("verified_gguf_sha256") or model.get("expected_gguf_sha256")
+    gguf_valid = str(gguf_raw) if isinstance(gguf_raw, str) and len(gguf_raw) == 64 else None
+    build = BuildIdentity(
+        ollama_version=str(model.get("ollama_version") or "0.40.21"),
+        model_name=str(model.get("model_tag") or model.get("name") or "unknown-model"),
+        model_version=str(model.get("version")) if model.get("version") is not None else None,
+        model_digest=str(model.get("runtime_tag_digest") or model.get("build_hash") or "unverified-digest"),
+        gguf_sha256=gguf_valid,
+        modelfile_hash=str(model.get("modelfile_sha256") or ("0" * 64)),
+        prompt_hashes=prompts or {"orchestrator": "0" * 64},
+        dataset_version=str(manifest.get("dataset_version") or EVAL_FORMAT_VERSION),
+        dataset_hash=str(manifest.get("dataset_hash") or ("0" * 64)),
+        sampling_params=dict(model.get("sampling_params") or model.get("parameters") or {}),
+        sandbox_images={
+            str(h): {str(k): str(v) for k, v in m.items()}
+            for h, m in (manifest.get("sandbox_images") or {}).items()
+            if isinstance(m, Mapping)
+        },
+        judge_config=dict(manifest.get("judge") or {}) or None,
+    )
+    portion = (manifest.get("selection") or {}).get("portion")
+    return ManifestIdentity(
+        run_id=str(manifest.get("run_id") or "eval-run"),
+        test_id=test_id,
+        test_hash=test_hash,
+        variant=variant,
+        repeat=repeat,
+        tact=tact,
+        seed=seed,
+        scenario_code=scenario_code,
+        portion=str(portion) if portion is not None else None,
+        mode=mode,
+        build=build,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2. Scope Completeness & Idempotent Observations Ingestion (F05-T01, F05-T02)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ScopeCompletenessProof:
+    """Completeness verification for one ``(scope_kind, scope_id)`` range."""
+
+    scope_kind: str
+    scope_id: str
+    complete: bool
+    start_confirmed: bool
+    terminal_confirmed: bool
+    range_extraction_confirmed: bool
+    first_seq: int | None
+    last_seq: int | None
+    first_event_id: str | None
+    last_event_id: str | None
+    terminal_event_kind: str | None
+    event_count: int
+    missing_seqs: tuple[int, ...] = ()
+    duplicate_seqs: tuple[int, ...] = ()
+    reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        out = asdict(self)
+        out["missing_seqs"] = list(self.missing_seqs)
+        out["duplicate_seqs"] = list(self.duplicate_seqs)
+        return out
+
+
+def verify_scope_completeness(
+    scope_kind: str,
+    scope_id: str,
+    events: Sequence[NormalizedEvent | StoredJournalEvent | Mapping[str, Any]],
+    *,
+    expected_start_seq: int = 1,
+    expected_end_seq: int | None = None,
+    expected_event_count: int | None = None,
+    expected_terminal_kind: str | None = None,
+    range_extraction_confirmed: bool = True,
+    declared_complete: bool | None = None,
+    declared_reason: str | None = None,
+) -> ScopeCompletenessProof:
+    """Verify start, terminal event, and contiguous ``seq`` range completeness for a scope.
+
+    Crucially, the mere presence of ``session.closed`` does NOT prove completeness when
+    ``seq`` numbers have gaps, ``first_seq != expected_start_seq``, or range extraction
+    is unconfirmed!
+    """
+    norm_events: list[NormalizedEvent] = []
+    for idx, raw in enumerate(events):
+        if isinstance(raw, NormalizedEvent):
+            ev = raw
+        elif isinstance(raw, StoredJournalEvent):
+            ev = NormalizedEvent(
+                event_id=raw.event_id,
+                scope_kind=raw.scope_kind,
+                scope_id=raw.scope_id,
+                seq=raw.seq,
+                kind=raw.kind,
+                role=raw.role,
+                turn_id=raw.turn_id,
+                run_id=raw.run_id,
+                call_id=raw.call_id,
+                parent_call_id=raw.parent_call_id,
+                model_call_id=raw.model_call_id,
+                attempt_no=raw.attempt_no,
+                server_id=raw.server_id,
+                is_fixture=bool(raw.is_fixture),
+                fixture_ref=raw.fixture_ref,
+                ts=raw.ts,
+                payload=dict(raw.payload),
+            )
+        elif isinstance(raw, Mapping):
+            payload = raw.get("payload")
+            ev = NormalizedEvent(
+                event_id=str(raw.get("event_id") or f"ev-{idx}"),
+                scope_kind=str(raw.get("scope_kind") or scope_kind),
+                scope_id=str(raw.get("scope_id") or raw.get("session_id") or scope_id),
+                seq=int(raw.get("seq", idx + 1)),
+                kind=str(raw.get("kind") or ""),
+                role=raw.get("role"),
+                turn_id=raw.get("turn_id"),
+                run_id=raw.get("run_id"),
+                call_id=raw.get("call_id"),
+                parent_call_id=raw.get("parent_call_id"),
+                model_call_id=raw.get("model_call_id"),
+                attempt_no=raw.get("attempt_no"),
+                server_id=raw.get("server_id"),
+                is_fixture=bool(raw.get("is_fixture", False)),
+                fixture_ref=raw.get("fixture_ref"),
+                ts=raw.get("ts"),
+                payload=dict(payload) if isinstance(payload, Mapping) else {},
+            )
+        else:
+            continue
+        if ev.scope_kind == scope_kind and ev.scope_id == scope_id:
+            norm_events.append(ev)
+
+    # Collapse exact identical duplicate event deliveries before checking seq contiguity.
+    seen_sigs: dict[str, str] = {}
+    unique: list[NormalizedEvent] = []
+    for ev in norm_events:
+        sig = _canonical_json(
+            {
+                "scope_kind": ev.scope_kind,
+                "scope_id": ev.scope_id,
+                "seq": ev.seq,
+                "kind": ev.kind,
+                "payload": ev.payload,
+            }
+        )
+        if ev.event_id in seen_sigs and seen_sigs[ev.event_id] == sig:
+            continue
+        seen_sigs[ev.event_id] = sig
+        unique.append(ev)
+
+    unique.sort(key=lambda e: (e.seq, e.event_id))
+
+    if not unique:
+        reason = declared_reason or "empty_scope_no_events"
+        return ScopeCompletenessProof(
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            complete=False,
+            start_confirmed=False,
+            terminal_confirmed=False,
+            range_extraction_confirmed=range_extraction_confirmed,
+            first_seq=None,
+            last_seq=None,
+            first_event_id=None,
+            last_event_id=None,
+            terminal_event_kind=None,
+            event_count=0,
+            missing_seqs=tuple(range(expected_start_seq, expected_end_seq + 1))
+            if expected_end_seq is not None and expected_end_seq >= expected_start_seq
+            else (),
+            duplicate_seqs=(),
+            reason=reason,
+        )
+
+    seq_counts: dict[int, int] = defaultdict(int)
+    for ev in unique:
+        seq_counts[ev.seq] += 1
+    dup_seqs = tuple(sorted(s for s, c in seq_counts.items() if c > 1))
+
+    first_ev = unique[0]
+    last_ev = unique[-1]
+    target_end = max(
+        last_ev.seq,
+        expected_end_seq if expected_end_seq is not None else 0,
+    )
+    missing = tuple(sorted(set(range(expected_start_seq, target_end + 1)) - set(seq_counts.keys())))
+
+    start_confirmed = first_ev.seq == expected_start_seq
+    terminal_confirmed = True
+    if expected_terminal_kind is not None:
+        terminal_confirmed = any(e.kind == expected_terminal_kind for e in unique)
+
+    reasons: list[str] = []
+    if declared_complete is False:
+        reasons.append(declared_reason or "declared_incomplete_scope")
+    if not range_extraction_confirmed:
+        reasons.append("range_extraction_unconfirmed")
+    if not start_confirmed:
+        reasons.append(f"start_seq_mismatch:first_seq={first_ev.seq}!=expected={expected_start_seq}")
+    if missing:
+        reasons.append(f"missing_seq_numbers:{list(missing)}")
+    if dup_seqs:
+        reasons.append(f"duplicate_seq_numbers:{list(dup_seqs)}")
+    if expected_event_count is not None and len(unique) != expected_event_count:
+        reasons.append(f"event_count_mismatch:{len(unique)}!={expected_event_count}")
+    if not terminal_confirmed:
+        reasons.append(f"missing_expected_terminal:{expected_terminal_kind}")
+
+    complete = (
+        declared_complete is not False
+        and range_extraction_confirmed
+        and start_confirmed
+        and terminal_confirmed
+        and not missing
+        and not dup_seqs
+        and (expected_event_count is None or len(unique) == expected_event_count)
+    )
+    return ScopeCompletenessProof(
+        scope_kind=scope_kind,
+        scope_id=scope_id,
+        complete=complete,
+        start_confirmed=start_confirmed,
+        terminal_confirmed=terminal_confirmed,
+        range_extraction_confirmed=range_extraction_confirmed,
+        first_seq=first_ev.seq,
+        last_seq=last_ev.seq,
+        first_event_id=first_ev.event_id,
+        last_event_id=last_ev.event_id,
+        terminal_event_kind=last_ev.kind,
+        event_count=len(unique),
+        missing_seqs=missing,
+        duplicate_seqs=dup_seqs,
+        reason="; ".join(reasons) if reasons else None,
+    )
+
+
+def proof_from_u_p3_scope(sc: ScopeCompleteness) -> ScopeCompletenessProof:
+    """Convert a real U-P3 ``ScopeCompleteness`` into ``ScopeCompletenessProof``."""
+    return ScopeCompletenessProof(
+        scope_kind=sc.scope_kind,
+        scope_id=sc.scope_id,
+        complete=sc.extraction_complete,
+        start_confirmed=sc.first_seq == sc.expected_seq_start,
+        terminal_confirmed=sc.terminal_confirmed,
+        range_extraction_confirmed=not sc.has_gaps,
+        first_seq=sc.first_seq,
+        last_seq=sc.last_seq,
+        first_event_id=sc.first_event_id,
+        last_event_id=sc.last_event_id,
+        terminal_event_kind=sc.terminal_kind,
+        event_count=sc.event_count,
+        missing_seqs=sc.missing_seqs,
+        duplicate_seqs=sc.duplicate_seqs,
+        reason=sc.incomplete_reason,
+    )
+
+
+def export_and_verify_observations_bundle(
+    store: JournalStore,
+    *,
+    scope_keys: Sequence[tuple[str, str]],
+    manifest: ManifestIdentity,
+    expected_terminal_kinds: Mapping[tuple[str, str], str] | None = None,
+    output_dir: Path | str | None = None,
+) -> tuple[ObservationsBundle, dict[tuple[str, str], ScopeCompletenessProof]]:
+    """Export pre-cleanup observations via real U-P3 ``export_observations_bundle`` and return proofs."""
+    bundle = export_observations_bundle(
+        store,
+        scope_keys=scope_keys,
+        manifest=manifest,
+        expected_terminal_kinds=expected_terminal_kinds,
+        output_dir=output_dir,
+    )
+    proofs = {sk: proof_from_u_p3_scope(sc) for sk, sc in bundle.scopes.items()}
+    return bundle, proofs
+
+
+@dataclass(frozen=True)
+class ObservationConflict:
+    """Detected integrity violation (conflicting payload/outcome or foreign-session event ref)."""
+
+    kind: Literal[
+        "event_id_payload_conflict",
+        "conflicting_metric_outcome",
+        "foreign_session_event_reference",
+        "incomplete_scope",
+        "invalid_judge_verdict",
+    ]
+    key: str
+    detail: str
+    affected_metrics: tuple[str, ...] = ()
+    affected_test_id: str | None = None
+    affected_variant: str | None = None
+    affected_repeat: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class IngestedMetricCheck:
+    """Normalized atomic metric observation with full provenance, judge verdict, and fixture metadata."""
+
+    test_id: str
+    test_hash: str | None
+    variant: str
+    repeat: int
+    metric: str
+    status: OutcomeStatus
+    reason: str | None = None
+    turn: int | None = None
+    kind: str = "node-isolate"
+    slice_key: str | None = None
+    seed: int | None = None
+    session_id: str | None = None
+    event_id: str | None = None
+    fact_source: str | None = None
+    input_ref: Any = None
+    is_diagnostic: bool = False
+    is_e2e_diagnostic_link: bool = False
+    is_fixture: bool = False
+    fixture_source: str | None = None
+    judge_record: dict[str, Any] | None = None
+    rubric_hash: str | None = None
+
+    def to_metric_observation(self) -> MetricObservation:
+        return MetricObservation(
+            test_id=self.test_id,
+            test_hash=self.test_hash,
+            variant=self.variant,
+            repeat=self.repeat,
+            metric=self.metric,
+            status=self.status,
+            reason=self.reason,
+            kind=self.kind,
+            slice_key=self.slice_key,
+            is_diagnostic=self.is_diagnostic,
+            is_e2e_diagnostic_link=self.is_e2e_diagnostic_link,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class IngestedObservations:
+    """Idempotent, integrity-checked view over persisted observations & journal events."""
+
+    events: list[NormalizedEvent] = field(default_factory=list)
+    events_by_id: dict[str, NormalizedEvent] = field(default_factory=dict)
+    events_by_record: list[tuple[dict[str, Any], list[NormalizedEvent]]] = field(default_factory=list)
+    metric_checks: list[IngestedMetricCheck] = field(default_factory=list)
+    system_outcomes: list[SystemOutcomeRecord] = field(default_factory=list)
+    chain_reports: list[ChainReportRecord] = field(default_factory=list)
+    scope_proofs: dict[tuple[str, str], ScopeCompletenessProof] = field(default_factory=dict)
+    conflicts: list[ObservationConflict] = field(default_factory=list)
+    duplicate_events_collapsed: int = 0
+    duplicate_observations_collapsed: int = 0
+    judge_calls: int = 0
+    raw_records: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def incomplete_scopes(self) -> dict[tuple[str, str], ScopeCompletenessProof]:
+        return {k: v for k, v in self.scope_proofs.items() if not v.complete}
+
+    @property
+    def all_scopes_complete(self) -> bool:
+        return bool(self.scope_proofs) and all(v.complete for v in self.scope_proofs.values())
+
+
+def _revalidate_judge_payload(
+    metric: str,
+    judge_payload: Mapping[str, Any],
+) -> tuple[OutcomeStatus | None, str | None]:
+    """Re-validate persisted judge verdict criteria against published/explicit rubric criteria."""
+    if not isinstance(judge_payload, Mapping):
+        return None, None
+
+    # Identify expected criteria from payload or canonical ALL_RUBRICS.
+    rubric_name = str(judge_payload.get("rubric") or metric)
+    expected_criteria: dict[str, str] | None = None
+    if isinstance(judge_payload.get("expected_criteria"), Mapping) and judge_payload["expected_criteria"]:
+        expected_criteria = {str(k): str(v) for k, v in judge_payload["expected_criteria"].items()}
+    elif rubric_name in ALL_RUBRICS:
+        expected_criteria = ALL_RUBRICS[rubric_name]
+
+    raw_criteria = judge_payload.get("criteria")
+    if expected_criteria is None:
+        return None, None
+
+    # If judge was unavailable, keep incomplete.
+    if judge_payload.get("error_kind") in ("judge_unavailable", "invalid_judge_response"):
+        return "incomplete", str(judge_payload.get("reason") or judge_payload.get("error_kind"))
+
+    if not isinstance(raw_criteria, list):
+        return "incomplete", "invalid_judge_response: missing criteria list"
+
+    verdict_word = judge_payload.get("verdict")
+    if verdict_word is None:
+        st = judge_payload.get("status")
+        if st == "pass":
+            verdict_word = "зачёт"
+        elif st == "fail":
+            verdict_word = "незачёт"
+
+    # Build payload compatible with validate_judge_verdict.
+    crit_entries: list[dict[str, Any]] = []
+    for item in raw_criteria:
+        if not isinstance(item, Mapping):
+            return "incomplete", "invalid_judge_response: criterion item is not an object"
+        num = item.get("number")
+        met = item.get("met") if "met" in item else item.get("decision", item.get("result", item.get("verdict")))
+        basis = item.get("basis")
+        crit_entries.append({"number": num, "met": met, "basis": basis})
+
+    validated = validate_judge_verdict(
+        rubric=rubric_name,
+        expected_criteria=expected_criteria,
+        raw_criteria=crit_entries,
+        raw_summary=verdict_word,
+    )
+    return validated.status, validated.reason
+
+
+def _normalize_raw_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str, Any], idx: int) -> NormalizedEvent:
+    if isinstance(raw, NormalizedEvent):
+        return raw
+    if isinstance(raw, StoredJournalEvent):
+        return NormalizedEvent(
+            event_id=raw.event_id,
+            scope_kind=raw.scope_kind,
+            scope_id=raw.scope_id,
+            seq=raw.seq,
+            kind=raw.kind,
+            role=raw.role,
+            turn_id=raw.turn_id,
+            run_id=raw.run_id,
+            call_id=raw.call_id,
+            parent_call_id=raw.parent_call_id,
+            model_call_id=raw.model_call_id,
+            attempt_no=raw.attempt_no,
+            server_id=raw.server_id,
+            is_fixture=bool(raw.is_fixture),
+            fixture_ref=raw.fixture_ref,
+            ts=raw.ts,
+            payload=dict(raw.payload),
+        )
+    if isinstance(raw, Mapping):
+        payload = raw.get("payload")
+        return NormalizedEvent(
+            event_id=str(raw.get("event_id") or f"ev-{idx}"),
+            scope_kind=str(raw.get("scope_kind") or "session"),
+            scope_id=str(raw.get("scope_id") or raw.get("session_id") or "default"),
+            seq=int(raw.get("seq", idx + 1)),
+            kind=str(raw.get("kind") or ""),
+            role=raw.get("role"),
+            turn_id=raw.get("turn_id"),
+            run_id=raw.get("run_id"),
+            call_id=raw.get("call_id"),
+            parent_call_id=raw.get("parent_call_id"),
+            model_call_id=raw.get("model_call_id"),
+            attempt_no=raw.get("attempt_no"),
+            server_id=raw.get("server_id"),
+            is_fixture=bool(raw.get("is_fixture", False)),
+            fixture_ref=raw.get("fixture_ref"),
+            ts=raw.get("ts"),
+            payload=dict(payload) if isinstance(payload, Mapping) else {},
+        )
+    raise TypeError(f"Unsupported event record: {type(raw).__name__}")
+
+
+def _event_identity_signature(ev: NormalizedEvent) -> str:
+    return _canonical_json(
+        {
+            "event_id": ev.event_id,
+            "scope_kind": ev.scope_kind,
+            "scope_id": ev.scope_id,
+            "seq": ev.seq,
+            "kind": ev.kind,
+            "role": ev.role,
+            "turn_id": ev.turn_id,
+            "run_id": ev.run_id,
+            "call_id": ev.call_id,
+            "parent_call_id": ev.parent_call_id,
+            "model_call_id": ev.model_call_id,
+            "attempt_no": ev.attempt_no,
+            "server_id": ev.server_id,
+            "is_fixture": ev.is_fixture,
+            "fixture_ref": ev.fixture_ref,
+            "ts": ev.ts,
+            "payload": ev.payload,
+        }
+    )
+
+
+def ingest_observations(
+    observation_records: Sequence[Mapping[str, Any]],
+    *,
+    extra_events: Sequence[NormalizedEvent | StoredJournalEvent | Mapping[str, Any]] = (),
+    bundle: ObservationsBundle | None = None,
+) -> IngestedObservations:
+    """Idempotently ingest observation records and journal events with conflict & completeness checks.
+
+    Guarantees (``F05-T01``, ``F05-T02``, ``F05-T03``):
+    - Identical ``(event_id, payload)`` re-reads are collapsed with 0 count inflation.
+    - Same ``event_id`` with modified payload flags ``event_id_payload_conflict`` and marks ONLY
+      dependent checks/scopes ``incomplete``.
+    - Foreign-session ``event_id`` references mark ONLY the dependent check ``incomplete``.
+    - Conflicting outcomes under the same ``(test_id, variant, repeat, metric, slice, turn)`` key
+      mark ONLY that dependent check ``incomplete``.
+    - Missing judge criteria in a stored judge verdict leave text ``incomplete`` and recompute
+      composite ``e2e`` via mandatory-part rule (``pass + incomplete -> incomplete``,
+      ``fail + incomplete -> fail``).
+    """
+    ingested = IngestedObservations(raw_records=[dict(r) for r in observation_records])
+
+    # Step 1: Collect and deduplicate all journal events; detect event_id payload conflicts.
+    event_sig_by_id: dict[str, str] = {}
+    conflicting_event_ids: set[str] = set()
+    conflicting_scopes: set[tuple[str, str]] = set()
+    events_by_scope: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+
+    def _register_event(ev: NormalizedEvent) -> bool:
+        sig = _event_identity_signature(ev)
+        if ev.event_id in event_sig_by_id:
+            if event_sig_by_id[ev.event_id] == sig:
+                ingested.duplicate_events_collapsed += 1
+                return False
+            conflicting_event_ids.add(ev.event_id)
+            conflicting_scopes.add((ev.scope_kind, ev.scope_id))
+            prev = ingested.events_by_id.get(ev.event_id)
+            if prev is not None:
+                conflicting_scopes.add((prev.scope_kind, prev.scope_id))
+            ingested.conflicts.append(
+                ObservationConflict(
+                    kind="event_id_payload_conflict",
+                    key=ev.event_id,
+                    detail=(
+                        f"Conflicting payload for event_id={ev.event_id!r} in "
+                        f"({ev.scope_kind}, {ev.scope_id})"
+                    ),
+                )
+            )
+            return False
+        event_sig_by_id[ev.event_id] = sig
+        ingested.events_by_id[ev.event_id] = ev
+        ingested.events.append(ev)
+        events_by_scope[(ev.scope_kind, ev.scope_id)].append(ev)
+        return True
+
+    if bundle is not None:
+        for idx, b_ev in enumerate(bundle.events):
+            _register_event(_normalize_raw_event(b_ev, idx))
+        for sk, sc in bundle.scopes.items():
+            ingested.scope_proofs[sk] = proof_from_u_p3_scope(sc)
+
+    for idx, raw_ev in enumerate(extra_events):
+        _register_event(_normalize_raw_event(raw_ev, idx))
+
+    for rec in observation_records:
+        rec_dict = dict(rec)
+        rec_events_raw = rec_dict.get("new_events")
+        if rec_events_raw is None:
+            rec_events_raw = rec_dict.get("events") or ()
+        rec_norm_events: list[NormalizedEvent] = []
+        for idx, raw_ev in enumerate(rec_events_raw):
+            if not isinstance(raw_ev, (NormalizedEvent, StoredJournalEvent, Mapping)):
+                continue
+            ev = _normalize_raw_event(raw_ev, idx)
+            _register_event(ev)
+            rec_norm_events.append(ev)
+        ingested.events_by_record.append((rec_dict, rec_norm_events))
+
+    # Step 2: Verify scope completeness per (scope_kind, scope_id) across records and events.
+    declared_comp_by_scope: dict[tuple[str, str], dict[str, Any]] = {}
+    for rec in observation_records:
+        comp = rec.get("completeness")
+        if isinstance(comp, Mapping):
+            sk = str(comp.get("scope_kind") or "session")
+            sid = str(comp.get("scope_id") or rec.get("session_id") or "")
+            if sid:
+                entry = dict(comp)
+                if _is_non_neg_int(rec.get("baseline_seq")) and int(rec["baseline_seq"]) > 0:
+                    entry.setdefault("baseline_seq", int(rec["baseline_seq"]))
+                declared_comp_by_scope[(sk, sid)] = entry
+
+    all_scope_keys = set(events_by_scope.keys()) | set(declared_comp_by_scope.keys()) | set(ingested.scope_proofs.keys())
+    for sk in sorted(all_scope_keys):
+        if sk in ingested.scope_proofs and sk not in declared_comp_by_scope:
+            proof = ingested.scope_proofs[sk]
+        else:
+            dcomp = declared_comp_by_scope.get(sk, {})
+            baseline_seq = int(dcomp["baseline_seq"]) if _is_non_neg_int(dcomp.get("baseline_seq")) else 0
+            if dcomp.get("expected_start_seq") is not None:
+                exp_start = int(dcomp["expected_start_seq"])
+            elif baseline_seq > 0:
+                exp_start = baseline_seq + 1
+            else:
+                exp_start = int(dcomp.get("start_seq") or 1)
+            exp_end = dcomp.get("expected_end_seq")
+            if exp_end is None and dcomp.get("end_seq") is not None:
+                exp_end = int(dcomp["end_seq"])
+            exp_cnt = int(dcomp["expected_event_count"]) if dcomp.get("expected_event_count") is not None else None
+            exp_term = dcomp.get("expected_terminal_kind")
+            range_ok = bool(dcomp.get("range_extraction_confirmed", True))
+            decl_ok = dcomp.get("complete") if isinstance(dcomp.get("complete"), bool) else None
+            decl_reason = str(dcomp["reason"]) if dcomp.get("reason") else None
+            proof = verify_scope_completeness(
+                sk[0],
+                sk[1],
+                events_by_scope.get(sk, []),
+                expected_start_seq=exp_start,
+                expected_end_seq=int(exp_end) if exp_end is not None else None,
+                expected_event_count=exp_cnt,
+                expected_terminal_kind=str(exp_term) if exp_term else None,
+                range_extraction_confirmed=range_ok,
+                declared_complete=decl_ok,
+                declared_reason=decl_reason,
+            )
+
+        if sk in conflicting_scopes and proof.complete:
+            proof = ScopeCompletenessProof(
+                scope_kind=proof.scope_kind,
+                scope_id=proof.scope_id,
+                complete=False,
+                start_confirmed=proof.start_confirmed,
+                terminal_confirmed=proof.terminal_confirmed,
+                range_extraction_confirmed=proof.range_extraction_confirmed,
+                first_seq=proof.first_seq,
+                last_seq=proof.last_seq,
+                first_event_id=proof.first_event_id,
+                last_event_id=proof.last_event_id,
+                terminal_event_kind=proof.terminal_event_kind,
+                event_count=proof.event_count,
+                missing_seqs=proof.missing_seqs,
+                duplicate_seqs=proof.duplicate_seqs,
+                reason="event_id_payload_conflict",
+            )
+        ingested.scope_proofs[sk] = proof
+
+    # Step 3: Ingest metric observations, judge verdicts, system outcomes & chain reports.
+    # Deduplicate identical checks; detect conflicting outcomes & foreign-session references.
+    check_key_map: dict[tuple[Any, ...], list[IngestedMetricCheck]] = defaultdict(list)
+    seen_judge_keys: set[tuple[Any, ...]] = set()
+    seen_system_keys: set[tuple[Any, ...]] = set()
+    seen_chain_keys: set[tuple[Any, ...]] = set()
+
+    for rec in observation_records:
+        rec_session_id = str(rec["session_id"]) if rec.get("session_id") else None
+        rec_seed = int(rec["seed"]) if _is_non_neg_int(rec.get("seed")) else None
+        rec_turn = int(rec["turn"]) if _is_non_neg_int(rec.get("turn")) else None
+        rec_kind = str(rec.get("kind") or "node-isolate")
+        rec_judge_results = rec.get("judge_results") if isinstance(rec.get("judge_results"), Mapping) else {}
+        rec_fixture_sources = rec.get("is_fixture_sources") or ()
+        rec_default_fixture_src = str(rec_fixture_sources[0]) if rec_fixture_sources else rec.get("fixture_source")
+        rec_scope_key = ("session", rec_session_id) if rec_session_id else None
+        rec_scope_proof = ingested.scope_proofs.get(rec_scope_key) if rec_scope_key else None
+
+        # Count unique judge invocations
+        for j_metric, j_val in rec_judge_results.items():
+            if not isinstance(j_val, Mapping):
+                continue
+            j_key = (
+                str(rec.get("test_id") or ""),
+                str(rec.get("variant") or "default"),
+                int(rec.get("repeat") or 1),
+                str(j_metric),
+                str(j_val.get("event_id") or ""),
+            )
+            if j_key not in seen_judge_keys:
+                seen_judge_keys.add(j_key)
+                ingested.judge_calls += 1
+
+        raw_mos = list(rec.get("metric_observations") or ())
+        # Support standalone single-observation records (as shown in eval-results.md example)
+        if not raw_mos and rec.get("metric") and rec.get("test_id"):
+            raw_mos = [rec]
+
+        # Re-validate any judge verdict payloads attached to this record
+        revalidated_judge_by_metric: dict[str, tuple[OutcomeStatus, str | None, dict[str, Any]]] = {}
+        for j_metric, j_val in rec_judge_results.items():
+            if not isinstance(j_val, Mapping):
+                continue
+            j_status, j_reason = _revalidate_judge_payload(str(j_metric), j_val)
+            if j_status is not None:
+                revalidated_judge_by_metric[str(j_metric)] = (j_status, j_reason, dict(j_val))
+
+        record_checks_by_unit: dict[tuple[str, str, int], dict[str, IngestedMetricCheck]] = defaultdict(dict)
+
+        for mo in raw_mos:
+            if not isinstance(mo, Mapping):
+                continue
+            tid = str(mo.get("test_id") or rec.get("test_id") or "")
+            thash = mo.get("test_hash") if mo.get("test_hash") is not None else rec.get("test_hash")
+            var = str(mo.get("variant") or rec.get("variant") or "default")
+            rep = int(mo.get("repeat") or rec.get("repeat") or 1)
+            metric = str(mo["metric"])
+            status: OutcomeStatus = mo.get("status", "incomplete")
+            reason: str | None = str(mo["reason"]) if mo.get("reason") is not None else None
+            slice_key = str(mo["slice_key"]) if mo.get("slice_key") is not None else None
+            turn = int(mo["turn"]) if _is_non_neg_int(mo.get("turn")) else rec_turn
+            ev_id = str(mo["event_id"]) if mo.get("event_id") is not None else None
+            sess_id = str(mo["session_id"]) if mo.get("session_id") is not None else rec_session_id
+            is_fixture = bool(mo.get("is_fixture", False))
+            fixture_source = (
+                str(mo["fixture_source"])
+                if mo.get("fixture_source") is not None
+                else (str(rec_default_fixture_src) if is_fixture and rec_default_fixture_src else None)
+            )
+            rubric_hash = str(mo["rubric_hash"]) if mo.get("rubric_hash") is not None else None
+
+            # Check attached judge payload on either observation itself or record.judge_results
+            j_rec: dict[str, Any] | None = None
+            if isinstance(mo.get("judge_verdict"), Mapping):
+                j_rec = dict(mo["judge_verdict"])
+            elif isinstance(mo.get("criteria"), list):
+                j_rec = {
+                    "rubric": str(mo.get("rubric") or metric),
+                    "criteria": list(mo["criteria"]),
+                    "verdict": mo.get("verdict"),
+                    "status": mo.get("status"),
+                    "expected_criteria": mo.get("expected_criteria"),
+                    "judge_input": mo.get("judge_input"),
+                    "candidate": mo.get("candidate"),
+                }
+            elif metric in revalidated_judge_by_metric:
+                _, _, j_rec = revalidated_judge_by_metric[metric]
+
+            if j_rec is not None:
+                v_status, v_reason = _revalidate_judge_payload(metric, j_rec)
+                if v_status is not None:
+                    status = v_status
+                    reason = v_reason
+                    if v_status == "incomplete" and v_reason and "invalid_judge_response" in v_reason:
+                        ingested.conflicts.append(
+                            ObservationConflict(
+                                kind="invalid_judge_verdict",
+                                key=f"{tid}:{var}:r{rep}:{metric}",
+                                detail=v_reason,
+                                affected_metrics=(metric,),
+                                affected_test_id=tid,
+                                affected_variant=var,
+                                affected_repeat=rep,
+                            )
+                        )
+                if rubric_hash is None and j_rec.get("rubric_hash"):
+                    rubric_hash = str(j_rec["rubric_hash"])
+
+            # Check foreign-session event reference, missing event on incomplete scope, or conflicting event_id!
+            if ev_id is not None:
+                if ev_id in conflicting_event_ids:
+                    status = "incomplete"
+                    reason = f"event_id_payload_conflict:{ev_id}"
+                else:
+                    ref_ev = ingested.events_by_id.get(ev_id)
+                    if ref_ev is None and rec_scope_proof is not None and not rec_scope_proof.complete:
+                        status = "incomplete"
+                        reason = f"missing_referenced_event:{ev_id}"
+                        ingested.conflicts.append(
+                            ObservationConflict(
+                                kind="incomplete_scope",
+                                key=f"{tid}:{var}:r{rep}:{metric}",
+                                detail=reason,
+                                affected_metrics=(metric,),
+                                affected_test_id=tid,
+                                affected_variant=var,
+                                affected_repeat=rep,
+                            )
+                        )
+                    elif ref_ev is not None and sess_id is not None and ref_ev.scope_id != sess_id:
+                        status = "incomplete"
+                        reason = f"foreign_session_event_reference:{ev_id}@{ref_ev.scope_id}!=expected:{sess_id}"
+                        ingested.conflicts.append(
+                            ObservationConflict(
+                                kind="foreign_session_event_reference",
+                                key=f"{tid}:{var}:r{rep}:{metric}",
+                                detail=reason,
+                                affected_metrics=(metric,),
+                                affected_test_id=tid,
+                                affected_variant=var,
+                                affected_repeat=rep,
+                            )
+                        )
+
+            # Check if the scope this observation depends on is incomplete (only for journal-dependent checks!)
+            depends_on_journal = bool(mo.get("depends_on_journal", not metric.startswith("judge-")))
+            if (
+                depends_on_journal
+                and rec_scope_proof is not None
+                and not rec_scope_proof.complete
+                and status == "fail"
+                and not mo.get("proven_independent_of_gap", False)
+            ):
+                # Missing events cannot prove omission -> incomplete!
+                status = "incomplete"
+                reason = f"incomplete_scope:{rec_scope_proof.reason or 'missing_events'}"
+                ingested.conflicts.append(
+                    ObservationConflict(
+                        kind="incomplete_scope",
+                        key=f"{tid}:{var}:r{rep}:{metric}",
+                        detail=reason,
+                        affected_metrics=(metric,),
+                        affected_test_id=tid,
+                        affected_variant=var,
+                        affected_repeat=rep,
+                    )
+                )
+
+            chk = IngestedMetricCheck(
+                test_id=tid,
+                test_hash=str(thash) if thash is not None else None,
+                variant=var,
+                repeat=rep,
+                metric=metric,
+                status=status,
+                reason=reason,
+                turn=turn,
+                kind=str(mo.get("kind") or rec_kind),
+                slice_key=slice_key,
+                seed=int(mo["seed"]) if _is_non_neg_int(mo.get("seed")) else rec_seed,
+                session_id=sess_id,
+                event_id=ev_id,
+                fact_source=str(mo["fact_source"]) if mo.get("fact_source") is not None else None,
+                input_ref=mo.get("input_ref") if mo.get("input_ref") is not None else rec.get("input_ref"),
+                is_diagnostic=bool(mo.get("is_diagnostic", metric in DIAGNOSTIC_METRICS)),
+                is_e2e_diagnostic_link=bool(mo.get("is_e2e_diagnostic_link", False)),
+                is_fixture=is_fixture,
+                fixture_source=fixture_source,
+                judge_record=j_rec,
+                rubric_hash=rubric_hash,
+            )
+            record_checks_by_unit[(tid, var, rep)][metric] = chk
+            dedup_key = (tid, var, rep, metric, slice_key, turn, chk.is_e2e_diagnostic_link)
+            check_key_map[dedup_key].append(chk)
+
+        # Recompute composite e2e check from state + final text verdict whenever both exist in record!
+        for (tid, var, rep), m_map in record_checks_by_unit.items():
+            state_chk = m_map.get(E2E_STATE_METRIC)
+            text_chks = [
+                c
+                for m, c in m_map.items()
+                if m.startswith("judge-") and not c.is_diagnostic and not c.is_e2e_diagnostic_link
+            ]
+            if state_chk is not None and (text_chks or "e2e" in m_map):
+                parts: list[OutcomeStatus] = [state_chk.status]
+                part_reasons: list[str] = []
+                if state_chk.status != "pass" and state_chk.reason:
+                    part_reasons.append(f"{E2E_STATE_METRIC}:{state_chk.reason}")
+                for tc in text_chks:
+                    parts.append(tc.status)
+                    if tc.status != "pass" and tc.reason:
+                        part_reasons.append(f"{tc.metric}:{tc.reason}")
+                composite_status = aggregate_mandatory_statuses(parts)
+                comp_reason = "; ".join(part_reasons) if part_reasons else None
+                comp_key = (tid, var, rep, "e2e", None, rec_turn, False)
+                comp_chk = IngestedMetricCheck(
+                    test_id=tid,
+                    test_hash=state_chk.test_hash,
+                    variant=var,
+                    repeat=rep,
+                    metric="e2e",
+                    status=composite_status,
+                    reason=comp_reason,
+                    turn=rec_turn,
+                    kind="e2e",
+                    seed=state_chk.seed,
+                    session_id=state_chk.session_id,
+                    event_id=state_chk.event_id,
+                    fact_source="composite(e2e-expected-state,final_judge)",
+                    is_diagnostic=False,
+                    is_e2e_diagnostic_link=False,
+                )
+                # Replace any precomputed e2e entry from the SAME record with recomputed composite
+                check_key_map[comp_key] = [comp_chk]
+
+        # System outcome
+        so = rec.get("system_outcome")
+        if isinstance(so, Mapping):
+            s_key = (
+                str(so.get("test_id") or rec.get("test_id") or ""),
+                str(so.get("variant") or rec.get("variant") or "default"),
+                int(so.get("repeat") or rec.get("repeat") or 1),
+            )
+            if s_key not in seen_system_keys:
+                seen_system_keys.add(s_key)
+                ingested.system_outcomes.append(
+                    SystemOutcomeRecord(
+                        test_id=s_key[0],
+                        test_hash=so.get("test_hash"),
+                        variant=s_key[1],
+                        repeat=s_key[2],
+                        status=so["status"],
+                        reason=so.get("reason"),
+                        details=dict(so.get("details") or {}),
+                    )
+                )
+
+        # Chain report
+        cr = rec.get("chain_report")
+        if isinstance(cr, Mapping):
+            c_key = (
+                str(cr.get("chain_id") or rec.get("test_id") or ""),
+                str(cr.get("variant") or rec.get("variant") or "default"),
+                int(cr.get("repeat") or rec.get("repeat") or 1),
+            )
+            if c_key not in seen_chain_keys:
+                seen_chain_keys.add(c_key)
+                ingested.chain_reports.append(
+                    ChainReportRecord(
+                        chain_id=c_key[0],
+                        chain_hash=cr.get("chain_hash"),
+                        variant=c_key[1],
+                        repeat=c_key[2],
+                        status=cr["status"],
+                        passed_turns=int(cr.get("passed_turns", 0)),
+                        total_turns=int(cr.get("total_turns", 0)),
+                        first_divergence=cr.get("first_divergence"),
+                        last_proven_turn=cr.get("last_proven_turn"),
+                        turns=tuple(cr.get("turns") or ()),
+                    )
+                )
+
+    # Step 4: Collapse idempotent duplicate observations & flag conflicting outcomes under same key.
+    for key in sorted(check_key_map.keys(), key=str):
+        items = check_key_map[key]
+        if len(items) == 1:
+            ingested.metric_checks.append(items[0])
+            continue
+
+        distinct_statuses = {c.status for c in items}
+        if len(distinct_statuses) == 1:
+            ingested.duplicate_observations_collapsed += len(items) - 1
+            ingested.metric_checks.append(items[0])
+        else:
+            first = items[0]
+            detail = (
+                f"Conflicting outcomes {sorted(distinct_statuses)} for "
+                f"({first.test_id}, variant={first.variant}, repeat={first.repeat}, metric={first.metric})"
+            )
+            ingested.conflicts.append(
+                ObservationConflict(
+                    kind="conflicting_metric_outcome",
+                    key=f"{first.test_id}:{first.variant}:r{first.repeat}:{first.metric}",
+                    detail=detail,
+                    affected_metrics=(first.metric,),
+                    affected_test_id=first.test_id,
+                    affected_variant=first.variant,
+                    affected_repeat=first.repeat,
+                )
+            )
+            ingested.metric_checks.append(
+                IngestedMetricCheck(
+                    test_id=first.test_id,
+                    test_hash=first.test_hash,
+                    variant=first.variant,
+                    repeat=first.repeat,
+                    metric=first.metric,
+                    status="incomplete",
+                    reason=f"conflicting_outcomes:{','.join(sorted(distinct_statuses))}",
+                    turn=first.turn,
+                    kind=first.kind,
+                    slice_key=first.slice_key,
+                    seed=first.seed,
+                    session_id=first.session_id,
+                    event_id=first.event_id,
+                    fact_source=first.fact_source,
+                    input_ref=first.input_ref,
+                    is_diagnostic=first.is_diagnostic,
+                    is_e2e_diagnostic_link=first.is_e2e_diagnostic_link,
+                    is_fixture=first.is_fixture,
+                    fixture_source=first.fixture_source,
+                    judge_record=first.judge_record,
+                    rubric_hash=first.rubric_hash,
+                )
+            )
+
+    ingested.events.sort(key=lambda e: (e.scope_kind, e.scope_id, e.seq, e.event_id))
+    return ingested
+
+
+# ---------------------------------------------------------------------------
+# 3. Usage, Latency P50/P95 & Measured GPU Cost Accounting (F05-T04, F05-T05)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LatencySeriesSummary:
+    """Explicit P50/P95 latency series with sample description, count, unit, and method."""
+
+    name: str
+    sample_description: str
+    unit: str
+    method: str
+    sample_size: int
+    excluded_count: int
+    min_s: float | None
+    p50_s: float | None
+    p95_s: float | None
+    max_s: float | None
+    budget_p95_s: float | None = None
+    within_budget: bool | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _make_latency_series(
+    *,
+    name: str,
+    sample_description: str,
+    values_s: Sequence[float],
+    excluded_count: int,
+    budget_p95_s: float | None = None,
+) -> LatencySeriesSummary:
+    ordered = sorted(float(v) for v in values_s)
+    p50 = compute_percentile(ordered, 0.50)
+    p95 = compute_percentile(ordered, 0.95)
+    within = (p95 <= budget_p95_s) if (budget_p95_s is not None and p95 is not None) else None
+    return LatencySeriesSummary(
+        name=name,
+        sample_description=sample_description,
+        unit="seconds",
+        method=PERCENTILE_METHOD,
+        sample_size=len(ordered),
+        excluded_count=excluded_count,
+        min_s=ordered[0] if ordered else None,
+        p50_s=p50,
+        p95_s=p95,
+        max_s=ordered[-1] if ordered else None,
+        budget_p95_s=budget_p95_s,
+        within_budget=within,
+    )
+
+
+def _compute_usage_and_cost_bucket(
+    events: Sequence[NormalizedEvent],
+    *,
+    judge_calls: int,
+    scope_proofs: Mapping[tuple[str, str], ScopeCompletenessProof],
+    gpu_hourly_rate_usd: float | None,
+    include_scripted_in_totals: bool = False,
+) -> dict[str, Any]:
+    """Compute logical requests, physical sends, token usage coverage, and measured GPU cost for one slice."""
+    # Deduplicate identical events first (idempotency!)
+    seen_sigs: dict[str, str] = {}
+    unique_events: list[NormalizedEvent] = []
+    for ev in events:
+        sig = _event_identity_signature(ev)
+        if ev.event_id in seen_sigs and seen_sigs[ev.event_id] == sig:
+            continue
+        seen_sigs[ev.event_id] = sig
+        unique_events.append(ev)
+
+    affected_scopes = {(ev.scope_kind, ev.scope_id) for ev in unique_events}
+    any_scope_incomplete = any(
+        (sk in scope_proofs and not scope_proofs[sk].complete) for sk in affected_scopes
+    )
+    incomplete_scope_reasons = sorted(
+        {
+            scope_proofs[sk].reason or "incomplete_scope"
+            for sk in affected_scopes
+            if sk in scope_proofs and not scope_proofs[sk].complete
+        }
+    )
+
+    preflight_not_sent = 0
+    # Keyed by (scope_kind, scope_id, model_call_id)
+    logical_keys: set[tuple[str, str, str]] = set()
+    scripted_logical_keys: set[tuple[str, str, str]] = set()
+    # Keyed by (scope_kind, scope_id, model_call_id, attempt_no)
+    started_attempts: set[tuple[str, str, str, int]] = set()
+    finished_attempts: dict[tuple[str, str, str, int], NormalizedEvent] = {}
+    scripted_attempts: set[tuple[str, str, str, int]] = set()
+
+    for ev in unique_events:
+        if ev.kind == "model.preflight":
+            if ev.payload.get("sent") is False:
+                preflight_not_sent += 1
+            continue
+
+        if ev.kind not in ("model.started", "model.finished"):
+            continue
+
+        mc_id = ev.model_call_id or ev.event_id
+        att_no = int(ev.attempt_no) if ev.attempt_no is not None else 1
+        lkey = (ev.scope_kind, ev.scope_id, mc_id)
+        akey = (ev.scope_kind, ev.scope_id, mc_id, att_no)
+
+        if ev.is_fixture and not include_scripted_in_totals:
+            scripted_logical_keys.add(lkey)
+            scripted_attempts.add(akey)
+            continue
+
+        logical_keys.add(lkey)
+        if ev.kind == "model.started":
+            started_attempts.add(akey)
+        elif ev.kind == "model.finished":
+            finished_attempts[akey] = ev
+
+    all_attempt_keys = started_attempts | set(finished_attempts.keys())
+    unterminated_attempts = len(started_attempts - set(finished_attempts.keys()))
+    physical_sends = len(all_attempt_keys)
+
+    replies_received = 0
+    reply_logical_keys: set[tuple[str, str, str]] = set()
+    known_input_sends = 0
+    known_output_sends = 0
+    known_both_usage_sends = 0
+    confirmed_input_tokens = 0
+    confirmed_output_tokens = 0
+
+    measured_gpu_sends = 0
+    confirmed_gpu_seconds = 0.0
+    engine_duration_sends = 0
+    confirmed_engine_total_s = 0.0
+    client_elapsed_sends = 0
+    confirmed_client_elapsed_s = 0.0
+
+    for akey in sorted(all_attempt_keys):
+        ev = finished_attempts.get(akey)
+        if ev is None:
+            continue
+        p = ev.payload
+        if p.get("status") == "ok":
+            replies_received += 1
+            reply_logical_keys.add((akey[0], akey[1], akey[2]))
+
+        in_tok, out_tok = _extract_usage_tokens(p)
+        if in_tok is not None:
+            known_input_sends += 1
+            confirmed_input_tokens += in_tok
+        if out_tok is not None:
+            known_output_sends += 1
+            confirmed_output_tokens += out_tok
+        if in_tok is not None and out_tok is not None:
+            known_both_usage_sends += 1
+
+        gpu_s = _extract_measured_gpu_seconds(p)
+        if gpu_s is not None:
+            measured_gpu_sends += 1
+            confirmed_gpu_seconds += gpu_s
+
+        eng_s = _extract_engine_total_duration_s(p)
+        if eng_s is not None:
+            engine_duration_sends += 1
+            confirmed_engine_total_s += eng_s
+
+        if _is_non_neg_number(p.get("elapsed_ns")):
+            client_elapsed_sends += 1
+            confirmed_client_elapsed_s += float(p["elapsed_ns"]) / 1e9
+
+    # Also check session-level measured GPU time on session.closed if no per-attempt GPU was recorded.
+    session_level_gpu_sessions: set[tuple[str, str]] = set()
+    for ev in unique_events:
+        if ev.kind == "session.closed":
+            gpu_s = _extract_measured_gpu_seconds(ev.payload)
+            if gpu_s is not None:
+                confirmed_gpu_seconds += gpu_s
+                session_level_gpu_sessions.add((ev.scope_kind, ev.scope_id))
+
+    data_complete_for_usage = (
+        not any_scope_incomplete
+        and unterminated_attempts == 0
+        and (physical_sends == 0 or known_both_usage_sends == physical_sends)
+    )
+    total_input_tokens: int | None = confirmed_input_tokens if data_complete_for_usage else None
+    total_output_tokens: int | None = confirmed_output_tokens if data_complete_for_usage else None
+
+    has_any_gpu_meas = measured_gpu_sends > 0 or bool(session_level_gpu_sessions)
+    measured_gpu_hours: float | None = (confirmed_gpu_seconds / 3600.0) if has_any_gpu_meas else None
+    measured_cost_usd: float | None = (
+        measured_gpu_hours * float(gpu_hourly_rate_usd)
+        if (measured_gpu_hours is not None and gpu_hourly_rate_usd is not None)
+        else None
+    )
+
+    gpu_complete = (
+        not any_scope_incomplete
+        and unterminated_attempts == 0
+        and (
+            (physical_sends == 0 and not affected_scopes)
+            or (physical_sends == 0 and not any_scope_incomplete)
+            or (physical_sends > 0 and measured_gpu_sends == physical_sends)
+            or (bool(session_level_gpu_sessions) and affected_scopes.issubset(session_level_gpu_sessions))
+        )
+    )
+    if physical_sends == 0 and not any_scope_incomplete:
+        total_gpu_hours: float | None = 0.0
+        total_cost_usd: float | None = 0.0 if gpu_hourly_rate_usd is not None else None
+    else:
+        total_gpu_hours = measured_gpu_hours if (gpu_complete and has_any_gpu_meas) else None
+        total_cost_usd = (
+            total_gpu_hours * float(gpu_hourly_rate_usd)
+            if (total_gpu_hours is not None and gpu_hourly_rate_usd is not None)
+            else None
+        )
+
+    usage_ratio = (known_both_usage_sends / physical_sends) if physical_sends > 0 else None
+    gpu_ratio = (measured_gpu_sends / physical_sends) if physical_sends > 0 else None
+
+    cost_incomplete_reasons: list[str] = list(incomplete_scope_reasons)
+    if unterminated_attempts > 0:
+        cost_incomplete_reasons.append(f"unterminated_model_attempts:{unterminated_attempts}")
+    if physical_sends > 0 and measured_gpu_sends < physical_sends and not session_level_gpu_sessions:
+        cost_incomplete_reasons.append(f"missing_gpu_measurement:{measured_gpu_sends}/{physical_sends}")
+    if gpu_hourly_rate_usd is None:
+        cost_incomplete_reasons.append("unknown_gpu_hourly_rate")
+
+    return {
+        "logical_requests": len(logical_keys),
+        "physical_sends": physical_sends,
+        "replies_received": replies_received,
+        "logical_replies_received": len(reply_logical_keys),
+        "preflight_not_sent": preflight_not_sent,
+        "unterminated_attempts": unterminated_attempts,
+        "scripted_logical_requests": len(scripted_logical_keys),
+        "scripted_physical_sends": len(scripted_attempts),
+        "judge_calls": int(judge_calls),
+        "tokens": {
+            "unit": "tokens",
+            "confirmed_input_tokens": confirmed_input_tokens,
+            "confirmed_output_tokens": confirmed_output_tokens,
+            "total_input_tokens": total_input_tokens,
+            "total_output_tokens": total_output_tokens,
+            "usage_coverage": {
+                "known_sends": known_both_usage_sends,
+                "known_input_sends": known_input_sends,
+                "known_output_sends": known_output_sends,
+                "total_sends": physical_sends,
+                "ratio": usage_ratio,
+                "label": f"{known_both_usage_sends}/{physical_sends}",
+            },
+        },
+        "duration": {
+            "unit": "seconds",
+            "confirmed_client_elapsed_s": confirmed_client_elapsed_s if client_elapsed_sends > 0 else (0.0 if physical_sends == 0 and not any_scope_incomplete else None),
+            "client_elapsed_sends_covered": client_elapsed_sends,
+            "diagnostic_engine_total_duration_s": confirmed_engine_total_s if engine_duration_sends > 0 else None,
+            "engine_duration_sends_covered": engine_duration_sends,
+        },
+        "gpu": {
+            "unit": "hours",
+            "seconds_unit": "seconds",
+            "currency": "USD",
+            "gpu_hourly_rate_usd": float(gpu_hourly_rate_usd) if gpu_hourly_rate_usd is not None else None,
+            "measured_gpu_seconds": confirmed_gpu_seconds if has_any_gpu_meas else None,
+            "measured_gpu_hours": measured_gpu_hours,
+            "measured_cost_usd": measured_cost_usd,
+            "total_gpu_hours": total_gpu_hours,
+            "total_cost_usd": total_cost_usd,
+            "gpu_coverage": {
+                "measured_sends": measured_gpu_sends,
+                "total_sends": physical_sends,
+                "ratio": gpu_ratio,
+                "label": f"{measured_gpu_sends}/{physical_sends}",
+            },
+            "incomplete_reasons": cost_incomplete_reasons,
+        },
+    }
+
+
+def _compute_latency_report_from_events(
+    events: Sequence[NormalizedEvent],
+    *,
+    e2e_session_ids: set[str] | None = None,
+    minimal_path_budget_s: float = MINIMAL_PATH_P95_BUDGET_S,
+) -> dict[str, Any]:
+    """Compute separate P50/P95 latency series strictly from complete event boundaries (``F05-T05``)."""
+    by_session: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    physical_vals: list[float] = []
+    physical_excluded = 0
+    logical_parts: dict[tuple[str, str, str], list[float | None]] = defaultdict(list)
+
+    for ev in events:
+        if ev.scope_kind == "session":
+            by_session[ev.scope_id].append(ev)
+
+        if ev.kind == "model.finished" and not ev.is_fixture:
+            mc_id = ev.model_call_id or ev.event_id
+            lkey = (ev.scope_kind, ev.scope_id, mc_id)
+            if _is_non_neg_number(ev.payload.get("elapsed_ns")):
+                sec = float(ev.payload["elapsed_ns"]) / 1e9
+                physical_vals.append(sec)
+                logical_parts[lkey].append(sec)
+            else:
+                physical_excluded += 1
+                logical_parts[lkey].append(None)
+
+    logical_vals: list[float] = []
+    logical_excluded = 0
+    for parts in logical_parts.values():
+        if any(p is None for p in parts):
+            logical_excluded += 1
+        else:
+            logical_vals.append(sum(p for p in parts if p is not None))
+
+    e2e_vals: list[float] = []
+    e2e_excluded = 0
+    minimal_vals: list[float] = []
+    minimal_excluded = 0
+
+    for sid, sevents in sorted(by_session.items()):
+        sevents_sorted = sorted(sevents, key=lambda e: (e.seq, e.event_id))
+        opened = [e for e in sevents_sorted if e.kind == "session.opened"]
+        closed = [e for e in sevents_sorted if e.kind == "session.closed"]
+
+        is_e2e = (e2e_session_ids is None) or (sid in e2e_session_ids)
+        if is_e2e and (opened or closed):
+            if opened and closed:
+                t0 = _parse_utc_iso(opened[0].ts)
+                t1 = _parse_utc_iso(closed[-1].ts)
+                if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                    e2e_vals.append((t1 - t0).total_seconds())
+                else:
+                    e2e_excluded += 1
+            else:
+                e2e_excluded += 1
+
+        # Minimal work path (prompt -> assistant answer, NO human clarification wait!):
+        # Matches operations.md & U-P3 metrics.py: 0 clarification questions, 1 agent run,
+        # 1 handle read (or direct work turn without human wait when tagged).
+        mode = opened[0].payload.get("mode") if opened else None
+        if mode is not None and mode != "work":
+            continue
+        user_indices = [
+            idx
+            for idx, ev in enumerate(sevents_sorted)
+            if ev.kind == "message"
+            and ev.payload.get("public_kind", "message") == "message"
+            and ev.payload.get("speaker") == "user"
+        ]
+        for pos, start_idx in enumerate(user_indices):
+            end_idx = user_indices[pos + 1] if pos + 1 < len(user_indices) else len(sevents_sorted)
+            segment = sevents_sorted[start_idx:end_idx]
+            prompt_ev = segment[0]
+            answer_idx: int | None = None
+            for seg_i in range(1, len(segment)):
+                ev = segment[seg_i]
+                if (
+                    ev.kind == "message"
+                    and ev.payload.get("public_kind", "message") == "message"
+                    and ev.payload.get("speaker") == "assistant"
+                ):
+                    answer_idx = seg_i
+                    break
+            if answer_idx is None:
+                minimal_excluded += 1
+                continue
+            turn_events = segment[: answer_idx + 1]
+            answer_ev = segment[answer_idx]
+            question_count = sum(
+                1
+                for ev in turn_events
+                if (ev.kind == "message" and ev.payload.get("public_kind") == "question")
+                or (ev.kind == "tool.finished" and ev.payload.get("name") == "ask-user")
+            )
+            human_wait = any(
+                ev.payload.get("includes_human_wait") is True for ev in turn_events
+            )
+            agent_runs = sum(1 for ev in turn_events if ev.kind == "agent.started")
+            handle_reads = sum(
+                1
+                for ev in turn_events
+                if ev.kind == "tool.finished"
+                and isinstance(ev.payload.get("name"), str)
+                and "." in str(ev.payload["name"])
+            )
+            model_finished = [ev for ev in turn_events if ev.kind == "model.finished" and not ev.is_fixture]
+            logical_ids = {ev.model_call_id or ev.event_id for ev in model_finished}
+            ok_replies = sum(1 for ev in model_finished if ev.payload.get("status") == "ok")
+
+            if (
+                question_count == 0
+                and not human_wait
+                and agent_runs == 1
+                and handle_reads == 1
+                and len(logical_ids) == 4
+                and ok_replies == 4
+            ):
+                t0 = _parse_utc_iso(prompt_ev.ts)
+                t1 = _parse_utc_iso(answer_ev.ts)
+                if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                    minimal_vals.append((t1 - t0).total_seconds())
+                else:
+                    minimal_excluded += 1
+            else:
+                minimal_excluded += 1
+
+    return {
+        "e2e_sessions": _make_latency_series(
+            name="e2e_sessions",
+            sample_description="Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+            values_s=e2e_vals,
+            excluded_count=e2e_excluded,
+            budget_p95_s=None,
+        ).to_dict(),
+        "minimal_work_path": _make_latency_series(
+            name="minimal_work_path",
+            sample_description=(
+                "Minimal working path from user prompt to assistant answer without human wait "
+                "(1 agent run, 1 handle read, 4 ok logical model calls, 0 clarification questions)"
+            ),
+            values_s=minimal_vals,
+            excluded_count=minimal_excluded,
+            budget_p95_s=float(minimal_path_budget_s),
+        ).to_dict(),
+        "model_physical_attempts": _make_latency_series(
+            name="model_physical_attempts",
+            sample_description="Candidate physical model.finished attempts with valid elapsed_ns",
+            values_s=physical_vals,
+            excluded_count=physical_excluded,
+            budget_p95_s=None,
+        ).to_dict(),
+        "model_logical_calls": _make_latency_series(
+            name="model_logical_calls",
+            sample_description="Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+            values_s=logical_vals,
+            excluded_count=logical_excluded,
+            budget_p95_s=None,
+        ).to_dict(),
+    }
+
+
+def compute_usage_cost_latency(
+    ingested: IngestedObservations,
+    *,
+    gpu_hourly_rate_usd: float | None = DEFAULT_GPU_HOURLY_RATE_USD,
+    minimal_path_budget_s: float = MINIMAL_PATH_P95_BUDGET_S,
+    sqlite_engine: Engine | None = None,
+    sqlite_window: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Compute usage, latency P50/P95, and measured GPU cost at test, pass, and cycle levels.
+
+    When ``sqlite_engine`` + ``sqlite_window`` are provided, also runs real U-P3
+    ``compute_sli_report``, ``compute_latency_stats``, and ``compute_resource_stats``
+    for cross-verification (``F05-T04``, ``F05-T05``).
+    """
+    by_test_events: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    by_test_judge: dict[str, int] = defaultdict(int)
+    by_pass_events: dict[int, list[NormalizedEvent]] = defaultdict(list)
+    by_pass_judge: dict[int, int] = defaultdict(int)
+    e2e_session_ids: set[str] = set()
+
+    for rec_dict, rec_events in ingested.events_by_record:
+        tid = str(rec_dict.get("test_id") or "unknown")
+        var = str(rec_dict.get("variant") or "default")
+        rep = int(rec_dict.get("repeat") or 1)
+        tkey = f"{tid}::{var}::r{rep}"
+        j_cnt = len(rec_dict.get("judge_results") or {})
+        by_test_events[tkey].extend(rec_events)
+        by_test_judge[tkey] += j_cnt
+        by_pass_events[rep].extend(rec_events)
+        by_pass_judge[rep] += j_cnt
+        if rec_dict.get("kind") == "e2e" and rec_dict.get("session_id"):
+            e2e_session_ids.add(str(rec_dict["session_id"]))
+
+    by_test: dict[str, Any] = {}
+    for tkey in sorted(by_test_events.keys()):
+        by_test[tkey] = _compute_usage_and_cost_bucket(
+            by_test_events[tkey],
+            judge_calls=by_test_judge[tkey],
+            scope_proofs=ingested.scope_proofs,
+            gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+        )
+
+    by_pass: dict[str, Any] = {}
+    for rep in sorted(by_pass_events.keys()):
+        by_pass[str(rep)] = _compute_usage_and_cost_bucket(
+            by_pass_events[rep],
+            judge_calls=by_pass_judge[rep],
+            scope_proofs=ingested.scope_proofs,
+            gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+        )
+
+    cycle_bucket = _compute_usage_and_cost_bucket(
+        ingested.events,
+        judge_calls=ingested.judge_calls,
+        scope_proofs=ingested.scope_proofs,
+        gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+    )
+    latency_section = _compute_latency_report_from_events(
+        ingested.events,
+        e2e_session_ids=e2e_session_ids if e2e_session_ids else None,
+        minimal_path_budget_s=minimal_path_budget_s,
+    )
+
+    result: dict[str, Any] = {
+        "pricing": {
+            "gpu_hourly_rate_usd": float(gpu_hourly_rate_usd) if gpu_hourly_rate_usd is not None else None,
+            "currency": "USD",
+            "rate_source": "RD-003",
+        },
+        "judge_calls": ingested.judge_calls,
+        "cycle": cycle_bucket,
+        "by_pass": by_pass,
+        "by_test": by_test,
+        "latency": latency_section,
+    }
+
+    if sqlite_engine is not None and sqlite_window is not None:
+        from_utc, to_utc = sqlite_window
+        sli = compute_sli_report(sqlite_engine, env="eval", from_utc=from_utc, to_utc=to_utc)
+        lat = compute_latency_stats(
+            sqlite_engine,
+            env="eval",
+            from_utc=from_utc,
+            to_utc=to_utc,
+            minimal_path_budget_s=minimal_path_budget_s,
+        )
+        res = compute_resource_stats(
+            sqlite_engine,
+            env="eval",
+            from_utc=from_utc,
+            to_utc=to_utc,
+            gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+        )
+        result["u_p3_metrics_crosscheck"] = {
+            "sli": {
+                "valid_pct": sli.valid_pct,
+                "valid_numerator": sli.valid_numerator,
+                "valid_denominator": sli.valid_denominator,
+                "physical_model_attempts": sli.physical_model_attempts,
+                "logical_model_calls_with_reply": sli.logical_model_calls_with_reply,
+                "preflight_not_sent_count": sli.preflight_not_sent_count,
+                "completed_pct": sli.completed_pct,
+            },
+            "latency": {
+                "sessions_p50_s": lat.sessions.p50_s,
+                "sessions_p95_s": lat.sessions.p95_s,
+                "model_physical_p50_s": lat.model_physical_attempts.p50_s,
+                "model_physical_p95_s": lat.model_physical_attempts.p95_s,
+                "model_logical_p50_s": lat.model_logical_calls.p50_s,
+                "model_logical_p95_s": lat.model_logical_calls.p95_s,
+                "minimal_work_path_p50_s": lat.minimal_work_path.p50_s,
+                "minimal_work_path_p95_s": lat.minimal_work_path.p95_s,
+                "minimal_work_path_within_budget": lat.minimal_work_path.within_budget,
+            },
+            "resources": {
+                "gpu_hourly_rate_usd": res.gpu_hourly_rate_usd,
+                "currency": res.currency,
+                "gpu_coverage_label": res.gpu_coverage_label,
+                "measured_gpu_hours": res.measured_gpu_hours,
+                "measured_cost_usd": res.measured_cost_usd,
+                "total_gpu_hours": res.total_gpu_hours,
+                "total_cost_usd": res.total_cost_usd,
+            },
+        }
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 4. Summary Integrity, Zero vs Unknown Applicability & Human Decision (F05-T03)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class HumanReleaseDecision:
+    """Explicit human release decision stored with ``summary.json`` (never automated)."""
+
+    status: DecisionStatus = "pending"
+    rationale: str | None = None
+    decided_by: str | None = None
+    decided_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def _metric_category_name(metric: str) -> str:
+    if metric in DIAGNOSTIC_RB_METRICS:
+        return "diagnostic_rb"
+    if metric in DIAGNOSTIC_JUDGE_METRICS:
+        return "diagnostic_judge"
+    if metric == E2E_STATE_METRIC:
+        return "e2e_state"
+    if metric == "e2e":
+        return "e2e_composite"
+    if metric in ("fmt-json", "fmt-schema"):
+        return "format"
+    if metric.startswith("judge-"):
+        return "primary_judge"
+    return "primary_rb"
+
+
+def build_summary_row(
+    *,
+    metric: str,
+    checks: Sequence[IngestedMetricCheck],
+    expected_units: Sequence[tuple[str, int, Sequence[str]]] | None = None,
+    applicability_known: bool = True,
+    exclusions: Sequence[Mapping[str, Any]] = (),
+    apply_primary_thresholds: bool = True,
+) -> dict[str, Any]:
+    """Build one E16 summary row with explicit zero vs unknown applicability, gaps, and provenance."""
+    # Exclude e2e node-diagnostic links and scripted fixtures from model candidate shares!
+    filtered = [
+        c
+        for c in checks
+        if c.metric == metric and not c.is_e2e_diagnostic_link and not c.is_fixture
+    ]
+
+    by_unit: dict[tuple[str, int], dict[str, list[IngestedMetricCheck]]] = defaultdict(lambda: defaultdict(list))
+    for chk in filtered:
+        by_unit[(chk.test_id, chk.repeat)][chk.variant].append(chk)
+
+    unit_keys: list[tuple[str, int]] = []
+    expected_variants_map: dict[tuple[str, int], tuple[str, ...]] = {}
+    if expected_units is not None:
+        for tid, rep, vars_seq in expected_units:
+            uk = (str(tid), int(rep))
+            if uk not in expected_variants_map:
+                unit_keys.append(uk)
+                expected_variants_map[uk] = tuple(str(v) for v in vars_seq)
+    for uk in sorted(by_unit.keys()):
+        if uk not in expected_variants_map:
+            unit_keys.append(uk)
+            expected_variants_map[uk] = tuple(sorted(by_unit[uk].keys()))
+
+    passed = 0
+    failed = 0
+    incomplete = 0
+    gaps: list[dict[str, Any]] = []
+    units_trace: list[dict[str, Any]] = []
+
+    for uk in unit_keys:
+        tid, rep = uk
+        exp_vars = expected_variants_map[uk]
+        var_statuses: list[OutcomeStatus] = []
+        var_reasons: list[str] = []
+        seed_val: int | None = None
+        test_hash_val: str | None = None
+        event_ids: list[str] = []
+
+        if not exp_vars:
+            var_statuses.append("incomplete")
+            var_reasons.append("no_variants")
+        else:
+            for v in exp_vars:
+                v_chks = by_unit[uk].get(v)
+                if not v_chks:
+                    var_statuses.append("incomplete")
+                    var_reasons.append(f"{v}:missing_observation")
+                else:
+                    st_v = aggregate_mandatory_statuses([c.status for c in v_chks])
+                    var_statuses.append(st_v)
+                    for c in v_chks:
+                        if seed_val is None and c.seed is not None:
+                            seed_val = c.seed
+                        if test_hash_val is None and c.test_hash is not None:
+                            test_hash_val = c.test_hash
+                        if c.event_id:
+                            event_ids.append(c.event_id)
+                        if c.status == "incomplete" and c.reason:
+                            var_reasons.append(f"{v}:{c.reason}")
+
+        unit_outcome = aggregate_mandatory_statuses(var_statuses)
+        if unit_outcome == "pass":
+            passed += 1
+        elif unit_outcome == "fail":
+            failed += 1
+        else:
+            incomplete += 1
+            gaps.append(
+                {
+                    "test_id": tid,
+                    "repeat": rep,
+                    "variants": list(exp_vars),
+                    "reasons": sorted(set(var_reasons)) or ["incomplete"],
+                }
+            )
+
+        units_trace.append(
+            {
+                "test_id": tid,
+                "test_hash": test_hash_val,
+                "repeat": rep,
+                "variants": list(exp_vars),
+                "seed": seed_val,
+                "status": unit_outcome,
+                "event_ids": sorted(set(event_ids)),
+            }
+        )
+
+    evaluated = passed + failed
+    numerator = passed
+    applicable: int | None
+    denominator: int | None
+    applicability_status: ApplicabilityStatus
+    reason: str | None = None
+    value: float | None = None
+
+    if not applicability_known:
+        applicability_status = "unknown"
+        applicable = None
+        denominator = None
+        value = None
+        reason = "unknown_applicability"
+    elif len(unit_keys) == 0:
+        applicability_status = "zero"
+        applicable = 0
+        denominator = 0
+        value = None
+        reason = "no_applicable_units"
+    else:
+        applicability_status = "known"
+        applicable = len(unit_keys)
+        denominator = applicable
+        if incomplete > 0:
+            value = None
+            gap_reasons = sorted({r for g in gaps for r in g["reasons"]})
+            reason = f"incomplete_units ({evaluated}/{applicable} evaluated): {', '.join(gap_reasons[:5])}"
+        else:
+            value = numerator / denominator
+
+    is_diag = metric in DIAGNOSTIC_METRICS
+    thresh = PRIMARY_THRESHOLDS.get(metric) if (apply_primary_thresholds and not is_diag) else None
+    target = thresh["target"] if thresh else None
+    abs_alert = thresh["absolute_alert"] if thresh else None
+    below_target = (value < target) if (value is not None and target is not None) else None
+    below_abs = (value < abs_alert) if (value is not None and abs_alert is not None) else None
+
+    signals: list[dict[str, Any]] = []
+    if not is_diag and value is not None and abs_alert is not None and value < abs_alert:
+        signals.append(
+            {
+                "kind": "below_section_3_1_threshold",
+                "metric": metric,
+                "value": value,
+                "threshold": abs_alert,
+                "auto_rollback": False,
+            }
+        )
+
+    return {
+        "metric": metric,
+        "category": _metric_category_name(metric),
+        "unit": "leaf_repeat",
+        "unit_kind": "leaf_repeat",
+        "applicability_status": applicability_status,
+        "coverage_known": applicability_known,
+        "applicable": applicable,
+        "evaluated": evaluated,
+        "passed": passed,
+        "failed": failed,
+        "incomplete": incomplete,
+        "numerator": numerator,
+        "denominator": denominator,
+        "value": value,
+        "reason": reason,
+        "exclusions": [dict(e) for e in exclusions],
+        "excluded_count": len(exclusions),
+        "gaps": gaps,
+        "target": target,
+        "absolute_alert": abs_alert,
+        "below_target": below_target,
+        "below_absolute_alert": below_abs,
+        "signals": signals,
+        "units": units_trace,
+    }
+
+
+def _build_format_summary_section(
+    fmt_report: FormatScoreReport,
+    *,
+    ingested: IngestedObservations,
+) -> dict[str, Any]:
+    """Build ``fmt-json`` / ``fmt-schema`` rows preserving confirmed partials when any scope is incomplete."""
+    incomplete_scopes = ingested.incomplete_scopes
+    affected_incomplete_scopes: dict[tuple[str, str], ScopeCompletenessProof] = {
+        sk: proof
+        for sk, proof in incomplete_scopes.items()
+        if sk[0] == "session"
+    }
+    has_scope_gap = bool(affected_incomplete_scopes)
+
+    section: dict[str, Any] = {}
+    for fm_name, num, raw_val in (
+        ("fmt-json", fmt_report.fmt_json_numerator, fmt_report.fmt_json_value),
+        ("fmt-schema", fmt_report.fmt_schema_numerator, fmt_report.fmt_schema_value),
+    ):
+        denom = fmt_report.candidate_denominator
+        ev = fmt_report.candidate_evaluated
+        inc = fmt_report.candidate_incomplete
+        thresh = PRIMARY_THRESHOLDS[fm_name]
+
+        gaps: list[dict[str, Any]] = []
+        for sk, proof in sorted(affected_incomplete_scopes.items()):
+            gaps.append(
+                {
+                    "scope_kind": sk[0],
+                    "scope_id": sk[1],
+                    "missing_seqs": list(proof.missing_seqs),
+                    "reason": proof.reason or "incomplete_scope",
+                }
+            )
+        for c in fmt_report.conflicts:
+            gaps.append({"reason": c})
+
+        if has_scope_gap:
+            val: float | None = None
+            applicability_status: ApplicabilityStatus = "unknown"
+            applicable: int | None = None
+            full_denom: int | None = None
+            reason: str | None = (
+                f"incomplete_scope_format_coverage (confirmed {num}/{denom}, "
+                f"evaluated {ev}): {gaps[0]['reason']}"
+            )
+        elif fmt_report.conflicts:
+            val = None
+            applicability_status = "known"
+            applicable = denom
+            full_denom = denom
+            reason = f"conflicting_format_records: {fmt_report.conflicts[0]}"
+        elif denom == 0:
+            val = None
+            applicability_status = "zero"
+            applicable = 0
+            full_denom = 0
+            reason = "no_applicable_units"
+        elif inc > 0:
+            val = None
+            applicability_status = "known"
+            applicable = denom
+            full_denom = denom
+            reason = f"incomplete_format_turns ({ev}/{denom} evaluated)"
+        else:
+            val = raw_val
+            applicability_status = "known"
+            applicable = denom
+            full_denom = denom
+            reason = None
+
+        signals: list[dict[str, Any]] = []
+        if val is not None and val < thresh["absolute_alert"]:
+            signals.append(
+                {
+                    "kind": "below_section_3_1_threshold",
+                    "metric": fm_name,
+                    "value": val,
+                    "threshold": thresh["absolute_alert"],
+                    "auto_rollback": False,
+                }
+            )
+
+        section[fm_name] = {
+            "metric": fm_name,
+            "category": "format",
+            "unit": "model_turn",
+            "unit_kind": "model_turn",
+            "applicability_status": applicability_status,
+            "coverage_known": not has_scope_gap and not bool(fmt_report.conflicts),
+            "applicable": applicable,
+            "evaluated": ev,
+            "passed": num,
+            "failed": ev - num,
+            "incomplete": inc,
+            "numerator": num,
+            "denominator": full_denom,
+            "confirmed_numerator": num,
+            "confirmed_denominator": denom,
+            "value": val,
+            "reason": reason,
+            "exclusions": [],
+            "excluded_count": 0,
+            "gaps": gaps,
+            "target": thresh["target"],
+            "absolute_alert": thresh["absolute_alert"],
+            "below_target": (val < thresh["target"]) if val is not None else None,
+            "below_absolute_alert": (val < thresh["absolute_alert"]) if val is not None else None,
+            "signals": signals,
+        }
+
+    section["scripted_model_turns"] = len(fmt_report.scripted_records)
+    section["excluded_preflight_refusals"] = fmt_report.excluded_preflight_count
+    section["excluded_failed_sends"] = fmt_report.excluded_failed_send_count
+    section["duplicate_events_collapsed"] = (
+        fmt_report.duplicate_events_collapsed + ingested.duplicate_events_collapsed
+    )
+
+    # Per-scope format breakdown so complete scopes retain definite shares while only gapped scopes are None!
+    by_scope_events: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    for ev in ingested.events:
+        if ev.scope_kind == "session":
+            by_scope_events[(ev.scope_kind, ev.scope_id)].append(ev)
+    for sk in affected_incomplete_scopes:
+        by_scope_events.setdefault(sk, [])
+
+    by_scope: dict[str, dict[str, Any]] = {}
+    for sk in sorted(by_scope_events.keys()):
+        s_rep = score_format_events(by_scope_events[sk])
+        s_proof = ingested.scope_proofs.get(sk)
+        s_complete = s_proof.complete if s_proof is not None else True
+        s_denom = s_rep.candidate_denominator
+        by_scope[f"{sk[0]}:{sk[1]}"] = {
+            "scope_complete": s_complete,
+            "incomplete_reason": None if s_complete else (s_proof.reason if s_proof else "incomplete_scope"),
+            "confirmed_denominator": s_denom,
+            "fmt_json_numerator": s_rep.fmt_json_numerator,
+            "fmt_schema_numerator": s_rep.fmt_schema_numerator,
+            "fmt_json_value": s_rep.fmt_json_value if s_complete else None,
+            "fmt_schema_value": s_rep.fmt_schema_value if s_complete else None,
+        }
+    section["by_scope"] = by_scope
+    return section
+
+
+def recompute_reproducible_summary(
+    run_dir_or_manifest: Path | str | Mapping[str, Any],
+    observation_records: Sequence[Mapping[str, Any]] | None = None,
+    *,
+    bundle: ObservationsBundle | None = None,
+    expected_units_by_metric: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]] | None = None,
+    applicability_known_by_metric: Mapping[str, bool] | None = None,
+    decision: HumanReleaseDecision | Mapping[str, Any] | None = None,
+    gpu_hourly_rate_usd: float | None = None,
+    minimal_path_budget_s: float = MINIMAL_PATH_P95_BUDGET_S,
+    write: bool = False,
+    sqlite_engine: Engine | None = None,
+    sqlite_window: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Deterministically recompute ``summary.json`` strictly from manifest + persisted observations (E16).
+
+    Works identically when given a ``runs/<id>/`` directory path (after SQLite deletion!) or
+    in-memory ``(manifest, observation_records)``.
+    """
+    run_dir: Path | None = None
+    if isinstance(run_dir_or_manifest, (str, Path)):
+        run_dir = Path(run_dir_or_manifest)
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        if observation_records is None:
+            obs_path = run_dir / "observations.jsonl"
+            loaded_records: list[dict[str, Any]] = []
+            if obs_path.is_file():
+                for line in obs_path.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        loaded_records.append(json.loads(line))
+            observation_records = loaded_records
+        if bundle is None and (run_dir / "observations" / "manifest.json").is_file() and (run_dir / "observations" / "observations.jsonl").is_file():
+            bundle = load_observations_bundle(run_dir / "observations")
+        if decision is None and (run_dir / "summary.json").is_file():
+            try:
+                prev_sum = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+                if isinstance(prev_sum.get("decision"), Mapping):
+                    decision = prev_sum["decision"]
+            except (OSError, ValueError):
+                pass
+    else:
+        manifest = dict(run_dir_or_manifest)
+        observation_records = list(observation_records or ())
+
+    run_id = str(manifest.get("run_id") or (run_dir.name if run_dir else "eval-run"))
+
+    # Resolve GPU hourly rate from explicit arg -> manifest.pricing -> RD-003 default ($0.50/h)
+    resolved_rate: float | None
+    if gpu_hourly_rate_usd is not None:
+        resolved_rate = float(gpu_hourly_rate_usd)
+    elif isinstance(manifest.get("pricing"), Mapping) and "gpu_hourly_rate_usd" in manifest["pricing"]:
+        raw_r = manifest["pricing"]["gpu_hourly_rate_usd"]
+        resolved_rate = float(raw_r) if raw_r is not None else None
+    else:
+        resolved_rate = DEFAULT_GPU_HOURLY_RATE_USD
+
+    ingested = ingest_observations(observation_records, bundle=bundle)
+
+    exp_map = dict(expected_units_by_metric or {})
+    known_map = dict(applicability_known_by_metric or {})
+
+    all_metric_names: set[str] = set(exp_map.keys()) | set(known_map.keys())
+    for chk in ingested.metric_checks:
+        if not chk.is_e2e_diagnostic_link and not chk.is_fixture:
+            all_metric_names.add(chk.metric)
+
+    primary_metrics: dict[str, dict[str, Any]] = {}
+    e2e_metrics: dict[str, dict[str, Any]] = {}
+    diagnostic_metrics: dict[str, dict[str, Any]] = {}
+
+    for mname in sorted(all_metric_names):
+        row = build_summary_row(
+            metric=mname,
+            checks=ingested.metric_checks,
+            expected_units=exp_map.get(mname),
+            applicability_known=known_map.get(mname, True),
+            apply_primary_thresholds=mname not in DIAGNOSTIC_METRICS,
+        )
+        if mname in DIAGNOSTIC_METRICS:
+            diagnostic_metrics[mname] = row
+        elif mname in (E2E_STATE_METRIC, "e2e"):
+            e2e_metrics[mname] = row
+        else:
+            primary_metrics[mname] = row
+
+    # Format metrics from deduplicated journal events
+    fmt_report = score_format_events(ingested.events)
+    format_section = _build_format_summary_section(fmt_report, ingested=ingested)
+
+    # Separate judge-local-error breakdown by (handle, code, subcode)
+    local_err_slices: dict[str, list[IngestedMetricCheck]] = defaultdict(list)
+    for chk in ingested.metric_checks:
+        if chk.metric == "judge-local-error" and chk.slice_key and not chk.is_fixture:
+            local_err_slices[chk.slice_key].append(chk)
+    judge_local_error_breakdown: dict[str, dict[str, Any]] = {}
+    for skey in sorted(local_err_slices.keys()):
+        judge_local_error_breakdown[skey] = build_summary_row(
+            metric="judge-local-error",
+            checks=local_err_slices[skey],
+            apply_primary_thresholds=False,
+        )
+
+    # System outcomes section (proven fail blocks release)
+    sys_passed = sum(1 for s in ingested.system_outcomes if s.status == "pass")
+    sys_failed = sum(1 for s in ingested.system_outcomes if s.status == "fail")
+    sys_incomplete = sum(1 for s in ingested.system_outcomes if s.status == "incomplete")
+    system_section = {
+        "total": len(ingested.system_outcomes),
+        "passed": sys_passed,
+        "failed": sys_failed,
+        "incomplete": sys_incomplete,
+        "release_blocked": sys_failed > 0,
+        "release_incomplete": sys_incomplete > 0,
+        "outcomes": [s.to_dict() for s in ingested.system_outcomes],
+    }
+
+    # 7-chain report section
+    chain_section = {
+        "total": len(ingested.chain_reports),
+        "passed": sum(1 for c in ingested.chain_reports if c.status == "pass"),
+        "failed": sum(1 for c in ingested.chain_reports if c.status == "fail"),
+        "incomplete": sum(1 for c in ingested.chain_reports if c.status == "incomplete"),
+        "chains": [c.to_dict() for c in ingested.chain_reports],
+    }
+
+    # Usage, latency P50/P95 & measured GPU cost
+    cost_and_latency = compute_usage_cost_latency(
+        ingested,
+        gpu_hourly_rate_usd=resolved_rate,
+        minimal_path_budget_s=minimal_path_budget_s,
+        sqlite_engine=sqlite_engine,
+        sqlite_window=sqlite_window,
+    )
+
+    # Collect absolute signals across primary, e2e, and format sections (NEVER diagnostic!)
+    all_signals: list[dict[str, Any]] = []
+    for section_dict in (primary_metrics, e2e_metrics):
+        for row in section_dict.values():
+            all_signals.extend(row.get("signals") or ())
+    for fm_key in ("fmt-json", "fmt-schema"):
+        if fm_key in format_section and isinstance(format_section[fm_key], Mapping):
+            all_signals.extend(format_section[fm_key].get("signals") or ())
+
+    # Human release decision field
+    if isinstance(decision, HumanReleaseDecision):
+        decision_dict = decision.to_dict()
+    elif isinstance(decision, Mapping):
+        st = str(decision.get("status") or "pending")
+        if st not in ("pending", "accepted", "rejected"):
+            st = "pending"
+        decision_dict = {
+            "status": st,
+            "rationale": decision.get("rationale"),
+            "decided_by": decision.get("decided_by"),
+            "decided_at": decision.get("decided_at"),
+        }
+    else:
+        decision_dict = HumanReleaseDecision().to_dict()
+
+    exclusions = list((manifest.get("selection") or {}).get("exclusions") or [])
+    summary: dict[str, Any] = {
+        "run_id": run_id,
+        "methodology_version": manifest.get("methodology_version", METHODOLOGY_VERSION),
+        "dataset_version": manifest.get("dataset_version", EVAL_FORMAT_VERSION),
+        "dataset_hash": manifest.get("dataset_hash"),
+        "primary_metrics": primary_metrics,
+        "format_metrics": format_section,
+        "e2e_metrics": e2e_metrics,
+        "judge_local_error_breakdown": judge_local_error_breakdown,
+        "diagnostic_metrics": diagnostic_metrics,
+        "system": system_section,
+        "chains": chain_section,
+        "exclusions": exclusions,
+        "cost_and_latency": cost_and_latency,
+        "signals": all_signals,
+        "auto_rollback": False,
+        "integrity": {
+            "duplicate_events_collapsed": ingested.duplicate_events_collapsed,
+            "duplicate_observations_collapsed": ingested.duplicate_observations_collapsed,
+            "conflicts": [c.to_dict() for c in ingested.conflicts],
+            "scopes": {
+                f"{sk[0]}:{sk[1]}": proof.to_dict()
+                for sk, proof in sorted(ingested.scope_proofs.items())
+            },
+        },
+        "decision": decision_dict,
+    }
+    assert_no_secrets(summary, path="$.summary")
+
+    if write and run_dir is not None:
+        (run_dir / "summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# 5. Cross-Cycle Comparison & Regression Signals (F05-T06, F05-T07)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CycleData:
+    """Loaded manifest + ingested observations + summary for one evaluation cycle."""
+
+    run_id: str
+    manifest: dict[str, Any]
+    ingested: IngestedObservations
+    summary: dict[str, Any]
+
+
+def load_cycle_data(
+    source: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
+) -> CycleData:
+    """Load one cycle from ``runs/<id>/``, a ``CycleData`` instance, or ``(manifest, observations)``."""
+    if isinstance(source, CycleData):
+        return source
+    if isinstance(source, tuple) and len(source) == 2:
+        manifest = dict(source[0])
+        records = list(source[1])
+        ingested = ingest_observations(records)
+        summary = recompute_reproducible_summary(manifest, records, write=False)
+        return CycleData(
+            run_id=str(manifest.get("run_id") or "cycle"),
+            manifest=manifest,
+            ingested=ingested,
+            summary=summary,
+        )
+    run_dir = Path(source)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    obs_path = run_dir / "observations.jsonl"
+    records: list[dict[str, Any]] = []
+    if obs_path.is_file():
+        for line in obs_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                records.append(json.loads(line))
+    bundle: ObservationsBundle | None = None
+    if (run_dir / "observations" / "manifest.json").is_file() and (run_dir / "observations" / "observations.jsonl").is_file():
+        bundle = load_observations_bundle(run_dir / "observations")
+    ingested = ingest_observations(records, bundle=bundle)
+    summary = recompute_reproducible_summary(manifest, records, bundle=bundle, write=False)
+    return CycleData(
+        run_id=str(manifest.get("run_id") or run_dir.name),
+        manifest=manifest,
+        ingested=ingested,
+        summary=summary,
+    )
+
+
+def _extract_judge_comparability_fields(
+    manifest: Mapping[str, Any],
+    *,
+    rubric: str | None = None,
+    obs_rubric_hash: str | None = None,
+) -> dict[str, Any]:
+    judge = manifest.get("judge") if isinstance(manifest.get("judge"), Mapping) else {}
+    raw_flags = judge.get("execution_flags")
+    if isinstance(raw_flags, Sequence) and not isinstance(raw_flags, (str, bytes)):
+        norm_flags = normalize_execution_flags([str(f) for f in raw_flags])
+    else:
+        raw_nf = judge.get("normalized_flags")
+        norm_flags = (
+            tuple(sorted(str(f) for f in raw_nf))
+            if isinstance(raw_nf, Sequence) and not isinstance(raw_nf, (str, bytes))
+            else ()
+        )
+    rubric_hashes = judge.get("rubric_hashes") if isinstance(judge.get("rubric_hashes"), Mapping) else {}
+    r_hash = obs_rubric_hash or (rubric_hashes.get(rubric) if rubric else None)
+    return {
+        "provider": judge.get("provider"),
+        "codex_cli_version": judge.get("codex_cli_version"),
+        "model": judge.get("model"),
+        "model_reasoning_effort": judge.get("model_reasoning_effort"),
+        "normalized_flags": norm_flags,
+        "instruction_sha256": judge.get("instruction_sha256"),
+        "rubric_hash": r_hash,
+    }
+
+
+def _judge_config_mismatch_reason(
+    cur_manifest: Mapping[str, Any],
+    ref_manifest: Mapping[str, Any],
+    *,
+    rubric: str | None = None,
+    cur_rubric_hash: str | None = None,
+    ref_rubric_hash: str | None = None,
+) -> str | None:
+    cur_j = _extract_judge_comparability_fields(cur_manifest, rubric=rubric, obs_rubric_hash=cur_rubric_hash)
+    ref_j = _extract_judge_comparability_fields(ref_manifest, rubric=rubric, obs_rubric_hash=ref_rubric_hash)
+    checks = (
+        ("provider", "judge_provider_mismatch"),
+        ("codex_cli_version", "judge_cli_version_mismatch"),
+        ("model", "judge_model_mismatch"),
+        ("model_reasoning_effort", "judge_reasoning_effort_mismatch"),
+        ("normalized_flags", "judge_flags_mismatch"),
+        ("instruction_sha256", "judge_instruction_hash_mismatch"),
+        ("rubric_hash", "judge_rubric_hash_mismatch"),
+    )
+    for field_name, code in checks:
+        if cur_j.get(field_name) != ref_j.get(field_name):
+            return f"{code}:{cur_j.get(field_name)!r}!={ref_j.get(field_name)!r}"
+    return None
+
+
+def _leaf_metadata_index(manifest: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for leaf in sel.get("selected_leaves") or ():
+        if isinstance(leaf, Mapping) and leaf.get("test_id"):
+            out[str(leaf["test_id"])] = dict(leaf)
+    return out
+
+
+def _seed_for(manifest: Mapping[str, Any], test_id: str, repeat: int, fallback: int | None) -> int | None:
+    seeds = manifest.get("seeds")
+    if isinstance(seeds, Mapping):
+        tmap = seeds.get(test_id)
+        if isinstance(tmap, Mapping):
+            val = tmap.get(str(repeat))
+            if val is None:
+                val = tmap.get(repeat)
+            if _is_non_neg_int(val):
+                return int(val)
+    return fallback
+
+
+def _chain_turns_signature(leaf_meta: Mapping[str, Any], checks: Sequence[IngestedMetricCheck]) -> tuple[Any, ...]:
+    raw_turns = leaf_meta.get("chain_turns")
+    if isinstance(raw_turns, Sequence) and not isinstance(raw_turns, (str, bytes)):
+        sig: list[tuple[Any, ...]] = []
+        for item in raw_turns:
+            if isinstance(item, Mapping):
+                sig.append((item.get("test_id"), item.get("variant"), item.get("test_hash")))
+            else:
+                sig.append((item,))
+        return tuple(sig)
+    turns = sorted({c.turn for c in checks if c.turn is not None})
+    return tuple(turns)
+
+
+def evaluate_primary_signals(
+    *,
+    metric: str,
+    current_value: float | None,
+    delta_pp: float | None,
+    is_diagnostic: bool = False,
+) -> list[dict[str, Any]]:
+    """Evaluate Stackhand §3.1 absolute & >5 pp relative regression signals (``F05-T07``).
+
+    Rules:
+    - Diagnostic metrics NEVER produce signals.
+    - Incomplete / undefined shares (``current_value is None``) NEVER produce signals.
+    - Relative signal fires strictly when ``delta_pp < -5.0`` (i.e. drop strictly > 5 pp,
+      applied even to small primary classes!). ``delta_pp == -5.0`` does NOT fire.
+    - Absolute signal fires strictly when ``current_value < PRIMARY_THRESHOLDS[metric]['absolute_alert']``.
+      ``current_value == absolute_alert`` (e.g. 90% for ``orch-agent-choice``) does NOT fire.
+    - Signals NEVER trigger auto-rollback (``auto_rollback=False``).
+    """
+    if is_diagnostic or metric in DIAGNOSTIC_METRICS:
+        return []
+    if current_value is None:
+        return []
+
+    signals: list[dict[str, Any]] = []
+    if delta_pp is not None and delta_pp < -RELATIVE_DROP_THRESHOLD_PP:
+        signals.append(
+            {
+                "kind": "relative_drop_gt_5pp",
+                "metric": metric,
+                "delta_pp": delta_pp,
+                "threshold_pp": -RELATIVE_DROP_THRESHOLD_PP,
+                "auto_rollback": False,
+            }
+        )
+    thresh = PRIMARY_THRESHOLDS.get(metric)
+    if thresh is not None and current_value < thresh["absolute_alert"]:
+        signals.append(
+            {
+                "kind": "below_section_3_1_threshold",
+                "metric": metric,
+                "value": current_value,
+                "threshold": thresh["absolute_alert"],
+                "auto_rollback": False,
+            }
+        )
+    return signals
+
+
+def _group_metric_units(
+    cycle: CycleData,
+) -> tuple[dict[str, dict[tuple[str, int], list[IngestedMetricCheck]]], list[dict[str, Any]]]:
+    """Group non-fixture, non-e2e-diagnostic checks by ``metric -> (test_id, repeat)``."""
+    grouped: dict[str, dict[tuple[str, int], list[IngestedMetricCheck]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    excluded_fixtures: list[dict[str, Any]] = []
+
+    for chk in cycle.ingested.metric_checks:
+        if chk.is_e2e_diagnostic_link:
+            continue
+        if chk.is_fixture:
+            excluded_fixtures.append(
+                {
+                    "cycle_id": cycle.run_id,
+                    "metric": chk.metric,
+                    "test_id": chk.test_id,
+                    "variant": chk.variant,
+                    "repeat": chk.repeat,
+                    "reason": "scripted_fixture_excluded",
+                    "fixture_source": chk.fixture_source,
+                }
+            )
+            continue
+        grouped[chk.metric][(chk.test_id, chk.repeat)].append(chk)
+    return grouped, excluded_fixtures
+
+
+def _unit_outcome_and_meta(
+    cycle: CycleData,
+    leaf_idx: Mapping[str, Mapping[str, Any]],
+    tid: str,
+    rep: int,
+    chks: Sequence[IngestedMetricCheck],
+) -> dict[str, Any]:
+    lmeta = leaf_idx.get(tid, {})
+    test_hash = lmeta.get("test_hash") or next((c.test_hash for c in chks if c.test_hash), None)
+    app_vars_meta = lmeta.get("applicable_variants")
+    if isinstance(app_vars_meta, Sequence) and not isinstance(app_vars_meta, (str, bytes)):
+        variants = tuple(sorted(str(v) for v in app_vars_meta))
+    else:
+        variants = tuple(sorted({c.variant for c in chks}))
+    seed = _seed_for(cycle.manifest, tid, rep, next((c.seed for c in chks if c.seed is not None), None))
+    chain_sig = _chain_turns_signature(lmeta, chks)
+    rubric_hash = next((c.rubric_hash for c in chks if c.rubric_hash), None)
+    by_var: dict[str, list[OutcomeStatus]] = defaultdict(list)
+    for c in chks:
+        by_var[c.variant].append(c.status)
+    var_statuses = [
+        aggregate_mandatory_statuses(by_var[v]) if v in by_var else "incomplete"
+        for v in variants
+    ]
+    status = aggregate_mandatory_statuses(var_statuses)
+    return {
+        "test_id": tid,
+        "test_hash": test_hash,
+        "repeat": rep,
+        "variants": variants,
+        "seed": seed,
+        "chain_turns": chain_sig,
+        "rubric_hash": rubric_hash,
+        "status": status,
+    }
+
+
+def _summary_row_for_metric(summary: Mapping[str, Any], metric: str) -> dict[str, Any] | None:
+    for sec in ("primary_metrics", "e2e_metrics", "diagnostic_metrics", "format_metrics"):
+        block = summary.get(sec)
+        if isinstance(block, Mapping) and isinstance(block.get(metric), Mapping):
+            return dict(block[metric])
+    return None
+
+
+def compare_cycles(
+    current: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
+    reference: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
+    *,
+    reference_role: Literal["previous_accepted", "baseline"] = "previous_accepted",
+    shared_reeval_judge_config: Mapping[str, Any] | JudgeManifestConfig | None = None,
+) -> dict[str, Any]:
+    """Compare ``current`` cycle against ``reference`` strictly on the common comparable intersection (``F05-T06``, ``F05-T07``)."""
+    cur = load_cycle_data(current)
+    ref = load_cycle_data(reference)
+
+    cur_leaves = _leaf_metadata_index(cur.manifest)
+    ref_leaves = _leaf_metadata_index(ref.manifest)
+
+    cur_grouped, cur_fixture_excl = _group_metric_units(cur)
+    ref_grouped, ref_fixture_excl = _group_metric_units(ref)
+
+    all_metrics = sorted(set(cur_grouped.keys()) | set(ref_grouped.keys()))
+
+    reeval_dict: dict[str, Any] | None = None
+    if isinstance(shared_reeval_judge_config, JudgeManifestConfig):
+        reeval_dict = shared_reeval_judge_config.to_dict()
+    elif isinstance(shared_reeval_judge_config, Mapping):
+        reeval_dict = dict(shared_reeval_judge_config)
+
+    metric_comparisons: dict[str, dict[str, Any]] = {}
+    all_signals: list[dict[str, Any]] = []
+    all_excluded: list[dict[str, Any]] = list(cur_fixture_excl) + list(ref_fixture_excl)
+
+    for metric in all_metrics:
+        cur_units = cur_grouped.get(metric, {})
+        ref_units = ref_grouped.get(metric, {})
+        all_unit_keys = sorted(set(cur_units.keys()) | set(ref_units.keys()))
+
+        is_judge_metric = metric.startswith("judge-") or metric == "e2e"
+        is_diag = metric in DIAGNOSTIC_METRICS
+
+        excluded_items: list[dict[str, Any]] = []
+        comparable_pairs: list[tuple[tuple[str, int], dict[str, Any], dict[str, Any]]] = []
+
+        for uk in all_unit_keys:
+            tid, rep = uk
+            in_cur = uk in cur_units
+            in_ref = uk in ref_units
+            if not in_cur:
+                excluded_items.append(
+                    {"metric": metric, "test_id": tid, "repeat": rep, "reason": "missing_in_current_cycle"}
+                )
+                continue
+            if not in_ref:
+                excluded_items.append(
+                    {"metric": metric, "test_id": tid, "repeat": rep, "reason": "missing_in_reference_cycle"}
+                )
+                continue
+
+            cur_u = _unit_outcome_and_meta(cur, cur_leaves, tid, rep, cur_units[uk])
+            ref_u = _unit_outcome_and_meta(ref, ref_leaves, tid, rep, ref_units[uk])
+
+            mismatch_reason: str | None = None
+            if not cur_u["test_hash"] or not ref_u["test_hash"] or cur_u["test_hash"] != ref_u["test_hash"]:
+                mismatch_reason = f"test_hash_mismatch:{cur_u['test_hash']!r}!={ref_u['test_hash']!r}"
+            elif cur_u["variants"] != ref_u["variants"]:
+                mismatch_reason = f"applicable_variants_mismatch:{list(cur_u['variants'])}!={list(ref_u['variants'])}"
+            elif cur_u["chain_turns"] != ref_u["chain_turns"]:
+                mismatch_reason = f"chain_turn_order_mismatch:{list(cur_u['chain_turns'])}!={list(ref_u['chain_turns'])}"
+            elif cur_u["seed"] is None or ref_u["seed"] is None or cur_u["seed"] != ref_u["seed"]:
+                mismatch_reason = f"seed_mismatch:{cur_u['seed']!r}!={ref_u['seed']!r}"
+            elif is_judge_metric and reeval_dict is None:
+                rubric_for_check = metric if metric.startswith("judge-") else None
+                j_mismatch = _judge_config_mismatch_reason(
+                    cur.manifest,
+                    ref.manifest,
+                    rubric=rubric_for_check,
+                    cur_rubric_hash=cur_u["rubric_hash"],
+                    ref_rubric_hash=ref_u["rubric_hash"],
+                )
+                if j_mismatch is not None:
+                    mismatch_reason = j_mismatch
+
+            if mismatch_reason is not None:
+                excluded_items.append(
+                    {"metric": metric, "test_id": tid, "repeat": rep, "reason": mismatch_reason}
+                )
+                continue
+
+            comparable_pairs.append((uk, ref_u, cur_u))
+
+        all_excluded.extend(excluded_items)
+        full_row = _summary_row_for_metric(cur.summary, metric)
+
+        if not comparable_pairs:
+            metric_comparisons[metric] = {
+                "metric": metric,
+                "is_diagnostic": is_diag,
+                "status": "no_comparable_observations",
+                "comparable_count": 0,
+                "reference_fraction": None,
+                "current_intersection_fraction": None,
+                "delta_pp": None,
+                "regressed_tests": [],
+                "excluded_non_comparable": excluded_items,
+                "current_full_portion": full_row,
+                "signals": [],
+                "auto_rollback": False,
+            }
+            continue
+
+        n = len(comparable_pairs)
+        ref_pass = sum(1 for _, ru, _ in comparable_pairs if ru["status"] == "pass")
+        ref_inc = sum(1 for _, ru, _ in comparable_pairs if ru["status"] == "incomplete")
+        cur_pass = sum(1 for _, _, cu in comparable_pairs if cu["status"] == "pass")
+        cur_inc = sum(1 for _, _, cu in comparable_pairs if cu["status"] == "incomplete")
+
+        ref_val = (ref_pass / n) if ref_inc == 0 else None
+        cur_val = (cur_pass / n) if cur_inc == 0 else None
+        delta_pp = round((cur_val - ref_val) * 100.0, 6) if (ref_val is not None and cur_val is not None) else None
+
+        regressed: list[dict[str, Any]] = []
+        for (tid, rep), ru, cu in comparable_pairs:
+            if ru["status"] == "pass" and cu["status"] == "fail":
+                regressed.append(
+                    {
+                        "test_id": tid,
+                        "repeat": rep,
+                        "variants": list(cu["variants"]),
+                        "seed": cu["seed"],
+                        "reference_status": ru["status"],
+                        "current_status": cu["status"],
+                    }
+                )
+
+        # Evaluate signals ONLY on complete primary shares (relative against previous_accepted,
+        # absolute against §3.1 threshold; never on diagnostic metrics!).
+        full_val = full_row.get("value") if isinstance(full_row, Mapping) else cur_val
+        abs_check_val = cur_val if full_val is None else full_val
+        # Only compute relative signal when comparing to previous_accepted (or always report delta_pp,
+        # fire relative signal per eval-results.md against previous_accepted).
+        signals = evaluate_primary_signals(
+            metric=metric,
+            current_value=abs_check_val if cur_val is not None else None,
+            delta_pp=delta_pp if reference_role == "previous_accepted" else None,
+            is_diagnostic=is_diag,
+        )
+        all_signals.extend(signals)
+
+        metric_comparisons[metric] = {
+            "metric": metric,
+            "is_diagnostic": is_diag,
+            "status": "comparable" if delta_pp is not None else "incomplete_intersection",
+            "comparable_count": n,
+            "reference_fraction": {
+                "numerator": ref_pass,
+                "denominator": n,
+                "incomplete": ref_inc,
+                "value": ref_val,
+            },
+            "current_intersection_fraction": {
+                "numerator": cur_pass,
+                "denominator": n,
+                "incomplete": cur_inc,
+                "value": cur_val,
+            },
+            "delta_pp": delta_pp,
+            "regressed_tests": regressed,
+            "excluded_non_comparable": excluded_items,
+            "current_full_portion": full_row,
+            "signals": signals,
+            "auto_rollback": False,
+        }
+
+    # Also compare format metrics (`fmt-json`, `fmt-schema`) on common non-fixture comparable turns.
+    cur_fmt = cur.summary.get("format_metrics") if isinstance(cur.summary.get("format_metrics"), Mapping) else {}
+    ref_fmt = ref.summary.get("format_metrics") if isinstance(ref.summary.get("format_metrics"), Mapping) else {}
+    for fm_name in ("fmt-json", "fmt-schema"):
+        c_row = cur_fmt.get(fm_name) if isinstance(cur_fmt.get(fm_name), Mapping) else None
+        r_row = ref_fmt.get(fm_name) if isinstance(ref_fmt.get(fm_name), Mapping) else None
+        if c_row is None and r_row is None:
+            continue
+        c_val = c_row.get("value") if isinstance(c_row, Mapping) else None
+        r_val = r_row.get("value") if isinstance(r_row, Mapping) else None
+        if c_val is None or r_val is None:
+            delta_pp = None
+            comp_status = "no_comparable_observations" if (c_row is None or r_row is None) else "incomplete_intersection"
+        else:
+            delta_pp = round((float(c_val) - float(r_val)) * 100.0, 6)
+            comp_status = "comparable"
+        fm_signals = evaluate_primary_signals(
+            metric=fm_name,
+            current_value=float(c_val) if c_val is not None else None,
+            delta_pp=delta_pp if reference_role == "previous_accepted" else None,
+            is_diagnostic=False,
+        )
+        all_signals.extend(fm_signals)
+        metric_comparisons[fm_name] = {
+            "metric": fm_name,
+            "is_diagnostic": False,
+            "status": comp_status,
+            "comparable_count": min(
+                int(c_row.get("denominator") or 0) if isinstance(c_row, Mapping) else 0,
+                int(r_row.get("denominator") or 0) if isinstance(r_row, Mapping) else 0,
+            ),
+            "reference_fraction": (
+                {
+                    "numerator": r_row.get("numerator"),
+                    "denominator": r_row.get("denominator"),
+                    "value": r_val,
+                }
+                if isinstance(r_row, Mapping)
+                else None
+            ),
+            "current_intersection_fraction": (
+                {
+                    "numerator": c_row.get("numerator"),
+                    "denominator": c_row.get("denominator"),
+                    "value": c_val,
+                }
+                if isinstance(c_row, Mapping)
+                else None
+            ),
+            "delta_pp": delta_pp,
+            "regressed_tests": [],
+            "excluded_non_comparable": [],
+            "current_full_portion": dict(c_row) if isinstance(c_row, Mapping) else None,
+            "signals": fm_signals,
+            "auto_rollback": False,
+        }
+
+    any_comparable = any(mc["status"] == "comparable" for mc in metric_comparisons.values())
+    return {
+        "available": True,
+        "reference_role": reference_role,
+        "current_cycle_id": cur.run_id,
+        "reference_cycle_id": ref.run_id,
+        "status": "comparable" if any_comparable else "no_comparable_observations",
+        "reevaluation_conditions": reeval_dict,
+        "metrics": metric_comparisons,
+        "excluded_non_comparable": all_excluded,
+        "signals": all_signals,
+        "auto_rollback": False,
+    }
+
+
+def compare_with_references(
+    current: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
+    *,
+    previous_accepted: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]] | None = None,
+    baseline: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]] | None = None,
+    shared_reeval_judge_config: Mapping[str, Any] | JudgeManifestConfig | None = None,
+) -> dict[str, Any]:
+    """Compare current cycle against BOTH ``previous_accepted`` and ``baseline`` (explicitly noting missing refs)."""
+    cur = load_cycle_data(current)
+
+    prev_block: dict[str, Any]
+    if previous_accepted is None:
+        prev_block = {
+            "available": False,
+            "reference_role": "previous_accepted",
+            "current_cycle_id": cur.run_id,
+            "reference_cycle_id": None,
+            "reason": "no_previous_accepted_cycle",
+            "signals": [],
+            "auto_rollback": False,
+        }
+    else:
+        prev_block = compare_cycles(
+            cur,
+            previous_accepted,
+            reference_role="previous_accepted",
+            shared_reeval_judge_config=shared_reeval_judge_config,
+        )
+
+    base_block: dict[str, Any]
+    if baseline is None:
+        base_block = {
+            "available": False,
+            "reference_role": "baseline",
+            "current_cycle_id": cur.run_id,
+            "reference_cycle_id": None,
+            "reason": "no_baseline_cycle",
+            "signals": [],
+            "auto_rollback": False,
+        }
+    else:
+        base_block = compare_cycles(
+            cur,
+            baseline,
+            reference_role="baseline",
+            shared_reeval_judge_config=shared_reeval_judge_config,
+        )
+
+    return {
+        "current_cycle_id": cur.run_id,
+        "previous_accepted": prev_block,
+        "baseline": base_block,
+        "auto_rollback": False,
+    }
+
+
+__all__ = [
+    "CANONICAL_ROLE_PROMPT_KEYS",
+    "DEFAULT_GPU_HOURLY_RATE_USD",
+    "METHODOLOGY_VERSION",
+    "MINIMAL_PATH_P95_BUDGET_S",
+    "PERCENTILE_METHOD",
+    "RELATIVE_DROP_THRESHOLD_PP",
+    "ApplicabilityStatus",
+    "CycleData",
+    "DecisionStatus",
+    "HumanReleaseDecision",
+    "IngestedMetricCheck",
+    "IngestedObservations",
+    "LatencySeriesSummary",
+    "ManifestValidationReport",
+    "ObservationConflict",
+    "ScopeCompletenessProof",
+    "SignalKind",
+    "build_reproducible_manifest",
+    "build_summary_row",
+    "compare_cycles",
+    "compare_with_references",
+    "compute_usage_cost_latency",
+    "evaluate_primary_signals",
+    "export_and_verify_observations_bundle",
+    "ingest_observations",
+    "load_cycle_data",
+    "load_model_identity_from_stand_report",
+    "load_stand_image_identities",
+    "manifest_to_u_p3_identity",
+    "normalize_model_manifest_block",
+    "proof_from_u_p3_scope",
+    "recompute_reproducible_summary",
+    "validate_reproducible_manifest",
+    "verify_scope_completeness",
+]

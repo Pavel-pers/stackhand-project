@@ -730,7 +730,7 @@ def _parse_binary_decision(raw: Any) -> bool | None:
         return raw
     if not isinstance(raw, str):
         return None
-    norm = re.sub(r"\s+", " ", raw.strip().lower()).strip("«»\"'.,:;()[]")
+    norm = re.sub(r"\s+", " ", raw.strip().lower()).strip("«»\"'.,:;()[]*_`")
     if norm == "выполнен":
         return True
     if norm == "не выполнен":
@@ -743,7 +743,7 @@ def _parse_summary_decision(raw: Any) -> bool | None:
         return raw
     if not isinstance(raw, str):
         return None
-    norm = re.sub(r"\s+", " ", raw.strip().lower()).strip("«»\"'.,:;()[]").replace("ё", "е")
+    norm = re.sub(r"\s+", " ", raw.strip().lower()).strip("«»\"'.,:;()[]*_`").replace("ё", "е")
     if norm == "зачет":
         return True
     if norm == "незачет":
