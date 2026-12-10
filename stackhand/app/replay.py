@@ -1112,12 +1112,62 @@ class DivergenceReport:
     node_isolate_test_id: str | None
 
 
+_TOOL_CALL_LIST_KEYS = frozenset({"tool_calls", "invalid_tool_calls", "ollama_tool_calls"})
+
+
+def _strip_tool_call_list_ids(calls: Any) -> Any:
+    if not isinstance(calls, (list, tuple)):
+        return calls
+    cleaned: list[Any] = []
+    for item in calls:
+        if isinstance(item, Mapping):
+            cleaned.append({k: v for k, v in item.items() if k != "id"})
+        else:
+            cleaned.append(item)
+    return cleaned
+
+
+def _strip_message_transport_ids(msg: Any) -> Any:
+    if not isinstance(msg, Mapping):
+        return msg
+    cleaned: dict[str, Any] = {}
+    for k, v in msg.items():
+        if k in ("tool_call_id", "ollama_local_tool_call_ids"):
+            continue
+        if k in _TOOL_CALL_LIST_KEYS:
+            cleaned[k] = _strip_tool_call_list_ids(v)
+        else:
+            cleaned[k] = v
+    return cleaned
+
+
+def _strip_transport_ids_for_search(obj: Any) -> Any:
+    """Exclude synthetic transport tool-call IDs (e.g. `local-<uuid4>`) from substring search.
+
+    Preserves all semantic content (messages, tool names, tool arguments including any
+    domain `id` fields, tool return payloads, and raw model text) without mutating `obj`.
+    """
+    if not isinstance(obj, Mapping):
+        return obj
+    cleaned: dict[str, Any] = {}
+    for k, v in obj.items():
+        if k == "ollama_local_tool_call_ids":
+            continue
+        if k in _TOOL_CALL_LIST_KEYS:
+            cleaned[k] = _strip_tool_call_list_ids(v)
+        elif k == "messages" and isinstance(v, (list, tuple)):
+            cleaned[k] = [_strip_message_transport_ids(m) for m in v]
+        else:
+            cleaned[k] = v
+    return cleaned
+
+
 def _render_searchable_text(obj: Any) -> str:
     if obj is None:
         return ""
     if isinstance(obj, str):
         return obj
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True)
+    return json.dumps(_strip_transport_ids_for_search(obj), ensure_ascii=False, sort_keys=True)
 
 
 def _contains_truncated_flag(model_input_text: str, expected_truncated: bool) -> bool:

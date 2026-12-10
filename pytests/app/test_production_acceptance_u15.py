@@ -3143,14 +3143,14 @@ async def test_u_p7_t16_stand_telemetry_correlation_observations_export_and_offl
         run_id=vol_read.run_id,
         call_id=vol_read.call_id,
         expected_substrings=("81",),
-        forbidden_substrings=("45",),
+        forbidden_substrings=("45 %",),
     )
     assert diag.divergence_stage == "model_output"
     assert diag.tool_trace_id == vol_read.trace_id
     assert diag.tool_span_id == vol_read.span_id
     assert diag.trace_id is not None and diag.span_id is not None
     assert "81" in diag.output_missing_expected
-    assert "45" in diag.output_contains_forbidden
+    assert "45 %" in diag.output_contains_forbidden
 
 
 def test_u_p7_t16_live_loopback_phoenix_otlp_smoke() -> None:
