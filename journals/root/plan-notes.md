@@ -26,5 +26,5 @@ Priority order (agreed with user):
 - [x] Set up `clean-probe` (`164.92.107.75`) `evalbot` & `eval-seed` accounts + complete E07 → H05 probe (12/12 cold repeats + clean restore).
 - [x] Provision all 6 stand VPSes + WireGuard `wg-stand` overlay (8/8 IPs pingable from L40, `evalbot`/`eval-seed` verified).
 - [x] Resolve §11 install timeout right after H-P3 report (`RD-005`: **`120 s`** install / **`60 s`** rollback) and broadcast to H, U, A, E, I.
-- [ ] Verify `codex exec` judge rubric fidelity manually on first real pass (per `judge.md`).
+- [x] Verify `codex exec` judge rubric fidelity manually on first real pass (per `judge.md`) — audited all 8 live verdicts in `runs/e-f06-admission/judge-spot-check.md` (`codex-cli 0.172.0`, `gpt-6.2-astra`, `low`); rubric fidelity confirmed razor-sharp (minor improvement passed to `E-F07`: include `available_servers` passport in `judge-orch-report` `Материал` so citing known server IP isn't flagged).
 - [x] Review Group I's live L40 `$ref` inlining finding on `Handle.tool_schema()` as soon as `I-5` report lands (`RD-006`; Group H inlining in `H-P4`, Group I to re-verify live I10 `first_turn` post-`H-P4`).

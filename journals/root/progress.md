@@ -14,11 +14,11 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-07 (launching) | `c60678f` | **A-06 merged**; launching final acceptance `A-07` (`A17`/`A18` with real `H-P5`/`H-P6` & `U-P6`) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | **ALL PHASES DONE (`A-01..A-07`)** | `2cd33f7` | **A-07 merged** (`A17`/`A18` end-to-end acceptance, `AD-016` auto-manifest, E/I handoffs, live L40 9/9 turns across all 4 prompts PASS, 258 agents tests!) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P7 (launching — `clean-probe` lock) | `d314df9` | **H-P6 merged** (`H13`/`H14` `SystemToolkitInstaller` + `SystemServerRemover` + live `clean-probe` install/fault-rollback/reconcile/uninstall/re-add 0-diff, 157 handles tests!) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Standing by for CP4 `I-6` Part 2 / ADR 008 | `84c47cf` | **Post-`H-P4` live L40 re-check merged** (`I09 + I10 = 100% PASS`, 9/9 tool calls accepted, 13/13 Phoenix traces, -764 tok/turn saved, 171 inference tests!) |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | **ALL PHASES DONE (`U-P1..U-P7`)** | `1105682` | **U-P7 merged** (`create_production_app`, `python -m stackhand.app`, `OPERATIONS.md`, real `SIGKILL` durability, SVG favicon, 118 app tests, 36/36 Vitest!) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F06 (in progress — 6 stand VPSes) | `70ad65f` | **E-F05 merged**; running `E-F06` (full system suite + 7 chains + baseline admission; `H-P6` now live on `main`!) |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | Standing by for CP4 `E-F07` (right after `H-P7` & `A-07` merge) | `74b2849` | **E-F06 merged** (`E11` **40/40 system PASS**, `E13` **7/7 chains PASS**, `E15` `admitted=true`, live Codex 8-verdict spot-check manually audited!) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -55,3 +55,5 @@
 - `d314df9` / `46e186d` (2026-12-10 08:47): **H-P6** merged (`stackhand/handles/{installer_script,lifecycle}.py` — production `H13` `SystemToolkitInstaller` + `H14` `SystemServerRemover` + `ToolkitInstanceMetadata` + live `clean-probe` install/fault-rollback/reconcile/uninstall/re-add 0-diff WITHOUT restore script, 16 new / 157 handles tests, ruff + mypy clean). ALL CP2 PHASES MERGED!
 - **CP2 PASSED (2026-12-10 09:16):** Added full 5-group two-path test (`pytests/integration/test_cp2_fullstack_two_paths.py`, 1.48 s PASS), ran real headless Chromium Playwright simulation against built React UI + live FastAPI + live L40 `stackhand-qwen38-27b:q8` + live read-only SSH `web-01` (`64.23.177.230`), caught & routed 3 real production bugs (`HostSession.read_file` Linux `/proc/*` `st_size==0`, `manifest_to_install_spec` default seam, `/favicon.ico` 404) into active `H-P7`/`A-07`/`U-P7`, verified **766 Python + 28 Vitest passed**, pushed `main` to `origin/main` (`63ac3dd`).
 - `1105682` / `afdce1b` (2026-12-10 09:26): **U-P7 (FINAL Group U)** merged (`stackhand/app/{production,__main__,OPERATIONS.md}` + SVG favicon + OTel stand span correlation, real OS `SIGKILL` durability, 17 new / 118 app tests, 36/36 Vitest, ruff + mypy clean).
+- `74b2849` / `a0cbc42` (2026-12-10 09:33): **E-F06** merged (`stackhand/eval/{system_suite,chains_runner,admission}.py` + `runs/e-f06-admission/` 5 secret-free files; **40/40 system PASS**, **8/8 chains PASS**, `admitted=true, release_blocked=false`, live `web-01` cert `364d`, live 8-verdict Codex CLI `gpt-6.2-astra` `low` spot-check manually audited by Root!).
+- `2cd33f7` / `e9688a8` (2026-12-10 09:34): **A-07 (FINAL Group A)** merged (`stackhand/agents/{acceptance,add_graph}.py`, `AD-016` auto-manifest, `A17`/`A18` full acceptance, E/I handoffs, live L40 9/9 turns across all 4 prompts PASS, 22 new / 258 offline + 4 live agents tests, ruff + mypy clean).
