@@ -2490,6 +2490,7 @@ class JournalStore:
         ts: datetime | str | None = None,
         env: str | None = None,
         series_id: str | None = None,
+        close_session: bool = True,
     ) -> SystemErrorOutcome:
         """Persist ``system.error`` + safe user message + ``internal_error`` closure, with JSON log fallback.
 
@@ -2535,7 +2536,7 @@ class JournalStore:
                 err_pos = self._append_in_session(session, err_norm)
 
                 msg_id: str | None = None
-                if scope_kind == "session":
+                if scope_kind == "session" and close_session:
                     already_closed = session.execute(
                         select(JournalEventRow.event_id).where(
                             JournalEventRow.scope_kind == "session",

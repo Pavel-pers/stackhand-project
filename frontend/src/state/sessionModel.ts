@@ -303,11 +303,19 @@ export interface AddCardItemView {
   remark: string | null;
 }
 
+export interface AddNonUserMessageView {
+  seq: number;
+  messageId: string;
+  speaker: "assistant" | "system";
+  text: string;
+}
+
 export interface AddTimeline {
   questions: QuestionItemView[];
   cards: AddCardItemView[];
   assistantMessages: AssistantMessageView[];
   systemMessages: SystemMessageView[];
+  nonUserMessages: AddNonUserMessageView[];
   closedEvent: ClosedEventData | null;
 }
 
@@ -316,6 +324,7 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
   const cards: AddCardItemView[] = [];
   const assistantMessages: AssistantMessageView[] = [];
   const systemMessages: SystemMessageView[] = [];
+  const nonUserMessages: AddNonUserMessageView[] = [];
   let closedEvent: ClosedEventData | null = null;
   let lastWaitTarget: { kind: "question"; item: QuestionItemView } | { kind: "card"; item: AddCardItemView } | null =
     null;
@@ -369,6 +378,12 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
           messageId: data.message_id,
           text: data.text,
         });
+        nonUserMessages.push({
+          seq: env.seq,
+          messageId: data.message_id,
+          speaker: "assistant",
+          text: data.text,
+        });
         continue;
       }
       if (data.speaker === "system") {
@@ -377,11 +392,17 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
           messageId: data.message_id,
           text: data.text,
         });
+        nonUserMessages.push({
+          seq: env.seq,
+          messageId: data.message_id,
+          speaker: "system",
+          text: data.text,
+        });
       }
     }
   }
 
-  return { questions, cards, assistantMessages, systemMessages, closedEvent };
+  return { questions, cards, assistantMessages, systemMessages, nonUserMessages, closedEvent };
 }
 
 /** Fallback text ONLY when a closed session has no preceding terminal system message. */

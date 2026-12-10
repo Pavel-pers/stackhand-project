@@ -134,11 +134,16 @@ export interface StackhandContextValue {
   // Working/add chat drafts & commands
   replyDrafts: Record<string, string>;
   setReplyDraft: (sessionId: string, waitId: string, val: string) => void;
+  remarkDrafts: Record<string, string>;
+  setRemarkDraft: (sessionId: string, waitId: string, val: string) => void;
   continuationOpen: Record<string, boolean>;
   setContinuationOpen: (sessionId: string, open: boolean) => void;
   continuationDrafts: Record<string, string>;
   setContinuationDraft: (sessionId: string, val: string) => void;
   sendReply: (sessionId: string, waitId: string) => Promise<void>;
+  sendCardConfirm: (sessionId: string, waitId: string) => Promise<void>;
+  sendCardRemark: (sessionId: string, waitId: string, text?: string) => Promise<void>;
+  sendCardDecline: (sessionId: string, waitId: string) => Promise<void>;
   sendContinuationPrompt: (sessionId: string, waitId: string) => Promise<void>;
   sendStop: (sessionId: string) => Promise<void>;
 
@@ -270,6 +275,10 @@ export function StackhandProvider({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const replyDraftsRef = useRef<Record<string, string>>({});
   replyDraftsRef.current = replyDrafts;
+
+  const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
+  const remarkDraftsRef = useRef<Record<string, string>>({});
+  remarkDraftsRef.current = remarkDrafts;
 
   const [continuationOpen, setContinuationOpenMap] = useState<Record<string, boolean>>({});
   const [continuationDrafts, setContinuationDrafts] = useState<Record<string, string>>({});
@@ -500,17 +509,22 @@ export function StackhandProvider({
         setSessionCache(nextCache);
 
         const isActive = activeSessionIdRef.current === sessionId;
+        const newlyClosed =
+          prevEntry !== undefined &&
+          prevEntry.snapshot.closed === null &&
+          nextEntry.snapshot.closed !== null;
         if (nextEntry.snapshot.closed !== null) {
           if (activeStreamRef.current?.sessionId === sessionId) {
             closeActiveStream();
           }
+          if (
+            (isActive || newlyClosed) &&
+            nextEntry.snapshot.mode === "add" &&
+            nextEntry.snapshot.closed.reason === "added"
+          ) {
+            void loadServers();
+          }
           if (isActive) {
-            if (
-              nextEntry.snapshot.mode === "add" &&
-              nextEntry.snapshot.closed.reason === "added"
-            ) {
-              void loadServers();
-            }
             void refreshRegistryRef.current();
           }
         } else if (isActive && opts.ensureStream !== false) {
@@ -619,7 +633,10 @@ export function StackhandProvider({
 
   const openSession = useCallback(
     (sessionId: string) => {
-      const isLive = sessionId === activeSessionIdRef.current;
+      const cachedSnap = sessionCacheRef.current[sessionId]?.snapshot;
+      const isLive =
+        sessionId === activeSessionIdRef.current &&
+        (cachedSnap === undefined || cachedSnap.closed === null);
       setDrawerOpen(false);
       setInlineReplaceWarning(false);
       setDeleteTarget(null);
@@ -866,6 +883,16 @@ export function StackhandProvider({
     setSessionInputError((prev) => ({ ...prev, [sessionId]: null }));
   }, []);
 
+  const setRemarkDraft = useCallback((sessionId: string, waitId: string, val: string) => {
+    const key = makeWaitDraftKey(sessionId, waitId);
+    setRemarkDrafts((prev) => {
+      const next = { ...prev, [key]: val };
+      remarkDraftsRef.current = next;
+      return next;
+    });
+    setSessionInputError((prev) => ({ ...prev, [sessionId]: null }));
+  }, []);
+
   const setContinuationOpen = useCallback((sessionId: string, open: boolean) => {
     setContinuationOpenMap((prev) => ({ ...prev, [sessionId]: open }));
   }, []);
@@ -932,9 +959,23 @@ export function StackhandProvider({
         // Clear consumed wait locally before authoritative snapshot returns (prevents double-click).
         const latest = sessionCacheRef.current[sessionId];
         if (latest && payload.kind !== "stop") {
+          const isConfirm = payload.kind === "confirm";
+          const protectedStatus =
+            latest.snapshot.current_status !== null && !latest.snapshot.current_status.can_stop
+              ? latest.snapshot.current_status
+              : { kind: "status" as const, text: "Устанавливаю логгеры…", can_stop: false };
           const cleared: SessionCacheEntry = {
             ...latest,
-            snapshot: { ...latest.snapshot, pending: null },
+            snapshot: {
+              ...latest.snapshot,
+              pending: null,
+              ...(isConfirm
+                ? {
+                    can_stop: false,
+                    current_status: protectedStatus,
+                  }
+                : {}),
+            },
           };
           sessionCacheRef.current = { ...sessionCacheRef.current, [sessionId]: cleared };
           setSessionCache(sessionCacheRef.current);
@@ -943,7 +984,7 @@ export function StackhandProvider({
         await refreshSessionSnapshot(sessionId, {
           ensureStream: activeSessionIdRef.current === sessionId,
         });
-        if (payload.kind === "stop") {
+        if (payload.kind === "stop" || payload.kind === "decline") {
           await refreshRegistry();
         }
       } finally {
@@ -974,6 +1015,88 @@ export function StackhandProvider({
             const next = { ...prev };
             delete next[key];
             replyDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardConfirm = useCallback(
+    async (sessionId: string, waitId: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      await dispatchAddressedInput(
+        sessionId,
+        `confirm:${sessionId}:${waitId}`,
+        { kind: "confirm", wait_id: waitId },
+        () => {
+          setRemarkDrafts((prev) => {
+            if (!(key in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardRemark = useCallback(
+    async (sessionId: string, waitId: string, text?: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      const trimmed = (text ?? remarkDraftsRef.current[key] ?? "").trim();
+      if (!trimmed) {
+        return;
+      }
+      await dispatchAddressedInput(
+        sessionId,
+        `remark:${sessionId}:${waitId}`,
+        { kind: "remark", wait_id: waitId, text: trimmed },
+        () => {
+          setRemarkDrafts((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardDecline = useCallback(
+    async (sessionId: string, waitId: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      await dispatchAddressedInput(
+        sessionId,
+        `decline:${sessionId}:${waitId}`,
+        { kind: "decline", wait_id: waitId },
+        () => {
+          setRemarkDrafts((prev) => {
+            if (!(key in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
             return next;
           });
         },
@@ -1440,11 +1563,16 @@ export function StackhandProvider({
     submitNewPrompt,
     replyDrafts,
     setReplyDraft,
+    remarkDrafts,
+    setRemarkDraft,
     continuationOpen,
     setContinuationOpen,
     continuationDrafts,
     setContinuationDraft,
     sendReply,
+    sendCardConfirm,
+    sendCardRemark,
+    sendCardDecline,
     sendContinuationPrompt,
     sendStop,
     feedbackState,
