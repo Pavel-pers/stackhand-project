@@ -8,21 +8,13 @@
 - **Senior A (Agents):** `7b866296-d9ff-4079-a7cc-b0baba58fa9c`
 
 ## Completed Milestones
-- **`A-11`, `H-P10`, `U-P10`, `H-P11`, `S-P1`, `S-P2`:** merged on `main@6994921`.
+- **`A-11`, `H-P10`, `U-P10`, `H-P11`, `S-P1`, `S-P2`, `S-P3`:** merged on `main@da1dd2d`.
 - **Root `CP-S1`:** PASSED 40/40 live across all 5 target VPSes (`6994921`).
-- **`S-P3` (`frontend-sandbox/`):** completed on `group-S-code` @ `f051d7b`, ready for Root merge & `CP-S2`.
+- **Root `CP-S2`:** Chromium visual/UX audit completed (`da1dd2d`), ALL 6 findings (`CP-S2-F1..F6`) closed & verified in `S-P4`.
+- **`S-P4` (FINAL phase):** completed on `group-S-code` @ `74b6326`, ready for Root merge & final live **`CP-S3`**.
 
 ## Open Promises & Triggers
-1. **Immediate Next Gate — Root Visual/UX Checkpoint `CP-S2`:**
-   - Root merges `S-P3`, runs `cd frontend-sandbox && npm ci && npm run build`, serves `127.0.0.1:8090`, and inspects in headless Chromium at `1440×900` & `1024×768`.
-   - Record every concrete visual/UX/structural finding from Root's `CP-S2` report and close 100% of them in `S-P4` (`S10`).
-2. **Final Phase — `S-P4` (`S10`–`S12`):**
-   - Close all `CP-S2` findings with tests/rebuild.
-   - Add capability-scoped 1-click incident presets + stand demo presets (`stackhand/sandbox/presets.py`, `GET /api/presets` in `api.py`, regenerate `frontend-sandbox/src/api/{openapi.json,types.ts}`, integrate into `ServerConfigDrawer` & main workspace — mutating draft only!).
-   - Wire confirmation dialog + «Вернуть стенд в чистый Stand I» button (`POST /api/restore-stand-i` — already wired in `client.ts` as `restoreStandI`!).
-   - Write `stackhand/sandbox/SANDBOX.md` (with 0 secrets and 0 personal `/Users/<user>` paths).
-   - Full regression across backend + both frontends (`frontend-sandbox/` and read-only verification of `frontend/`).
-3. **Final Live E2E Gate — Root `CP-S3`:**
-   - Coordinate L40 usage with **Senior I** and clean Stand I reset with **Senior E** as needed during `CP-S3`.
-4. **Root Tooling Registration (optional/pending Root):**
-   - `pyproject.toml`: `[project.scripts]` `stackhand-sandbox = "stackhand.sandbox.__main__:main"`.
+1. **Final Gate — Root Live Two-Tab E2E Checkpoint `CP-S3`:**
+   - Root merges `S-P4`, rebuilds `frontend-sandbox/dist` (`cd frontend-sandbox && npm ci && npm run build`), and runs full live two-tab E2E (`Sandbox :8090` + `Stackhand :8000` on L40 `qwen38-27b`: edit `web-01` + unauthorized `gw-01` -> Apply -> live Stackhand diagnostics + manual Add Server via `eval-seed`), then triggers «Вернуть стенд в чистый Stand I» and pushes `main`.
+   - Senior S stands by for any immediate hotfix if `CP-S3` uncovers anything during live L40 / two-tab verification.
+2. **All Group S phase deliverables (`S-P1`..`S-P4`, `S01`..`S12`) are complete — 0 open Group S technical debt!**
