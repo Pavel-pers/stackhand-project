@@ -476,6 +476,16 @@ def _build_parser() -> argparse.ArgumentParser:
         default=900.0,
         help="Per-step wall timeout in seconds for e2e/chain wait points (default: 900.0).",
     )
+    p_base.add_argument(
+        "--stratified-order",
+        action="store_true",
+        help="Execute Root-approved stratified order: Priority 1 add slice -> working_e2e -> chains -> node_isolate -> remaining add_server_e2e.",
+    )
+    p_base.add_argument(
+        "--deadline-utc",
+        default=None,
+        help="Optional hard UTC ISO-8601 cutoff (e.g. 2026-12-10T14:15:00Z); stops cleanly on checkpoint.",
+    )
     p_base.add_argument("--stage", action="append", choices=STAGE_EXECUTION_ORDER, default=[])
     p_base.add_argument("--test-id", action="append", default=[])
     p_base.add_argument("--canary", action="store_true", help="Mark cycle as dedicated release canary.")
@@ -933,6 +943,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             stages=stages_tuple,
             test_ids=tuple(args.test_id),
             is_canary=bool(args.canary),
+            stratified_order=bool(args.stratified_order),
+            deadline_utc=args.deadline_utc,
             stand_config=stand_cfg,
         )
         orch = BaselineCycleOrchestrator(

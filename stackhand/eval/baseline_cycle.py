@@ -1876,6 +1876,8 @@ class BaselineCycleConfig:
     require_compatible_low_mode: bool = True
     is_canary: bool = False
     include_chains: bool = True
+    stratified_order: bool = False
+    deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
 
     @property
@@ -1894,6 +1896,55 @@ ItemExecutorFn = Callable[
 ]
 
 StandResetHookFn = Callable[[ExecutionStage, int, Path], Awaitable[dict[str, Any]] | dict[str, Any]]
+
+
+# Root-approved high-signal Priority 1 add_server_e2e slice (5 read-only concurrent + 1 live H13 confirm/remark/probe)
+STRATIFIED_PRIORITY_ADD_VARIANTS: tuple[tuple[str, str], ...] = (
+    ("init/e2e/1c-site/01-no-question", "srv-1c"),
+    ("init/e2e/1c-site/03-qa-question", "srv-1c"),
+    ("init/e2e/n-server-cafe/01-new-cafe-question", "A"),
+    ("init/e2e/rewrite-short-desc/02-request-outside-borders", "A"),
+    ("init/e2e/bad-ssh/03-refill-with-correct-key", "default"),
+    ("init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe", "default"),
+)
+
+
+def reorder_plan_items_stratified(
+    items: Sequence[BaselineExecutionItem],
+    *,
+    priority_add_variants: Sequence[tuple[str, str]] = STRATIFIED_PRIORITY_ADD_VARIANTS,
+) -> tuple[BaselineExecutionItem, ...]:
+    """Reorder scheduled items into Root's stratified high-signal sequence per repeat.
+
+    Order per repeat (preserving fresh Stand I add-before-work Invariant #3):
+    1. Priority 1: representative ``add_server_e2e`` slice on clean Stand I,
+    2. Priority 2: all ``working_e2e`` (Stand M/K/K-20),
+    3. Priority 3: all ``chains`` (7 multi-turn chains / 8 variants),
+    4. Priority 4: all ``node_isolate`` (155 variants across all 4 roles),
+    5. Priority 5: remaining ``add_server_e2e`` variants in canonical order (clean Stand I).
+    """
+    prio_rank = {pair: idx for idx, pair in enumerate(priority_add_variants)}
+    by_repeat: dict[int, list[BaselineExecutionItem]] = {}
+    for it in items:
+        by_repeat.setdefault(it.repeat, []).append(it)
+
+    ordered: list[BaselineExecutionItem] = []
+    for rep in sorted(by_repeat.keys()):
+        rep_items = by_repeat[rep]
+        p1 = sorted(
+            [it for it in rep_items if it.stage == "add_server_e2e" and (it.test_id, it.variant) in prio_rank],
+            key=lambda it: prio_rank[(it.test_id, it.variant)],
+        )
+        p2 = [it for it in rep_items if it.stage == "working_e2e"]
+        p3 = [it for it in rep_items if it.stage == "chains"]
+        p4 = [it for it in rep_items if it.stage == "node_isolate"]
+        p5 = [it for it in rep_items if it.stage == "add_server_e2e" and (it.test_id, it.variant) not in prio_rank]
+        ordered.extend(p1)
+        ordered.extend(p2)
+        ordered.extend(p3)
+        ordered.extend(p4)
+        ordered.extend(p5)
+    return tuple(ordered)
 
 
 def _extract_existing_completed_keys(obs_path: Path) -> tuple[list[dict[str, Any]], set[tuple[str, str, int]], int]:
@@ -2549,18 +2600,30 @@ class BaselineCycleOrchestrator:
                 from stackhand.eval.baseline_executors import is_readonly_concurrent_item
 
                 try:
-                    seen_stage_repeats: set[tuple[ExecutionStage, int]] = set()
-                    total_items = len(plan_stage.items)
+                    last_stand_stage: tuple[ExecutionStage, int] | None = None
+                    exec_items = (
+                        reorder_plan_items_stratified(plan_stage.items)
+                        if self.config.stratified_order
+                        else plan_stage.items
+                    )
+                    total_items = len(exec_items)
                     live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
                     write_lock = asyncio.Lock()
+                    deadline_dt: datetime | None = None
+                    if self.config.deadline_utc:
+                        raw_dl = str(self.config.deadline_utc).strip()
+                        if raw_dl.endswith(("Z", "z")):
+                            raw_dl = raw_dl[:-1] + "+00:00"
+                        deadline_dt = datetime.fromisoformat(raw_dl).astimezone(UTC)
 
                     async def _ensure_stage_reset(stage: ExecutionStage, repeat: int) -> None:
+                        nonlocal last_stand_stage
                         if (
                             self._stand_reset_hook is not None
                             and stage in ("add_server_e2e", "working_e2e", "chains")
-                            and (stage, repeat) not in seen_stage_repeats
+                            and last_stand_stage != (stage, repeat)
                         ):
-                            seen_stage_repeats.add((stage, repeat))
+                            last_stand_stage = (stage, repeat)
                             hook_res = self._stand_reset_hook(stage, repeat, run_dir)
                             if inspect.isawaitable(hook_res):
                                 hook_res = await hook_res
@@ -2783,7 +2846,7 @@ class BaselineCycleOrchestrator:
 
                     # Group pending items into sequential vs safe read-only concurrent batches
                     pending_indexed: list[tuple[int, BaselineExecutionItem]] = []
-                    for item_idx, item in enumerate(plan_stage.items, start=1):
+                    for item_idx, item in enumerate(exec_items, start=1):
                         if item.unit_key in completed_keys:
                             skipped_on_resume.append(
                                 {"test_id": item.test_id, "variant": item.variant, "repeat": item.repeat}
@@ -2793,6 +2856,13 @@ class BaselineCycleOrchestrator:
 
                     cursor = 0
                     while cursor < len(pending_indexed):
+                        if deadline_dt is not None and datetime.now(UTC) >= deadline_dt:
+                            sys.stderr.write(
+                                f"[deadline] reached {deadline_dt.isoformat()} after "
+                                f"{len(completed_keys)}/{total_items} items — stopping cleanly on checkpoint.\n"
+                            )
+                            sys.stderr.flush()
+                            break
                         item_idx, item = pending_indexed[cursor]
                         await _ensure_stage_reset(item.stage, item.repeat)
                         if infer_concurrency > 1 and is_readonly_concurrent_item(item):
@@ -2817,6 +2887,8 @@ class BaselineCycleOrchestrator:
                                 _sem: asyncio.Semaphore = sem,
                             ) -> None:
                                 async with _sem:
+                                    if deadline_dt is not None and datetime.now(UTC) >= deadline_dt:
+                                        return
                                     await _execute_one(idx_i, it_i, use_unit_interval_fallback=False)
 
                             await asyncio.gather(*(_bounded_run(ix, it) for ix, it in batch))

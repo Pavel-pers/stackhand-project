@@ -1426,7 +1426,15 @@ def _apply_tags_full_desc_override(
         rc = dict(rec)
         sname = str(rc.get("server-name") or rc.get("server_name") or "")
         if sname in override and isinstance(override[sname], Mapping):
-            tfd = dict(rc.get("tags-full-desc") or rc.get("tags_full_desc") or {})
+            base_short = rc.get("tags-short-desc") or rc.get("tags_short_desc") or {}
+            base_full = rc.get("tags-full-desc") or rc.get("tags_full_desc") or {}
+            tfd: dict[str, str] = {str(k): str(v) for k, v in base_short.items()} if isinstance(base_short, Mapping) else {}
+            if isinstance(base_full, Mapping):
+                for k, v in base_full.items():
+                    tfd[str(k)] = str(v)
+            for tag in rc.get("tags") or ():
+                if str(tag) not in tfd:
+                    tfd[str(tag)] = str(tag)
             for tk, tv in override[sname].items():
                 tfd[str(tk)] = str(tv)
             rc["tags-full-desc"] = tfd
