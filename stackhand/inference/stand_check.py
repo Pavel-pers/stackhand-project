@@ -211,6 +211,7 @@ class StandCheckConfig:
     service_name: str = "stackhand-i5-stand-check"
     journal_db_path: Path | None = None
     output_dir: Path | None = None
+    preserve_existing_candidates: bool = False
     repo_root: Path | None = None
 
 
@@ -1818,6 +1819,73 @@ async def verify_native_russian_local_agent_chain(
 # ---------------------------------------------------------------------------
 
 
+def find_schema_ref_or_defs(obj: Any, path: str = "") -> list[str]:
+    """Recursively return JSON paths of any `$ref` or `$defs` keys inside a tool schema tree."""
+    hits: list[str] = []
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            child_path = f"{path}.{key}" if path else str(key)
+            if key in ("$ref", "$defs"):
+                hits.append(child_path)
+            hits.extend(find_schema_ref_or_defs(value, child_path))
+    elif isinstance(obj, Sequence) and not isinstance(obj, (str, bytes)):
+        for idx, item in enumerate(obj):
+            hits.extend(find_schema_ref_or_defs(item, f"{path}[{idx}]"))
+    return hits
+
+
+def _count_render_diff_chars(local_text: str, server_text: str) -> int:
+    """Count character-level differences between local and server renders (0 iff exact match)."""
+    if local_text == server_text:
+        return 0
+    common_mismatches = sum(1 for a, b in zip(local_text, server_text) if a != b)
+    return common_mismatches + abs(len(local_text) - len(server_text))
+
+
+async def _measure_exact_render_and_token_delta(
+    *,
+    http_client: httpx.AsyncClient,
+    request: ModelInput,
+    config: ModelConfig,
+    renderer_name: str,
+    local_input_tokens: int,
+    server_prompt_eval_count: int | None,
+) -> dict[str, Any]:
+    """Compare local vs Ollama `_debug_render_only` output and `prompt_eval_count` delta."""
+    prep = prepare_request(request, config)
+    local_rendered = render_prepared_request(prep, renderer_name)
+    dbg = await _debug_render_request(http_client, prep.payload)
+    server_rendered = dbg.get("rendered_template")
+    render_exact_match = (
+        dbg["http_status"] == 200
+        and isinstance(server_rendered, str)
+        and server_rendered == local_rendered
+    )
+    render_diff_chars: int | None = (
+        _count_render_diff_chars(local_rendered, server_rendered)
+        if isinstance(server_rendered, str)
+        else None
+    )
+    diff_excerpt = (
+        []
+        if render_exact_match or not isinstance(server_rendered, str)
+        else _unified_diff_excerpt(local_rendered, server_rendered)
+    )
+    token_count_delta = (
+        server_prompt_eval_count - local_input_tokens
+        if isinstance(server_prompt_eval_count, int)
+        else None
+    )
+    return {
+        "render_exact_match": render_exact_match,
+        "render_diff_chars": render_diff_chars,
+        "render_http_status": dbg["http_status"],
+        "render_diff_excerpt": diff_excerpt,
+        "token_count_delta": token_count_delta,
+        "token_count_match": token_count_delta == 0,
+    }
+
+
 def verify_i10_catalog_parity(
     *,
     instruction: InstructionTemplate,
@@ -1886,6 +1954,17 @@ def verify_i10_catalog_parity(
         n.startswith(("insp.", "docker.")) or n in {"delegate", "ask-user", "submit", "QA", "confirmation", "deny"}
         for n in (host_set | web_set)
     )
+    full_local_handle_schemas = [
+        h.tool_schema() for h in available("local", ["host", "web", "docker"]).values()
+    ]
+    inspector_handle_schemas = [h.tool_schema() for h in available("inspector").values()]
+    ref_or_defs_hits = (
+        find_schema_ref_or_defs(wire_host_tools, "wire_host_tools")
+        + find_schema_ref_or_defs(wire_web_tools, "wire_web_tools")
+        + find_schema_ref_or_defs(full_local_handle_schemas, "local_full_handles")
+        + find_schema_ref_or_defs(inspector_handle_schemas, "inspector_handles")
+    )
+    no_ref_or_defs_in_wire_tools = len(ref_or_defs_hits) == 0
 
     passed = (
         required_both.issubset(host_set)
@@ -1897,6 +1976,7 @@ def verify_i10_catalog_parity(
         and expected_web_handles.issubset(web_set)
         and all_have_additional_props_false
         and no_foreign_tools
+        and no_ref_or_defs_in_wire_tools
     )
 
     return {
@@ -1912,6 +1992,8 @@ def verify_i10_catalog_parity(
         ),
         "additional_properties_false_preserved": all_have_additional_props_false,
         "no_foreign_role_tools": no_foreign_tools,
+        "no_ref_or_defs_in_wire_tools": no_ref_or_defs_in_wire_tools,
+        "ref_or_defs_hits": ref_or_defs_hits,
         "host_wire_tools_sha256": sha256_bytes(
             json.dumps(wire_host_tools, ensure_ascii=False, sort_keys=True).encode("utf-8")
         ),
@@ -2166,10 +2248,11 @@ async def verify_i10_local_agent_long_context(
         "server_name": "app-01",
         "full_desc": (
             "Ubuntu 24.04 LTS, 16 vCPU, 32 GiB RAM, основной сервер портала и фоновых воркеров. "
-            "Запущены nginx (portal.example.ru), Docker (api-gateway, redis-cache) и report-worker.service."
+            "Запущены nginx (portal.example.ru), Docker (api-gateway, redis-cache), "
+            "report-worker.service и billing.service."
         ),
         "tags_full_desc": {
-            "host": "systemd, сбор метрик Telegraf, тома / (40 GiB) и /var (120 GiB), логи /var/log",
+            "host": "systemd (report-worker.service, billing.service), сбор метрик Telegraf, тома / (40 GiB) и /var (120 GiB), логи /var/log",
             "web": "nginx, сайт portal.example.ru (HTTPS Let's Encrypt), журналы /var/log/nginx/",
             "docker": "Docker Engine 26, контейнеры api-gateway и redis-cache",
         },
@@ -2239,14 +2322,34 @@ async def verify_i10_local_agent_long_context(
         ),
     )
     first_args = dict(dec_first.arguments) if dec_first.arguments is not None else {}
+    first_window = first_args.get("window")
+    first_window_is_dict = isinstance(first_window, dict)
+    first_metrics = _extract_reply_metrics_dict(
+        out_first, local_input_tokens=pre_first.input_tokens, ctx=ctx_first
+    )
+    first_render_check = await _measure_exact_render_and_token_delta(
+        http_client=http_client,
+        request=mi_first,
+        config=attempt_client.config,
+        renderer_name=profile.renderer_name,
+        local_input_tokens=pre_first.input_tokens,
+        server_prompt_eval_count=first_metrics["server_prompt_eval_count"],
+    )
     first_matches_ref = (
         dec_first.format_valid is True
         and dec_first.action_name == "host.load_peaks"
         and first_args.get("resource") == "cpu"
         and first_args.get("threshold_pct") == 80
-        and isinstance(first_args.get("window"), Mapping)
-        and first_args["window"].get("start") == "2026-12-06T00:00:00+03:00"
-        and first_args["window"].get("end") == "2026-12-07T00:00:00+03:00"
+        and isinstance(first_window, dict)
+        and first_window.get("start") == "2026-12-06T00:00:00+03:00"
+        and first_window.get("end") == "2026-12-07T00:00:00+03:00"
+    )
+    first_passed = bool(
+        dec_first.format_valid is True
+        and first_window_is_dict
+        and first_matches_ref
+        and first_render_check["render_exact_match"] is True
+        and first_render_check["token_count_match"] is True
     )
     stages["first_turn"] = {
         "prior_readings": 0,
@@ -2261,13 +2364,119 @@ async def verify_i10_local_agent_long_context(
                 <= LOCAL_AGENT_FIRST_TURN_ORIENTATION[1]
             ),
         },
-        "measurement": _extract_reply_metrics_dict(
-            out_first, local_input_tokens=pre_first.input_tokens, ctx=ctx_first
-        ),
+        "measurement": first_metrics,
         "dispatch_format_valid": dec_first.format_valid,
         "chosen_action": dec_first.action_name,
         "chosen_arguments": first_args,
+        "window_is_dict": first_window_is_dict,
         "matches_reference_handle_and_args": first_matches_ref,
+        "render_exact_match": first_render_check["render_exact_match"],
+        "render_diff_chars": first_render_check["render_diff_chars"],
+        "render_diff_excerpt": first_render_check["render_diff_excerpt"],
+        "token_count_delta": first_render_check["token_count_delta"],
+        "token_count_match": first_render_check["token_count_match"],
+        "passed": first_passed,
+        "ollama_ps": await _fetch_ollama_ps(http_client, profile.model_tag),
+        "gpu_probe": (await host_probe(profile, False)).to_dict(),
+    }
+
+    # Stage 1b: Optional `anyOf` `window` probe (`host.log_errors`) — verify inline `anyOf[0]` object parsing.
+    st_log_err = LocalAgentRunState.new_run(
+        thread_id=session_id,
+        run_id=f"{run_id}-log-errors",
+        parent_call_id="del-i10-log-errors",
+        prompt=(
+            "На app-01 соберите сводку зарегистрированных ошибок системного журнала "
+            "по службе billing.service за интервал [2026-12-06T00:00:00+03:00, 2026-12-07T00:00:00+03:00) "
+            "(нужна именно сводка ошибок по приоритетам, а не выдержка отдельных строк)."
+        ),
+        server_record=server_record,
+        server_tags=full_tags,
+        server_id="srv-app-01",
+    )
+    mi_log_err = assemble_local_agent_input(
+        st_log_err, instruction=instruction, handle_catalog=handle_catalog
+    )
+    pre_log_err = gate.check_request(mi_log_err, attempt_client.config)
+    out_log_err, ctx_log_err = await _run_traced_turn(
+        runner=runner,
+        request=mi_log_err,
+        session_id=session_id,
+        role="local_agent",
+        turn_id="i10-agent-optional-window-log-errors",
+        prompt_hash=instruction.version_hash,
+        telemetry=telemetry,
+        model_tag=profile.model_tag,
+        run_id=st_log_err.run_id,
+        parent_call_id=st_log_err.parent_call_id,
+        server_id=st_log_err.server_id,
+    )
+    dec_log_err = dispatch_turn(
+        out_log_err,
+        state=st_log_err,
+        tools=mi_log_err.tools,
+        executor=lambda _req: dummy_obs,
+        event_sink=dispatch_sink,
+        meta=TurnMetadata(
+            session_id=session_id,
+            turn_id=ctx_log_err.turn_id,
+            model_call_id=ctx_log_err.model_call_id,
+            run_id=st_log_err.run_id,
+            parent_call_id=st_log_err.parent_call_id,
+            server_id=st_log_err.server_id,
+            trace_id=ctx_log_err.trace_id,
+            span_id=ctx_log_err.span_id,
+        ),
+    )
+    log_err_args = dict(dec_log_err.arguments) if dec_log_err.arguments is not None else {}
+    log_err_window = log_err_args.get("window")
+    log_err_window_is_dict = isinstance(log_err_window, dict)
+    log_err_window_is_none = log_err_window is None
+    log_err_window_not_string = not isinstance(log_err_window, str)
+    log_err_metrics = _extract_reply_metrics_dict(
+        out_log_err, local_input_tokens=pre_log_err.input_tokens, ctx=ctx_log_err
+    )
+    log_err_render_check = await _measure_exact_render_and_token_delta(
+        http_client=http_client,
+        request=mi_log_err,
+        config=attempt_client.config,
+        renderer_name=profile.renderer_name,
+        local_input_tokens=pre_log_err.input_tokens,
+        server_prompt_eval_count=log_err_metrics["server_prompt_eval_count"],
+    )
+    log_err_matches_ref = (
+        dec_log_err.format_valid is True
+        and dec_log_err.action_name == "host.log_errors"
+        and log_err_args.get("unit") == "billing.service"
+        and isinstance(log_err_window, dict)
+        and log_err_window.get("start") == "2026-12-06T00:00:00+03:00"
+        and log_err_window.get("end") == "2026-12-07T00:00:00+03:00"
+    )
+    log_err_passed = bool(
+        dec_log_err.format_valid is True
+        and dec_log_err.action_name == "host.log_errors"
+        and (log_err_window_is_dict or log_err_window_is_none)
+        and log_err_window_not_string
+        and log_err_render_check["render_exact_match"] is True
+        and log_err_render_check["token_count_match"] is True
+    )
+    stages["optional_window_log_errors"] = {
+        "prior_readings": 0,
+        "tool_count": len(mi_log_err.tools),
+        "measurement": log_err_metrics,
+        "dispatch_format_valid": dec_log_err.format_valid,
+        "chosen_action": dec_log_err.action_name,
+        "chosen_arguments": log_err_args,
+        "window_is_dict": log_err_window_is_dict,
+        "window_is_none": log_err_window_is_none,
+        "window_not_string": log_err_window_not_string,
+        "matches_reference_handle_and_args": log_err_matches_ref,
+        "render_exact_match": log_err_render_check["render_exact_match"],
+        "render_diff_chars": log_err_render_check["render_diff_chars"],
+        "render_diff_excerpt": log_err_render_check["render_diff_excerpt"],
+        "token_count_delta": log_err_render_check["token_count_delta"],
+        "token_count_match": log_err_render_check["token_count_match"],
+        "passed": log_err_passed,
         "ollama_ps": await _fetch_ollama_ps(http_client, profile.model_tag),
         "gpu_probe": (await host_probe(profile, False)).to_dict(),
     }
@@ -2522,7 +2731,8 @@ async def verify_i10_local_agent_long_context(
     }
 
     overall_passed = bool(
-        stages["first_turn"]["dispatch_format_valid"]
+        stages["first_turn"]["passed"]
+        and stages["optional_window_log_errors"]["passed"]
         and stages["mid_accumulation_10"]["dispatch_format_valid"]
         and stages["full_accumulation_20"]["passed"]
         and stages["overflow_guard"]["stopped_before_send"]
@@ -3600,7 +3810,13 @@ async def run_stand_verification(
     assert_no_secrets(report)
 
     if config.output_dir is not None:
-        write_stand_reports(report, config.output_dir)
+        written = write_stand_reports(
+            report,
+            config.output_dir,
+            preserve_existing_candidates=config.preserve_existing_candidates,
+        )
+        if config.preserve_existing_candidates:
+            report = json.loads(written["full_report_json"].read_text(encoding="utf-8"))
 
     return report
 
@@ -3763,14 +3979,24 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
                     (
                         f"- **Catalog parity:** `passed={cp['passed']}` (`host`-only={cp['host_only_tool_count']} tools, "
                         f"`host`+`web`={cp['host_web_tool_count']} tools, `web.cert_expiry` web-only=`{cp['web_cert_expiry_only_with_web_tag']}`, "
-                        f"`additionalProperties: false` preserved=`{cp['additional_properties_false_preserved']}`)"
+                        f"`additionalProperties: false` preserved=`{cp['additional_properties_false_preserved']}`, "
+                        f"zero `$ref`/`$defs`=`{cp.get('no_ref_or_defs_in_wire_tools')}`)"
                     ),
                     "",
                     "| Local Agent Stage (26 tools) | Local `input_tokens` | Server `prompt_eval_count` | `eval_count` | Client `elapsed_s` | Action | Valid |",
                     "|---|---:|---:|---:|---:|---|---|",
                 ]
             )
-            for sname in ("first_turn", "mid_accumulation_10", "full_accumulation_20", "overflow_guard"):
+            stage_names = (
+                "first_turn",
+                "optional_window_log_errors",
+                "mid_accumulation_10",
+                "full_accumulation_20",
+                "overflow_guard",
+            )
+            for sname in stage_names:
+                if sname not in la["stages"]:
+                    continue
                 st = la["stages"].get(sname) or {}
                 m = st.get("measurement") or {}
                 el_s = (
@@ -3778,14 +4004,15 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
                     if isinstance(m.get("client_elapsed_ns"), int)
                     else "NULL"
                 )
+                valid_col = st.get("passed", st.get("dispatch_format_valid", st.get("stopped_before_send")))
                 lines.append(
                     f"| `{sname}` | {m.get('local_input_tokens')} | {m.get('server_prompt_eval_count')} | "
                     f"{m.get('server_eval_count')} | {el_s} | `{st.get('chosen_action') or m.get('not_sent_reason')}` | "
-                    f"`{st.get('dispatch_format_valid', st.get('stopped_before_send'))}` |"
+                    f"`{valid_col}` |"
                 )
-            for sname in ("first_turn", "mid_accumulation_10", "full_accumulation_20"):
+            for sname in ("first_turn", "optional_window_log_errors", "mid_accumulation_10", "full_accumulation_20"):
                 st = la["stages"].get(sname) or {}
-                if st.get("dispatch_format_valid") is False:
+                if st.get("dispatch_format_valid") is False or st.get("passed") is False:
                     lines.append(
                         f"- **I10 format/selection finding (`{sname}`):** action=`{st.get('chosen_action')}`, "
                         f"raw `chosen_arguments={json.dumps(st.get('chosen_arguments'), ensure_ascii=False)}`"
@@ -3820,29 +4047,119 @@ def render_stand_report_markdown(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def write_stand_reports(report: Mapping[str, Any], output_dir: Path) -> dict[str, Path]:
-    """Validate zero secrets and persist full JSON, per-candidate JSONs, and Markdown README."""
-    assert_no_secrets(report)
+def merge_stand_report_with_existing(
+    report: Mapping[str, Any],
+    output_dir: Path,
+) -> dict[str, Any]:
+    """Merge a refreshed single-candidate stand report with existing persisted candidates in `output_dir`.
+
+    Preserves any previously verified candidate entries not re-run in `report` (e.g. keeping
+    `qwen36-35b-a3b` intact while refreshing `qwen38-27b`), recomputes top-level compatibility
+    summaries, and enforces `assert_no_secrets`.
+    """
+    merged: dict[str, Any] = copy.deepcopy(dict(report))
+    refreshed_candidates: dict[str, Any] = copy.deepcopy(dict(report.get("candidates", {})))
+    merged_candidates: dict[str, Any] = {}
+    existing_order: list[str] = []
+
+    full_path = output_dir / "stand_verification_report.json"
+    if full_path.is_file():
+        existing_full = json.loads(full_path.read_text(encoding="utf-8"))
+        if isinstance(existing_full, Mapping):
+            existing_cands = existing_full.get("candidates")
+            if isinstance(existing_cands, Mapping):
+                for cid, cand_rep in existing_cands.items():
+                    merged_candidates[str(cid)] = copy.deepcopy(cand_rep)
+            raw_order = existing_full.get("execution_order")
+            if isinstance(raw_order, list):
+                existing_order = [str(cid) for cid in raw_order if str(cid) in merged_candidates]
+
+    for known_cid in BUILD_PROFILES:
+        if known_cid in refreshed_candidates or known_cid in merged_candidates:
+            continue
+        cpath = output_dir / f"{known_cid}.json"
+        if cpath.is_file():
+            merged_candidates[known_cid] = json.loads(cpath.read_text(encoding="utf-8"))
+            if known_cid not in existing_order:
+                existing_order.append(known_cid)
+
+    for cid, cand_rep in refreshed_candidates.items():
+        merged_candidates[str(cid)] = cand_rep
+
+    order: list[str] = []
+    for cid in existing_order:
+        if cid in merged_candidates and cid not in order:
+            order.append(cid)
+    for cid in report.get("execution_order", []):
+        cid_str = str(cid)
+        if cid_str in merged_candidates and cid_str not in order:
+            order.append(cid_str)
+    for cid in merged_candidates:
+        if cid not in order:
+            order.append(cid)
+
+    compatible_candidates = [
+        cid for cid in order if merged_candidates[cid].get("compatible") is True
+    ]
+    incompatible_candidates = {
+        cid: merged_candidates[cid].get("incompatibility_reasons", [])
+        for cid in order
+        if merged_candidates[cid].get("compatible") is not True
+    }
+    preserved = sorted(cid for cid in merged_candidates if cid not in refreshed_candidates)
+
+    merged["execution_order"] = order
+    merged["compatible_candidates"] = compatible_candidates
+    merged["incompatible_candidates"] = incompatible_candidates
+    merged["i6_comparable_pair_ready"] = len(compatible_candidates) == len(BUILD_PROFILES)
+    merged["candidates"] = merged_candidates
+    if preserved:
+        merged["preserved_candidates"] = preserved
+
+    assert_no_secrets(merged)
+    return merged
+
+
+def write_stand_reports(
+    report: Mapping[str, Any],
+    output_dir: Path,
+    *,
+    preserve_existing_candidates: bool = False,
+) -> dict[str, Path]:
+    """Validate zero secrets and persist full JSON, per-candidate JSONs, and Markdown README.
+
+    When `preserve_existing_candidates=True`, previously persisted candidates in `output_dir`
+    not present in `report["candidates"]` are merged into `stand_verification_report.json` and
+    `README.md`, while their existing `<candidate>.json` files are left untouched on disk.
+    """
+    refreshed_ids = set(report.get("candidates", {}).keys())
+    effective_report: Mapping[str, Any] = (
+        merge_stand_report_with_existing(report, output_dir)
+        if preserve_existing_candidates
+        else report
+    )
+    assert_no_secrets(effective_report)
     output_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
 
     full_path = output_dir / "stand_verification_report.json"
     full_path.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(effective_report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     written["full_report_json"] = full_path
 
-    for cid, cand_rep in report.get("candidates", {}).items():
+    for cid, cand_rep in effective_report.get("candidates", {}).items():
         cpath = output_dir / f"{cid}.json"
-        cpath.write_text(
-            json.dumps(cand_rep, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        if (not preserve_existing_candidates) or (cid in refreshed_ids) or (not cpath.is_file()):
+            cpath.write_text(
+                json.dumps(cand_rep, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
         written[f"candidate_{cid}_json"] = cpath
 
     readme_path = output_dir / "README.md"
-    readme_path.write_text(render_stand_report_markdown(report), encoding="utf-8")
+    readme_path.write_text(render_stand_report_markdown(effective_report), encoding="utf-8")
     written["readme_md"] = readme_path
     return written
 
@@ -3922,6 +4239,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=Path(DEFAULT_STAND_REPORTS_DIR),
         help=f"Directory to write non-secret JSON + Markdown stand reports (default: {DEFAULT_STAND_REPORTS_DIR}).",
     )
+    parser.add_argument(
+        "--preserve-existing",
+        action="store_true",
+        help="Preserve previously verified candidates in --output-dir when refreshing a subset of candidates.",
+    )
     return parser
 
 
@@ -3941,6 +4263,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         phoenix_otlp_endpoint=None if args.no_tracing else args.phoenix_endpoint,
         journal_db_path=args.journal_db,
         output_dir=args.output_dir,
+        preserve_existing_candidates=bool(args.preserve_existing),
     )
     def _stderr_progress(msg: str) -> None:
         ts = datetime.now(UTC).strftime("%H:%M:%SZ")
@@ -3974,10 +4297,12 @@ __all__ = [
     "build_orchestrator_retention_cases",
     "collect_client_library_versions",
     "extract_blob_sha256_from_modelfile",
+    "find_schema_ref_or_defs",
     "format_inspector_checklist_text",
     "load_canon_role_instruction",
     "main",
     "make_handle_catalog_adapter",
+    "merge_stand_report_with_existing",
     "parse_sha256sums_file",
     "probe_ollama_stand_identity",
     "render_stand_report_markdown",

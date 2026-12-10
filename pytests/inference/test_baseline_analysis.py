@@ -1928,6 +1928,8 @@ def test_adr008_rd006_single_compatible_with_real_stand_reports() -> None:
     assert prov_38.orchestrator_thinking_retention_passed is True
     assert prov_38.serving_context_length == 65536
     assert prov_38.vram_used_gib == pytest.approx(29.72, abs=0.05)
+    assert prov_38.i10_executed is True
+    assert prov_38.i10_passed is True
     assert prov_38_combined.runtime_tag_digest == prov_38.runtime_tag_digest
 
     assert prov_36.compatible is False

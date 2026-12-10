@@ -20,6 +20,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.journal import JournalStore, assert_no_secrets
 from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.handles import CATALOG, available, get_handle
 from stackhand.inference import (
     QWEN36_35B_A3B_PROFILE,
     QWEN38_27B_PROFILE,
@@ -43,8 +44,10 @@ from stackhand.inference.stand_check import (
     HostProbeResult,
     StandCheckConfig,
     extract_blob_sha256_from_modelfile,
+    find_schema_ref_or_defs,
     load_canon_role_instruction,
     make_handle_catalog_adapter,
+    merge_stand_report_with_existing,
     render_stand_report_markdown,
     run_stand_verification,
     verify_calibration_and_overflow,
@@ -77,6 +80,8 @@ class MockOllamaStand:
         omit_usage_on_chat: bool = False,
         corrupt_debug_render: bool = False,
         wrong_qwen38_blob_sha: str | None = None,
+        stringify_first_turn_window: bool = False,
+        stringify_log_errors_window: bool = False,
     ) -> None:
         self.qwen38_digest = qwen38_digest
         self.qwen36_digest = qwen36_digest
@@ -85,6 +90,8 @@ class MockOllamaStand:
         self.omit_usage_on_chat = omit_usage_on_chat
         self.corrupt_debug_render = corrupt_debug_render
         self.wrong_qwen38_blob_sha = wrong_qwen38_blob_sha
+        self.stringify_first_turn_window = stringify_first_turn_window
+        self.stringify_log_errors_window = stringify_log_errors_window
 
         self.active_model: str = QWEN38_27B_PROFILE.model_tag
         self.chat_requests: list[dict[str, Any]] = []
@@ -384,6 +391,12 @@ class MockOllamaStand:
                     },
                 }
             elif "превышала 80" in user_text and "host.load_peaks" in tool_names:
+                peak_window: Any = {
+                    "start": "2026-12-06T00:00:00+03:00",
+                    "end": "2026-12-07T00:00:00+03:00",
+                }
+                if self.stringify_first_turn_window:
+                    peak_window = json.dumps(peak_window)
                 tool_call = {
                     "id": call_id,
                     "function": {
@@ -391,10 +404,24 @@ class MockOllamaStand:
                         "arguments": {
                             "resource": "cpu",
                             "threshold_pct": 80,
-                            "window": {
-                                "start": "2026-12-06T00:00:00+03:00",
-                                "end": "2026-12-07T00:00:00+03:00",
-                            },
+                            "window": peak_window,
+                        },
+                    },
+                }
+            elif "billing.service" in user_text and "host.log_errors" in tool_names:
+                log_window: Any = {
+                    "start": "2026-12-06T00:00:00+03:00",
+                    "end": "2026-12-07T00:00:00+03:00",
+                }
+                if self.stringify_log_errors_window:
+                    log_window = json.dumps(log_window)
+                tool_call = {
+                    "id": call_id,
+                    "function": {
+                        "name": "host.log_errors",
+                        "arguments": {
+                            "unit": "billing.service",
+                            "window": log_window,
                         },
                     },
                 }
@@ -906,6 +933,39 @@ def test_separate_token_sources_missing_usage_stays_null_and_render_mismatch_lea
 # ---------------------------------------------------------------------------
 
 
+def test_all_36_handle_tool_schemas_have_zero_ref_or_defs_and_inline_window() -> None:
+    """Post-H-P4 invariant: zero `$ref`/`$defs` across all 36 handles; inline `object` on `window`."""
+    assert len(CATALOG) == 36
+    for handle in CATALOG:
+        schema = handle.tool_schema()
+        assert find_schema_ref_or_defs(schema, handle.name) == []
+
+    local_handles = available("local", tags=("host", "web", "docker"))
+    inspector_handles = available("inspector")
+    assert len(local_handles) == 24
+    assert len(inspector_handles) == 12
+    for handle in (*local_handles.values(), *inspector_handles.values()):
+        assert find_schema_ref_or_defs(handle.tool_schema(), handle.name) == []
+
+    # Required `window` on `host.load_peaks` is directly inlined as `type: "object"`.
+    peaks_params = get_handle("host.load_peaks").tool_schema()["function"]["parameters"]
+    assert "window" in peaks_params["required"]
+    peaks_window = peaks_params["properties"]["window"]
+    assert peaks_window["type"] == "object"
+    assert set(peaks_window["properties"].keys()) == {"start", "end"}
+    assert peaks_window["required"] == ["start", "end"]
+
+    # Optional `window` on `host.log_errors` inlines `type: "object"` inside `anyOf[0]`.
+    log_err_params = get_handle("host.log_errors").tool_schema()["function"]["parameters"]
+    assert "window" not in log_err_params.get("required", [])
+    log_err_window = log_err_params["properties"]["window"]
+    assert isinstance(log_err_window.get("anyOf"), list)
+    assert log_err_window["anyOf"][0]["type"] == "object"
+    assert set(log_err_window["anyOf"][0]["properties"].keys()) == {"start", "end"}
+    assert log_err_window["anyOf"][0]["required"] == ["start", "end"]
+    assert log_err_window["anyOf"][1] == {"type": "null"}
+
+
 def test_catalog_parity_host_only_vs_host_web() -> None:
     """Row 8: `answer`, `escalate`, `host.ssh_access`, `host.log_errors` in both; `web.cert_expiry` web-only."""
     inst = load_canon_role_instruction("local_agent")
@@ -920,6 +980,8 @@ def test_catalog_parity_host_only_vs_host_web() -> None:
     assert res["web_cert_expiry_only_with_web_tag"] is True
     assert res["additional_properties_false_preserved"] is True
     assert res["no_foreign_role_tools"] is True
+    assert res["no_ref_or_defs_in_wire_tools"] is True
+    assert res["ref_or_defs_hits"] == []
     assert "web.cert_expiry" in res["web_only_delta"]
 
 
@@ -951,10 +1013,11 @@ def test_i10_local_agent_and_long_add_server_curator_isolation_and_no_secrets(
     assert i10["executed"] is True
     assert i10["passed"] is True
 
-    # Row 9 checks: orientation stored separately, 26 tools, 0/10/20 readings + overflow stop.
+    # Row 9 checks: orientation stored separately, 26 tools, 0/optional-anyOf/10/20 readings + overflow stop.
     la = i10["local_agent_long_context"]
     assert la["passed"] is True
     s1 = la["stages"]["first_turn"]
+    s_log = la["stages"]["optional_window_log_errors"]
     s10 = la["stages"]["mid_accumulation_10"]
     s20 = la["stages"]["full_accumulation_20"]
     sov = la["stages"]["overflow_guard"]
@@ -962,7 +1025,29 @@ def test_i10_local_agent_and_long_add_server_curator_isolation_and_no_secrets(
     assert s1["tool_count"] == 26
     assert s1["orientation_range_tokens"]["min"] == LOCAL_AGENT_FIRST_TURN_ORIENTATION[0]
     assert s1["orientation_range_tokens"]["max"] == LOCAL_AGENT_FIRST_TURN_ORIENTATION[1]
+    assert s1["dispatch_format_valid"] is True
+    assert s1["window_is_dict"] is True
+    assert isinstance(s1["chosen_arguments"]["window"], dict)
     assert s1["matches_reference_handle_and_args"] is True
+    assert s1["render_exact_match"] is True
+    assert s1["render_diff_chars"] == 0
+    assert s1["token_count_delta"] == 0
+    assert s1["token_count_match"] is True
+    assert s1["passed"] is True
+
+    assert s_log["tool_count"] == 26
+    assert s_log["dispatch_format_valid"] is True
+    assert s_log["chosen_action"] == "host.log_errors"
+    assert s_log["window_is_dict"] is True
+    assert s_log["window_not_string"] is True
+    assert isinstance(s_log["chosen_arguments"]["window"], dict)
+    assert s_log["matches_reference_handle_and_args"] is True
+    assert s_log["render_exact_match"] is True
+    assert s_log["render_diff_chars"] == 0
+    assert s_log["token_count_delta"] == 0
+    assert s_log["token_count_match"] is True
+    assert s_log["passed"] is True
+
     assert s10["matches_reference_handle_and_args"] is True
     assert s20["orientation_range_tokens"]["min"] == LOCAL_AGENT_WORST_CASE_ORIENTATION[0]
     assert s20["orientation_range_tokens"]["max"] == LOCAL_AGENT_WORST_CASE_ORIENTATION[1]
@@ -987,10 +1072,123 @@ def test_i10_local_agent_and_long_add_server_curator_isolation_and_no_secrets(
     # Markdown rendering & secret-free report persistence.
     md = render_stand_report_markdown(report)
     assert "COMPATIBLE" in md
+    assert "optional_window_log_errors" in md
     assert "BEGIN OPENSSH PRIVATE KEY" not in md
     assert_no_secrets(report)
     written = write_stand_reports(report, tmp_path / "out2")
     assert all(p.is_file() for p in written.values())
+
+
+def test_i10_stringified_window_rejected_on_required_and_optional_anyof_handles() -> None:
+    """Negative check: stringified JSON `window` fails both `first_turn` and `optional_window_log_errors`."""
+    stand = MockOllamaStand(
+        stringify_first_turn_window=True,
+        stringify_log_errors_window=True,
+    )
+    cfg = StandCheckConfig(
+        candidates=("qwen38-27b",),
+        seed=42,
+        run_i10=True,
+        tracing_enabled=False,
+    )
+    report = asyncio.run(
+        run_stand_verification(
+            cfg,
+            host_probe=_mock_host_probe(),
+            transport_factory=stand.make_transport,
+        )
+    )
+    i10 = report["candidates"]["qwen38-27b"]["i10"]
+    assert i10["executed"] is True
+    assert i10["passed"] is False
+
+    stages = i10["local_agent_long_context"]["stages"]
+    assert stages["first_turn"]["dispatch_format_valid"] is False
+    assert stages["first_turn"]["window_is_dict"] is False
+    assert stages["first_turn"]["passed"] is False
+    assert stages["optional_window_log_errors"]["dispatch_format_valid"] is False
+    assert stages["optional_window_log_errors"]["window_is_dict"] is False
+    assert stages["optional_window_log_errors"]["window_not_string"] is False
+    assert stages["optional_window_log_errors"]["passed"] is False
+
+    md = render_stand_report_markdown(report)
+    assert "I10 format/selection finding (`first_turn`)" in md
+    assert "I10 format/selection finding (`optional_window_log_errors`)" in md
+
+
+def test_write_stand_reports_preserve_existing_candidates_keeps_other_candidate_intact(
+    tmp_path: Path,
+) -> None:
+    """Refreshing `qwen38-27b` with `preserve_existing_candidates=True` keeps `qwen36-35b-a3b.json` untouched."""
+    out_dir = tmp_path / "stand_reports"
+    stand = MockOllamaStand()
+
+    # Step 1: persist initial two-candidate report.
+    initial_cfg = StandCheckConfig(
+        candidates=("qwen38-27b", "qwen36-35b-a3b"),
+        seed=42,
+        run_i10=True,
+        run_incompatible_diagnostics=True,
+        tracing_enabled=False,
+        output_dir=out_dir,
+    )
+    initial_report = asyncio.run(
+        run_stand_verification(
+            initial_cfg,
+            host_probe=_mock_host_probe(),
+            transport_factory=stand.make_transport,
+        )
+    )
+    q36_path = out_dir / "qwen36-35b-a3b.json"
+    q36_bytes_before = q36_path.read_bytes()
+    q38_run_id_before = initial_report["candidates"]["qwen38-27b"]["run_id"]
+    q36_run_id_before = initial_report["candidates"]["qwen36-35b-a3b"]["run_id"]
+
+    # Step 2: refresh ONLY `qwen38-27b` while preserving `qwen36-35b-a3b`.
+    refresh_cfg = StandCheckConfig(
+        candidates=("qwen38-27b",),
+        seed=42,
+        run_i10=True,
+        tracing_enabled=False,
+        output_dir=out_dir,
+        preserve_existing_candidates=True,
+    )
+    refreshed_report = asyncio.run(
+        run_stand_verification(
+            refresh_cfg,
+            host_probe=_mock_host_probe(),
+            transport_factory=stand.make_transport,
+        )
+    )
+
+    assert q36_path.read_bytes() == q36_bytes_before
+    assert refreshed_report["execution_order"] == ["qwen38-27b", "qwen36-35b-a3b"]
+    assert refreshed_report["preserved_candidates"] == ["qwen36-35b-a3b"]
+    assert refreshed_report["compatible_candidates"] == ["qwen38-27b"]
+    assert "qwen36-35b-a3b" in refreshed_report["incompatible_candidates"]
+    assert refreshed_report["candidates"]["qwen38-27b"]["run_id"] != q38_run_id_before
+    assert refreshed_report["candidates"]["qwen36-35b-a3b"]["run_id"] == q36_run_id_before
+
+    disk_full = json.loads((out_dir / "stand_verification_report.json").read_text(encoding="utf-8"))
+    assert disk_full == refreshed_report
+    assert_no_secrets(disk_full)
+
+    # Also verify direct merge helper works cleanly on an existing directory.
+    direct_merged = merge_stand_report_with_existing(
+        {
+            **refreshed_report,
+            "execution_order": ["qwen38-27b"],
+            "candidates": {"qwen38-27b": refreshed_report["candidates"]["qwen38-27b"]},
+        },
+        out_dir,
+    )
+    assert set(direct_merged["candidates"].keys()) == {"qwen38-27b", "qwen36-35b-a3b"}
+    assert direct_merged["preserved_candidates"] == ["qwen36-35b-a3b"]
+
+    readme_text = (out_dir / "README.md").read_text(encoding="utf-8")
+    assert "`qwen38-27b`" in readme_text
+    assert "`qwen36-35b-a3b`" in readme_text
+    assert "optional_window_log_errors" in readme_text
 
 
 # ---------------------------------------------------------------------------
@@ -1098,7 +1296,29 @@ def test_persisted_live_stand_reports_schema_integrity_and_zero_secrets() -> Non
     assert q38["calibration"]["cases"]["boundary_ok_57344"]["token_count_match"] is True
     assert q38["calibration"]["cases"]["boundary_overflow_57345"]["passed"] is True
     assert q38["i10"]["executed"] is True
+    assert q38["i10"]["passed"] is True
     assert q38["i10"]["catalog_parity"]["passed"] is True
+    assert q38["i10"]["catalog_parity"]["no_ref_or_defs_in_wire_tools"] is True
+    assert q38["i10"]["local_agent_long_context"]["passed"] is True
+    q38_stages = q38["i10"]["local_agent_long_context"]["stages"]
+    assert q38_stages["first_turn"]["dispatch_format_valid"] is True
+    assert q38_stages["first_turn"]["chosen_action"] == "host.load_peaks"
+    assert q38_stages["first_turn"]["window_is_dict"] is True
+    assert isinstance(q38_stages["first_turn"]["chosen_arguments"]["window"], dict)
+    assert q38_stages["first_turn"]["render_exact_match"] is True
+    assert q38_stages["first_turn"]["render_diff_chars"] == 0
+    assert q38_stages["first_turn"]["token_count_delta"] == 0
+    assert q38_stages["first_turn"]["passed"] is True
+    assert q38_stages["optional_window_log_errors"]["dispatch_format_valid"] is True
+    assert q38_stages["optional_window_log_errors"]["chosen_action"] == "host.log_errors"
+    assert q38_stages["optional_window_log_errors"]["window_not_string"] is True
+    assert q38_stages["optional_window_log_errors"]["window_is_dict"] is True
+    assert isinstance(q38_stages["optional_window_log_errors"]["chosen_arguments"]["window"], dict)
+    assert q38_stages["optional_window_log_errors"]["render_exact_match"] is True
+    assert q38_stages["optional_window_log_errors"]["render_diff_chars"] == 0
+    assert q38_stages["optional_window_log_errors"]["token_count_delta"] == 0
+    assert q38_stages["optional_window_log_errors"]["passed"] is True
+    assert q38["i10"]["long_add_server"]["passed"] is True
 
     # Verify qwen36-35b-a3b live stand honest incompatibility record & provenance.
     q36 = json.loads(q36_path.read_text(encoding="utf-8"))
