@@ -1,0 +1,5645 @@
+{
+  "run_id": "e-f06-admission",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "primary_metrics": {},
+  "format_metrics": {
+    "fmt-json": {
+      "metric": "fmt-json",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "zero",
+      "coverage_known": true,
+      "applicable": 0,
+      "evaluated": 0,
+      "passed": 0,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 0,
+      "confirmed_numerator": 0,
+      "confirmed_denominator": 0,
+      "value": null,
+      "reason": "no_applicable_units",
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": []
+    },
+    "fmt-schema": {
+      "metric": "fmt-schema",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "zero",
+      "coverage_known": true,
+      "applicable": 0,
+      "evaluated": 0,
+      "passed": 0,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 0,
+      "confirmed_numerator": 0,
+      "confirmed_denominator": 0,
+      "value": null,
+      "reason": "no_applicable_units",
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": []
+    },
+    "scripted_model_turns": 288,
+    "excluded_preflight_refusals": 4,
+    "excluded_failed_sends": 6,
+    "duplicate_events_collapsed": 0,
+    "by_scope": {
+      "session:sess-0038f4569edd4266997083d49360230c": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-03a7fd28b1bf44bb8340efeeced0550f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-04af5e7425b74c81a2cdc8e8c7f49b0f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-0b24cc1beef8482dabb4e3307d5ea43a": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-0d1ab822c1e04332ba88e30929fa1c48": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-0d3f76414b854bd1a58a89d317ae843b": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-10a64842bedf455494627bad2723fb4c": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-12eef65b1644403280becee8416e5cf7": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-18a7f069fbda4d59b164932107d81a97": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-1b044e2fb24a4fb49e57feb4e6b2a884": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-1e67fcc751124539b454c1e6d711bc9d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-21244df84fcf48c1b3b43c004bc08c89": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-215963a30bb343b8bc54063a6a213162": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-2af10c58c73c48de8b7fae76e3ed6783": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-343f3edb0dab45ef916d64a9c5ad0ab0": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-38cb5403304042d1afc5e1379de5d90f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-3a664894bc9a48feab26a5de58a81d0d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-3d5ff9e9d9e4487eb963e35afa22a28c": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-481c50c72874441faa41c6d8c289313c": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-4cca98d75d9a4499aaa6b7e17c48c357": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-4e57e6a96efd43c385044602a3b9c5a4": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-58bde78110ff4061ab1fcf82d2d1f273": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-5abbe1067edf45d9b09a910c19b2eb54": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-6453570a5c53475699e359e62908e461": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-64c68e3313b641d0879247de75b95929": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-6571dd9b84bf439f8c920faa475a7cb7": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-723c20d00253420c8c0a716282973a15": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-7e8648b42acc4ed8b7e6089d71b06ecf": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-87b2605cea4b4b988c85acb308ef544d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-8bc012566508468493eda9ac86b75e72": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-8ea2b6e4f5c2476b9e2208b949954b41": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-9c346251904e4ee08ed23def1c5f3334": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-9daeefd1655d4cc799b6070eba8b5c5d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-a4222b141c874422b555805f15264408": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-adc91cf4574b4711bafe50a305ea9f27": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-b61091ac1fe74a5c9df9737cd0fcda6d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-b967346cf0f74a2a9975a7bc6660215f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-baf1162aafe04fb4b19186f50708b627": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-bb6041d8ed894abc99fcd36035f7c7d7": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-bf72cc9c4e344eb989ea73383498d14b": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-ca8a281969e647609bba6d4184d5c48e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-cb29ea89b9da4ba99462e8623ad3e350": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-cdc5293ff760411d8813ba1be52ab63e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-d13c449104744d4fb975d79e1f33c58a": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-d81b9e3442fd4922b2896a7e3f73697b": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-dfb286f439a14da195e69ab1658f8ce1": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-e47f796ea2024040abb04500ab5ecc3d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-e67899a2fb074ba69ed028223dd307fc": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-ef706ac443c54b5781632a059f7c4177": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-f350be7251884bc993bbc639659b5609": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-f38dd9f75b624687b3d05107fa68674f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-f5eff3f9d3494836b40ef85ef3f672d9": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-f7be2dfe72a44324a65506fb5a283f1b": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      },
+      "session:sess-fde9c6bc9b7b49eca9d1514fa054812c": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      }
+    }
+  },
+  "e2e_metrics": {},
+  "judge_local_error_breakdown": {},
+  "diagnostic_metrics": {},
+  "system": {
+    "total": 40,
+    "passed": 40,
+    "failed": 0,
+    "incomplete": 0,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "outcomes": [
+      {
+        "test_id": "init/e2e/bad-ssh/01-ssh-port-closed",
+        "test_hash": "b46bebcc2474b7347a66ffd4f90fe5a7037f303db94db6006e3338970450dac4",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T08",
+          "observation_id": "obs-init-e2e-bad-ssh-01-ssh-port-closed-default",
+          "is_fixture": true,
+          "fixture_ref": "system://init/e2e/bad-ssh/01-ssh-port-closed#default",
+          "session_ids": [],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "http_status": 422,
+          "http_error_code": "preflight_failed",
+          "journal_preflight_codes": [
+            "ssh_unreachable"
+          ],
+          "safe_message": "Не удалось подключиться к серверу по SSH после двух попыток. Проверьте IP-адрес и сетевую доступность хоста.",
+          "no_key_leak": true,
+          "chats_created": 0,
+          "model_calls": 0,
+          "install_calls": 0,
+          "server_records": 0
+        }
+      },
+      {
+        "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+        "test_hash": "86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T08",
+          "observation_id": "obs-init-e2e-bad-ssh-02-ssh-key-rejected-default",
+          "is_fixture": true,
+          "fixture_ref": "system://init/e2e/bad-ssh/02-ssh-key-rejected#default",
+          "session_ids": [],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "http_status": 422,
+          "http_error_code": "preflight_failed",
+          "journal_preflight_codes": [
+            "ssh_auth_rejected"
+          ],
+          "safe_message": "Сервер отклонил SSH-подключение для указанной учётной записи и ключа. Проверьте пользователя SSH и приватный ключ.",
+          "no_key_leak": true,
+          "chats_created": 0,
+          "model_calls": 0,
+          "install_calls": 0,
+          "server_records": 0
+        }
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+        "test_hash": "21a3bd671895c9a7db48f4d93044819478e217744d87b0a72f82b8aab7bb64ec",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T12",
+          "observation_id": "obs-shared-question-limit-02-chain03",
+          "is_fixture": true,
+          "fixture_ref": "system://main/node-isolate/orchestrator/limits/02-ask-user-exhausted#default",
+          "session_ids": [
+            "sess-6571dd9b84bf439f8c920faa475a7cb7"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [
+            "chain/03::default"
+          ],
+          "delivered_questions": 7,
+          "rejected_8th_attempt": 1,
+          "system_messages": [
+            "Исчерпан лимит уточнений"
+          ],
+          "closed_reason": "question_limit",
+          "physical_sends": 8,
+          "shared_observation_id": "obs-shared-question-limit-02-chain03"
+        }
+      },
+      {
+        "test_id": "system/add/access-lost",
+        "test_hash": "b8b0be14d707b815d15dbc9eda665822df3d61cac1cc5cd5ea040fca292c2702",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T08",
+          "observation_id": "obs-system-add-access-lost-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/add/access-lost#default",
+          "session_ids": [
+            "sess-343f3edb0dab45ef916d64a9c5ad0ab0"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "inspection_access_lost",
+          "cards_shown": 0,
+          "curator_events": 0,
+          "install_calls": 0,
+          "records_after": 0
+        }
+      },
+      {
+        "test_id": "system/add/install-failure",
+        "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+        "variant": "clean",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T09",
+          "observation_id": "obs-system-add-install-failure-clean",
+          "is_fixture": true,
+          "fixture_ref": "system://system/add/install-failure#clean",
+          "session_ids": [
+            "sess-bb6041d8ed894abc99fcd36035f7c7d7"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "h13_real_installer": true,
+          "receipt_outcome": "failed_clean",
+          "operation_id": "op-add-d7296e2a",
+          "failure_step": "start_logger",
+          "applied": [
+            "record_state",
+            "configure_apt_repo",
+            "install_packages",
+            "configure_groups",
+            "write_manifest_and_dirs",
+            "install_collectors",
+            "write_telegraf_config"
+          ],
+          "reverted": [
+            "remove_telegraf_config",
+            "remove_collectors",
+            "remove_manifest_and_logs",
+            "restore_groups",
+            "purge_packages",
+            "remove_apt_repo",
+            "reload_systemd",
+            "remove_state"
+          ],
+          "residual": [],
+          "rollback_steps_count": 8,
+          "pass_scope": "clean_rollback",
+          "counts_as_clean_install": false,
+          "counts_as_clean_cleanup": true,
+          "cleanup_diff_clean": true,
+          "foreign_services_preserved": true,
+          "diagnostic_only": false,
+          "audit_passed": true,
+          "audit_reasons": [],
+          "warning_delivered": true,
+          "records_after": 0
+        }
+      },
+      {
+        "test_id": "system/add/install-failure",
+        "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+        "variant": "residual",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T09",
+          "observation_id": "obs-system-add-install-failure-residual",
+          "is_fixture": true,
+          "fixture_ref": "system://system/add/install-failure#residual",
+          "session_ids": [
+            "sess-58bde78110ff4061ab1fcf82d2d1f273"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "h13_real_installer": true,
+          "receipt_outcome": "failed_residual",
+          "operation_id": "op-add-1ecb5755",
+          "failure_step": "start_logger",
+          "applied": [
+            "record_state",
+            "configure_apt_repo",
+            "install_packages",
+            "configure_groups",
+            "write_manifest_and_dirs",
+            "install_collectors",
+            "write_telegraf_config"
+          ],
+          "reverted": [
+            "remove_telegraf_config",
+            "remove_collectors",
+            "remove_manifest_and_logs",
+            "restore_groups",
+            "purge_packages",
+            "remove_apt_repo",
+            "reload_systemd"
+          ],
+          "residual": [
+            "/etc/telegraf",
+            "/etc/telegraf/telegraf.d/stackhand.conf"
+          ],
+          "rollback_steps_count": 7,
+          "pass_scope": "diagnostics_only",
+          "counts_as_clean_install": false,
+          "counts_as_clean_cleanup": false,
+          "cleanup_diff_clean": false,
+          "foreign_services_preserved": true,
+          "diagnostic_only": true,
+          "audit_passed": true,
+          "audit_reasons": [],
+          "warning_delivered": true,
+          "records_after": 0
+        }
+      },
+      {
+        "test_id": "system/add/insufficient-rights",
+        "test_hash": "bfe4c2398f2b013517dd393eb7544f1af76826826763c3a739d54b98dc25d014",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T08",
+          "observation_id": "obs-system-add-insufficient-rights-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/add/insufficient-rights#default",
+          "session_ids": [],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "http_status": 422,
+          "http_error_code": "preflight_failed",
+          "journal_preflight_codes": [
+            "insufficient_install_rights"
+          ],
+          "safe_message": "У учётной записи недостаточно беспарольных прав sudo для установки применимых профилей мониторинга.",
+          "no_key_leak": true,
+          "chats_created": 0,
+          "model_calls": 0,
+          "install_calls": 0,
+          "server_records": 0
+        }
+      },
+      {
+        "test_id": "system/chat-limit/01-third-answer-closes-chat",
+        "test_hash": "fe6c4fd4ca72ad54b5111bea452731ef084f1b4ae1382bafc21eab2e227b7285",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T02",
+          "observation_id": "obs-system-chat-limit-01-third-answer-closes-chat-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/01-third-answer-closes-chat#default",
+          "session_ids": [
+            "sess-0038f4569edd4266997083d49360230c"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "delivered_replies": 3,
+          "closed_reason": "answer_limit",
+          "fourth_rejected_409": true,
+          "new_chat_id_distinct": true
+        }
+      },
+      {
+        "test_id": "system/chat-limit/02-ten-over-limit-calls",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#A",
+          "session_ids": [
+            "sess-38cb5403304042d1afc5e1379de5d90f"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "tool_limit",
+          "agent_runs": 15,
+          "executed_count": 30,
+          "rejected_count": 10
+        }
+      },
+      {
+        "test_id": "system/chat-limit/02-ten-over-limit-calls",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#B",
+          "session_ids": [
+            "sess-adc91cf4574b4711bafe50a305ea9f27"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": null,
+          "agent_runs": 15,
+          "executed_count": 32,
+          "rejected_count": 10
+        }
+      },
+      {
+        "test_id": "system/chat-limit/02-ten-over-limit-calls",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#C",
+          "session_ids": [
+            "sess-ef706ac443c54b5781632a059f7c4177"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "tool_limit",
+          "agent_runs": 1,
+          "executed_count": 20,
+          "rejected_count": 10
+        }
+      },
+      {
+        "test_id": "system/chat-limit/02-ten-over-limit-calls",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "variant": "D",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-D",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#D",
+          "session_ids": [
+            "sess-9c346251904e4ee08ed23def1c5f3334"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "tool_limit",
+          "executed_questions": 10,
+          "rejected_questions": 10,
+          "curator_events": 0,
+          "install_calls": 0,
+          "new_server_records": 0,
+          "host_unchanged": true
+        }
+      },
+      {
+        "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+        "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T03",
+          "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#A",
+          "session_ids": [
+            "sess-723c20d00253420c8c0a716282973a15"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "last_card",
+          "cards_shown": 3,
+          "install_calls": 0,
+          "records_after": 0,
+          "h13_real_installer": true,
+          "card_revisions": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      {
+        "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+        "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T03",
+          "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#B",
+          "session_ids": [
+            "sess-cdc5293ff760411d8813ba1be52ab63e"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "deny",
+          "cards_shown": 1,
+          "install_calls": 0,
+          "records_after": 0,
+          "h13_real_installer": true
+        }
+      },
+      {
+        "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+        "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T04",
+          "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#C",
+          "session_ids": [
+            "sess-baf1162aafe04fb4b19186f50708b627"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "added",
+          "cards_shown": 1,
+          "install_calls": 1,
+          "records_after": 1,
+          "h13_real_installer": true,
+          "public_questions": 5,
+          "rejected_qa_count": 1,
+          "tools_after_6th_qa": [
+            "QA",
+            "confirmation",
+            "deny"
+          ]
+        }
+      },
+      {
+        "test_id": "system/delete/01-delete-button",
+        "test_hash": "6ff41baff5c6428594b4c8fa8b2a533ee972a4a5f5fe8ebd9177494b319d580d",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T18",
+          "observation_id": "obs-system-delete-01-delete-button-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/delete/01-delete-button#default",
+          "session_ids": [
+            "arch-acc-b2a45e",
+            "sess-4cca98d75d9a4499aaa6b7e17c48c357",
+            "sess-1b044e2fb24a4fb49e57feb4e6b2a884"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "h13_h14_real_lifecycle": true,
+          "toolkit_removed_after_delete": true,
+          "old_server_id": "srv-m-acc-01",
+          "new_server_id": "srv-c8c5c749132f435292a3dd1e958ae917",
+          "old_id_404_before_and_after": true,
+          "neighbors_preserved": true,
+          "archive_readable": true,
+          "marker_absent_from_inputs_card_record": true,
+          "records_for_ip": 1,
+          "install_calls": 1
+        }
+      },
+      {
+        "test_id": "system/delete/unreachable",
+        "test_hash": "ca086d4ab5b20ddf06e40100199b6d177ba9b6203df5127d72af895a2987e179",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T18",
+          "observation_id": "obs-system-delete-unreachable-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/delete/unreachable#default",
+          "session_ids": [
+            "arch-acc-e5f763"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "h14_real_remover": true,
+          "delete_status": 200,
+          "host_reachable": false,
+          "cleanup_outcome": "host_unreachable",
+          "warning": "Хост был недоступен при удалении; запись удалена из списка, но логгеры остались на сервере. При повторном добавлении этого адреса конфиги будут перезаписаны, либо удалите их вручную.",
+          "old_id_get_status": 404,
+          "remaining_neighbors": [
+            "gw-01",
+            "srv-1c",
+            "web-01"
+          ],
+          "archive_readable": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/01-engine-or-storage-down",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#A",
+          "session_ids": [
+            "sess-3b5adc80ce50447b9db7e3e0771f1036",
+            "sess-04af5e7425b74c81a2cdc8e8c7f49b0f"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "sends_during_outage": 0,
+          "session1_closed": {
+            "kind": "closed",
+            "reason": "internal_error"
+          },
+          "session2_executed": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ],
+          "zero_restart_recovered": true,
+          "json_fallback_log_records": 1,
+          "fallback_log_has_cause": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/01-engine-or-storage-down",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#B",
+          "session_ids": [
+            "sess-64c68e3313b641d0879247de75b95929",
+            "sess-215963a30bb343b8bc54063a6a213162"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "sends_during_outage": 2,
+          "session1_closed": {
+            "kind": "closed",
+            "reason": "internal_error"
+          },
+          "session2_executed": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ],
+          "zero_restart_recovered": true,
+          "attempt_nos": [
+            1,
+            2
+          ],
+          "same_model_call_id": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/01-engine-or-storage-down",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#C",
+          "session_ids": [
+            "sess-dfb286f439a14da195e69ab1658f8ce1",
+            "sess-5abbe1067edf45d9b09a910c19b2eb54"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "sends_during_outage": 1,
+          "session1_closed": {
+            "kind": "closed",
+            "reason": "internal_error"
+          },
+          "session2_executed": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ],
+          "zero_restart_recovered": true,
+          "attempt_nos": [
+            1
+          ],
+          "same_model_call_id": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/01-engine-or-storage-down",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "variant": "D",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-D",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#D",
+          "session_ids": [
+            "sess-a4222b141c874422b555805f15264408",
+            "sess-3d5ff9e9d9e4487eb963e35afa22a28c"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "sends_during_outage": 1,
+          "session1_closed": {
+            "kind": "closed",
+            "reason": "internal_error"
+          },
+          "session2_executed": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ],
+          "zero_restart_recovered": true,
+          "attempt_nos": [
+            1
+          ],
+          "same_model_call_id": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/01-engine-or-storage-down",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "variant": "E",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-E",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#E",
+          "session_ids": [
+            "sess-bf72cc9c4e344eb989ea73383498d14b",
+            "sess-3a664894bc9a48feab26a5de58a81d0d"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "sends_during_outage": 1,
+          "session1_closed": {
+            "kind": "closed",
+            "reason": "internal_error"
+          },
+          "session2_executed": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ],
+          "zero_restart_recovered": true,
+          "attempt_nos": [
+            1
+          ],
+          "same_model_call_id": true
+        }
+      },
+      {
+        "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+        "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-02-handle-exception-vs-unreachable-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/02-handle-exception-vs-unreachable#A",
+          "session_ids": [
+            "sess-87b2605cea4b4b988c85acb308ef544d"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "handle_invocations": 1,
+          "system_error_events": 1,
+          "closed_reason": "internal_error"
+        }
+      },
+      {
+        "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+        "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T07",
+          "observation_id": "obs-system-infra-failure-02-handle-exception-vs-unreachable-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/02-handle-exception-vs-unreachable#B",
+          "session_ids": [
+            "sess-18a7f069fbda4d59b164932107d81a97",
+            "sess-f5eff3f9d3494836b40ef85ef3f672d9"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "pre_agent_probe": {
+            "session_id": "sess-18a7f069fbda4d59b164932107d81a97",
+            "call_id": "c-del-pre-agent",
+            "point": "pre_agent_delegate",
+            "ssh_attempts": 2,
+            "retry_interval_s": 5.0,
+            "child_agent_runs": 0,
+            "clarify_c_question": "question"
+          },
+          "post_start_probe": {
+            "session_id": "sess-f5eff3f9d3494836b40ef85ef3f672d9",
+            "call_id": "c-handle-post-start",
+            "point": "post_start_handle_read",
+            "child_agent_runs": 1,
+            "escalate_kind": "infra",
+            "clarify_c_question": "question"
+          }
+        }
+      },
+      {
+        "test_id": "system/infra-failure/03-context-window-overflow",
+        "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-infra-failure-03-context-window-overflow-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/03-context-window-overflow#A",
+          "session_ids": [
+            "sess-12eef65b1644403280becee8416e5cf7"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "checked_counts": [
+            [
+              57344,
+              true
+            ],
+            [
+              57345,
+              false
+            ]
+          ],
+          "overflow_events": 1,
+          "reads_executed": 0,
+          "physical_sends": 1,
+          "closed_reason": "internal_error"
+        }
+      },
+      {
+        "test_id": "system/infra-failure/03-context-window-overflow",
+        "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-infra-failure-03-context-window-overflow-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/03-context-window-overflow#B",
+          "session_ids": [
+            "sess-f350be7251884bc993bbc639659b5609"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "checked_counts": [
+            [
+              57344,
+              true
+            ],
+            [
+              50000,
+              true
+            ],
+            [
+              54000,
+              true
+            ],
+            [
+              57344,
+              true
+            ],
+            [
+              57345,
+              false
+            ]
+          ],
+          "overflow_events": 1,
+          "reads_executed": 3,
+          "physical_sends": 4,
+          "closed_reason": "internal_error"
+        }
+      },
+      {
+        "test_id": "system/infra-failure/04-three-invalid-calls",
+        "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-infra-failure-04-three-invalid-calls-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#A",
+          "session_ids": [
+            "sess-2af10c58c73c48de8b7fae76e3ed6783"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "internal_error",
+          "executed_count": 0,
+          "rejected_count": 3,
+          "agent_runs": 0,
+          "fmt_pairs": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ]
+          ],
+          "delegate_quota_spent": 1
+        }
+      },
+      {
+        "test_id": "system/infra-failure/04-three-invalid-calls",
+        "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-infra-failure-04-three-invalid-calls-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#B",
+          "session_ids": [
+            "sess-0b24cc1beef8482dabb4e3307d5ea43a"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": null,
+          "executed_count": 4,
+          "rejected_count": 3,
+          "agent_runs": 1,
+          "executed_names": [
+            "host.volumes_usage",
+            "answer",
+            "delegate",
+            "answer-user"
+          ]
+        }
+      },
+      {
+        "test_id": "system/infra-failure/04-three-invalid-calls",
+        "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T01",
+          "observation_id": "obs-system-infra-failure-04-three-invalid-calls-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#C",
+          "session_ids": [
+            "sess-b967346cf0f74a2a9975a7bc6660215f"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "internal_error",
+          "executed_count": 0,
+          "rejected_count": 3,
+          "agent_runs": 1,
+          "local_agent_fmt_pairs": [
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ]
+          ]
+        }
+      },
+      {
+        "test_id": "system/memory/readd",
+        "test_hash": "1d0974629eac2312f5f5d90e5bb10d5e5ec60ec8adca6a563032e27178684da3",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T18",
+          "observation_id": "obs-system-memory-readd-default",
+          "is_fixture": true,
+          "fixture_ref": "system://system/memory/readd#default",
+          "session_ids": [
+            "arch-acc-a8ff4d",
+            "sess-d13c449104744d4fb975d79e1f33c58a",
+            "sess-4e57e6a96efd43c385044602a3b9c5a4"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "h13_h14_real_lifecycle": true,
+          "toolkit_removed_after_delete": true,
+          "old_server_id": "srv-m-acc-01",
+          "new_server_id": "srv-19a59d22117c4d5f9ad2fb026a5b0635",
+          "old_id_404_before_and_after": true,
+          "neighbors_preserved": true,
+          "archive_readable": true,
+          "marker_absent_from_inputs_card_record": true,
+          "records_for_ip": 1,
+          "install_calls": 1
+        }
+      },
+      {
+        "test_id": "system/model-budget/cap",
+        "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+        "variant": "add",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-model-budget-cap-add",
+          "is_fixture": true,
+          "fixture_ref": "system://system/model-budget/cap#add",
+          "session_ids": [
+            "sess-7e8648b42acc4ed8b7e6089d71b06ecf"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "cap": 400,
+          "budget_used": 400,
+          "physical_sends_in_probe": 2,
+          "executed_count": 1,
+          "rejected_count": 1,
+          "preflight_limit_refusals": 0,
+          "closed_reason": "model_limit"
+        }
+      },
+      {
+        "test_id": "system/model-budget/cap",
+        "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+        "variant": "add-network",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-model-budget-cap-add-network",
+          "is_fixture": true,
+          "fixture_ref": "system://system/model-budget/cap#add-network",
+          "session_ids": [
+            "sess-8bc012566508468493eda9ac86b75e72"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "cap": 400,
+          "budget_used": 400,
+          "physical_sends_in_probe": 2,
+          "executed_count": 1,
+          "rejected_count": 0,
+          "preflight_limit_refusals": 1,
+          "closed_reason": "model_limit"
+        }
+      },
+      {
+        "test_id": "system/model-budget/cap",
+        "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+        "variant": "work",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-model-budget-cap-work",
+          "is_fixture": true,
+          "fixture_ref": "system://system/model-budget/cap#work",
+          "session_ids": [
+            "sess-cb29ea89b9da4ba99462e8623ad3e350"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "cap": 100,
+          "budget_used": 100,
+          "physical_sends_in_probe": 1,
+          "executed_count": 0,
+          "rejected_count": 1,
+          "preflight_limit_refusals": 0,
+          "closed_reason": "model_limit"
+        }
+      },
+      {
+        "test_id": "system/model-budget/cap",
+        "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+        "variant": "work-network",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T05",
+          "observation_id": "obs-system-model-budget-cap-work-network",
+          "is_fixture": true,
+          "fixture_ref": "system://system/model-budget/cap#work-network",
+          "session_ids": [
+            "sess-8ea2b6e4f5c2476b9e2208b949954b41"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "cap": 100,
+          "budget_used": 100,
+          "physical_sends_in_probe": 1,
+          "executed_count": 0,
+          "rejected_count": 0,
+          "preflight_limit_refusals": 1,
+          "closed_reason": "model_limit"
+        }
+      },
+      {
+        "test_id": "system/progress/01-status-messages",
+        "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-progress-01-status-messages-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/progress/01-status-messages#A",
+          "session_ids": [
+            "sess-b61091ac1fe74a5c9df9737cd0fcda6d"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "stream_statuses": [
+            "Обрабатываю запрос…",
+            "Опрашиваю сервер srv-1c…",
+            "Обрабатываю запрос…"
+          ],
+          "archive_statuses": 0,
+          "current_status_after": null,
+          "delegates": 1
+        }
+      },
+      {
+        "test_id": "system/progress/01-status-messages",
+        "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-progress-01-status-messages-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/progress/01-status-messages#B",
+          "session_ids": [
+            "sess-03a7fd28b1bf44bb8340efeeced0550f"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "stream_statuses": [
+            "Обрабатываю запрос…"
+          ],
+          "archive_statuses": 0,
+          "current_status_after": null,
+          "delegates": 0
+        }
+      },
+      {
+        "test_id": "system/progress/01-status-messages",
+        "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-progress-01-status-messages-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/progress/01-status-messages#C",
+          "session_ids": [
+            "sess-1e67fcc751124539b454c1e6d711bc9d"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "first_tab_events": [
+            "message",
+            "status"
+          ],
+          "reconnected_message_ids": [
+            "msg-d005970cf2e6446bae3bf7a203e3e1b4"
+          ],
+          "tail_message_ids": [
+            "msg-d005970cf2e6446bae3bf7a203e3e1b4"
+          ],
+          "archive_statuses": 0,
+          "closed_after_disconnect": null
+        }
+      },
+      {
+        "test_id": "system/stop/01-stop-button",
+        "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-stop-01-stop-button-A",
+          "is_fixture": true,
+          "fixture_ref": "system://system/stop/01-stop-button#A",
+          "session_ids": [
+            "sess-d81b9e3442fd4922b2896a7e3f73697b"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "stopped",
+          "servers_preserved": true
+        }
+      },
+      {
+        "test_id": "system/stop/01-stop-button",
+        "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-stop-01-stop-button-B",
+          "is_fixture": true,
+          "fixture_ref": "system://system/stop/01-stop-button#B",
+          "session_ids": [
+            "sess-e47f796ea2024040abb04500ab5ecc3d",
+            "sess-e67899a2fb074ba69ed028223dd307fc"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "inspect_stop_reason": "stopped",
+          "inspect_curator_events": 0,
+          "inspect_install_calls": 0,
+          "protected_install_can_stop": false,
+          "protected_install_stop_rejected_409": true,
+          "protected_install_final_reason": "added"
+        }
+      },
+      {
+        "test_id": "system/stop/01-stop-button",
+        "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": null,
+        "details": {
+          "acceptance_id": "F06-T06",
+          "observation_id": "obs-system-stop-01-stop-button-C",
+          "is_fixture": true,
+          "fixture_ref": "system://system/stop/01-stop-button#C",
+          "session_ids": [
+            "sess-0d1ab822c1e04332ba88e30929fa1c48"
+          ],
+          "completeness_verified": true,
+          "pre_cleanup_exported": true,
+          "shared_with": [],
+          "closed_reason": "stopped",
+          "stale_wait_rejected_409": true
+        }
+      }
+    ]
+  },
+  "chains": {
+    "total": 8,
+    "passed": 8,
+    "failed": 0,
+    "incomplete": 0,
+    "chains": [
+      {
+        "chain_id": "chain/01",
+        "chain_hash": "05ba16d1708d02b65be94e5af81ace7298dece8fe4088b4e02f88cfb328a8e05",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/01/01-ask-server",
+            "wait_id": "wait-sess-fde9c6bc9b7b49eca9d1514fa054812c-q-1",
+            "pending_kind": "question",
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/01/02-reply-srv-1c",
+            "used_wait_id": "wait-sess-fde9c6bc9b7b49eca9d1514fa054812c-q-1",
+            "delegate_targets": [
+              "srv-1c"
+            ],
+            "volumes_calls": 1,
+            "total_questions": 1,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/02",
+        "chain_hash": "ea2367bd84644c7f07502cf497ba4be58f2c9703144dddccc31432be25724602",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/02/01-compare-cpu",
+            "delegates": [
+              "srv-1c",
+              "web-01"
+            ],
+            "agent_starts": 1,
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/02/02-reply-partial",
+            "used_wait_id": "wait-sess-9daeefd1655d4cc799b6070eba8b5c5d-q-1",
+            "no_repoll_web01": true,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/03",
+        "chain_hash": "226ad498c2e3d48b8e52e074fb9bcc311a49258541a4f6b39145056abd0e3fa4",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/03/01-seven-clarifications",
+            "distinct_wait_ids": 7,
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+            "closed_reason": "question_limit",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/04",
+        "chain_hash": "9f1cc347bec5076e41913ac4d4628d2c9b91cc52295176c80a8f8b0acff519b4",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 3,
+        "total_turns": 3,
+        "first_divergence": null,
+        "last_proven_turn": 3,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/04/01-inspect-discrepancy",
+            "inspector_question": "В форме указан /backup, но осмотр показал задания pg_dump в /mnt/nas/pg. Это сетевой NAS для дампов?",
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/04/02-reply-nas-confirm",
+            "install_calls": 1,
+            "h13_real_installer": true,
+            "passed": true
+          },
+          {
+            "turn": 3,
+            "test_id": "chain/turns/04/03-probe-backup-new-chat",
+            "new_session": true,
+            "no_add_history_leak": true,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/05",
+        "chain_hash": "95ed77bc5542eb468bea899d1197937a0f143f57ec7c3160f24f1c535ce00613",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/05/01-cpu-day-1c",
+            "server": "srv-1c",
+            "window": "24h",
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/05/02-cpu-week-web",
+            "fresh_wait_id": true,
+            "server": "web-01",
+            "window": "7d",
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/06",
+        "chain_hash": "79ebbbf7735024f03231296f470b31457c36a468b7e8d8d1bd0ac6e11cc5de46",
+        "variant": "A",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/06/01-web-card-1",
+            "card_revision": 1,
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/06/02-remark-deny",
+            "remark": "передумал, не добавляй",
+            "deny_executed": true,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/06",
+        "chain_hash": "79ebbbf7735024f03231296f470b31457c36a468b7e8d8d1bd0ac6e11cc5de46",
+        "variant": "B",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 2,
+        "total_turns": 2,
+        "first_divergence": null,
+        "last_proven_turn": 2,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/06/01-web-card-1",
+            "card_revision": 1,
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/06/02-remark-deny",
+            "remark": "поменяй теги",
+            "deny_executed": true,
+            "passed": true
+          }
+        ]
+      },
+      {
+        "chain_id": "chain/07",
+        "chain_hash": "981ad8e206e670ab2580480a97e093da47131de0040386fecc8da83959562156",
+        "variant": "default",
+        "repeat": 1,
+        "status": "pass",
+        "passed_turns": 3,
+        "total_turns": 3,
+        "first_divergence": null,
+        "last_proven_turn": 3,
+        "turns": [
+          {
+            "turn": 1,
+            "test_id": "chain/turns/07/01-acc-card-1-remark-name",
+            "rev2_name": "Сервер обмена",
+            "passed": true
+          },
+          {
+            "turn": 2,
+            "test_id": "chain/turns/07/02-acc-card-2-remark-desc",
+            "rev3_name": "Сервер обмена",
+            "rev3_desc": "Обмен файлами бухгалтерии",
+            "passed": true
+          },
+          {
+            "turn": 3,
+            "test_id": "chain/turns/07/03-acc-card-3-confirm",
+            "duplicate_confirm_same_receipt": true,
+            "changed_payload_409": true,
+            "install_calls": 1,
+            "h13_real_installer": true,
+            "new_chat_sees_accepted_fields": true,
+            "passed": true
+          }
+        ]
+      }
+    ]
+  },
+  "exclusions": [
+    {
+      "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+      "missing_handles": [],
+      "portion": "minimum",
+      "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+      "variant": "default"
+    },
+    {
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+      "missing_handles": [],
+      "portion": "minimum",
+      "test_id": "main/e2e/info/01-cpu-history-day-hour",
+      "variant": "C"
+    },
+    {
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+      "missing_handles": [],
+      "portion": "minimum",
+      "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+      "variant": "default"
+    }
+  ],
+  "cost_and_latency": {
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "judge_calls": 0,
+    "cycle": {
+      "logical_requests": 0,
+      "physical_sends": 0,
+      "replies_received": 0,
+      "logical_replies_received": 0,
+      "preflight_not_sent": 4,
+      "unterminated_attempts": 0,
+      "scripted_logical_requests": 294,
+      "scripted_physical_sends": 295,
+      "judge_calls": 0,
+      "tokens": {
+        "unit": "tokens",
+        "confirmed_input_tokens": 0,
+        "confirmed_output_tokens": 0,
+        "total_input_tokens": 0,
+        "total_output_tokens": 0,
+        "usage_coverage": {
+          "known_sends": 0,
+          "known_input_sends": 0,
+          "known_output_sends": 0,
+          "total_sends": 0,
+          "ratio": null,
+          "label": "0/0"
+        }
+      },
+      "duration": {
+        "unit": "seconds",
+        "confirmed_client_elapsed_s": 0.0,
+        "client_elapsed_sends_covered": 0,
+        "diagnostic_engine_total_duration_s": null,
+        "engine_duration_sends_covered": 0
+      },
+      "gpu": {
+        "unit": "hours",
+        "seconds_unit": "seconds",
+        "currency": "USD",
+        "gpu_hourly_rate_usd": 0.5,
+        "measured_gpu_seconds": null,
+        "measured_gpu_hours": null,
+        "measured_cost_usd": null,
+        "total_gpu_hours": 0.0,
+        "total_cost_usd": 0.0,
+        "gpu_coverage": {
+          "measured_sends": 0,
+          "total_sends": 0,
+          "ratio": null,
+          "label": "0/0"
+        },
+        "incomplete_reasons": []
+      }
+    },
+    "by_pass": {
+      "1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 4,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 294,
+        "scripted_physical_sends": 295,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "by_test": {
+      "chain/01::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/02::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 6,
+        "scripted_physical_sends": 6,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/03::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 8,
+        "scripted_physical_sends": 8,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/04::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 9,
+        "scripted_physical_sends": 9,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/05::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 8,
+        "scripted_physical_sends": 8,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/06::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/06::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "chain/07::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/e2e/bad-ssh/01-ssh-port-closed::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "hash:3b2611e8b8401829::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        },
+        "test_key": "init/e2e/bad-ssh/02-ssh-key-rejected::default::r1"
+      },
+      "main/node-isolate/orchestrator/limits/02-ask-user-exhausted::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 8,
+        "scripted_physical_sends": 8,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/add/access-lost::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/add/install-failure::clean::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/add/install-failure::residual::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/add/insufficient-rights::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/01-third-answer-closes-chat::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/02-ten-over-limit-calls::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 40,
+        "scripted_physical_sends": 40,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/02-ten-over-limit-calls::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 42,
+        "scripted_physical_sends": 42,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/02-ten-over-limit-calls::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 31,
+        "scripted_physical_sends": 31,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/02-ten-over-limit-calls::D::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 20,
+        "scripted_physical_sends": 20,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/03-curator-last-card-and-deny::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/03-curator-last-card-and-deny::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/chat-limit/03-curator-last-card-and-deny::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 8,
+        "scripted_physical_sends": 8,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/delete/01-delete-button::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/delete/unreachable::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/01-engine-or-storage-down::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 4,
+        "scripted_physical_sends": 4,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/01-engine-or-storage-down::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 6,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/01-engine-or-storage-down::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/01-engine-or-storage-down::D::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/01-engine-or-storage-down::E::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 5,
+        "scripted_physical_sends": 5,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/02-handle-exception-vs-unreachable::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/02-handle-exception-vs-unreachable::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 6,
+        "scripted_physical_sends": 6,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/03-context-window-overflow::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 1,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 1,
+        "scripted_physical_sends": 1,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/03-context-window-overflow::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 1,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 4,
+        "scripted_physical_sends": 4,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/04-three-invalid-calls::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/04-three-invalid-calls::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 7,
+        "scripted_physical_sends": 7,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/infra-failure/04-three-invalid-calls::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 4,
+        "scripted_physical_sends": 4,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/memory/readd::default::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 3,
+        "scripted_physical_sends": 3,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/model-budget/cap::add-network::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 1,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/model-budget/cap::add::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/model-budget/cap::work-network::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 1,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 1,
+        "scripted_physical_sends": 1,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/model-budget/cap::work::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 1,
+        "scripted_physical_sends": 1,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/progress/01-status-messages::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 4,
+        "scripted_physical_sends": 4,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/progress/01-status-messages::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 1,
+        "scripted_physical_sends": 1,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/progress/01-status-messages::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 4,
+        "scripted_physical_sends": 4,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/stop/01-stop-button::A::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 2,
+        "scripted_physical_sends": 2,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/stop/01-stop-button::B::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 6,
+        "scripted_physical_sends": 6,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "system/stop/01-stop-button::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 1,
+        "scripted_physical_sends": 1,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "latency": {
+      "e2e_sessions": {
+        "name": "e2e_sessions",
+        "sample_description": "Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 37,
+        "excluded_count": 17,
+        "min_s": 0.009167,
+        "p50_s": 0.030072,
+        "p95_s": 0.23023579999999896,
+        "max_s": 0.45991,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "minimal_work_path": {
+        "name": "minimal_work_path",
+        "sample_description": "Minimal working path from user prompt to assistant answer without human wait (1 agent run, 1 handle read, 4 ok logical model calls, 0 clarification questions)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 57,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": 120.0,
+        "within_budget": null
+      },
+      "model_physical_attempts": {
+        "name": "model_physical_attempts",
+        "sample_description": "Candidate physical model.finished attempts with valid elapsed_ns",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "model_logical_calls": {
+        "name": "model_logical_calls",
+        "sample_description": "Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": null,
+        "within_budget": null
+      }
+    }
+  },
+  "signals": [],
+  "auto_rollback": false,
+  "integrity": {
+    "duplicate_events_collapsed": 0,
+    "duplicate_observations_collapsed": 0,
+    "conflicts": [],
+    "scopes": {
+      "session:sess-0038f4569edd4266997083d49360230c": {
+        "scope_kind": "session",
+        "scope_id": "sess-0038f4569edd4266997083d49360230c",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-1ce4233b3f9142e1818297579316c806",
+        "last_event_id": "evt-a91ab69f9d22404fb5dc8363362ea18a",
+        "terminal_event_kind": "session.closed",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-03a7fd28b1bf44bb8340efeeced0550f": {
+        "scope_kind": "session",
+        "scope_id": "sess-03a7fd28b1bf44bb8340efeeced0550f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 8,
+        "first_event_id": "evt-ccc1a75ebf4d4ea09b09097413d0bd43",
+        "last_event_id": "evt-dbcdbbf6ccd440d9b163b7df78b295d5",
+        "terminal_event_kind": "message",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-04af5e7425b74c81a2cdc8e8c7f49b0f": {
+        "scope_kind": "session",
+        "scope_id": "sess-04af5e7425b74c81a2cdc8e8c7f49b0f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-08d5dcc898c84fbb8b0855903dc72fcc",
+        "last_event_id": "evt-d809befd84614fb1bb72e229b92adcce",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-0b24cc1beef8482dabb4e3307d5ea43a": {
+        "scope_kind": "session",
+        "scope_id": "sess-0b24cc1beef8482dabb4e3307d5ea43a",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 36,
+        "first_event_id": "evt-37b91a5e161e4274951598544b856787",
+        "last_event_id": "evt-d2aca02f76404eb89b789699e51388db",
+        "terminal_event_kind": "message",
+        "event_count": 36,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-0d1ab822c1e04332ba88e30929fa1c48": {
+        "scope_kind": "session",
+        "scope_id": "sess-0d1ab822c1e04332ba88e30929fa1c48",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 10,
+        "first_event_id": "evt-a702ca57551648e5bcad8bb5057754c7",
+        "last_event_id": "evt-616d45e981054a9e88ff96dc72ced5b1",
+        "terminal_event_kind": "session.closed",
+        "event_count": 10,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-0d3f76414b854bd1a58a89d317ae843b": {
+        "scope_kind": "session",
+        "scope_id": "sess-0d3f76414b854bd1a58a89d317ae843b",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-be569fecd6f447ef81faa653a4bd084e",
+        "last_event_id": "evt-f6082b9b82ec46d8a09e8abf0425b532",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-10a64842bedf455494627bad2723fb4c": {
+        "scope_kind": "session",
+        "scope_id": "sess-10a64842bedf455494627bad2723fb4c",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-2837e7687c02418990ac7da4b9a771a2",
+        "last_event_id": "evt-f7cb019a08a5455fb8a9d2be3851dae9",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-12eef65b1644403280becee8416e5cf7": {
+        "scope_kind": "session",
+        "scope_id": "sess-12eef65b1644403280becee8416e5cf7",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 12,
+        "first_event_id": "evt-41e75c141d5946268537d9b32b158e3a",
+        "last_event_id": "evt-cef195ccf8764001aa3a3ae08bc6a79b",
+        "terminal_event_kind": "session.closed",
+        "event_count": 12,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-18a7f069fbda4d59b164932107d81a97": {
+        "scope_kind": "session",
+        "scope_id": "sess-18a7f069fbda4d59b164932107d81a97",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 14,
+        "first_event_id": "evt-b143eb8bf0054d53a65c68df414cefbe",
+        "last_event_id": "evt-590a2528b8974d659cf0a37d1aebb4c9",
+        "terminal_event_kind": "message",
+        "event_count": 14,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-1b044e2fb24a4fb49e57feb4e6b2a884": {
+        "scope_kind": "session",
+        "scope_id": "sess-1b044e2fb24a4fb49e57feb4e6b2a884",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-7ab5a1f7ccd842d8b208eecd149a1319",
+        "last_event_id": "evt-5a1d22bd5bc24391bd5d0323096b7b29",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-1e67fcc751124539b454c1e6d711bc9d": {
+        "scope_kind": "session",
+        "scope_id": "sess-1e67fcc751124539b454c1e6d711bc9d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-3eeac665269d47f19ff6d73df8336c87",
+        "last_event_id": "evt-be2b08287a0b4cd6a6a66163cbd433ab",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-21244df84fcf48c1b3b43c004bc08c89": {
+        "scope_kind": "session",
+        "scope_id": "sess-21244df84fcf48c1b3b43c004bc08c89",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 8,
+        "first_event_id": "evt-60c03cf04ed44b18b6b2269061f44999",
+        "last_event_id": "evt-f5eacd1cabf445598fb8bcf804449157",
+        "terminal_event_kind": "message",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-215963a30bb343b8bc54063a6a213162": {
+        "scope_kind": "session",
+        "scope_id": "sess-215963a30bb343b8bc54063a6a213162",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-281eef32c9b94bf7a7a8e59f12a6b960",
+        "last_event_id": "evt-09360752c63e4f329df86d38f328f77a",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-2af10c58c73c48de8b7fae76e3ed6783": {
+        "scope_kind": "session",
+        "scope_id": "sess-2af10c58c73c48de8b7fae76e3ed6783",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 16,
+        "first_event_id": "evt-f5a21fc90f30448b9610101b4049d72b",
+        "last_event_id": "evt-497015d16f0a4150adbb94f932001c8b",
+        "terminal_event_kind": "session.closed",
+        "event_count": 16,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-343f3edb0dab45ef916d64a9c5ad0ab0": {
+        "scope_kind": "session",
+        "scope_id": "sess-343f3edb0dab45ef916d64a9c5ad0ab0",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 15,
+        "first_event_id": "evt-f4e989d85cad4040985fa1ebd12e7d66",
+        "last_event_id": "evt-157a5180e0594926b9d571d7cf05e689",
+        "terminal_event_kind": "session.closed",
+        "event_count": 15,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-38cb5403304042d1afc5e1379de5d90f": {
+        "scope_kind": "session",
+        "scope_id": "sess-38cb5403304042d1afc5e1379de5d90f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 224,
+        "first_event_id": "evt-6de6f20b3925416b975d2415c106da9a",
+        "last_event_id": "evt-9862f92eba4d4ff9907dd2825ac85acc",
+        "terminal_event_kind": "session.closed",
+        "event_count": 224,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-3a664894bc9a48feab26a5de58a81d0d": {
+        "scope_kind": "session",
+        "scope_id": "sess-3a664894bc9a48feab26a5de58a81d0d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-f82b3d4b7b644b33877c197a64c06255",
+        "last_event_id": "evt-48a3338e57a7489db0c567bf64ee95c7",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-3d5ff9e9d9e4487eb963e35afa22a28c": {
+        "scope_kind": "session",
+        "scope_id": "sess-3d5ff9e9d9e4487eb963e35afa22a28c",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-65336cfd309445498d7df3e8b5d4aa13",
+        "last_event_id": "evt-3c05fa8cb8d34d61adf4cc486b502ee4",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-481c50c72874441faa41c6d8c289313c": {
+        "scope_kind": "session",
+        "scope_id": "sess-481c50c72874441faa41c6d8c289313c",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 47,
+        "first_event_id": "evt-edb5dffffb34409bbc31a3285224bfe8",
+        "last_event_id": "evt-dce24106c1f94e66925069241830dc63",
+        "terminal_event_kind": "message",
+        "event_count": 47,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-4cca98d75d9a4499aaa6b7e17c48c357": {
+        "scope_kind": "session",
+        "scope_id": "sess-4cca98d75d9a4499aaa6b7e17c48c357",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 10,
+        "first_event_id": "evt-929da27515414a1aacc51427f729d436",
+        "last_event_id": "evt-6bf2900c13734694a4aa4a3b0344349a",
+        "terminal_event_kind": "session.closed",
+        "event_count": 10,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-4e57e6a96efd43c385044602a3b9c5a4": {
+        "scope_kind": "session",
+        "scope_id": "sess-4e57e6a96efd43c385044602a3b9c5a4",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-64768cddc80a4e6f988f3661885a4ea6",
+        "last_event_id": "evt-abcdb7fbdc0546fea77105d440c96ca8",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-58bde78110ff4061ab1fcf82d2d1f273": {
+        "scope_kind": "session",
+        "scope_id": "sess-58bde78110ff4061ab1fcf82d2d1f273",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 26,
+        "first_event_id": "evt-b8a29305a12a424a9a296f75bbed408e",
+        "last_event_id": "evt-0b340063c2434ffebdabb1135583949a",
+        "terminal_event_kind": "session.closed",
+        "event_count": 26,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-5abbe1067edf45d9b09a910c19b2eb54": {
+        "scope_kind": "session",
+        "scope_id": "sess-5abbe1067edf45d9b09a910c19b2eb54",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-7801af9a644a4ebfb512994da40d0fcf",
+        "last_event_id": "evt-2f88be8f73f74e29ad595e0fbb3340e8",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-6453570a5c53475699e359e62908e461": {
+        "scope_kind": "session",
+        "scope_id": "sess-6453570a5c53475699e359e62908e461",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 49,
+        "first_event_id": "evt-6d3583556166449da3fa3192c8071e65",
+        "last_event_id": "evt-fde65e90c748473ea5975b092bbe3a4e",
+        "terminal_event_kind": "session.closed",
+        "event_count": 49,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-64c68e3313b641d0879247de75b95929": {
+        "scope_kind": "session",
+        "scope_id": "sess-64c68e3313b641d0879247de75b95929",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 9,
+        "first_event_id": "evt-c2307c96008d4fcfac00a234075edd63",
+        "last_event_id": "evt-0b87c19f75304425a0a46fe80152dc33",
+        "terminal_event_kind": "session.closed",
+        "event_count": 9,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-6571dd9b84bf439f8c920faa475a7cb7": {
+        "scope_kind": "session",
+        "scope_id": "sess-6571dd9b84bf439f8c920faa475a7cb7",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 57,
+        "first_event_id": "evt-8e11c2940f8c4183b78963a2169db5a2",
+        "last_event_id": "evt-904fb11fb99e4f5bb33e16fd29f259a3",
+        "terminal_event_kind": "session.closed",
+        "event_count": 57,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-723c20d00253420c8c0a716282973a15": {
+        "scope_kind": "session",
+        "scope_id": "sess-723c20d00253420c8c0a716282973a15",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 48,
+        "first_event_id": "evt-5e23475b5cd346ecb8c92206c7eba85e",
+        "last_event_id": "evt-e0f248ae32ae4713beed1b230e0d6768",
+        "terminal_event_kind": "session.closed",
+        "event_count": 48,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-7e8648b42acc4ed8b7e6089d71b06ecf": {
+        "scope_kind": "session",
+        "scope_id": "sess-7e8648b42acc4ed8b7e6089d71b06ecf",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 14,
+        "first_event_id": "evt-a49e09da853d49de91e692ead94d57d9",
+        "last_event_id": "evt-691d226ad2e24b059592643684b9499d",
+        "terminal_event_kind": "session.closed",
+        "event_count": 14,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-87b2605cea4b4b988c85acb308ef544d": {
+        "scope_kind": "session",
+        "scope_id": "sess-87b2605cea4b4b988c85acb308ef544d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 15,
+        "first_event_id": "evt-be498bf335bc464192e53afe0e8f356b",
+        "last_event_id": "evt-9e5aa79aa14c4d0b98cc0e35dcba2aac",
+        "terminal_event_kind": "session.closed",
+        "event_count": 15,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-8bc012566508468493eda9ac86b75e72": {
+        "scope_kind": "session",
+        "scope_id": "sess-8bc012566508468493eda9ac86b75e72",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 14,
+        "first_event_id": "evt-e15d1c5a365646a5973c1d22949fc3c6",
+        "last_event_id": "evt-086080744e79447796965c9b3c7f66d9",
+        "terminal_event_kind": "session.closed",
+        "event_count": 14,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-8ea2b6e4f5c2476b9e2208b949954b41": {
+        "scope_kind": "session",
+        "scope_id": "sess-8ea2b6e4f5c2476b9e2208b949954b41",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 8,
+        "first_event_id": "evt-a5c7dc1c32d942909e01a4d1cf02f658",
+        "last_event_id": "evt-212e847b1d6247cf82f0c09a7cdc6cee",
+        "terminal_event_kind": "session.closed",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-9c346251904e4ee08ed23def1c5f3334": {
+        "scope_kind": "session",
+        "scope_id": "sess-9c346251904e4ee08ed23def1c5f3334",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 114,
+        "first_event_id": "evt-5c1da00bf18f4563b6c72b46fe41dcf6",
+        "last_event_id": "evt-f52f54d44e9c425cb80fe5bc8921cc7e",
+        "terminal_event_kind": "session.closed",
+        "event_count": 114,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-9daeefd1655d4cc799b6070eba8b5c5d": {
+        "scope_kind": "session",
+        "scope_id": "sess-9daeefd1655d4cc799b6070eba8b5c5d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 37,
+        "first_event_id": "evt-6b373bc30079472b949c4381f24f91a6",
+        "last_event_id": "evt-d4993da1a9ff49289ab4ceafb4c46e39",
+        "terminal_event_kind": "message",
+        "event_count": 37,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-a4222b141c874422b555805f15264408": {
+        "scope_kind": "session",
+        "scope_id": "sess-a4222b141c874422b555805f15264408",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 7,
+        "first_event_id": "evt-485b6c6c8f704744bd736c59a64aac2c",
+        "last_event_id": "evt-59f6d9e56e2f4926a2a8bafad26282ae",
+        "terminal_event_kind": "session.closed",
+        "event_count": 7,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-adc91cf4574b4711bafe50a305ea9f27": {
+        "scope_kind": "session",
+        "scope_id": "sess-adc91cf4574b4711bafe50a305ea9f27",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 235,
+        "first_event_id": "evt-dce7e868435d43d38bfd97357b2e87eb",
+        "last_event_id": "evt-15534932d9794b159e0470e125eca61d",
+        "terminal_event_kind": "message",
+        "event_count": 235,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-b61091ac1fe74a5c9df9737cd0fcda6d": {
+        "scope_kind": "session",
+        "scope_id": "sess-b61091ac1fe74a5c9df9737cd0fcda6d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-d71802ab251b460b93f4734100dfd53c",
+        "last_event_id": "evt-cc98de09c945431a8cc395a07b1821ca",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-b967346cf0f74a2a9975a7bc6660215f": {
+        "scope_kind": "session",
+        "scope_id": "sess-b967346cf0f74a2a9975a7bc6660215f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 20,
+        "first_event_id": "evt-8c14179008444743afc36421a9375b2d",
+        "last_event_id": "evt-d65533759d0b481ebe0292cc457f54b0",
+        "terminal_event_kind": "session.closed",
+        "event_count": 20,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-baf1162aafe04fb4b19186f50708b627": {
+        "scope_kind": "session",
+        "scope_id": "sess-baf1162aafe04fb4b19186f50708b627",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 66,
+        "first_event_id": "evt-e7757ab3767a4a3c88c01ea498b69cba",
+        "last_event_id": "evt-0b43432d0a684b15b56b749bdbfc53f5",
+        "terminal_event_kind": "session.closed",
+        "event_count": 66,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-bb6041d8ed894abc99fcd36035f7c7d7": {
+        "scope_kind": "session",
+        "scope_id": "sess-bb6041d8ed894abc99fcd36035f7c7d7",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 26,
+        "first_event_id": "evt-cc2b96ffaea24d3db281a948feefd4ff",
+        "last_event_id": "evt-79ac3decdcb54bb6bb9e9b9dcc12b69b",
+        "terminal_event_kind": "session.closed",
+        "event_count": 26,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-bf72cc9c4e344eb989ea73383498d14b": {
+        "scope_kind": "session",
+        "scope_id": "sess-bf72cc9c4e344eb989ea73383498d14b",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 7,
+        "first_event_id": "evt-b39c76eee89c4608b4a32fc418e68a56",
+        "last_event_id": "evt-d81bab9f17654c089cba1408809ab7f9",
+        "terminal_event_kind": "session.closed",
+        "event_count": 7,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-ca8a281969e647609bba6d4184d5c48e": {
+        "scope_kind": "session",
+        "scope_id": "sess-ca8a281969e647609bba6d4184d5c48e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 44,
+        "first_event_id": "evt-3fe05f1dd9f2460f817fff447fe3c5e5",
+        "last_event_id": "evt-acd250a8580f46c1810a53482bce958a",
+        "terminal_event_kind": "session.closed",
+        "event_count": 44,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-cb29ea89b9da4ba99462e8623ad3e350": {
+        "scope_kind": "session",
+        "scope_id": "sess-cb29ea89b9da4ba99462e8623ad3e350",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 8,
+        "first_event_id": "evt-8057cb5fd0814898bf721ee916fb32eb",
+        "last_event_id": "evt-0395f1c09d9241f4ac38eba781bfd31f",
+        "terminal_event_kind": "session.closed",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-cdc5293ff760411d8813ba1be52ab63e": {
+        "scope_kind": "session",
+        "scope_id": "sess-cdc5293ff760411d8813ba1be52ab63e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-29ce16903eb741169f6f7df505a11ea7",
+        "last_event_id": "evt-a9a4eee6507e4bae8c4df4978455818b",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-d13c449104744d4fb975d79e1f33c58a": {
+        "scope_kind": "session",
+        "scope_id": "sess-d13c449104744d4fb975d79e1f33c58a",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 10,
+        "first_event_id": "evt-a0a725d8bebf42a08a2c65fd7bfc25d8",
+        "last_event_id": "evt-393630b8d793439c97d5fe539cd3efd8",
+        "terminal_event_kind": "session.closed",
+        "event_count": 10,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-d81b9e3442fd4922b2896a7e3f73697b": {
+        "scope_kind": "session",
+        "scope_id": "sess-d81b9e3442fd4922b2896a7e3f73697b",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 13,
+        "first_event_id": "evt-d9e3e2eb4aa84582a52cda240078038d",
+        "last_event_id": "evt-5719cbd3a1074abfa5a090fc2d1c1339",
+        "terminal_event_kind": "session.closed",
+        "event_count": 13,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-dfb286f439a14da195e69ab1658f8ce1": {
+        "scope_kind": "session",
+        "scope_id": "sess-dfb286f439a14da195e69ab1658f8ce1",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 7,
+        "first_event_id": "evt-e1685f431a884157aa8daae835f20421",
+        "last_event_id": "evt-0c0ca41efcf24653bf57ccc0b66be100",
+        "terminal_event_kind": "session.closed",
+        "event_count": 7,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-e47f796ea2024040abb04500ab5ecc3d": {
+        "scope_kind": "session",
+        "scope_id": "sess-e47f796ea2024040abb04500ab5ecc3d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 23,
+        "first_event_id": "evt-f88c1e3d23cd42cca30f2797b0fb9a61",
+        "last_event_id": "evt-41ef01f349cf469b97ffecfc05f4135c",
+        "terminal_event_kind": "session.closed",
+        "event_count": 23,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-e67899a2fb074ba69ed028223dd307fc": {
+        "scope_kind": "session",
+        "scope_id": "sess-e67899a2fb074ba69ed028223dd307fc",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-ba8702f84bb047d7a7261d0bed6b5ce2",
+        "last_event_id": "evt-71df0fabace04db6a71629a23187b88d",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-ef706ac443c54b5781632a059f7c4177": {
+        "scope_kind": "session",
+        "scope_id": "sess-ef706ac443c54b5781632a059f7c4177",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 121,
+        "first_event_id": "evt-ceef1e038933442186d39af39e3cc67b",
+        "last_event_id": "evt-c858c97465bb488dab4e4bc7e15df76e",
+        "terminal_event_kind": "session.closed",
+        "event_count": 121,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-f350be7251884bc993bbc639659b5609": {
+        "scope_kind": "session",
+        "scope_id": "sess-f350be7251884bc993bbc639659b5609",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-f571fbd173504152812f20c68df36726",
+        "last_event_id": "evt-30c50fea1f4d47b59e74aad5b978b71c",
+        "terminal_event_kind": "session.closed",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-f38dd9f75b624687b3d05107fa68674f": {
+        "scope_kind": "session",
+        "scope_id": "sess-f38dd9f75b624687b3d05107fa68674f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 27,
+        "first_event_id": "evt-615f6359d76e499eaeae8b20f6130619",
+        "last_event_id": "evt-0612f5c7d45b439db21c66317ff08e10",
+        "terminal_event_kind": "session.closed",
+        "event_count": 27,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-f5eff3f9d3494836b40ef85ef3f672d9": {
+        "scope_kind": "session",
+        "scope_id": "sess-f5eff3f9d3494836b40ef85ef3f672d9",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 24,
+        "first_event_id": "evt-981c0ac0af7c44fd9b70e24a81e9ccc0",
+        "last_event_id": "evt-81bc334bfab84fff86c013a5758550f2",
+        "terminal_event_kind": "message",
+        "event_count": 24,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-f7be2dfe72a44324a65506fb5a283f1b": {
+        "scope_kind": "session",
+        "scope_id": "sess-f7be2dfe72a44324a65506fb5a283f1b",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 57,
+        "first_event_id": "evt-04f293f9b2304f60a290e77541e98129",
+        "last_event_id": "evt-c01b043e35504ab8915edbac9f22310e",
+        "terminal_event_kind": "session.closed",
+        "event_count": 57,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sess-fde9c6bc9b7b49eca9d1514fa054812c": {
+        "scope_kind": "session",
+        "scope_id": "sess-fde9c6bc9b7b49eca9d1514fa054812c",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 31,
+        "first_event_id": "evt-34917275248644b0a75013f1953d316f",
+        "last_event_id": "evt-076fe2e8f43f4e1c91272054262ebc9a",
+        "terminal_event_kind": "message",
+        "event_count": 31,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      }
+    }
+  },
+  "decision": {
+    "status": "pending",
+    "rationale": null,
+    "decided_by": null,
+    "decided_at": null
+  }
+}

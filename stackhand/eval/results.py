@@ -444,11 +444,28 @@ def build_reproducible_manifest(
     norm_prompts = _normalize_role_prompt_hashes(role_prompt_hashes)
     norm_modes = list(dict.fromkeys(str(m) for m in modes)) if modes else ["all"]
     norm_leaves = [dict(leaf) for leaf in selected_leaves]
+    hash_by_tid = {
+        str(leaf["test_id"]): str(leaf["test_hash"])
+        for leaf in norm_leaves
+        if leaf.get("test_id") and leaf.get("test_hash")
+    }
 
     norm_seeds: dict[str, dict[str, int]] = {}
     if seeds is not None:
         for tid, rep_map in sorted(seeds.items()):
-            norm_seeds[str(tid)] = {str(r): int(s) for r, s in sorted(rep_map.items(), key=lambda kv: int(kv[0]))}
+            tid_str = str(tid)
+            norm_rep_map = {
+                str(r): int(s) for r, s in sorted(rep_map.items(), key=lambda kv: int(kv[0]))
+            }
+            seed_key = tid_str
+            try:
+                assert_no_secrets({tid_str: None}, path="$.seeds_key_check")
+            except Exception:  # noqa: BLE001
+                seed_key = f"hash:{hash_by_tid.get(tid_str) or hashlib.sha256(tid_str.encode('utf-8')).hexdigest()}"
+                for leaf in norm_leaves:
+                    if str(leaf.get("test_id")) == tid_str:
+                        leaf["seeds"] = dict(norm_rep_map)
+            norm_seeds[seed_key] = norm_rep_map
 
     norm_images = (
         {
@@ -2089,12 +2106,22 @@ def compute_usage_cost_latency(
 
     by_test: dict[str, Any] = {}
     for tkey in sorted(by_test_events.keys()):
-        by_test[tkey] = _compute_usage_and_cost_bucket(
+        bucket = _compute_usage_and_cost_bucket(
             by_test_events[tkey],
             judge_calls=by_test_judge[tkey],
             scope_proofs=ingested.scope_proofs,
             gpu_hourly_rate_usd=gpu_hourly_rate_usd,
         )
+        safe_key = tkey
+        try:
+            assert_no_secrets({tkey: None}, path="$.by_test_key_check")
+        except Exception:  # noqa: BLE001
+            parts = tkey.split("::")
+            suffix = "::".join(parts[1:]) if len(parts) > 1 else ""
+            digest = hashlib.sha256(tkey.encode("utf-8")).hexdigest()[:16]
+            safe_key = f"hash:{digest}::{suffix}" if suffix else f"hash:{digest}"
+            bucket["test_key"] = tkey
+        by_test[safe_key] = bucket
 
     by_pass: dict[str, Any] = {}
     for rep in sorted(by_pass_events.keys()):
@@ -2855,6 +2882,14 @@ def _seed_for(manifest: Mapping[str, Any], test_id: str, repeat: int, fallback: 
     seeds = manifest.get("seeds")
     if isinstance(seeds, Mapping):
         tmap = seeds.get(test_id)
+        if not isinstance(tmap, Mapping):
+            leaf_meta = _leaf_metadata_index(manifest).get(test_id, {})
+            if isinstance(leaf_meta.get("seeds"), Mapping):
+                tmap = leaf_meta["seeds"]
+            elif leaf_meta.get("test_hash"):
+                tmap = seeds.get(f"hash:{leaf_meta['test_hash']}")
+            if not isinstance(tmap, Mapping):
+                tmap = seeds.get(f"hash:{hashlib.sha256(test_id.encode('utf-8')).hexdigest()}")
         if isinstance(tmap, Mapping):
             val = tmap.get(str(repeat))
             if val is None:
