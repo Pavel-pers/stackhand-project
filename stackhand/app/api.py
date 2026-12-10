@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path as FilePath
 from typing import Annotated, Any
 from uuid import uuid4
 
@@ -15,9 +17,15 @@ from fastapi import FastAPI, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Engine
 
+from stackhand.app.config import (
+    AppRuntimeConfig,
+    close_logger_handlers,
+    configure_json_file_logger,
+)
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.graph_adapter import (
     AllowAllPreflightChecker,
@@ -79,6 +87,7 @@ from stackhand.app.sessions import (
     SessionManager,
     SessionNotFoundError,
 )
+from stackhand.app.telemetry import TelemetryRecorder
 
 _NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _SSE_HEADERS = {
@@ -101,6 +110,10 @@ class AppServices:
     preflight_checker: PreflightChecker
     server_remover: ServerRemover
     sse_keepalive_seconds: float = 15.0
+    config: AppRuntimeConfig | None = None
+    telemetry: TelemetryRecorder | None = None
+    static_dir: FilePath | None = None
+    app_logger: logging.Logger | None = None
 
 
 def format_sse_event(ev: PublicStreamEvent) -> str:
@@ -275,21 +288,60 @@ def create_app(
     preflight_checker: PreflightChecker | None = None,
     installer: ToolkitInstaller | None = None,
     server_remover: ServerRemover | None = None,
-    env: str = "client",
+    env: str | None = None,
     sse_keepalive_seconds: float = 15.0,
+    config: AppRuntimeConfig | None = None,
+    static_dir: str | FilePath | None = None,
+    telemetry: TelemetryRecorder | None = None,
 ) -> FastAPI:
-    """Create and wire the Stackhand U03/U04 FastAPI application."""
+    """Create and wire the Stackhand U03/U04/U12 FastAPI application."""
+    if config is not None and env is not None and env != config.env:
+        raise ValueError(f"Conflicting env={env!r} and config.env={config.env!r}.")
+    effective_env = config.env if config is not None else (env if env is not None else "client")
+
+    effective_static_dir: FilePath | None = None
+    if static_dir is not None:
+        effective_static_dir = FilePath(static_dir)
+    elif config is not None and config.static_dir is not None:
+        effective_static_dir = FilePath(config.static_dir)
+    if effective_static_dir is not None and not effective_static_dir.is_dir():
+        raise ValueError(f"Static directory does not exist or is not a directory: {effective_static_dir}")
+
+    owns_telemetry = telemetry is None
+    if telemetry is not None:
+        if effective_env == "client" and (telemetry.is_enabled or telemetry.exporter_count > 0):
+            raise ValueError("Client environment forbids an enabled TelemetryRecorder or external exporters.")
+        effective_telemetry = telemetry
+    elif config is not None:
+        effective_telemetry = TelemetryRecorder.from_config(config)
+    else:
+        effective_telemetry = TelemetryRecorder.disabled(
+            env="eval" if effective_env == "eval" else "client"
+        )
+
+    owns_logger = False
+    app_logger: logging.Logger | None = None
+    if config is not None and config.log_file is not None:
+        app_logger = configure_json_file_logger(
+            config.log_file,
+            logger_name=f"stackhand.app.runtime.{uuid4().hex}",
+        )
+        owns_logger = True
+
     if engine is None:
         if server_repo is not None:
             engine = server_repo.engine
         elif journal is not None:
             engine = journal.engine
+        elif config is not None:
+            engine = create_sqlite_engine(config.db_url)
+            create_schema(engine)
         else:
             engine = create_sqlite_engine("sqlite://")
             create_schema(engine)
 
     repo = server_repo or ServerRepository(engine)
-    store = journal or JournalStore(engine, env=env)
+    store = journal or JournalStore(engine, env=effective_env, fallback_logger=app_logger)
     checker: PreflightChecker = preflight_checker or AllowAllPreflightChecker()
     remover: ServerRemover = server_remover or CleanServerRemover()
     mgr = session_manager or SessionManager(
@@ -307,12 +359,22 @@ def create_app(
         preflight_checker=checker,
         server_remover=remover,
         sse_keepalive_seconds=sse_keepalive_seconds,
+        config=config,
+        telemetry=effective_telemetry,
+        static_dir=effective_static_dir,
+        app_logger=app_logger,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
         await services.session_manager.shutdown()
+        if owns_telemetry and services.telemetry is not None:
+            services.telemetry.shutdown()
+        elif services.telemetry is not None:
+            services.telemetry.force_flush()
+        if owns_logger and services.app_logger is not None:
+            close_logger_handlers(services.app_logger)
 
     app = FastAPI(
         title="Stackhand Public API",
@@ -878,6 +940,12 @@ def create_app(
         )
 
     _attach_custom_openapi(app)
+    if effective_static_dir is not None:
+        app.mount(
+            "/",
+            StaticFiles(directory=str(effective_static_dir), html=True),
+            name="static",
+        )
     return app
 
 

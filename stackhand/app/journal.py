@@ -147,7 +147,19 @@ _FORBIDDEN_SECRET_KEYS = frozenset(
         "conn-ssh-key",
         "private_key",
         "private-key",
+        "phoenix_api_key",
+        "phoenix-api-key",
     }
+)
+_FORBIDDEN_SECRET_KEY_SUBSTRINGS = (
+    "ssh_key",
+    "ssh-key",
+    "ssh.key",
+    "private_key",
+    "private-key",
+    "private.key",
+    "phoenix_api_key",
+    "phoenix-api-key",
 )
 _PEM_PRIVATE_KEY_RE = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
@@ -214,7 +226,12 @@ class JournalStorageError(JournalError):
 
 
 def _is_forbidden_key(key: Any) -> bool:
-    return isinstance(key, str) and key.strip().lower() in _FORBIDDEN_SECRET_KEYS
+    if not isinstance(key, str):
+        return False
+    lowered = key.strip().lower()
+    if lowered in _FORBIDDEN_SECRET_KEYS:
+        return True
+    return any(sub in lowered for sub in _FORBIDDEN_SECRET_KEY_SUBSTRINGS)
 
 
 def assert_no_secrets(value: Any, *, path: str = "$") -> None:
@@ -384,6 +401,7 @@ class JournalEventRow(Base):
     event_id: Mapped[str] = mapped_column(String, primary_key=True)
     schema_version: Mapped[int] = mapped_column(Integer, nullable=False, default=SCHEMA_VERSION)
     env: Mapped[str] = mapped_column(String(16), nullable=False)
+    series_id: Mapped[str | None] = mapped_column(String, nullable=True)
     scope_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     scope_id: Mapped[str] = mapped_column(String, nullable=False)
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -456,6 +474,7 @@ class JournalEventRow(Base):
         ),
         Index("ix_journal_replay", "scope_kind", "scope_id", "run_id", "call_id", "kind"),
         Index("ix_journal_env_ts_kind", "env", "ts", "kind"),
+        Index("ix_journal_env_series_ts", "env", "series_id", "ts"),
         Index("ix_journal_model_call", "scope_kind", "scope_id", "model_call_id"),
         Index("ix_journal_session_public", "scope_kind", "scope_id", "public_seq"),
     )
@@ -526,6 +545,7 @@ class JournalEventInput:
     event_id: str = field(default_factory=lambda: f"evt-{uuid4().hex}")
     ts: datetime | str | None = None
     env: str | None = None
+    series_id: str | None = None
     schema_version: int = SCHEMA_VERSION
     session_id: str | None = None
     operation_id: str | None = None
@@ -573,6 +593,7 @@ class StoredJournalEvent:
     ts: str
     kind: str
     payload: dict[str, Any]
+    series_id: str | None = None
     session_id: str | None = None
     operation_id: str | None = None
     server_id: str | None = None
@@ -735,6 +756,7 @@ def _row_to_stored_event(row: JournalEventRow) -> StoredJournalEvent:
         ts=row.ts,
         kind=row.kind,
         payload=json.loads(row.payload),
+        series_id=row.series_id,
         session_id=row.session_id,
         operation_id=row.operation_id,
         server_id=row.server_id,
@@ -807,6 +829,7 @@ class _NormalizedEvent:
     event_id: str
     schema_version: int
     env: str
+    series_id: str | None
     scope_kind: str
     scope_id: str
     ts: str
@@ -836,6 +859,7 @@ def _validate_and_normalize_event(
     event: JournalEventInput,
     *,
     default_env: str,
+    default_series_id: str | None = None,
 ) -> _NormalizedEvent:
     event_id = _require_non_empty_str(event.event_id, "event_id")
     if event.schema_version != SCHEMA_VERSION:
@@ -843,6 +867,8 @@ def _validate_and_normalize_event(
     env = event.env if event.env is not None else default_env
     if env not in VALID_ENVS:
         raise JournalValidationError(f"Unsupported env {env!r}; expected one of {sorted(VALID_ENVS)}.")
+    raw_series = event.series_id if event.series_id is not None else default_series_id
+    series_id = _require_non_empty_str(raw_series, "series_id") if raw_series is not None else None
     if event.scope_kind not in VALID_SCOPE_KINDS:
         raise JournalValidationError(f"Unsupported scope_kind {event.scope_kind!r}.")
     scope_id = _require_non_empty_str(event.scope_id, "scope_id")
@@ -1133,6 +1159,7 @@ def _validate_and_normalize_event(
     fingerprint_obj = {
         "schema_version": event.schema_version,
         "env": env,
+        "series_id": series_id,
         "scope_kind": event.scope_kind,
         "scope_id": scope_id,
         "ts": ts_utc,
@@ -1162,6 +1189,7 @@ def _validate_and_normalize_event(
         event_id=event_id,
         schema_version=event.schema_version,
         env=env,
+        series_id=series_id,
         scope_kind=event.scope_kind,
         scope_id=scope_id,
         ts=ts_utc,
@@ -1201,12 +1229,16 @@ class JournalStore:
         engine: Engine,
         *,
         env: str = "client",
+        series_id: str | None = None,
         fallback_logger: logging.Logger | None = None,
     ) -> None:
         if env not in VALID_ENVS:
             raise JournalValidationError(f"Unsupported default env {env!r}.")
+        if series_id is not None:
+            _require_non_empty_str(series_id, "series_id")
         self._engine = engine
         self._env = env
+        self._series_id = series_id
         self._fallback_logger = fallback_logger or logging.getLogger("stackhand.app.fallback")
 
     @property
@@ -1216,6 +1248,10 @@ class JournalStore:
     @property
     def env(self) -> str:
         return self._env
+
+    @property
+    def series_id(self) -> str | None:
+        return self._series_id
 
     # ------------------------------------------------------------------
     # Core Transactional Append
@@ -1259,6 +1295,7 @@ class JournalStore:
             event_id=norm.event_id,
             schema_version=norm.schema_version,
             env=norm.env,
+            series_id=norm.series_id,
             scope_kind=norm.scope_kind,
             scope_id=norm.scope_id,
             seq=next_seq,
@@ -1397,7 +1434,11 @@ class JournalStore:
 
     def append(self, event: JournalEventInput) -> JournalPosition:
         """Append one validated event transactionally, assigning ``seq`` (and ``public_seq``)."""
-        norm = _validate_and_normalize_event(event, default_env=self._env)
+        norm = _validate_and_normalize_event(
+            event,
+            default_env=self._env,
+            default_series_id=self._series_id,
+        )
         try:
             with immediate_transaction(self._engine) as session:
                 return self._append_in_session(session, norm)
@@ -1469,6 +1510,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {"mode": mode}
         if operation_id is not None:
@@ -1481,8 +1525,11 @@ class JournalStore:
                 kind="session.opened",
                 payload=payload,
                 operation_id=operation_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1494,6 +1541,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -1502,8 +1552,11 @@ class JournalStore:
                 scope_id=session_id,
                 kind="session.closed",
                 payload={"reason": reason},
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1522,6 +1575,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> tuple[str, JournalPosition]:
         mid = message_id or f"msg-{uuid4().hex}"
         payload: dict[str, Any] = {
@@ -1545,8 +1601,11 @@ class JournalStore:
                 turn_id=turn_id,
                 model_call_id=model_call_id,
                 message_id=mid,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
         return mid, pos
@@ -1564,6 +1623,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -1580,8 +1642,11 @@ class JournalStore:
                 role=role,
                 turn_id=turn_id,
                 model_call_id=model_call_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1600,6 +1665,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         validated_card = validate_card_draft(card).to_public_dict()
         payload: dict[str, Any] = {
@@ -1622,8 +1690,11 @@ class JournalStore:
                 role=role,
                 turn_id=turn_id,
                 model_call_id=model_call_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1638,6 +1709,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {"text": text, "can_stop": can_stop}
         if code is not None:
@@ -1652,6 +1724,7 @@ class JournalStore:
                 turn_id=turn_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1666,6 +1739,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> FeedbackReceipt:
         """Persist idempotent feedback linked to an issued assistant answer of ``session_id``."""
         _require_non_empty_str(session_id, "session_id")
@@ -1760,10 +1836,14 @@ class JournalStore:
                             "comment": comment,
                         },
                         message_id=message_id,
+                        is_fixture=is_fixture,
+                        fixture_ref=fixture_ref,
                         ts=ts_utc,
                         env=chosen_env,
+                        series_id=series_id,
                     ),
                     default_env=self._env,
+                    default_series_id=self._series_id,
                 )
                 pos = self._append_in_session(session, norm)
                 fb_row = FeedbackRecordRow(
@@ -1817,6 +1897,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {
             "sent": sent,
@@ -1846,6 +1927,7 @@ class JournalStore:
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1874,6 +1956,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {
             "attempt_no": attempt_no,
@@ -1907,6 +1990,7 @@ class JournalStore:
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -1941,6 +2025,7 @@ class JournalStore:
         prompt_eval_duration: int | None = None,
         eval_duration: int | None = None,
         gpu_ns: int | None = None,
+        gpu_time_ns: int | None = None,
         http_status: int | None = None,
         error_detail: str | None = None,
         run_id: str | None = None,
@@ -1953,7 +2038,13 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
+        if gpu_ns is not None and gpu_time_ns is not None and gpu_ns != gpu_time_ns:
+            raise JournalValidationError("gpu_ns and gpu_time_ns must agree when both are provided.")
+        effective_gpu_ns = gpu_time_ns if gpu_time_ns is not None else gpu_ns
+        if effective_gpu_ns is not None:
+            _require_strict_int(effective_gpu_ns, "gpu_ns", minimum=0)
         payload: dict[str, Any] = {
             "attempt_no": attempt_no,
             "status": status,
@@ -1978,7 +2069,8 @@ class JournalStore:
             "load_duration": load_duration,
             "prompt_eval_duration": prompt_eval_duration,
             "eval_duration": eval_duration,
-            "gpu_ns": gpu_ns,
+            "gpu_ns": effective_gpu_ns,
+            "gpu_time_ns": effective_gpu_ns,
             "http_status": http_status,
             "error_detail": error_detail,
             "is_fixture": is_fixture,
@@ -2004,6 +2096,7 @@ class JournalStore:
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2025,6 +2118,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -2044,6 +2138,7 @@ class JournalStore:
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2073,6 +2168,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {
             "name": name,
@@ -2104,10 +2202,13 @@ class JournalStore:
                 parent_call_id=parent_call_id,
                 model_call_id=model_call_id,
                 server_id=server_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 trace_id=trace_id,
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2134,6 +2235,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {
             "name": name,
@@ -2171,6 +2273,7 @@ class JournalStore:
                 span_id=span_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2187,6 +2290,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -2200,8 +2306,11 @@ class JournalStore:
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2218,6 +2327,9 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
+        is_fixture: bool = False,
+        fixture_ref: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -2231,8 +2343,11 @@ class JournalStore:
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
+                is_fixture=is_fixture,
+                fixture_ref=fixture_ref,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2251,6 +2366,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {"step": step, "outcome": outcome}
         if details is not None:
@@ -2269,6 +2385,7 @@ class JournalStore:
                 turn_id=turn_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2285,6 +2402,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         return self.append(
             JournalEventInput(
@@ -2304,6 +2422,7 @@ class JournalStore:
                 server_id=server_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2325,6 +2444,7 @@ class JournalStore:
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> JournalPosition:
         payload: dict[str, Any] = {
             "step": step,
@@ -2348,6 +2468,7 @@ class JournalStore:
                 model_call_id=model_call_id,
                 ts=ts,
                 env=env,
+                series_id=series_id,
             )
         )
 
@@ -2368,6 +2489,7 @@ class JournalStore:
         model_call_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
+        series_id: str | None = None,
     ) -> SystemErrorOutcome:
         """Persist ``system.error`` + safe user message + ``internal_error`` closure, with JSON log fallback.
 
@@ -2378,6 +2500,7 @@ class JournalStore:
         safe_context = redact_secrets(dict(context)) if context is not None else None
         ts_utc = normalize_utc_timestamp(ts) if ts is not None else utc_now_iso()
         chosen_env = env if env is not None else self._env
+        chosen_series = series_id if series_id is not None else self._series_id
 
         err_payload: dict[str, Any] = {
             "step": step,
@@ -2404,8 +2527,10 @@ class JournalStore:
                         model_call_id=model_call_id,
                         ts=ts_utc,
                         env=chosen_env,
+                        series_id=chosen_series,
                     ),
                     default_env=self._env,
+                    default_series_id=self._series_id,
                 )
                 err_pos = self._append_in_session(session, err_norm)
 
@@ -2437,8 +2562,10 @@ class JournalStore:
                                 message_id=msg_id,
                                 ts=ts_utc,
                                 env=chosen_env,
+                                series_id=chosen_series,
                             ),
                             default_env=self._env,
+                            default_series_id=self._series_id,
                         )
                         self._append_in_session(session, msg_norm)
 
@@ -2451,8 +2578,10 @@ class JournalStore:
                                 payload={"reason": "internal_error"},
                                 ts=ts_utc,
                                 env=chosen_env,
+                                series_id=chosen_series,
                             ),
                             default_env=self._env,
+                            default_series_id=self._series_id,
                         )
                         self._append_in_session(session, close_norm)
 
@@ -2472,9 +2601,11 @@ class JournalStore:
                     "level": "ERROR",
                     "event": "system.error.fallback",
                     "env": chosen_env,
+                    "series_id": chosen_series,
                     "scope_kind": scope_kind,
                     "scope_id": scope_id,
                     "step": step,
+                    "cause": safe_detail,
                     "detail": safe_detail,
                     "exception_type": exception_type,
                     "needs_reconciliation": needs_reconciliation,
