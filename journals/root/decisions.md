@@ -30,3 +30,15 @@
   - `tests/` remains dedicated exclusively to eval scenarios & `_generator/`; Python unit/integration tests live in `pytests/` (`testpaths = ["pytests"]`).
   - Git worktrees live outside repo at `/Users/ppers/self-projects/stackhand-worktrees/` (`coder-<X>` on `group-<X>-code`, `senior-<X>` sparse-checkout `docs/` + `journals/<X>/` on `group-<X>-docs`).
   - Push to `origin/main` at each validated Checkpoint (CP1–CP4).
+
+## RD-005 · §11 Toolkit Installation & Rollback Timeouts (Resolved from H05 Empirical Probe)
+- **Date:** 2026-12-10
+- **Authority:** User directive (`RD-003`) + empirical `H05` evidence (`runs/h05-clean-probe/report.md`, Group H `HD-007`).
+- **Evidence:** 12 live cold-cache Telegraf `1.40.4-1` installations on `clean-probe` (`164.92.107.75`, Ubuntu 22.04.5 LTS, 2 vCPU, 4 GiB RAM) across all 4 profiles (`host`, `host-web`, `host-docker`, `host-web-docker`, 11–17 inputs):
+  - Readiness duration (install start → last mandatory first record verified): min `26.00 s`, median `26.44–27.39 s`, max `28.88 s` (`host-docker`), spread `0.44–2.29 s`.
+  - Pre-CDN-warm diagnostic `install_packages` step alone took `30.21 s` (vs `12.42–13.61 s` steady cold cache, ~2.3× network mirror variance).
+  - Rollback duration: min `11.78 s`, max `17.53 s` (`host-web-docker`), 12/12 `cleanup-diff.json` = `clean` (0 changes before restore).
+- **Decision:**
+  - **Production toolkit installation timeout (`install_timeout_s`):** **`120 s`** (strictly decoupled from the `30 s` regular handle timeout). Covers ~4.15× steady cold-cache max (`28.88 s`) plus cold client mirror jitter (~30 s+ apt download), 2nd CPU sample, and buffer flush, preventing spurious `unknown` outcomes on real SMB servers while staying responsive in interactive card confirmation UX.
+  - **Production toolkit rollback / uninstall timeout (`rollback_timeout_s` / `uninstall_timeout_s`):** **`60 s`** (~3.4× measured max `17.53 s`).
+- **Consumer Alignment:** Mandatory across Group H (`H-P4..H-P7`, `H13`/`H14`), Group U (`U-P5..U-P7`, protected install & delete operations), Group A (`A-06`/`A-07`, add-server install node), and Group E (`E-F05..E-F07`). Canon note in `docs/canon/decisions.md` to be updated via standard canon-reviewer audit alongside ADR 008 / CP3 canon sync.

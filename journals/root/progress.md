@@ -14,11 +14,11 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-04 (in progress) | `c4a45cb` | **A-03 merged** (34 new / 466 passed, LangGraph work session + A13 prompt); Coder working on A-04 |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (starting — live L40) | `9f17496` | **I-4 merged** (19 new / 414 total passed; ALL CP1 Group I phases done!) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P5 (starting) | `0f49844` | **U-P4 merged** (React/Vite UI S00–S07, Vitest 13/13, H04PreflightChecker, `recursion_limit=1000`, 473 pytest passed!) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 (starting Stage 1) | `98ba592` | **E-F03 merged** (18 new / 432 total passed + live Codex judge control pair + live Ollama `node-isolate`!) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-05 (launching) | `3accb4b` | **A-04 merged** (26 new / 499 total passed, real `H-P2` delegation, `local_agent` subgraph, 4 escalations, `local_agent.md` + date/tz fix) |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P4 (launching) | `77bf38b` | **H-P3 merged** (live H05 probe: 12/12 cold Telegraf 1.40.4-1 installs 26.0–28.9 s, 12/12 clean rollbacks, `T06..T08` live PASS; `RD-005` timeout set `120 s` / `60 s`) |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (finishing — live L40) | `9f17496` | Live L40 `57,344 == 57,344`, 0-char diff confirmed; awaiting final `I-5` completion report |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P5 (in progress) | `0f49844` | **U-P4 merged** (React/Vite UI S00–S07, Vitest 13/13, H04PreflightChecker, `recursion_limit=1000`); Coder working on U-P5 (`U08` + `U09`) |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 Stage 2 (in progress) | `98ba592` | All 6 stand VPSes + WireGuard `wg-stand` (8/8 IPs) LIVE & verified; Coder executing Stage 2 live capture |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -39,3 +39,5 @@
 - `c4a45cb` (2026-12-10 06:08): **A-03** merged (`stackhand/agents/{prompts/orchestrator.md,runtime.py,work_graph.py}`, 34 new / 466 total tests passing on `main`, ruff + mypy clean).
 - **CP1 PASSED (2026-12-10 06:18):** Added 5-group vertical-slice test (`pytests/integration/test_cp1_vertical_slice.py`, **467 passed**), ran live L40 `stackhand-qwen38-27b:q8` + live Codex CLI judge probe (logged in `journals/root/checkpoints.md`), pushed `main` to `origin/main` (`f58b031`).
 - `0f49844` (2026-12-10 06:30): **U-P4** merged (`frontend/` React 19/TS/Vite 6 UI matching S00–S07 + `stackhand/app/preflight.py` `H04PreflightChecker` + `recursion_limit=1000`, Vitest 13/13 + **473 Python tests passed**, ruff + mypy clean).
+- `3accb4b` / `7956566` (2026-12-10 06:39): **A-04** merged (`stackhand/agents/{local_agent.py,prompts/local_agent.md,work_graph.py}` + 26 new tests / **499 Python tests passed**, real `H-P2` delegation + per-invocation `local_agent` subgraph + 4 escalations + CP1 date/tz prompt fix, ruff + mypy clean).
+- `77bf38b` / `f082643` (2026-12-10 06:41): **H-P3** merged (`stackhand/handles/{probe,h05_probe_script}.py` + `runs/h05-clean-probe/` 101 secret-free files, 12/12 live cold-cache Telegraf 1.40.4-1 installs 26.00–28.88 s & 12/12 clean rollbacks, live `T06..T08` PASS; `RD-005` resolved §11 timeout = `120 s` install / `60 s` rollback).

@@ -23,6 +23,8 @@ Priority order (agreed with user):
 
 ## Open Promises / Watchpoints
 - [x] Monitor L40 background setup task (`task-97`): confirmed Ollama `0.40.21`, both GGUF SHA-256 verified, Phoenix HTTP 200, persistent local SSH tunnel running (`11434`, `6006`, `4317`).
-- [ ] Set up `clean-probe` (`164.92.107.75`) `evalbot` & `eval-seed` accounts as soon as E-F01/H-P2 specify exact sudoers/argv permissions (`docs/sources/attachments/H/stackhand-H05-probe-argv.json`), so E07 → H05 unblocks immediately.
-- [ ] Resolve §11 install timeout right after H-P3 report and broadcast to H, U, A, E.
+- [x] Set up `clean-probe` (`164.92.107.75`) `evalbot` & `eval-seed` accounts + complete E07 → H05 probe (12/12 cold repeats + clean restore).
+- [x] Provision all 6 stand VPSes + WireGuard `wg-stand` overlay (8/8 IPs pingable from L40, `evalbot`/`eval-seed` verified).
+- [x] Resolve §11 install timeout right after H-P3 report (`RD-005`: **`120 s`** install / **`60 s`** rollback) and broadcast to H, U, A, E, I.
 - [ ] Verify `codex exec` judge rubric fidelity manually on first real pass (per `judge.md`).
+- [ ] Review Group I's live L40 `$ref` inlining finding on `Handle.tool_schema()` as soon as `I-5` report lands.
