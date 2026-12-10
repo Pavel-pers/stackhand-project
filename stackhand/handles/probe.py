@@ -32,6 +32,7 @@ from typing import Any, Literal, TypeGuard
 
 import asyncssh
 
+from .profiles import is_archive_filename_for_src
 from .ssh import CommandResult, DirEntry, HostReader, HostSession, InstallPolicy, TransportFailure
 
 H05ProfileName = Literal["host", "host-web", "host-docker", "host-web-docker"]
@@ -958,8 +959,7 @@ async def capture_file_boundaries(
                         ),
                     )
                 )
-            archive_prefix = f"{active_name}."
-            for fname in sorted(n for n in entries_by_name if n.startswith(archive_prefix)):
+            for fname in sorted(n for n in entries_by_name if is_archive_filename_for_src(n, src)):
                 tasks.append(
                     (
                         src,
@@ -1017,7 +1017,6 @@ async def _read_observed_in_session(
         pre_src = pre_boundaries.get(src) if pre_boundaries is not None else None
         need_posix_stat = pre_boundaries is None or (pre_src is not None and bool(pre_src.all_existing()))
         active_name = f"{src}.jsonl"
-        archive_prefix = f"{active_name}."
         if active_name in entries_by_name:
             tasks.append(
                 (
@@ -1031,7 +1030,7 @@ async def _read_observed_in_session(
                     ),
                 )
             )
-        for fname in sorted(n for n in entries_by_name if n.startswith(archive_prefix)):
+        for fname in sorted(n for n in entries_by_name if is_archive_filename_for_src(n, src)):
             tasks.append(
                 (
                     src,

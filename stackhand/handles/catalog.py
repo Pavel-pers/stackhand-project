@@ -19,6 +19,7 @@ from pydantic import (
     StrictInt,
     StrictStr,
 )
+from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonSchemaMode
 
 RoleName = Literal["local", "inspector", "orchestrator", "curator"]
 LocalTagFamily = Literal["host", "web", "docker"]
@@ -82,10 +83,76 @@ HttpErrorStatus = Annotated[StrictInt, Field(ge=400, le=599)]
 ThresholdPct = Annotated[float, Field(ge=0, le=100)]
 
 
+def _inline_local_refs(
+    node: Any,
+    defs: Mapping[str, Any],
+    seen: frozenset[str] = frozenset(),
+) -> Any:
+    """Recursively dereference local ``#/$defs/<Name>`` pointers while preserving sibling keys.
+
+    Ollama v0.40.21 ``qwen3.5`` XML tool-call parsing inspects ``ToolProperty.Type`` and
+    ``ToolProperty.AnyOf`` without resolving JSON Schema ``$ref`` pointers. Inlining all local
+    ``$defs`` directly into ``Arguments.model_json_schema()`` keeps ``model_json_schema()`` and
+    ``Handle.tool_schema()["function"]["parameters"]`` 100% identical and ``$ref``-free.
+    """
+    if isinstance(node, list):
+        return [_inline_local_refs(item, defs, seen) for item in node]
+    if not isinstance(node, dict):
+        return node
+
+    ref = node.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        def_name = ref[len("#/$defs/") :]
+        if def_name in defs and def_name not in seen:
+            resolved = _inline_local_refs(
+                copy.deepcopy(defs[def_name]),
+                defs,
+                seen | {def_name},
+            )
+            if isinstance(resolved, dict):
+                merged = dict(resolved)
+                for key, val in node.items():
+                    if key == "$ref":
+                        continue
+                    merged[key] = _inline_local_refs(val, defs, seen)
+                return merged
+
+    out: dict[str, Any] = {}
+    for key, val in node.items():
+        if key == "$defs":
+            continue
+        out[key] = _inline_local_refs(val, defs, seen)
+    return out
+
+
 # Base strict argument model: no type coercion, no extra fields, no NaN/Inf.
 # Kept docstring-free so Pydantic does not emit developer English into tool JSON Schemas.
 class Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    @classmethod
+    def model_json_schema(
+        cls,
+        by_alias: bool | None = None,
+        ref_template: str = DEFAULT_REF_TEMPLATE,
+        schema_generator: type[GenerateJsonSchema] = GenerateJsonSchema,
+        mode: JsonSchemaMode = "validation",
+        *,
+        union_format: Literal["any_of", "primitive_type_array"] = "any_of",
+    ) -> dict[str, Any]:
+        raw = super().model_json_schema(
+            by_alias=by_alias,
+            ref_template=ref_template,
+            schema_generator=schema_generator,
+            mode=mode,
+            union_format=union_format,
+        )
+        defs = raw.get("$defs")
+        if not isinstance(defs, dict):
+            return raw
+        inlined = _inline_local_refs(raw, defs)
+        assert isinstance(inlined, dict)
+        return inlined
 
 
 # Ordering (start < end) is intentionally NOT checked at schema level so that swapped
