@@ -15,10 +15,11 @@
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P2 (in progress) | `f63bf72` | **H-P1 merged** (40 tests); Coder running H-P2 |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-2 (in progress) | `d665a72` | **I-1 merged** (45 tests); Coder running I-2 with verified GGUF metadata |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P2 (starting) | `e954a4b` | **U-P1 merged** (19 tests); `frontend/` npm deps ready (`95e82f0`) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F01 (live probe) | `89cda70` | `clean-probe` (`164.92.107.75`) provisioned; running live `F01-T06/T07` |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F02 (starting) | `6a09a72` | **E-F01 merged** (24 new / 175 total passed, live `clean-probe` E07 handoff complete!) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
 - `f63bf72` (2026-12-10 04:56): **H-P1** merged (`stackhand/handles/{catalog,results,validation,checklist}.py`, 40 new / 85 total tests passing on `main`, ruff + mypy clean).
 - `e954a4b` (2026-12-10 05:00): **U-P1** merged (`stackhand/app/{db,servers,journal,examples}.py`, 19 new / 104 total tests passing on `main`, ruff + mypy clean).
 - `ba45d5c` (2026-12-10 05:02): **A-01** merged (`stackhand/agents/{types,roles,actions,projections,state,context,serialization}.py`, 47 new / 151 total tests passing on `main`, ruff + mypy clean).
+- `6a09a72` (2026-12-10 05:04): **E-F01** merged (`tests/_generator/` + `stackhand/eval/{inventory,probe_host,probe_provisioning}.py` + live `runs/e07-clean-probe/`, 24 new / 175 total tests passing on `main`, ruff clean).
