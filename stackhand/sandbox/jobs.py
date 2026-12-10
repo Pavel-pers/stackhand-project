@@ -11,10 +11,12 @@ from uuid import uuid4
 
 from stackhand.app.journal import scrub_secret_text
 from stackhand.sandbox.models import (
+    ALLOWED_LIVE_VPS_HOSTS,
     AppliedStateSnapshot,
     ApplyJobState,
     ApplyStepEvent,
     ApplyStepStatus,
+    ConnectionMode,
     SandboxDesiredState,
     SandboxError,
     StandId,
@@ -190,6 +192,98 @@ class DryRunApplyBackend:
             summary_message=summary,
         )
 
+    async def restore_stand_i(
+        self,
+        connection_mode: ConnectionMode,
+        *,
+        job_id: str,
+        emit: StepCallback,
+    ) -> ApplyResult:
+        """Simulate Stand I cleanup & telegraf purge across all 5 allowed live VPSes in dry-run mode."""
+        restore_hosts = sorted(ALLOWED_LIVE_VPS_HOSTS)
+        total_milestones = 2 + len(restore_hosts) + 1
+        completed_milestones = 0
+        seq = 0
+
+        async def _emit(
+            step: str,
+            status: ApplyStepStatus,
+            message: str,
+            *,
+            target: str | None = None,
+            advance: bool = False,
+        ) -> None:
+            nonlocal seq, completed_milestones
+            seq += 1
+            if advance:
+                completed_milestones += 1
+            pct = min(100, round((completed_milestones / total_milestones) * 100))
+            await emit(
+                ApplyStepEvent(
+                    seq=seq,
+                    job_id=job_id,
+                    step=step,
+                    target=target,
+                    status=status,
+                    message=message,
+                    timestamp=utc_now_iso(),
+                    progress_pct=pct,
+                )
+            )
+            if self.step_delay_s > 0:
+                await asyncio.sleep(self.step_delay_s)
+
+        await _emit(
+            "step0_quiesce",
+            "running",
+            "Шаг 0 (dry-run): проверка блокировок Stackhand перед откатом в Stand I.",
+        )
+        await _emit(
+            "step0_quiesce",
+            "completed",
+            "Шаг 0 (dry-run): блокировок установки не обнаружено.",
+            advance=True,
+        )
+        for hname in restore_hosts:
+            await _emit(
+                f"vps:{hname}",
+                "running",
+                f"Симуляция отката {hname} ({connection_mode}) в Stand I и удаления telegraf.",
+                target=hname,
+            )
+            await _emit(
+                f"vps:{hname}",
+                "completed",
+                f"VPS {hname} провалидирован для отката в Stand I (dry-run, без SSH).",
+                target=hname,
+                advance=True,
+            )
+        await _emit(
+            "stackhand_sync",
+            "running",
+            "Симуляция сброса БД Stackhand в чистый Stand I (0 серверов).",
+        )
+        await _emit(
+            "stackhand_sync",
+            "completed",
+            "Сброс БД Stackhand в Stand I (dry-run) завершён (БД не изменялась).",
+            advance=True,
+        )
+        summary = (
+            f"Dry-run отката в Stand I завершён: {len(restore_hosts)}/{len(restore_hosts)} VPS · "
+            "авторизовано 0 серверов (без изменений на VPS и в БД)."
+        )
+        await _emit("done", "completed", summary, advance=True)
+        return ApplyResult(
+            succeeded=True,
+            applied_vps_count=len(restore_hosts),
+            total_vps_count=len(restore_hosts),
+            authorized_count=0,
+            unauthorized_count=len(restore_hosts),
+            errors=[],
+            summary_message=summary,
+        )
+
 
 class JobManager:
     """Manages async apply jobs, single-flight locking (409), SSE pub/sub, and Applied state."""
@@ -265,8 +359,49 @@ class JobManager:
 
             state_copy = state.model_copy(deep=True)
             task = asyncio.create_task(
-                self._run_job(job_id, state_copy),
+                self._run_job(job_id, state_copy, is_restore=False),
                 name=f"sandbox-apply-{job_id}",
+            )
+            self._tasks[job_id] = task
+            return job.model_copy(deep=True)
+
+    async def start_restore_stand_i(self, stand_i_state: SandboxDesiredState) -> ApplyJobState:
+        """Start an async Stand I restore job obeying Step-0 precheck and single-active-job 409 lock."""
+        async with self._lock:
+            if self._active_job_id is not None:
+                active = self._jobs.get(self._active_job_id)
+                if active is not None and active.status in ("pending", "running"):
+                    raise ApplyConflictError(
+                        f"Операция со стендом уже выполняется (задача {self._active_job_id}). "
+                        "Дождитесь завершения перед запуском отката в Stand I."
+                    )
+
+            await self._backend.precheck(stand_i_state)
+
+            job_id = f"job-{uuid4().hex[:12]}"
+            total_vps = len(ALLOWED_LIVE_VPS_HOSTS)
+            job = ApplyJobState(
+                job_id=job_id,
+                stand_id="I",
+                connection_mode=stand_i_state.connection_mode,
+                dry_run=self._backend.is_dry_run,
+                status="running",
+                started_at=utc_now_iso(),
+                applied_vps_count=0,
+                total_vps_count=total_vps,
+                authorized_count=0,
+                unauthorized_count=len(stand_i_state.servers),
+                steps=[],
+                errors=[],
+            )
+            self._jobs[job_id] = job
+            self._subscribers[job_id] = []
+            self._active_job_id = job_id
+
+            state_copy = stand_i_state.model_copy(deep=True)
+            task = asyncio.create_task(
+                self._run_job(job_id, state_copy, is_restore=True),
+                name=f"sandbox-restore-{job_id}",
             )
             self._tasks[job_id] = task
             return job.model_copy(deep=True)
@@ -278,14 +413,28 @@ class JobManager:
         for queue in list(self._subscribers.get(job_id, ())):
             queue.put_nowait(sanitized)
 
-    async def _run_job(self, job_id: str, state: SandboxDesiredState) -> None:
+    async def _run_job(
+        self,
+        job_id: str,
+        state: SandboxDesiredState,
+        *,
+        is_restore: bool = False,
+    ) -> None:
         job = self._jobs[job_id]
         try:
-            result = await self._backend.apply(
-                state,
-                job_id=job_id,
-                emit=lambda ev: self._publish_event(job_id, ev),
-            )
+            restore_fn = getattr(self._backend, "restore_stand_i", None)
+            if is_restore and callable(restore_fn):
+                result: ApplyResult = await restore_fn(
+                    state.connection_mode,
+                    job_id=job_id,
+                    emit=lambda ev: self._publish_event(job_id, ev),
+                )
+            else:
+                result = await self._backend.apply(
+                    state,
+                    job_id=job_id,
+                    emit=lambda ev: self._publish_event(job_id, ev),
+                )
             finished_at = utc_now_iso()
             job.finished_at = finished_at
             job.applied_vps_count = result.applied_vps_count

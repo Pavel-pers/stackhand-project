@@ -9,12 +9,13 @@ from dataclasses import dataclass
 from pathlib import Path as FilePath
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Path, Query, Request, Response
+from fastapi import Body, FastAPI, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from stackhand.app.journal import scrub_secret_text
+from stackhand.sandbox.engine import LiveApplyBackend
 from stackhand.sandbox.jobs import (
     ApplyBackend,
     ApplyConflictError,
@@ -30,6 +31,7 @@ from stackhand.sandbox.models import (
     ConnectionMode,
     ForbiddenHostError,
     HandlesMatrixResponse,
+    RestoreStandIRequest,
     SandboxDesiredState,
     SandboxErrorResponse,
     SandboxStatusResponse,
@@ -41,6 +43,7 @@ from stackhand.sandbox.models import (
     validate_desired_state,
 )
 from stackhand.sandbox.presets import build_stand_defaults, list_stands
+from stackhand.sandbox.stackhand_sync import StackhandClientModeError
 from stackhand.sandbox.status import DEFAULT_OLLAMA_URL, DEFAULT_STACKHAND_URL, StatusChecker
 
 REPO_ROOT = FilePath(__file__).resolve().parents[2]
@@ -60,6 +63,9 @@ _SANDBOX_FAVICON_SVG = (
     '<path d="m14 15 4-2.2 4 2.2v4.4L18 21.6 14 19.4V15Z" fill="#f59e0b"/>'
     "</svg>"
 )
+
+
+_RESTORE_STAND_I_BODY: Any = Body(default_factory=RestoreStandIRequest)
 
 
 @dataclass
@@ -153,10 +159,20 @@ def create_sandbox_app(
     sse_keepalive_seconds: float = 15.0,
 ) -> FastAPI:
     """Create the standalone FastAPI application for Stackhand Sandbox Control Plane."""
-    effective_backend: ApplyBackend = backend if backend is not None else DryRunApplyBackend()
-    effective_dry_run = effective_backend.is_dry_run if backend is not None else dry_run
     effective_topo = FilePath(topology_path) if topology_path is not None else None
     effective_db = FilePath(stackhand_db) if stackhand_db is not None else None
+    effective_backend: ApplyBackend
+    if backend is not None:
+        effective_backend = backend
+    elif dry_run:
+        effective_backend = DryRunApplyBackend()
+    else:
+        effective_backend = LiveApplyBackend(
+            stackhand_url=stackhand_url,
+            stackhand_db=effective_db,
+            topology_path=effective_topo,
+        )
+    effective_dry_run = effective_backend.is_dry_run if backend is not None else dry_run
     effective_static = resolve_default_sandbox_static_dir(static_dir)
 
     effective_status = (
@@ -231,6 +247,17 @@ def create_sandbox_app(
     ) -> JSONResponse:
         payload = SandboxErrorResponse(
             code="apply_conflict",
+            message=scrub_secret_text(str(exc)),
+        )
+        return JSONResponse(status_code=409, content=payload.model_dump(), headers=_NO_STORE_HEADERS)
+
+    @app.exception_handler(StackhandClientModeError)
+    async def handle_stackhand_client_mode_error(
+        _request: Request,
+        exc: StackhandClientModeError,
+    ) -> JSONResponse:
+        payload = SandboxErrorResponse(
+            code="stackhand_client_mode",
             message=scrub_secret_text(str(exc)),
         )
         return JSONResponse(status_code=409, content=payload.model_dump(), headers=_NO_STORE_HEADERS)
@@ -354,6 +381,27 @@ def create_sandbox_app(
                 headers=_NO_STORE_HEADERS,
             )
         return await services.job_manager.start_apply(state)
+
+    @app.post(
+        "/api/restore-stand-i",
+        status_code=202,
+        response_model=ApplyJobState,
+        responses={
+            202: {"model": ApplyJobState},
+            409: {"model": SandboxErrorResponse},
+            422: {"model": ValidationResponse},
+        },
+        tags=["apply"],
+    )
+    async def restore_stand_i(
+        req: RestoreStandIRequest = _RESTORE_STAND_I_BODY,
+    ) -> ApplyJobState:
+        stand_i_state = build_stand_defaults(
+            "I",
+            connection_mode=req.connection_mode,
+            topology_path=services.topology_path,
+        )
+        return await services.job_manager.start_restore_stand_i(stand_i_state)
 
     @app.get(
         "/api/jobs/{job_id}",

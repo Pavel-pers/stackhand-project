@@ -623,6 +623,12 @@ class SandboxDesiredState(SandboxModel):
 # ---------------------------------------------------------------------------
 
 
+class RestoreStandIRequest(SandboxModel):
+    """Optional request body for POST /api/restore-stand-i."""
+
+    connection_mode: ConnectionMode = "public"
+
+
 class ValidationIssue(SandboxModel):
     """Single actionable Russian validation error tied to an exact JSON path."""
 
@@ -1180,6 +1186,7 @@ __all__ = [
     "OnboardingHint",
     "ProcessHistoryEntry",
     "ResourcePeakEvent",
+    "RestoreStandIRequest",
     "SandboxDesiredState",
     "SandboxError",
     "SandboxErrorResponse",

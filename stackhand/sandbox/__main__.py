@@ -11,7 +11,8 @@ from pathlib import Path
 import uvicorn
 
 from stackhand.sandbox.api import create_sandbox_app
-from stackhand.sandbox.jobs import DryRunApplyBackend
+from stackhand.sandbox.engine import LiveApplyBackend
+from stackhand.sandbox.jobs import ApplyBackend, DryRunApplyBackend
 from stackhand.sandbox.status import DEFAULT_OLLAMA_URL, DEFAULT_STACKHAND_URL
 
 DEFAULT_SANDBOX_HOST = "127.0.0.1"
@@ -124,8 +125,15 @@ def parse_launch_config(
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint for ``python -m stackhand.sandbox`` and ``stackhand-sandbox``."""
     cfg = parse_launch_config(argv)
-    # S-P1 ships DryRunApplyBackend; S-P2 attaches LiveApplyBackend when not cfg.dry_run.
-    backend = DryRunApplyBackend()
+    backend: ApplyBackend = (
+        DryRunApplyBackend()
+        if cfg.dry_run
+        else LiveApplyBackend(
+            stackhand_url=cfg.stackhand_url,
+            stackhand_db=cfg.stackhand_db,
+            topology_path=cfg.topology,
+        )
+    )
     app = create_sandbox_app(
         backend=backend,
         topology_path=cfg.topology,
@@ -133,7 +141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         stackhand_url=cfg.stackhand_url,
         stackhand_db=cfg.stackhand_db,
         ollama_url=cfg.ollama_url,
-        dry_run=True if cfg.dry_run else backend.is_dry_run,
+        dry_run=cfg.dry_run,
     )
     uvicorn.run(app, host=cfg.host, port=cfg.port, log_level=cfg.log_level)
     return 0
