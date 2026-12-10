@@ -1879,6 +1879,7 @@ class BaselineCycleConfig:
     stratified_order: bool = False
     option1_order: bool = False
     p4_first_order: bool = False
+    priority_test_ids: tuple[str, ...] = ()
     skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
@@ -2793,22 +2794,25 @@ class BaselineCycleOrchestrator:
 
                 try:
                     last_stand_stage: tuple[ExecutionStage, int] | None = None
-                    exec_items = (
-                        reorder_plan_items_p4_first(plan_stage.items)
-                        if self.config.p4_first_order
-                        else (
-                            reorder_plan_items_option1(plan_stage.items)
-                            if self.config.option1_order
-                            else (
-                                reorder_plan_items_stratified(
-                                    plan_stage.items,
-                                    include_p5=not self.config.skip_stratified_p5,
-                                )
-                                if self.config.stratified_order
-                                else plan_stage.items
+                    if self.config.priority_test_ids:
+                        prio_rank = {tid: idx for idx, tid in enumerate(self.config.priority_test_ids)}
+                        exec_items = tuple(
+                            sorted(
+                                (it for it in plan_stage.items if it.test_id in prio_rank),
+                                key=lambda it: (it.repeat, prio_rank[it.test_id], it.order_index),
                             )
                         )
-                    )
+                    elif self.config.p4_first_order:
+                        exec_items = reorder_plan_items_p4_first(plan_stage.items)
+                    elif self.config.option1_order:
+                        exec_items = reorder_plan_items_option1(plan_stage.items)
+                    elif self.config.stratified_order:
+                        exec_items = reorder_plan_items_stratified(
+                            plan_stage.items,
+                            include_p5=not self.config.skip_stratified_p5,
+                        )
+                    else:
+                        exec_items = plan_stage.items
                     total_items = len(exec_items)
                     live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
                     write_lock = asyncio.Lock()

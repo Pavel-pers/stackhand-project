@@ -497,6 +497,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execute whole-leaf metric round-robin P4 (node_isolate) first, then P2 (working_e2e), P3 (chains), P1 (add_server_e2e).",
     )
     p_base.add_argument(
+        "--priority-test-ids",
+        default=None,
+        help="Optional comma-separated test_id list to execute in exact order while keeping full 215-variant manifest intact.",
+    )
+    p_base.add_argument(
         "--deadline-utc",
         default=None,
         help="Optional hard UTC ISO-8601 cutoff (e.g. 2026-12-10T14:15:00Z); stops cleanly on checkpoint.",
@@ -961,6 +966,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             stratified_order=bool(args.stratified_order),
             option1_order=bool(args.option1_order),
             p4_first_order=bool(args.p4_first),
+            priority_test_ids=tuple(
+                tok.strip() for tok in str(args.priority_test_ids).split(",") if tok.strip()
+            )
+            if args.priority_test_ids
+            else (),
             skip_stratified_p5=bool(args.skip_p5),
             deadline_utc=args.deadline_utc,
             stand_config=stand_cfg,
