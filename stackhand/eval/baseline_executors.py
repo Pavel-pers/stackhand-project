@@ -556,7 +556,7 @@ async def cleanup_live_stand_hosts_to_i(
 
 async def prepare_live_stand_m_history(
     *,
-    host_names: Sequence[str] = STAND_M_CORE_HOSTS,
+    host_names: Sequence[str] = (*STAND_M_CORE_HOSTS, "cafe-05"),
     now: datetime | None = None,
     topology_path: Path = DEFAULT_TOPOLOGY_PATH,
     eval_seed_key_path: Path = DEFAULT_EVAL_SEED_KEY_PATH,
@@ -618,7 +618,7 @@ async def prepare_live_stand_m_history(
             connect_timeout=20.0,
         ) as conn:
             await conn.run(
-                "sudo -n mkdir -p /var/log/stackhand /etc/nginx/ssl /var/log/nginx && "
+                "sudo -n mkdir -p /var/log/stackhand /etc/nginx/ssl /var/log/nginx /mnt/nas/pg /backup/pg /var/backups/cafe && "
                 "sudo -n chmod 0755 /var/log/stackhand",
                 check=True,
                 timeout=30.0,
@@ -627,6 +627,7 @@ async def prepare_live_stand_m_history(
                 await conn.run(
                     f"sudo -n tee {remote_path} >/dev/null && sudo -n chmod 0644 {remote_path}",
                     input=raw_bytes,
+                    encoding=None,
                     check=True,
                     timeout=30.0,
                 )
