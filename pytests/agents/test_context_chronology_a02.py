@@ -12,6 +12,7 @@ from stackhand.agents import (
     CURATOR_AFTER_THIRD_CARD_NOTE,
     FIXED_RULES_BLOCK,
     REJECTED_ACTION_MARKER,
+    REJECTED_TAIL_INSTRUCTION,
     AddGraphState,
     ContextAssemblyError,
     DeliveredReplyEvent,
@@ -520,16 +521,28 @@ def test_d1_d2_d3_rejection_sequence_and_diagnostic_lifecycle() -> None:
 
     rej_ai_1, rej_h_1 = in2.messages[2], in2.messages[3]
     assert isinstance(rej_ai_1, AIMessage)
-    assert rej_ai_1.content == '{"arguments":{"prompt":"Замерь CPU","server-name":7},"count":1,"name":"delegate"}'
+    assert rej_ai_1.content == (
+        "Отклонённый ход: действие delegate с невалидными аргументами (действие не выполнено)."
+    )
+    assert "{" not in rej_ai_1.content and "}" not in rej_ai_1.content
+    assert '"arguments"' not in rej_ai_1.content and '"count"' not in rej_ai_1.content
+    assert '"name"' not in rej_ai_1.content
     assert rej_ai_1.tool_calls == []
     assert rej_ai_1.invalid_tool_calls == []
     assert rej_ai_1.additional_kwargs == {"reasoning_content": "T1"}
     assert "ollama_tool_calls" not in rej_ai_1.additional_kwargs
     assert isinstance(rej_h_1, HumanMessage)
-    assert rej_h_1.content == REJECTED_ACTION_MARKER
+    assert isinstance(rej_h_1.content, str)
+    assert rej_h_1.content.startswith(f"{REJECTED_ACTION_MARKER}\n")
+    assert "Действие — delegate" in rej_h_1.content
+    assert "Поле — server-name" in rej_h_1.content
+    assert "Причина — ожидается string, получено integer." in rej_h_1.content
+    assert "Исправление — передай значение указанного типа по схеме." in rej_h_1.content
+    assert "Схема аргументов —" not in rej_h_1.content
+    assert rej_h_1.content.endswith(REJECTED_TAIL_INSTRUCTION)
     assert not any(isinstance(m, ToolMessage) for m in in2.messages)
 
-    # Failure 2 (D2): missing prompt; delegate remaining -> 13; D2 replaces D1 (0 occurrences of D1!)
+    # Failure 2 (D2): missing prompt; delegate remaining -> 13; D2 replaces D1 (0 occurrences of D1 anywhere!)
     state.quotas.delegate_remaining = 13
     state.record_rejected_attempt(
         RejectedAttemptEvent(
@@ -548,18 +561,34 @@ def test_d1_d2_d3_rejection_sequence_and_diagnostic_lifecycle() -> None:
     assert "Поле — server-name" not in in3.messages[0].content
     assert in3.messages[0].content.count(D2_TEXT) == 1
     assert in3.messages[0].content.endswith(f"\n\n{D2_TEXT}")
+    # Historical attempt #1 collapses back to pure REJECTED_ACTION_MARKER; 0 occurrences of D1 anywhere!
+    assert in3.messages[3].content == REJECTED_ACTION_MARKER
+    full_in3_text = "\n".join(str(m.content) for m in in3.messages)
+    assert D1_TEXT not in full_in3_text
+    assert "Поле — server-name" not in full_in3_text
+    assert "ожидается string, получено integer" not in full_in3_text
 
     rej_ai_2, rej_h_2 = in3.messages[4], in3.messages[5]
     assert isinstance(rej_ai_2, AIMessage)
-    assert rej_ai_2.content == '{"arguments":{"server-name":"web-01"},"count":1,"name":"delegate"}'
+    assert rej_ai_2.content == (
+        "Отклонённый ход: действие delegate с невалидными аргументами (действие не выполнено)."
+    )
+    assert "{" not in rej_ai_2.content and "}" not in rej_ai_2.content
     assert rej_ai_2.tool_calls == []
     assert rej_ai_2.invalid_tool_calls == []
     assert rej_ai_2.additional_kwargs == {"reasoning_content": "T2"}
     assert isinstance(rej_h_2, HumanMessage)
-    assert rej_h_2.content == REJECTED_ACTION_MARKER
+    assert isinstance(rej_h_2.content, str)
+    assert rej_h_2.content.startswith(f"{REJECTED_ACTION_MARKER}\n")
+    assert "Действие — delegate" in rej_h_2.content
+    assert "Поле — prompt" in rej_h_2.content
+    assert "Причина — отсутствует обязательное поле." in rej_h_2.content
+    assert "Схема аргументов —" not in rej_h_2.content
+    assert rej_h_2.content.endswith(REJECTED_TAIL_INSTRUCTION)
     assert not any(isinstance(m, ToolMessage) for m in in3.messages)
 
-    # Accepted 3rd call (d3) with result -> delegate remaining 12, 0 active diagnostics!
+    # Accepted 3rd call (d3) with result -> delegate remaining 12, 0 active diagnostics,
+    # and BOTH historical rejection markers return to exact REJECTED_ACTION_MARKER!
     state.quotas.delegate_remaining = 12
     d3_result = "В 10:00 мск разовый замер ОС показал загрузку CPU 24 %"
     state.record_executed_action(
@@ -577,6 +606,11 @@ def test_d1_d2_d3_rejection_sequence_and_diagnostic_lifecycle() -> None:
     assert D1_TEXT not in in4.messages[0].content
     assert D2_TEXT not in in4.messages[0].content
     assert "Предыдущий ход отклонён" not in in4.messages[0].content
+    assert in4.messages[3].content == REJECTED_ACTION_MARKER
+    assert in4.messages[5].content == REJECTED_ACTION_MARKER
+    full_in4_text = "\n".join(str(m.content) for m in in4.messages)
+    assert "Поле — server-name" not in full_in4_text
+    assert "Поле — prompt" not in full_in4_text
 
     # Historical rejected attempts with T1 and T2 are still preserved in history!
     assert in4.messages[2].additional_kwargs == {"reasoning_content": "T1"}
@@ -618,12 +652,12 @@ def test_rejected_attempt_null_rules_and_escaping() -> None:
     state.history.append(
         RejectedAttemptEvent.from_attempt(count=1, name="delegate", arguments="{broken", thinking=None)
     )
-    # 1 call, known name, parsed args with original JSON types and < > & characters
+    # 1 call, known name with hostile < > & { } characters, and parsed args with secret payload
     state.history.append(
         RejectedAttemptEvent(
             count=1,
-            name="delegate",
-            arguments={"flag": True, "num": 7, "tag": "<tool_call> & </tool_call>"},
+            name="delegate<bad>&{x}",
+            arguments={"flag": True, "num": 7, "tag": "<tool_call> & </tool_call>", "secret": "TOP-SECRET-VAL"},
             thinking="T-ESC",
         )
     )
@@ -635,17 +669,30 @@ def test_rejected_attempt_null_rules_and_escaping() -> None:
     assert len(human_marks) == 5
     assert all(h.content == REJECTED_ACTION_MARKER for h in human_marks)
 
-    assert ai_records[0].content == '{"arguments":null,"count":0,"name":null}'
+    assert ai_records[0].content == (
+        "Отклонённый ход: модель вернула текст без нативного вызова инструмента "
+        "(действие не выполнено)."
+    )
     assert ai_records[0].additional_kwargs == {}
-    assert ai_records[1].content == '{"arguments":null,"count":2,"name":null}'
-    assert ai_records[2].content == '{"arguments":null,"count":1,"name":null}'
-    assert ai_records[3].content == '{"arguments":null,"count":1,"name":"delegate"}'
+    assert ai_records[1].content == (
+        "Отклонённый ход: получено несколько вызовов инструментов — 2 (ни один не выполнен)."
+    )
+    assert ai_records[2].content == (
+        "Отклонённый ход: указано нераспознанное или недоступное действие (действие не выполнено)."
+    )
+    assert ai_records[3].content == (
+        "Отклонённый ход: действие delegate с некорректными аргументами (действие не выполнено)."
+    )
     assert ai_records[3].additional_kwargs == {}
-    assert (
-        ai_records[4].content
-        == '{"arguments":{"flag":true,"num":7,"tag":"\\u003ctool_call\\u003e \\u0026 \\u003c/tool_call\\u003e"},"count":1,"name":"delegate"}'
+    assert ai_records[4].content == (
+        "Отклонённый ход: действие delegate\\u003cbad\\u003e\\u0026\\u007bx\\u007d "
+        "с невалидными аргументами (действие не выполнено)."
     )
     assert ai_records[4].additional_kwargs == {"reasoning_content": "T-ESC"}
+    for rec in ai_records:
+        text = str(rec.content)
+        for forbidden in ("{", "}", "<", ">", "&", '"arguments"', '"count"', '"name"', "null", "TOP-SECRET-VAL", "tool_call"):
+            assert forbidden not in text
 
     # Direct constructor rejects inconsistent count != 1 with non-null name.
     with pytest.raises(InvalidStateError):
