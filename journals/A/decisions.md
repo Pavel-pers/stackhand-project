@@ -1,0 +1,36 @@
+# Group A — Technical & Contract Decisions
+
+## AD-001 · Phase A-01 Parallel Contract Alignment (Decoupled Protocols + Canon Exactness)
+- **Date:** 2026-12-10
+- **Phase:** `A-01`
+- **Context:** Phases `A-01`, `U-P1`, `H-P1`, and `I-1` started concurrently from `main@89cda70`. Group A consumes U01 server/form projections, H01 handle catalog & schemas, and I01 `ModelInput`/message contracts.
+- **Decision:** Implemented `stackhand/agents/` types and protocols strictly matching frozen canon (`roles-context.md`, `context-assembly.md`, `graphs.md`, `server-record.md`, `handles.md`, `inference-client.md`, `graph-session.md`) using LangChain `BaseMessage` types and structural protocols (`HandleSpecProtocol`, `HandleCatalogProtocol`, `HandleLookupCallable`). Once `I-1` (`main@2493df8`) and `H-P1` (`main@eb2e0c4`) merged during `A-01`, dropped the temporary `ModelInput` fallback in favor of direct `from stackhand.inference import ModelInput` and verified live compatibility with `stackhand.handles.available` without needing adapters.
+- **Rationale:** Preserves conflict-free parallel execution under RD-004 and immediately closes I-1/H-P1 integration risks.
+
+## AD-002 · Branch Restrictions vs Numeric Quotas in `tools`
+- **Date:** 2026-12-10
+- **Phase:** `A-01`
+- **Context:** `context-assembly.md` distinguishes role/tag/branch tool catalogs from exhausted numeric budgets.
+- **Decision:**
+  1. Exhausted numeric budgets (e.g., `read == 0`, `delegate == 0`, `QA == 0` in initial branch) **never remove** schemas from `ModelInput.tools`, so A-02 dispatcher continues to recognize valid tool names and return quota-refusal diagnostics rather than unknown-tool errors.
+  2. Graph branch restrictions DO shape `ModelInput.tools`: specifically, in Curator's `after_third_card_remark` branch, `QA` is excluded from `tools` (leaving `confirmation` and `deny`) and the system limits block appends the exact line `Доступны deny и confirmation. Новая карточка не показывается.`.
+- **Rationale:** Explicitly required by `context-assembly.md` (L20), `roles-context.md` (L14), `graphs.md` (L56), and `A-01.md` (Invariants & Check rows 6 & 9).
+
+## AD-003 · `SystemMessage` Limits Block Formatting & `ModelInput` Ownership
+- **Date:** 2026-12-10
+- **Phase:** `A-01`
+- **Context:** Clarified exact formatting for Curator's post-3rd-card line inside `SystemMessage` and `ModelInput` re-export strategy.
+- **Decision:**
+  1. `SystemMessage.content` joins its 4 logical sections `[static_instruction, rules_addendum, limits_block, active_diagnostic?]` by `"\n\n"` (omitting empty diagnostic). Inside `limits_block`, Curator's `after_third_card_remark` notice is appended via single `"\n"`: `f"Осталось попыток — {limits_json}\nДоступны deny и confirmation. Новая карточка не показывается."`.
+  2. `stackhand.agents` imports and re-exports canonical `stackhand.inference.ModelInput` directly (merged in `I-1` @ `2493df8`).
+- **Rationale:** Matches `context-assembly.md` (L14, L20) literally and ensures single source of truth for `ModelInput`.
+
+## AD-004 · Canonical Role Naming (`local_agent` with H01 `"local"` Compatibility) & Clean Action Schemas
+- **Date:** 2026-12-10
+- **Phase:** `A-01`
+- **Context:** Earlier prototype patches (`stackhand-a-interfaces.patch`, `stackhand-H01-H04.patch`) used role string `"local"`, while current `stackhand.handles.available(role, tags)` accepts `role="local"`. Also Pydantic automatically emits class docstrings into root `parameters["description"]` if present.
+- **Decision:**
+  1. Keep canonical `RoleName = Literal["orchestrator", "local_agent", "inspector", "curator"]` in `stackhand.agents`, with `_query_handle_catalog` automatically handling H01's `"local"` role key so `stackhand.handles.available` works out-of-the-box as a `HandleCatalogSource`.
+  2. Omit Python class docstrings and angle brackets `<...>` on Pydantic `ActionArguments` subclasses so `role_action_schemas(...)` emits clean Russian JSON Schema `parameters` with exact hyphenated aliases (`server-name`, `full-desc`, `tags-full-desc`, `short-desc`, `tags-short-desc`) and `additionalProperties: false`.
+  3. Avoid `MappingProxyType` inside graph state dataclasses (use defensive copies of `dict`) so `WorkGraphState`, `LocalAgentRunState`, and `AddGraphState` remain 100% compatible with `copy.deepcopy` and LangGraph `InMemorySaver`.
+- **Rationale:** Eliminates serialization hazards in LangGraph checkpointers, prevents English docstring leakage into Russian LLM prompts, and ensures zero-adapter interoperability with `stackhand.handles`.
