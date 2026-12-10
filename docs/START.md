@@ -105,4 +105,4 @@
 - В [реестре вложений](ATTACHMENTS.md) указано, что доступно локально. Вспомогательные материалы из `sources/` сохраняют контекст проверок. Патчи и прототипы не применялись.
 - В дизайн-документе три ссылки на полные ADR. По этим путям добавлены указатели на строки §4.6. Отдельные оригиналы ADR-013, ADR-014 и ADR-015 в источниках не найдены.
 
-[Репозиторий на закреплённом коммите](https://github.com/Pavel-pers/stackhand-project/tree/dfce642a24a194bd2b0660eec7950277f1cf0d28) · [Пространство stackhand](https://chatgpt.com/space/page_6b171fc67e708191af9f721f706698da) · [Контрольные суммы](SHA256SUMS)
+[Репозиторий на закреплённом коммите](https://github.com/Pavel-pers/stackhand-project/tree/dfce642a24a194bd2b0660eec7950277f1cf0d28) · [Пространство stackhand](https://chatgpt.com/space/page_6b171fc67e708191af9f721f706698da)

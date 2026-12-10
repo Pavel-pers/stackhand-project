@@ -2133,7 +2133,6 @@
     "SOURCES.json",
     "ATTACHMENTS.md",
     "chat/groups.md",
-    "SHA256SUMS",
     "adr/ADR-013-orchestrator-server-agent.md",
     "adr/ADR-014-add-server-pipeline.md",
     "adr/ADR-015-storage.md",
