@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Local runtime state & secrets
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+infra/keys/
+*.pem
+*.key
+*_ed25519
+*_ed25519.pub
+
+# Large eval observations & local logs (summary & manifest stay in git)
+runs/*/observations/
+*.log
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
