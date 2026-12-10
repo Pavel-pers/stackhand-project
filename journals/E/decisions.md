@@ -77,6 +77,17 @@
   - Harden `stackhand/eval/judge.py` (`_parse_binary_decision` / `_parse_summary_decision`) to strip Markdown bold/emphasis/trailing period (`**незачёт**.`) observed on live `gpt-6.2-astra` responses, and wire persistent `WorkGraphState` session proxy in `runner.py::run_system_i06_scenario` so `LocalAgentRunState` accumulates `consecutive_quota_refusal` to 10 and closes cleanly with `tool_limit`.
 - **Rationale:** Closes `E16` and `E14` with live end-to-end Phoenix-correlated & stand-free replay proof (`runs/e-f05-live-replay/`) while preventing live judge formatting quirks from causing spurious `invalid_judge_response` verdicts in `E-F06`/`E-F07`.
 
+## ED-009 · Real `H13`/`H14` Sandboxed Host Harness, Hard Release Blocking & Live Stand Cloud-Init Finding
+- **Date:** 2026-12-10
+- **Phase:** `E-F06` (`74b2849`)
+- **Decision:**
+  - Implement `stackhand/eval/system_suite.py` (`E11`), `chains_runner.py` (`E13`), and `admission.py` (`E15`) wired directly to real `H-P5` (all 36 handles), real `H-P6` (`SystemToolkitInstaller` + `SystemServerRemover` with `manifest_version="1"` & `manifest_to_install_spec(build_toolkit_manifest(...))`), real `A-03..A-06` (`work_graph`, `add_graph`, `A12`), real `U-P1..U-P7` (`SessionManager`, `InstallCommitCoordinator`, `ServerDeletionService`, real TCP uvicorn SSE reconnect), and real `I-4` `ScriptedAttemptClient` (`candidate_denominator=0`, `scripted_model_turns=241`).
+  - Use `SandboxedH13H14Host` executing real `stackhand.handles.installer_script.execute_installer_request` + `InstallerRuntime` against isolated `host_root` directories for deterministic, zero-mock `F06-T04`, `F06-T08`, `F06-T09` (`clean` & `residual`), `F06-T13` (Chain #4), `F06-T15` (Chain #6), `F06-T16` (Chain #7), and `F06-T18` (`delete`/`readd`) without mutating live VPS baselines or touching `clean-probe`.
+  - Enforce hard `E15` baseline admission rules (`system_failed > 0` -> `release_blocked=True, admitted=False`; incomplete mandatory system -> `release_incomplete=True, admitted=False`; deduplicate `chain/03` <-> `orchestrator/limits/02` under `obs-shared-question-limit-02-chain03`) and generate secret-free `runs/e-f06-admission/judge-spot-check.md` for Root CP3 first-pass manual judge verification.
+  - Record and escalate real-world live stand finding: DigitalOcean Ubuntu 22.04 creates `/etc/ssh/sshd_config.d/50-cloud-init.conf` mode `0600 root:root`, causing non-root `evalbot` live `host.ssh_access` calls to return `infra/permission-denied` — flagged to Root & Senior H for resolution before `E-F07`.
+- **Rationale:** Guarantees all 40 system variants and all 7 multi-turn chains execute production code paths end-to-end with zero systemic failures (`admitted=true`) while transparently surfacing real stand permission edges before baseline cycles.
+
+
 
 
 
