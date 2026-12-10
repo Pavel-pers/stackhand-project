@@ -1892,3 +1892,63 @@ def test_build_manifest_for_intent_public_api() -> None:
     assert built_custom == installer_builder._build_manifest_for_intent(intent)
     assert built_custom == custom_manifest
     assert "container_resources" in built_custom.active_sources
+
+
+async def test_h_p10_system_toolkit_installer_clear_runtime_state() -> None:
+    """H-P10: ``SystemToolkitInstaller.clear_runtime_state()`` clears all 5 runtime dicts without touching config."""
+    catalog = ToolkitCatalogRegistry()
+    manifest = catalog.build_manifest(HostObservationProfile(tags=("host",)), version="1")
+    intent = _make_intent(
+        operation_id="op-clear-runtime-state",
+        server_id="srv-clear-runtime-state",
+        manifest=manifest,
+        tags=("host",),
+    )
+
+    async with LifecycleFixtureHost() as host:
+        host.enable_default_telegraf_records()
+        installer = SystemToolkitInstaller(
+            known_hosts=host.known_hosts_path,
+            port=host.port,
+            catalog=catalog,
+            install_policies=TEST_INSTALL_POLICIES,
+            installer_path=TEST_INSTALLER_PATH,
+            poll_interval_s=0.01,
+            retry_delay_s=0.0,
+        )
+        receipt = await installer.install(
+            intent=intent,
+            credentials=host.make_credentials(),
+        )
+        assert receipt.outcome == "ready"
+
+        # Verify all 5 internal runtime dicts are populated after a real install
+        assert len(installer._op_locks) == 1
+        assert len(installer._confirmed_receipts) == 1
+        assert len(installer._metadata_by_server) == 1
+        assert len(installer._metadata_by_op) == 1
+        assert len(installer._install_start_counts) == 1
+        assert installer.total_install_starts == 1
+        assert installer.install_starts_for(intent.operation_id, intent.server_id) == 1
+        assert installer.get_instance_metadata(intent.server_id) is not None
+        assert installer.get_operation_metadata(intent.operation_id, intent.server_id) is not None
+
+        # Clear runtime state via public API
+        installer.clear_runtime_state()
+
+        # Verify all 5 runtime dicts and public accessors are cleanly emptied
+        assert installer._op_locks == {}
+        assert installer._confirmed_receipts == {}
+        assert installer._metadata_by_server == {}
+        assert installer._metadata_by_op == {}
+        assert installer._install_start_counts == {}
+        assert installer.total_install_starts == 0
+        assert installer.install_starts_for(intent.operation_id, intent.server_id) == 0
+        assert installer.get_instance_metadata(intent.server_id) is None
+        assert installer.get_operation_metadata(intent.operation_id, intent.server_id) is None
+
+        # Configuration attributes remain intact
+        assert installer.port == host.port
+        assert installer.catalog is catalog
+        assert installer.install_timeout_s == TOOLKIT_INSTALL_TIMEOUT_S
+        assert installer.rollback_timeout_s == TOOLKIT_ROLLBACK_TIMEOUT_S

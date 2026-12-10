@@ -885,6 +885,18 @@ class SystemToolkitInstaller:
     ) -> ToolkitInstanceMetadata | None:
         return self._metadata_by_op.get((operation_id, server_id))
 
+    def clear_runtime_state(self) -> None:
+        """Clear all in-memory operation locks, confirmed receipts, instance metadata, and start counters.
+
+        Provides a supported public reset hook for backend/test lifecycle cleanup without
+        touching private attributes, altering installer configuration, or performing SSH I/O.
+        """
+        self._op_locks.clear()
+        self._confirmed_receipts.clear()
+        self._metadata_by_server.clear()
+        self._metadata_by_op.clear()
+        self._install_start_counts.clear()
+
     def _lock_for(self, operation_id: str, server_id: str) -> asyncio.Lock:
         key = (operation_id, server_id)
         lock = self._op_locks.get(key)
