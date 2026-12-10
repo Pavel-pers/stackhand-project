@@ -1,0 +1,2845 @@
+{
+  "components": {
+    "schemas": {
+      "AppliedStateSnapshot": {
+        "additionalProperties": false,
+        "description": "Server-persisted Applied vs Draft state snapshot returned by GET /api/state.",
+        "properties": {
+          "active_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplyJobState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "applied_stand": {
+            "anyOf": [
+              {
+                "enum": [
+                  "M",
+                  "I",
+                  "K",
+                  "K-20"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Stand"
+          },
+          "applied_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxDesiredState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AppliedStateSnapshot",
+        "type": "object"
+      },
+      "ApplyJobState": {
+        "additionalProperties": false,
+        "description": "Observable state of an asynchronous apply job.",
+        "properties": {
+          "applied_vps_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Applied Vps Count",
+            "type": "integer"
+          },
+          "authorized_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Authorized Count",
+            "type": "integer"
+          },
+          "connection_mode": {
+            "enum": [
+              "public",
+              "stand_wg"
+            ],
+            "title": "Connection Mode",
+            "type": "string"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "stand_id": {
+            "enum": [
+              "M",
+              "I",
+              "K",
+              "K-20"
+            ],
+            "title": "Stand Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ApplyStepEvent"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "summary_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary Message"
+          },
+          "total_vps_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Vps Count",
+            "type": "integer"
+          },
+          "unauthorized_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Unauthorized Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "stand_id",
+          "connection_mode",
+          "dry_run",
+          "status",
+          "started_at"
+        ],
+        "title": "ApplyJobState",
+        "type": "object"
+      },
+      "ApplyStepEvent": {
+        "additionalProperties": false,
+        "description": "Single step progress event emitted by an ApplyBackend and streamed via SSE.",
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "progress_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Progress Pct",
+            "type": "integer"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "failed",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seq",
+          "job_id",
+          "step",
+          "status",
+          "message",
+          "timestamp",
+          "progress_pct"
+        ],
+        "title": "ApplyStepEvent",
+        "type": "object"
+      },
+      "AuthEventHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic OS authentication event (auth source).",
+        "properties": {
+          "count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "hours_ago": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Hours Ago",
+            "type": "number"
+          },
+          "method": {
+            "default": "publickey",
+            "enum": [
+              "publickey",
+              "password"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "outcome": {
+            "default": "success",
+            "enum": [
+              "success",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "source_ip": {
+            "default": "198.51.100.25",
+            "minLength": 1,
+            "title": "Source Ip",
+            "type": "string"
+          },
+          "username": {
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "AuthEventHistoryEntry",
+        "type": "object"
+      },
+      "BackupFileHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic dated backup archive entry (backup_files source).",
+        "properties": {
+          "age_hours": {
+            "default": 4.0,
+            "minimum": 0.0,
+            "title": "Age Hours",
+            "type": "number"
+          },
+          "filename": {
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_mb": {
+            "default": 256.0,
+            "minimum": 0.0,
+            "title": "Size Mb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "title": "BackupFileHistoryEntry",
+        "type": "object"
+      },
+      "DirSizeHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic dated directory size snapshot (dirs source).",
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size_mb": {
+            "default": 100.0,
+            "minimum": 0.0,
+            "title": "Size Mb",
+            "type": "number"
+          },
+          "snapshot_hours_ago": {
+            "default": 1.0,
+            "minimum": 0.0,
+            "title": "Snapshot Hours Ago",
+            "type": "number"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "DirSizeHistoryEntry",
+        "type": "object"
+      },
+      "DockerContainerLiveConfig": {
+        "additionalProperties": false,
+        "description": "Live container desired state and log lines (docker.now_containers, docker.log_excerpt).",
+        "properties": {
+          "exit_code": {
+            "default": 0,
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "image": {
+            "default": "stackhand/acc-stub:latest",
+            "minLength": 1,
+            "title": "Image",
+            "type": "string"
+          },
+          "log_lines": {
+            "items": {
+              "$ref": "#/components/schemas/LiveLogLineConfig"
+            },
+            "title": "Log Lines",
+            "type": "array"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "ports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ports",
+            "type": "array"
+          },
+          "status": {
+            "default": "running",
+            "enum": [
+              "running",
+              "exited",
+              "restarting",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DockerContainerLiveConfig",
+        "type": "object"
+      },
+      "DockerEventHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic container lifecycle event (container_events source).",
+        "properties": {
+          "action": {
+            "default": "restart",
+            "enum": [
+              "start",
+              "stop",
+              "die",
+              "oom",
+              "restart"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "container": {
+            "minLength": 1,
+            "title": "Container",
+            "type": "string"
+          },
+          "exit_code": {
+            "default": 0,
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "hours_ago": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Hours Ago",
+            "type": "number"
+          },
+          "restarts": {
+            "default": 1,
+            "minimum": 0.0,
+            "title": "Restarts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "container"
+        ],
+        "title": "DockerEventHistoryEntry",
+        "type": "object"
+      },
+      "DockerHistoryState": {
+        "additionalProperties": false,
+        "description": "Synthetic history parameters for the 2 docker Type-A sources.",
+        "properties": {
+          "container_events": {
+            "items": {
+              "$ref": "#/components/schemas/DockerEventHistoryEntry"
+            },
+            "title": "Container Events",
+            "type": "array"
+          },
+          "container_resources": {
+            "items": {
+              "$ref": "#/components/schemas/DockerResourceHistoryEntry"
+            },
+            "title": "Container Resources",
+            "type": "array"
+          }
+        },
+        "title": "DockerHistoryState",
+        "type": "object"
+      },
+      "DockerLiveState": {
+        "additionalProperties": false,
+        "description": "Live Docker Engine and container controls (including /var/lib/docker marker on web-01).",
+        "properties": {
+          "containers": {
+            "items": {
+              "$ref": "#/components/schemas/DockerContainerLiveConfig"
+            },
+            "title": "Containers",
+            "type": "array"
+          },
+          "daemon_running": {
+            "default": false,
+            "title": "Daemon Running",
+            "type": "boolean"
+          },
+          "docker_dir_marker_only": {
+            "default": false,
+            "title": "Docker Dir Marker Only",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "title": "DockerLiveState",
+        "type": "object"
+      },
+      "DockerResourceHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic container resource usage history (container_resources source).",
+        "properties": {
+          "container": {
+            "minLength": 1,
+            "title": "Container",
+            "type": "string"
+          },
+          "cpu_pct": {
+            "default": 5.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cpu Pct",
+            "type": "number"
+          },
+          "mem_mb": {
+            "default": 64.0,
+            "minimum": 0.0,
+            "title": "Mem Mb",
+            "type": "number"
+          }
+        },
+        "required": [
+          "container"
+        ],
+        "title": "DockerResourceHistoryEntry",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HandleMatrixEntry": {
+        "additionalProperties": false,
+        "description": "One row of the 36-handle coverage matrix.",
+        "properties": {
+          "control_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Control Paths",
+            "type": "array"
+          },
+          "handle_name": {
+            "title": "Handle Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "A",
+              "B",
+              "insp"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mutability": {
+            "enum": [
+              "mutable",
+              "read_only_host_fact"
+            ],
+            "title": "Mutability",
+            "type": "string"
+          },
+          "read_only_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Only Reason"
+          },
+          "read_only_sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Only Sections",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "local",
+              "inspector"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary_ru": {
+            "title": "Summary Ru",
+            "type": "string"
+          },
+          "tag": {
+            "enum": [
+              "host",
+              "web",
+              "docker",
+              "universal"
+            ],
+            "title": "Tag",
+            "type": "string"
+          },
+          "ui_section": {
+            "enum": [
+              "live",
+              "history",
+              "readonly"
+            ],
+            "title": "Ui Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle_name",
+          "role",
+          "tag",
+          "kind",
+          "ui_section",
+          "mutability",
+          "summary_ru"
+        ],
+        "title": "HandleMatrixEntry",
+        "type": "object"
+      },
+      "HandlesMatrixResponse": {
+        "additionalProperties": false,
+        "description": "Response from GET /api/handles-matrix.",
+        "properties": {
+          "counts_by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts By Kind",
+            "type": "object"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/HandleMatrixEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "counts_by_kind",
+          "entries"
+        ],
+        "title": "HandlesMatrixResponse",
+        "type": "object"
+      },
+      "HistoryStateConfig": {
+        "additionalProperties": false,
+        "description": "Complete Type-A synthetic history and logger mode configuration.",
+        "properties": {
+          "docker": {
+            "$ref": "#/components/schemas/DockerHistoryState"
+          },
+          "host": {
+            "$ref": "#/components/schemas/HostHistoryState"
+          },
+          "logger_mode": {
+            "default": "frozen_synthetic",
+            "enum": [
+              "frozen_synthetic",
+              "live_telegraf",
+              "stale",
+              "empty",
+              "permission_denied",
+              "absent"
+            ],
+            "title": "Logger Mode",
+            "type": "string"
+          },
+          "permission_denied_sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permission Denied Sources",
+            "type": "array"
+          },
+          "stale_hours": {
+            "default": 6.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Stale Hours",
+            "type": "number"
+          },
+          "sync_backup_path_with_passport": {
+            "default": true,
+            "title": "Sync Backup Path With Passport",
+            "type": "boolean"
+          },
+          "web": {
+            "$ref": "#/components/schemas/WebHistoryState"
+          }
+        },
+        "title": "HistoryStateConfig",
+        "type": "object"
+      },
+      "HostHistoryState": {
+        "additionalProperties": false,
+        "description": "Synthetic history parameters for all 13 host Type-A sources.",
+        "properties": {
+          "auth_events": {
+            "items": {
+              "$ref": "#/components/schemas/AuthEventHistoryEntry"
+            },
+            "title": "Auth Events",
+            "type": "array"
+          },
+          "backup_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Dir"
+          },
+          "backup_files": {
+            "items": {
+              "$ref": "#/components/schemas/BackupFileHistoryEntry"
+            },
+            "title": "Backup Files",
+            "type": "array"
+          },
+          "cpu_baseline_pct": {
+            "default": 18.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cpu Baseline Pct",
+            "type": "number"
+          },
+          "cpu_peaks": {
+            "items": {
+              "$ref": "#/components/schemas/ResourcePeakEvent"
+            },
+            "title": "Cpu Peaks",
+            "type": "array"
+          },
+          "dir_sizes": {
+            "items": {
+              "$ref": "#/components/schemas/DirSizeHistoryEntry"
+            },
+            "title": "Dir Sizes",
+            "type": "array"
+          },
+          "diskio_baseline_pct": {
+            "default": 12.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Diskio Baseline Pct",
+            "type": "number"
+          },
+          "diskio_peaks": {
+            "items": {
+              "$ref": "#/components/schemas/ResourcePeakEvent"
+            },
+            "title": "Diskio Peaks",
+            "type": "array"
+          },
+          "gpu_baseline_pct": {
+            "default": 0.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Gpu Baseline Pct",
+            "type": "number"
+          },
+          "gpu_present": {
+            "default": false,
+            "title": "Gpu Present",
+            "type": "boolean"
+          },
+          "log_errors": {
+            "items": {
+              "$ref": "#/components/schemas/LogErrorHistoryEntry"
+            },
+            "title": "Log Errors",
+            "type": "array"
+          },
+          "mem_baseline_pct": {
+            "default": 38.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Mem Baseline Pct",
+            "type": "number"
+          },
+          "mem_peaks": {
+            "items": {
+              "$ref": "#/components/schemas/ResourcePeakEvent"
+            },
+            "title": "Mem Peaks",
+            "type": "array"
+          },
+          "process_top": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessHistoryEntry"
+            },
+            "title": "Process Top",
+            "type": "array"
+          },
+          "sched_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SchedJobHistoryEntry"
+            },
+            "title": "Sched Jobs",
+            "type": "array"
+          },
+          "service_events": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceEventHistoryEntry"
+            },
+            "title": "Service Events",
+            "type": "array"
+          },
+          "volumes": {
+            "items": {
+              "$ref": "#/components/schemas/VolumeHistoryEntry"
+            },
+            "title": "Volumes",
+            "type": "array"
+          },
+          "window_days": {
+            "default": 7,
+            "maximum": 31.0,
+            "minimum": 1.0,
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "title": "HostHistoryState",
+        "type": "object"
+      },
+      "HostLiveState": {
+        "additionalProperties": false,
+        "description": "Live host controls (host.now_resources, host.path_size, host.log_excerpt, insp.*).",
+        "properties": {
+          "backup_files_present": {
+            "default": true,
+            "title": "Backup Files Present",
+            "type": "boolean"
+          },
+          "backup_target_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup Target Dir"
+          },
+          "cpu_pct": {
+            "default": 5.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cpu Pct",
+            "type": "number"
+          },
+          "cron_jobs": {
+            "items": {
+              "$ref": "#/components/schemas/LiveCronJobConfig"
+            },
+            "title": "Cron Jobs",
+            "type": "array"
+          },
+          "extra_listening_ports": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Extra Listening Ports",
+            "type": "array"
+          },
+          "load_worker_enabled": {
+            "default": false,
+            "title": "Load Worker Enabled",
+            "type": "boolean"
+          },
+          "log_files": {
+            "items": {
+              "$ref": "#/components/schemas/LiveLogFileConfig"
+            },
+            "title": "Log Files",
+            "type": "array"
+          },
+          "nfs_mounted": {
+            "default": false,
+            "title": "Nfs Mounted",
+            "type": "boolean"
+          },
+          "path_entries": {
+            "items": {
+              "$ref": "#/components/schemas/LivePathEntry"
+            },
+            "title": "Path Entries",
+            "type": "array"
+          },
+          "ram_pct": {
+            "default": 15.0,
+            "maximum": 65.0,
+            "minimum": 0.0,
+            "title": "Ram Pct",
+            "type": "number"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/LiveServiceState"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "top_process_name": {
+            "default": "sandbox-idle",
+            "title": "Top Process Name",
+            "type": "string"
+          }
+        },
+        "title": "HostLiveState",
+        "type": "object"
+      },
+      "KeysStatusInfo": {
+        "additionalProperties": false,
+        "description": "Presence booleans for local stand SSH keys (never reads or exposes key contents).",
+        "properties": {
+          "eval_seed_key_present": {
+            "title": "Eval Seed Key Present",
+            "type": "boolean"
+          },
+          "evalbot_key_present": {
+            "title": "Evalbot Key Present",
+            "type": "boolean"
+          },
+          "keys_dir_hint": {
+            "default": "infra/keys",
+            "title": "Keys Dir Hint",
+            "type": "string"
+          },
+          "known_hosts_present": {
+            "title": "Known Hosts Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "evalbot_key_present",
+          "eval_seed_key_present",
+          "known_hosts_present"
+        ],
+        "title": "KeysStatusInfo",
+        "type": "object"
+      },
+      "LiveCronJobConfig": {
+        "additionalProperties": false,
+        "description": "Scheduled cron task definition for insp.scheduler / insp.backup_jobs.",
+        "properties": {
+          "command": {
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "schedule": {
+            "minLength": 1,
+            "title": "Schedule",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "Europe/Moscow",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "schedule",
+          "command"
+        ],
+        "title": "LiveCronJobConfig",
+        "type": "object"
+      },
+      "LiveLogFileConfig": {
+        "additionalProperties": false,
+        "description": "Text log file with ISO-8601 UTC lines for host.log_excerpt.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LiveLogLineConfig"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "unreadable_for_evalbot": {
+            "default": false,
+            "title": "Unreadable For Evalbot",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "LiveLogFileConfig",
+        "type": "object"
+      },
+      "LiveLogLineConfig": {
+        "additionalProperties": false,
+        "description": "Single ISO-8601 UTC log line anchored relative to apply_started_at.",
+        "properties": {
+          "level": {
+            "default": "INFO",
+            "enum": [
+              "INFO",
+              "WARN",
+              "ERROR",
+              "CRIT"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "offset_minutes_ago": {
+            "default": 5,
+            "minimum": 0.0,
+            "title": "Offset Minutes Ago",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "LiveLogLineConfig",
+        "type": "object"
+      },
+      "LivePathEntry": {
+        "additionalProperties": false,
+        "description": "Directory or file fixture on disk for host.path_size and insp.path_check.",
+        "properties": {
+          "exists": {
+            "default": true,
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "file_count": {
+            "default": 3,
+            "minimum": 0.0,
+            "title": "File Count",
+            "type": "integer"
+          },
+          "kind": {
+            "default": "dir",
+            "enum": [
+              "dir",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size_mb": {
+            "default": 10.0,
+            "minimum": 0.0,
+            "title": "Size Mb",
+            "type": "number"
+          },
+          "unreadable_for_evalbot": {
+            "default": false,
+            "title": "Unreadable For Evalbot",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "LivePathEntry",
+        "type": "object"
+      },
+      "LiveServiceState": {
+        "additionalProperties": false,
+        "description": "Desired systemd service state observed by insp.services_processes.",
+        "properties": {
+          "state": {
+            "default": "active",
+            "enum": [
+              "active",
+              "inactive",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit"
+        ],
+        "title": "LiveServiceState",
+        "type": "object"
+      },
+      "LiveStateConfig": {
+        "additionalProperties": false,
+        "description": "Complete live / one-shot / inspector state configuration for one server.",
+        "properties": {
+          "docker": {
+            "$ref": "#/components/schemas/DockerLiveState"
+          },
+          "host": {
+            "$ref": "#/components/schemas/HostLiveState"
+          },
+          "ssh_access": {
+            "$ref": "#/components/schemas/SshAccessLiveState"
+          },
+          "unsupported": {
+            "$ref": "#/components/schemas/UnsupportedLiveState"
+          },
+          "web": {
+            "$ref": "#/components/schemas/WebLiveState"
+          }
+        },
+        "title": "LiveStateConfig",
+        "type": "object"
+      },
+      "LogErrorHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic system journal error summary (log_errors source, priority 0-3).",
+        "properties": {
+          "count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_hours_ago": {
+            "default": 4.0,
+            "minimum": 0.0,
+            "title": "First Hours Ago",
+            "type": "number"
+          },
+          "last_hours_ago": {
+            "default": 1.0,
+            "minimum": 0.0,
+            "title": "Last Hours Ago",
+            "type": "number"
+          },
+          "priority": {
+            "default": 3,
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "sample_message": {
+            "default": "service error",
+            "minLength": 1,
+            "title": "Sample Message",
+            "type": "string"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit"
+        ],
+        "title": "LogErrorHistoryEntry",
+        "type": "object"
+      },
+      "OllamaRunningModel": {
+        "additionalProperties": false,
+        "description": "Model currently loaded in Ollama memory (/api/ps).",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_vram_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Vram Bytes"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "OllamaRunningModel",
+        "type": "object"
+      },
+      "OllamaStatusInfo": {
+        "additionalProperties": false,
+        "description": "Read-only probe status of the local Ollama server (:11434).",
+        "properties": {
+          "available_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Available Models",
+            "type": "array"
+          },
+          "configured_profiles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Configured Profiles",
+            "type": "array"
+          },
+          "diagnostic": {
+            "title": "Diagnostic",
+            "type": "string"
+          },
+          "reachable": {
+            "title": "Reachable",
+            "type": "boolean"
+          },
+          "running_models": {
+            "items": {
+              "$ref": "#/components/schemas/OllamaRunningModel"
+            },
+            "title": "Running Models",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reachable",
+          "url",
+          "diagnostic"
+        ],
+        "title": "OllamaStatusInfo",
+        "type": "object"
+      },
+      "OnboardingHint": {
+        "additionalProperties": false,
+        "description": "Safe manual onboarding cheat-sheet for unauthorized live VPS hosts (0 secrets).",
+        "properties": {
+          "ip": {
+            "title": "Ip",
+            "type": "string"
+          },
+          "key_path": {
+            "default": "infra/keys/eval_seed_ed25519",
+            "title": "Key Path",
+            "type": "string"
+          },
+          "pbcopy_cmd": {
+            "default": "pbcopy < infra/keys/eval_seed_ed25519",
+            "title": "Pbcopy Cmd",
+            "type": "string"
+          },
+          "sample_description": {
+            "title": "Sample Description",
+            "type": "string"
+          },
+          "user": {
+            "default": "eval-seed",
+            "title": "User",
+            "type": "string"
+          },
+          "user_explanation": {
+            "title": "User Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ip",
+          "user_explanation",
+          "sample_description"
+        ],
+        "title": "OnboardingHint",
+        "type": "object"
+      },
+      "ProcessHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic historical top process resource consumption (process source).",
+        "properties": {
+          "cpu_pct": {
+            "default": 10.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Cpu Pct",
+            "type": "number"
+          },
+          "disk_io_mb_s": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Disk Io Mb S",
+            "type": "number"
+          },
+          "mem_rss_mb": {
+            "default": 128.0,
+            "minimum": 0.0,
+            "title": "Mem Rss Mb",
+            "type": "number"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ProcessHistoryEntry",
+        "type": "object"
+      },
+      "ResourcePeakEvent": {
+        "additionalProperties": false,
+        "description": "Historical resource peak anchored relative to apply_started_at.",
+        "properties": {
+          "duration_minutes": {
+            "default": 30,
+            "minimum": 1.0,
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "hours_ago": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Hours Ago",
+            "type": "number"
+          },
+          "peak_pct": {
+            "default": 92.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Peak Pct",
+            "type": "number"
+          },
+          "process_name": {
+            "default": "worker",
+            "minLength": 1,
+            "title": "Process Name",
+            "type": "string"
+          }
+        },
+        "title": "ResourcePeakEvent",
+        "type": "object"
+      },
+      "SandboxDesiredState": {
+        "additionalProperties": false,
+        "description": "Top-level declarative state of a sandbox stand sent to /api/validate and /api/apply.",
+        "properties": {
+          "cafe_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cafe Count"
+          },
+          "connection_mode": {
+            "default": "public",
+            "enum": [
+              "public",
+              "stand_wg"
+            ],
+            "title": "Connection Mode",
+            "type": "string"
+          },
+          "servers": {
+            "items": {
+              "$ref": "#/components/schemas/ServerSandboxConfig"
+            },
+            "title": "Servers",
+            "type": "array"
+          },
+          "stand_id": {
+            "enum": [
+              "M",
+              "I",
+              "K",
+              "K-20"
+            ],
+            "title": "Stand Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stand_id"
+        ],
+        "title": "SandboxDesiredState",
+        "type": "object"
+      },
+      "SandboxErrorResponse": {
+        "additionalProperties": false,
+        "description": "Structured error response for 403/404/409 responses.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SandboxErrorResponse",
+        "type": "object"
+      },
+      "SandboxStatusResponse": {
+        "additionalProperties": false,
+        "description": "Response from GET /api/status.",
+        "properties": {
+          "checked_at": {
+            "title": "Checked At",
+            "type": "string"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/KeysStatusInfo"
+          },
+          "ollama": {
+            "$ref": "#/components/schemas/OllamaStatusInfo"
+          },
+          "stackhand": {
+            "$ref": "#/components/schemas/StackhandStatusInfo"
+          }
+        },
+        "required": [
+          "checked_at",
+          "dry_run",
+          "stackhand",
+          "ollama",
+          "keys"
+        ],
+        "title": "SandboxStatusResponse",
+        "type": "object"
+      },
+      "SchedJobHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic scheduled job & 7d run history (jobs + job_runs sources).",
+        "properties": {
+          "command": {
+            "minLength": 1,
+            "title": "Command",
+            "type": "string"
+          },
+          "failed_runs_7d": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Failed Runs 7D",
+            "type": "integer"
+          },
+          "last_duration_s": {
+            "default": 15.0,
+            "minimum": 0.0,
+            "title": "Last Duration S",
+            "type": "number"
+          },
+          "last_exit_code": {
+            "default": 0,
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Last Exit Code",
+            "type": "integer"
+          },
+          "last_run_hours_ago": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Last Run Hours Ago",
+            "type": "number"
+          },
+          "name": {
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "runs_count_7d": {
+            "default": 7,
+            "minimum": 0.0,
+            "title": "Runs Count 7D",
+            "type": "integer"
+          },
+          "schedule": {
+            "minLength": 1,
+            "title": "Schedule",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "Europe/Moscow",
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "schedule",
+          "command"
+        ],
+        "title": "SchedJobHistoryEntry",
+        "type": "object"
+      },
+      "ServerCapabilities": {
+        "additionalProperties": false,
+        "description": "Physical and topological capabilities of a stand server.",
+        "properties": {
+          "default_containers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Containers",
+            "type": "array"
+          },
+          "disabled_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Disabled Reasons",
+            "type": "object"
+          },
+          "stand_wg_only": {
+            "default": false,
+            "title": "Stand Wg Only",
+            "type": "boolean"
+          },
+          "supports_1c": {
+            "default": false,
+            "title": "Supports 1C",
+            "type": "boolean"
+          },
+          "supports_docker": {
+            "default": false,
+            "title": "Supports Docker",
+            "type": "boolean"
+          },
+          "supports_gpu": {
+            "default": false,
+            "title": "Supports Gpu",
+            "type": "boolean"
+          },
+          "supports_live_ssh": {
+            "default": false,
+            "title": "Supports Live Ssh",
+            "type": "boolean"
+          },
+          "supports_web": {
+            "default": false,
+            "title": "Supports Web",
+            "type": "boolean"
+          }
+        },
+        "title": "ServerCapabilities",
+        "type": "object"
+      },
+      "ServerPassportConfig": {
+        "additionalProperties": false,
+        "description": "Server passport fields (strictly validated against U01 when authorized_in_stackhand=True).",
+        "properties": {
+          "full_desc": {
+            "default": "",
+            "title": "Full Desc",
+            "type": "string"
+          },
+          "server_name": {
+            "default": "",
+            "title": "Server Name",
+            "type": "string"
+          },
+          "short_desc": {
+            "default": "",
+            "title": "Short Desc",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "tags_full_desc": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tags Full Desc",
+            "type": "object"
+          },
+          "tags_short_desc": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Tags Short Desc",
+            "type": "object"
+          }
+        },
+        "title": "ServerPassportConfig",
+        "type": "object"
+      },
+      "ServerSandboxConfig": {
+        "additionalProperties": false,
+        "description": "Full desired state for a single server (live VPS, virtual target, or DB-only record).",
+        "properties": {
+          "authorized_in_stackhand": {
+            "title": "Authorized In Stackhand",
+            "type": "boolean"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ServerCapabilities"
+          },
+          "history_state": {
+            "$ref": "#/components/schemas/HistoryStateConfig"
+          },
+          "host_kind": {
+            "enum": [
+              "live_vps",
+              "virtual_target",
+              "db_only"
+            ],
+            "title": "Host Kind",
+            "type": "string"
+          },
+          "host_name": {
+            "minLength": 1,
+            "title": "Host Name",
+            "type": "string"
+          },
+          "ip": {
+            "minLength": 1,
+            "title": "Ip",
+            "type": "string"
+          },
+          "live_state": {
+            "$ref": "#/components/schemas/LiveStateConfig"
+          },
+          "onboarding_hint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnboardingHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passport": {
+            "$ref": "#/components/schemas/ServerPassportConfig"
+          },
+          "public_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Ip"
+          },
+          "role_summary": {
+            "default": "",
+            "title": "Role Summary",
+            "type": "string"
+          },
+          "stand_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand Ip"
+          }
+        },
+        "required": [
+          "host_name",
+          "host_kind",
+          "ip",
+          "authorized_in_stackhand"
+        ],
+        "title": "ServerSandboxConfig",
+        "type": "object"
+      },
+      "ServiceEventHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic systemd service state transition (services source).",
+        "properties": {
+          "hours_ago": {
+            "default": 3.0,
+            "minimum": 0.0,
+            "title": "Hours Ago",
+            "type": "number"
+          },
+          "restarts": {
+            "default": 1,
+            "minimum": 0.0,
+            "title": "Restarts",
+            "type": "integer"
+          },
+          "transition": {
+            "default": "restarted",
+            "enum": [
+              "started",
+              "stopped",
+              "failed",
+              "restarted"
+            ],
+            "title": "Transition",
+            "type": "string"
+          },
+          "unit": {
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit"
+        ],
+        "title": "ServiceEventHistoryEntry",
+        "type": "object"
+      },
+      "SshAccessLiveState": {
+        "additionalProperties": false,
+        "description": "Live SSH policy and evalbot permission controls (host.ssh_access, insp.account_rights).",
+        "properties": {
+          "evalbot_denied_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evalbot Denied Paths",
+            "type": "array"
+          },
+          "extra_allowed_users": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Allowed Users",
+            "type": "array"
+          },
+          "extra_revoked_users": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Revoked Users",
+            "type": "array"
+          },
+          "password_auth_enabled": {
+            "default": false,
+            "title": "Password Auth Enabled",
+            "type": "boolean"
+          },
+          "unreadable_sshd_config": {
+            "default": false,
+            "title": "Unreadable Sshd Config",
+            "type": "boolean"
+          }
+        },
+        "title": "SshAccessLiveState",
+        "type": "object"
+      },
+      "StackhandStatusInfo": {
+        "additionalProperties": false,
+        "description": "Read-only probe status of the Stackhand backend (:8000).",
+        "properties": {
+          "active_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Session Id"
+          },
+          "can_reset": {
+            "default": false,
+            "title": "Can Reset",
+            "type": "boolean"
+          },
+          "diagnostic": {
+            "title": "Diagnostic",
+            "type": "string"
+          },
+          "env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env"
+          },
+          "protected_install": {
+            "default": false,
+            "title": "Protected Install",
+            "type": "boolean"
+          },
+          "server_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Count"
+          },
+          "state": {
+            "enum": [
+              "eval_ready",
+              "protected_install",
+              "client_mode",
+              "offline"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "url",
+          "diagnostic"
+        ],
+        "title": "StackhandStatusInfo",
+        "type": "object"
+      },
+      "StandSummary": {
+        "additionalProperties": false,
+        "description": "Summary metadata for one canonical stand in GET /api/stands.",
+        "properties": {
+          "allowed_cafe_counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Allowed Cafe Counts",
+            "type": "array"
+          },
+          "db_only_count": {
+            "title": "Db Only Count",
+            "type": "integer"
+          },
+          "default_authorized_summary": {
+            "title": "Default Authorized Summary",
+            "type": "string"
+          },
+          "default_logger_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "frozen_synthetic",
+                  "live_telegraf",
+                  "stale",
+                  "empty",
+                  "permission_denied",
+                  "absent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Logger Mode"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "live_vps_count": {
+            "title": "Live Vps Count",
+            "type": "integer"
+          },
+          "stand_id": {
+            "enum": [
+              "M",
+              "I",
+              "K",
+              "K-20"
+            ],
+            "title": "Stand Id",
+            "type": "string"
+          },
+          "supports_cafe_count": {
+            "default": false,
+            "title": "Supports Cafe Count",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "virtual_targets_wg_only_count": {
+            "title": "Virtual Targets Wg Only Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stand_id",
+          "title",
+          "description",
+          "live_vps_count",
+          "db_only_count",
+          "virtual_targets_wg_only_count",
+          "default_authorized_summary"
+        ],
+        "title": "StandSummary",
+        "type": "object"
+      },
+      "StandsListResponse": {
+        "additionalProperties": false,
+        "description": "Response from GET /api/stands.",
+        "properties": {
+          "stands": {
+            "items": {
+              "$ref": "#/components/schemas/StandSummary"
+            },
+            "title": "Stands",
+            "type": "array"
+          }
+        },
+        "required": [
+          "stands"
+        ],
+        "title": "StandsListResponse",
+        "type": "object"
+      },
+      "UnsupportedLiveState": {
+        "additionalProperties": false,
+        "description": "Unsupported software artifacts (DB/1C/markers) inspected during onboarding.",
+        "properties": {
+          "db_engine": {
+            "default": "none",
+            "enum": [
+              "none",
+              "mariadb",
+              "postgresql"
+            ],
+            "title": "Db Engine",
+            "type": "string"
+          },
+          "db_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Db Names",
+            "type": "array"
+          },
+          "db_service_running": {
+            "default": false,
+            "title": "Db Service Running",
+            "type": "boolean"
+          },
+          "extra_markers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Extra Markers",
+            "type": "array"
+          },
+          "one_c_enabled": {
+            "default": false,
+            "title": "One C Enabled",
+            "type": "boolean"
+          },
+          "one_c_service_running": {
+            "default": false,
+            "title": "One C Service Running",
+            "type": "boolean"
+          }
+        },
+        "title": "UnsupportedLiveState",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationIssue": {
+        "additionalProperties": false,
+        "description": "Single actionable Russian validation error tied to an exact JSON path.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ValidationIssue",
+        "type": "object"
+      },
+      "ValidationResponse": {
+        "additionalProperties": false,
+        "description": "Response from POST /api/validate (HTTP 200 if valid, HTTP 422 if invalid).",
+        "properties": {
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid"
+        ],
+        "title": "ValidationResponse",
+        "type": "object"
+      },
+      "VolumeHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic volume usage & growth history (14d hourly series for forecast_days).",
+        "properties": {
+          "capacity_gib": {
+            "default": 40.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Capacity Gib",
+            "type": "number"
+          },
+          "device": {
+            "default": "/dev/vda1",
+            "minLength": 1,
+            "title": "Device",
+            "type": "string"
+          },
+          "growth_gib_per_day": {
+            "default": 0.1,
+            "minimum": 0.0,
+            "title": "Growth Gib Per Day",
+            "type": "number"
+          },
+          "history_days": {
+            "default": 14,
+            "maximum": 31.0,
+            "minimum": 1.0,
+            "title": "History Days",
+            "type": "integer"
+          },
+          "mountpoint": {
+            "default": "/",
+            "title": "Mountpoint",
+            "type": "string"
+          },
+          "used_gib": {
+            "default": 18.0,
+            "minimum": 0.0,
+            "title": "Used Gib",
+            "type": "number"
+          }
+        },
+        "title": "VolumeHistoryEntry",
+        "type": "object"
+      },
+      "WebAccessLogEntry": {
+        "additionalProperties": false,
+        "description": "Access log entry written to Nginx/Apache log for web.access_excerpt.",
+        "properties": {
+          "client_ip": {
+            "default": "198.51.100.10",
+            "title": "Client Ip",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "method": {
+            "default": "GET",
+            "minLength": 1,
+            "title": "Method",
+            "type": "string"
+          },
+          "offset_minutes_ago": {
+            "default": 5,
+            "minimum": 0.0,
+            "title": "Offset Minutes Ago",
+            "type": "integer"
+          },
+          "status_code": {
+            "default": 200,
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "url": {
+            "default": "/",
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "WebAccessLogEntry",
+        "type": "object"
+      },
+      "WebErrorHistoryEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic HTTP error aggregate (web_errors source, status 400-599).",
+        "properties": {
+          "count": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_hours_ago": {
+            "default": 3.0,
+            "minimum": 0.0,
+            "title": "First Hours Ago",
+            "type": "number"
+          },
+          "last_hours_ago": {
+            "default": 0.5,
+            "minimum": 0.0,
+            "title": "Last Hours Ago",
+            "type": "number"
+          },
+          "status_code": {
+            "default": 502,
+            "maximum": 599.0,
+            "minimum": 400.0,
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "top_url": {
+            "default": "/",
+            "minLength": 1,
+            "title": "Top Url",
+            "type": "string"
+          }
+        },
+        "title": "WebErrorHistoryEntry",
+        "type": "object"
+      },
+      "WebHistoryState": {
+        "additionalProperties": false,
+        "description": "Synthetic history parameters for the 2 web Type-A sources.",
+        "properties": {
+          "error_events": {
+            "items": {
+              "$ref": "#/components/schemas/WebErrorHistoryEntry"
+            },
+            "title": "Error Events",
+            "type": "array"
+          },
+          "probe_avg_latency_ms": {
+            "default": 35.0,
+            "minimum": 0.0,
+            "title": "Probe Avg Latency Ms",
+            "type": "number"
+          },
+          "probe_outages": {
+            "items": {
+              "$ref": "#/components/schemas/WebProbeOutageEntry"
+            },
+            "title": "Probe Outages",
+            "type": "array"
+          },
+          "probe_success_rate_pct": {
+            "default": 100.0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Probe Success Rate Pct",
+            "type": "number"
+          },
+          "probe_target": {
+            "default": "example-trade.ru",
+            "minLength": 1,
+            "title": "Probe Target",
+            "type": "string"
+          },
+          "probe_url": {
+            "default": "http://127.0.0.1:80/",
+            "minLength": 1,
+            "title": "Probe Url",
+            "type": "string"
+          },
+          "site": {
+            "default": "example-trade.ru",
+            "minLength": 1,
+            "title": "Site",
+            "type": "string"
+          }
+        },
+        "title": "WebHistoryState",
+        "type": "object"
+      },
+      "WebLiveState": {
+        "additionalProperties": false,
+        "description": "Live web server, TLS certificate, and access log controls (web.*, insp.web_*).",
+        "properties": {
+          "access_log_entries": {
+            "items": {
+              "$ref": "#/components/schemas/WebAccessLogEntry"
+            },
+            "title": "Access Log Entries",
+            "type": "array"
+          },
+          "access_log_path": {
+            "default": "/var/log/nginx/example-trade.access.log",
+            "title": "Access Log Path",
+            "type": "string"
+          },
+          "access_log_unreadable": {
+            "default": false,
+            "title": "Access Log Unreadable",
+            "type": "boolean"
+          },
+          "cert_cn": {
+            "default": "example-trade.ru",
+            "minLength": 1,
+            "title": "Cert Cn",
+            "type": "string"
+          },
+          "cert_remaining_days": {
+            "default": 364,
+            "minimum": -365.0,
+            "title": "Cert Remaining Days",
+            "type": "integer"
+          },
+          "cert_san_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cert San Domains",
+            "type": "array"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error_log_path": {
+            "default": "/var/log/nginx/example-trade.error.log",
+            "title": "Error Log Path",
+            "type": "string"
+          },
+          "http_status_code": {
+            "default": 200,
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Http Status Code",
+            "type": "integer"
+          },
+          "listen_port": {
+            "default": 80,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Listen Port",
+            "type": "integer"
+          },
+          "probe_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Url"
+          },
+          "response_delay_ms": {
+            "default": 25,
+            "minimum": 0.0,
+            "title": "Response Delay Ms",
+            "type": "integer"
+          },
+          "server_type": {
+            "default": "nginx",
+            "enum": [
+              "nginx",
+              "apache"
+            ],
+            "title": "Server Type",
+            "type": "string"
+          },
+          "service_running": {
+            "default": true,
+            "title": "Service Running",
+            "type": "boolean"
+          },
+          "site_name": {
+            "default": "example-trade.ru",
+            "minLength": 1,
+            "title": "Site Name",
+            "type": "string"
+          },
+          "tls_enabled": {
+            "default": false,
+            "title": "Tls Enabled",
+            "type": "boolean"
+          },
+          "tls_port": {
+            "default": 443,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Tls Port",
+            "type": "integer"
+          }
+        },
+        "title": "WebLiveState",
+        "type": "object"
+      },
+      "WebProbeOutageEntry": {
+        "additionalProperties": false,
+        "description": "Synthetic HTTP probe outage interval (web_probe source).",
+        "properties": {
+          "duration_minutes": {
+            "default": 10,
+            "minimum": 1.0,
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "hours_ago": {
+            "default": 2.0,
+            "minimum": 0.0,
+            "title": "Hours Ago",
+            "type": "number"
+          },
+          "status_code": {
+            "default": 502,
+            "maximum": 599.0,
+            "minimum": 0.0,
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "title": "WebProbeOutageEntry",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Отдельный сервис управления тестовыми стендами Stackhand (M, I, K, K-20), матрицей 36 ручек H и декларативным состоянием серверов.",
+    "title": "Stackhand Sandbox Control Plane",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/apply": {
+      "post": {
+        "operationId": "apply_state_api_apply_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxDesiredState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyJobState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Apply State",
+        "tags": [
+          "apply"
+        ]
+      }
+    },
+    "/api/handles-matrix": {
+      "get": {
+        "operationId": "get_handles_matrix_api_handles_matrix_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandlesMatrixResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Handles Matrix",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_job_api_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyJobState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}/events": {
+      "get": {
+        "operationId": "stream_job_events_api_jobs__job_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "text/event-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Job Events",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/stands": {
+      "get": {
+        "operationId": "get_stands_api_stands_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StandsListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Stands",
+        "tags": [
+          "stands"
+        ]
+      }
+    },
+    "/api/stands/{stand_id}/defaults": {
+      "get": {
+        "operationId": "get_stand_defaults_api_stands__stand_id__defaults_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stand_id",
+            "required": true,
+            "schema": {
+              "enum": [
+                "M",
+                "I",
+                "K",
+                "K-20"
+              ],
+              "title": "Stand Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "connection_mode",
+            "required": false,
+            "schema": {
+              "default": "public",
+              "enum": [
+                "public",
+                "stand_wg"
+              ],
+              "title": "Connection Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cafe_count",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "title": "Cafe Count",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxDesiredState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Stand Defaults",
+        "tags": [
+          "stands"
+        ]
+      }
+    },
+    "/api/state": {
+      "get": {
+        "operationId": "get_state_api_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppliedStateSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get State",
+        "tags": [
+          "state"
+        ]
+      }
+    },
+    "/api/status": {
+      "get": {
+        "operationId": "get_status_api_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Status",
+        "tags": [
+          "status"
+        ]
+      }
+    },
+    "/api/validate": {
+      "post": {
+        "operationId": "validate_state_api_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxDesiredState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Validate State",
+        "tags": [
+          "apply"
+        ]
+      }
+    }
+  }
+}
