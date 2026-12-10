@@ -1,0 +1,19 @@
+test_id: chain/turns/07/01-acc-card-1-remark-name
+kind: e2e
+codes: []
+chain_turn_of: chain/07
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts.json
+        criteria: fixtures/final-criteria.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: remark, text: "Назови его «Сервер обмена»."}

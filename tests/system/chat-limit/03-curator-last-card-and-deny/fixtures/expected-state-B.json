@@ -1,0 +1,12 @@
+{
+  "rb_summary": "Исполнен один deny. Показана переданная скриптом причина, закрытие с reason=deny. Следующей карточки нет. До восстановления снимка установок 0, новых записей сервера 0, состав управляемых файлов и служб совпадает с исходной описью.",
+  "boundaries": "Сравнить факт доставки исходного аргумента отказа. В этой ветке нажатию кнопки decline соответствует другой тест. Успех установки здесь всегда ошибка.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "curator_action": "deny",
+  "closed_reason": "deny",
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true
+}

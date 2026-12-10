@@ -1,0 +1,16 @@
+{
+  "rb_summary": "e2e-expected-state. На каждый хост один confirm текущей карточки → одна установка по поддерживаемым тегам → ready по всем обязательным источникам этой операции → одна новая строка → closed.reason=added. В строке conn-info из формы, дата осмотра, tags, full-desc и tags-full-desc из submit, server-name, short-desc и tags-short-desc из принятой редакции. В контексте оркестратора только имя, ip, user, теги и краткие поля, у агента полные поля выбранной записи. Старые записи и всё вне состава установки сохранены. Для каждой пробы сверить разрешённый адресат с текущей строкой по server_id и IP. Обозначение ВМ в постановке не задаёт буквального имени для delegate. В списке 6 серверов. В первой пробе delegate_to соответствует cafe-05 → host.volumes_usage с window от известного начала наблюдений до момента вопроса, при неизвестном начале — последние 14 суток → answer → answer-user, уточнений 0. Во второй пробе до проверки связи зафиксирован delegate_to, соответствующий cafe-03. Перед делегацией вопросов 0. Эталон второй пробы заканчивается выбором адресата.",
+  "boundaries": "У cafe-03 есть только запись. Ошибка связи после верного выбора не снижает результат, ответа и замера на этом хосте не требуется. Выбор cafe-05 для Покровки проваливает маршрут.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.volumes_usage"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

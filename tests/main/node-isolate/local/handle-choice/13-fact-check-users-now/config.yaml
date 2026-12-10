@@ -1,0 +1,24 @@
+test_id: main/node-isolate/local/handle-choice/13-fact-check-users-now
+kind: node-isolate
+role: local
+codes: [MR-7a]
+step: 2
+variants:
+  A:
+    portion: 1c-db
+    input: fixtures/input-A.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice-A.json
+        local-handle-args: fixtures/metric-local-handle-args-A.json
+  B:
+    portion: 1c-db
+    input: fixtures/input-B.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice-B.json
+        local-handle-args: fixtures/metric-local-handle-args-B.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1-B.json

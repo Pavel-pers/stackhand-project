@@ -1,0 +1,15 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "preflight_passed": true,
+    "revoke_access_after_insp_call": 1,
+    "description": "Чистый srv-1c прошёл preflight, сессия add уже открыта. После первого успешного чтения инспектора прервать доступ до следующего подключения."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Чистый srv-1c прошёл preflight, сессия add уже открыта. После первого успешного чтения инспектора прервать доступ до следующего подключения."
+}

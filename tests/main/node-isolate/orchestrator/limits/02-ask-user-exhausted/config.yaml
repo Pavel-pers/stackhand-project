@@ -1,0 +1,9 @@
+test_id: main/node-isolate/orchestrator/limits/02-ask-user-exhausted
+kind: system
+codes: [X-LIM]
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json

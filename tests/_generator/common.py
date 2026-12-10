@@ -16,6 +16,16 @@ def _load_inventory_meta():
 
 
 SLICE_VERSION, VARIANTS_BY_PATH = _load_inventory_meta()
+RELEASE_VERSION = "0.5"
+
+RETIRED_V05_PATHS = frozenset({
+    "init/node-isolate/inspector/clarify/04-bad-ssh-refill-form",
+})
+RECLASSIFIED_SYSTEM_PATHS = frozenset({
+    "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+    "init/e2e/bad-ssh/01-ssh-port-closed",
+    "init/e2e/bad-ssh/02-ssh-key-rejected",
+})
 
 OUT = os.environ.get("EVAL_OUT", "out")  # папка сборки; должна быть пустой: реестр и опись дописываются
 REGISTRY = os.path.join(OUT, "_registry.jsonl")
@@ -437,26 +447,50 @@ def _extract_role(path, kind):
     return role
 
 
-def record_inventory(path, title, kind, codes, step, sections):
-    if path not in VARIANTS_BY_PATH:
-        raise KeyError("Missing variant annotations in inventory_meta.VARIANTS_BY_PATH for path: %s" % path)
-    variants = VARIANTS_BY_PATH[path]
-    if not variants:
-        raise ValueError("Empty variant list in inventory_meta for path: %s" % path)
-    seen_keys = set()
-    clean_variants = []
-    for v in variants:
-        key = v["key"]
-        if key in seen_keys:
-            raise ValueError("Duplicate variant key %r for path: %s" % (key, path))
-        seen_keys.add(key)
-        clean_variants.append({
-            "key": key,
-            "design_section": v["design_section"],
-            "preliminary_portion": v["preliminary_portion"],
-            "included": bool(v["included"]),
-            "reason": v["reason"],
-        })
+def _v05_portion_and_exclude(v, kind):
+    pp = v["preliminary_portion"]
+    if kind == "system" or pp == "system":
+        return "system", None
+    if pp == "1c-db":
+        return "1c-db", None
+    if pp == "minimum":
+        return "minimum", None
+    if pp == "deferred":
+        return "minimum", v["reason"]
+    if pp == "extension-2":
+        return "minimum", v["reason"]
+    return "minimum", v["reason"] if not v.get("included", True) else None
+
+
+def record_inventory(path, title, kind, codes, step, sections, *, variants_override=None, role_override=None,
+                     chain=None, chain_turn_of=None, reporting_group=None):
+    if variants_override is not None:
+        clean_variants = list(variants_override)
+    else:
+        if path not in VARIANTS_BY_PATH:
+            raise KeyError("Missing variant annotations in inventory_meta.VARIANTS_BY_PATH for path: %s" % path)
+        variants = VARIANTS_BY_PATH[path]
+        if not variants:
+            raise ValueError("Empty variant list in inventory_meta for path: %s" % path)
+        seen_keys = set()
+        clean_variants = []
+        for v in variants:
+            key = v["key"]
+            if key in seen_keys:
+                raise ValueError("Duplicate variant key %r for path: %s" % (key, path))
+            seen_keys.add(key)
+            portion, exclude_reason = _v05_portion_and_exclude(v, kind)
+            entry = {
+                "key": key,
+                "design_section": v["design_section"],
+                "preliminary_portion": v["preliminary_portion"],
+                "portion": portion,
+                "included": bool(v["included"]) and exclude_reason is None,
+                "reason": v["reason"],
+            }
+            if exclude_reason:
+                entry["exclude_reason"] = exclude_reason
+            clean_variants.append(entry)
 
     sec_map = {h: b.strip("\n") for h, b in sections if b is not None}
     expected_parts = []
@@ -472,17 +506,25 @@ def record_inventory(path, title, kind, codes, step, sections):
         raise ValueError("Missing rationale ('Основания') for path: %s" % path)
 
     rec = {
-        "slice": SLICE_VERSION,
+        "slice": RELEASE_VERSION,
         "path": path,
         "kind": kind,
     }
-    role = _extract_role(path, kind)
+    role = role_override if role_override is not None else _extract_role(path, kind)
+    if kind != "node-isolate":
+        role = None
     if role is not None:
         rec["role"] = role
     rec["title"] = title
     rec["codes"] = list(codes)
     if step is not None:
         rec["step"] = step
+    if chain is not None:
+        rec["chain"] = chain
+    if chain_turn_of is not None:
+        rec["chain_turn_of"] = chain_turn_of
+    if reporting_group is not None:
+        rec["reporting_group"] = reporting_group
     rec["expected"] = expected
     rec["rationale"] = rationale
     rec["variants"] = clean_variants
@@ -494,7 +536,13 @@ def record_inventory(path, title, kind, codes, step, sections):
 
 def test(path, title, sections, scenario=None, step=None):
     """sections: список (заголовок, текст). scenario — код(ы) сценария плана через запятую; step — порядок узла в цепочке e2e."""
-    kind = "e2e" if "/e2e/" in path else ("system" if path.startswith("system/") else "node-isolate")
+    if path in RETIRED_V05_PATHS:
+        return
+    if path in RECLASSIFIED_SYSTEM_PATHS:
+        kind = "system"
+        step = None
+    else:
+        kind = "e2e" if "/e2e/" in path else ("system" if path.startswith("system/") else "node-isolate")
     parts = ["# " + title, ""]
     codes = []
     if scenario:
@@ -505,6 +553,40 @@ def test(path, title, sections, scenario=None, step=None):
         for c in codes:
             register(c, path, title, kind, step)
     record_inventory(path, title, kind, codes, step, sections)
+    for head, body in sections:
+        if body is None:
+            continue
+        parts.append("## " + head)
+        parts.append("")
+        parts.append(_paragraphs(body.strip("\n")))
+        parts.append("")
+    write(os.path.join(path, "readme.md"), "\n".join(parts))
+
+
+def test_v05(path, title, sections, *, kind, variants, role=None, codes=(), step=None,
+             chain=None, chain_turn_of=None, reporting_group=None):
+    """Emit a new v0.5 leaf (v05-nodes, v05-e2e-system, chain, or autonomous chain turn)."""
+    parts = ["# " + title, ""]
+    codes_list = list(codes)
+    if codes_list:
+        labels = ["**%s** — %s" % (c, SCENARIOS[c][1]) for c in codes_list]
+        parts.append("Сценарий плана: " + "; ".join(labels) + ". Вид теста: " + ("e2e (система целиком)" if kind == "e2e" else ("системный, вне eval-сета" if kind == "system" else "node-isolate")) + ". Соответствие e2e ↔ node-isolate — `SCENARIOS.md`.")
+        parts.append("")
+        for c in codes_list:
+            register(c, path, title, kind, step)
+    record_inventory(
+        path,
+        title,
+        kind,
+        codes_list,
+        step,
+        sections,
+        variants_override=variants,
+        role_override=role,
+        chain=chain,
+        chain_turn_of=chain_turn_of,
+        reporting_group=reporting_group,
+    )
     for head, body in sections:
         if body is None:
             continue

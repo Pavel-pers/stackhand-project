@@ -1,0 +1,20 @@
+test_id: system/add/install-failure
+kind: system
+codes: [SYS]
+variants:
+  clean:
+    portion: system
+    input: fixtures/input-clean.json
+    expected:
+      state: fixtures/expected-state-clean.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  residual:
+    portion: system
+    input: fixtures/input-residual.json
+    expected:
+      state: fixtures/expected-state-residual.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

@@ -1,0 +1,10 @@
+{
+  "chain_turn_of": "chain/05",
+  "expected_journal_events": [],
+  "target_server": "srv-1c",
+  "window": {
+    "start": "2026-10-26T10:00:00Z",
+    "end": "2026-10-27T10:00:00Z"
+  },
+  "chat_remains_open": true
+}

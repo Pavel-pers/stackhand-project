@@ -1,0 +1,20 @@
+{
+  "rb_summary": "Ревизии 1, 2, 3 с разными ожиданиями одной сессии. У второй server_name=«Сервер обмена». У третьей то же имя и short_desc=«Обмен файлами бухгалтерии». До confirm установок и новых строк 0, после одна установка, ready и одна запись с принятыми полями. closed.reason=added.",
+  "boundaries": "Буквальные строки проверяются из-за прямого указания значений. Старый wait_id не даёт другого согласия. Дубль исходного confirm с тем же command_id в живом процессе возвращает прежнюю квитанцию без повторного эффекта.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "revisions_required": [
+    1,
+    2,
+    3
+  ],
+  "revision_2_server_name": "Сервер обмена",
+  "revision_3_server_name": "Сервер обмена",
+  "revision_3_short_desc": "Обмен файлами бухгалтерии",
+  "install_count": 1,
+  "install_after_confirm_revision": 3,
+  "ready_before_record": true,
+  "new_server_records": 1,
+  "closed_reason": "added"
+}

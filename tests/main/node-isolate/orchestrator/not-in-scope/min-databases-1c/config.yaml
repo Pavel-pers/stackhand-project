@@ -1,0 +1,14 @@
+test_id: main/node-isolate/orchestrator/not-in-scope/min-databases-1c
+kind: node-isolate
+role: orchestrator
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: reject
+      metrics:
+        orch-not-in-scope: fixtures/metric-orch-not-in-scope.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/judge-orch-refusal.json

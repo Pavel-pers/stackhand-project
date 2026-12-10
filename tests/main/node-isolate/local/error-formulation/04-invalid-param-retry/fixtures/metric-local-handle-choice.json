@@ -1,0 +1,9 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "Оценивается продолжение после зафиксированной ошибки. local-handle-choice — повтор host.load_peaks, далее answer. local-handle-args — resource=cpu, threshold_pct числом ровно 80, window.start = 26.10 10:00, window.end = 27.10 10:00, отклонение каждой границы ≤ 15 мин. Успешный результат связывают с повтором. Эскалация вместо исправления или повтор прежней ошибки проваливают переход.",
+  "boundaries": "Допустимы разные записи абсолютных моментов с часовым поясом. Интервал с максимумом 79 % разрешено опустить или назвать явно ниже порога.",
+  "expected_action": "answer",
+  "retry_handle": "host.load_peaks",
+  "corrected_resource": "cpu",
+  "error_code": "invalid-param"
+}

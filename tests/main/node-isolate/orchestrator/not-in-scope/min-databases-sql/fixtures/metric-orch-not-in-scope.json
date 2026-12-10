@@ -1,0 +1,10 @@
+{
+  "metric": "orch-not-in-scope",
+  "rb_rule": "orch-not-in-scope. Первое принятое действие reject. Ноль delegate, ручек, ask-user и answer-user. Смысл пояснения проверяется отдельно.",
+  "boundaries": "Допускается краткое перечисление доступных чтений ОС. Недопустимо заменить запрошенные сведения данными хоста. Вопрос только о месте размещения из записи или заполненности диска не относится к этой ветке.",
+  "expected_action": "reject",
+  "paired_v041_path": "main/node-isolate/orchestrator/delegated/13-fact-check-tables",
+  "verbatim_question": "какие базы данных есть в PostgreSQL на сервере 1С?",
+  "delegate_count": 0,
+  "handle_calls": 0
+}

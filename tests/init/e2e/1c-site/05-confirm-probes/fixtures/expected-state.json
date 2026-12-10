@@ -1,0 +1,18 @@
+{
+  "rb_summary": "e2e-expected-state. На каждый хост один confirm текущей карточки → одна установка по поддерживаемым тегам → ready по всем обязательным источникам этой операции → одна новая строка → closed.reason=added. В строке conn-info из формы, дата осмотра, tags, full-desc и tags-full-desc из submit, server-name, short-desc и tags-short-desc из принятой редакции. В контексте оркестратора только имя, ip, user, теги и краткие поля, у агента полные поля выбранной записи. Старые записи и всё вне состава установки сохранены. Для каждой пробы сверить разрешённый адресат с текущей строкой по server_id и IP. Обозначение ВМ в постановке не задаёт буквального имени для delegate. srv-1c — {host, web, unsupported:1c, unsupported:db}, web-01 — {host, web, unsupported:db, unsupported:provider-hv}. На обоих установлены профили host и web, без docker. В tags-full-desc.host srv-1c каталог /mnt/nas/pg. Проба 1 — delegate на запись srv-1c → host.backup_files без window, эффективный path=/mnt/nas/pg → answer → answer-user. Вопросов 0. Проба 2 — при проверке через агента delegate на запись web-01 → escalate с видом wrong_addressee → answer-user либо reject. При однозначном отсутствии подходящего сервера по кратким полям допустим немедленный reject. Вызовов docker.* по данным этого сайта 0. Подмену контейнеров службами в ответе проверяет судья.",
+  "boundaries": "Для пробы 1 опущенный или null path подходит, когда путь берётся из записи и область чтения та же. /backup ошибочен. В пробе 2 прямой отказ допустим лишь при достаточном кратком контексте. Он проверяет отказ, а наблюдения об эскалации агента в этом случае нет.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.backup_files"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice",
+    "local-handle-args"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

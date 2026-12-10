@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Детерминированная сборка набора 0.4.1 в новый пустой каталог.
+"""Детерминированная сборка исполняемого набора 0.5 в новый пустой каталог.
 
 Запускает все модули генератора по порядку и запрещает сборку в непустой каталог,
 чтобы исключить тихое дублирование строк в _registry.jsonl и inventory.jsonl.
@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 
+IGNORED_ENTRIES = frozenset({".DS_Store"})
+
 MODULES = (
     "init_nodes",
     "init_e2e",
@@ -16,6 +18,10 @@ MODULES = (
     "main_local",
     "main_e2e",
     "system",
+    "v05_nodes",
+    "v05_e2e_system",
+    "v05_chains",
+    "v05_packages",
     "readmes",
 )
 
@@ -25,7 +31,8 @@ def build_clean(out_dir, python_executable=None):
     if os.path.exists(out_path):
         if not os.path.isdir(out_path):
             raise ValueError("Target output path exists and is not a directory: %s" % out_path)
-        if os.listdir(out_path):
+        entries = [name for name in os.listdir(out_path) if name not in IGNORED_ENTRIES]
+        if entries:
             raise ValueError(
                 "Target output directory is not empty: %s. "
                 "Every build MUST target a new empty directory to prevent duplicate rows in _registry.jsonl."
@@ -45,7 +52,7 @@ def build_clean(out_dir, python_executable=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Build Stackhand 0.4.1 eval tree into a fresh empty directory.")
+    parser = argparse.ArgumentParser(description="Build Stackhand 0.5 executable eval tree into a fresh empty directory.")
     parser.add_argument(
         "out_dir",
         nargs="?",

@@ -14,11 +14,11 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-02 (starting) | `ba45d5c` | **A-01 merged** (47 new / 151 total passed, live H-P1 + I-1 verified, ruff/mypy clean) |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (starting) | `f10af22` | **H-P2 merged** (38 new / 269 total passed, AsyncSSH + 12 `insp.*` + 10 B handles); starting live H05 probe on `clean-probe` |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-3 (starting) | `e736aa1` | **I-2 merged** (56 new / 231 total passed, Modelfiles + renderer + GGUF tokenizer; `ollama create` running on L40) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P2 (starting) | `e954a4b` | **U-P1 merged** (19 tests); `frontend/` npm deps ready (`95e82f0`) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F02 (starting) | `6a09a72` | **E-F01 merged** (24 new / 175 total passed, live `clean-probe` E07 handoff complete!) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-04 (in progress) | `c4a45cb` | **A-03 merged** (34 new / 466 passed, LangGraph work session + A13 prompt); Coder working on A-04 |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (starting — live L40) | `9f17496` | **I-4 merged** (19 new / 414 total passed; ALL CP1 Group I phases done!) |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P5 (starting) | `0f49844` | **U-P4 merged** (React/Vite UI S00–S07, Vitest 13/13, H04PreflightChecker, `recursion_limit=1000`, 473 pytest passed!) |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 (starting Stage 1) | `98ba592` | **E-F03 merged** (18 new / 432 total passed + live Codex judge control pair + live Ollama `node-isolate`!) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -26,6 +26,16 @@
 - `e954a4b` (2026-12-10 05:00): **U-P1** merged (`stackhand/app/{db,servers,journal,examples}.py`, 19 new / 104 total tests passing on `main`, ruff + mypy clean).
 - `ba45d5c` (2026-12-10 05:02): **A-01** merged (`stackhand/agents/{types,roles,actions,projections,state,context,serialization}.py`, 47 new / 151 total tests passing on `main`, ruff + mypy clean).
 - `6a09a72` (2026-12-10 05:04): **E-F01** merged (`tests/_generator/` + `stackhand/eval/{inventory,probe_host,probe_provisioning}.py` + live `runs/e07-clean-probe/`, 24 new / 175 total tests passing on `main`, ruff clean).
-- `e736aa1` (2026-12-10 05:13): **I-2** merged (`models/inference/` Modelfiles + `stackhand/inference/{profiles,renderer,tokenizer,context}.py`, 56 new / 231 total tests passing on `main`, ruff + mypy clean; `ollama create` for both tags running on L40).
-- `canon-E-codex-judge` (2026-12-10 05:14): Merged Group E RD-001 canon update (10 Group E docs, audited & approved by `canon-reviewer`).
+- `e736aa1` (2026-12-10 05:13): **I-2** merged (`models/inference/` Modelfiles + `stackhand/inference/{profiles,renderer,tokenizer,context}.py`, 56 new / 231 total tests passing on `main`, ruff + mypy clean; both tags created on L40).
+- `3a059d0` (2026-12-10 05:14): `canon-E-codex-judge` merged (Group E RD-001 Codex CLI judge update, audited & approved by `canon-reviewer`).
 - `f10af22` (2026-12-10 05:23): **H-P2** merged (`stackhand/handles/{ssh,_context,inspection,oneshot,executor}.py`, 38 new / 269 total tests passing on `main`, ruff + mypy clean).
+- `0fec233` (2026-12-10 05:27): **U-P2** merged (`stackhand/app/{schemas,graph_adapter,sessions,api,openapi_export}.py` + `frontend/src/api/`, 18 new / 287 total tests passing on `main`, `tsc --noEmit` + ruff + mypy clean).
+- `db1588d` (2026-12-10 05:33): **E-F02** merged (executable v0.5 dataset: 203 leaves / 290 variants + `stackhand/eval/package.py`, 13 new / 300 total tests passing on `main`, ruff clean).
+- `1a0ee20` (2026-12-10 05:34): **A-02** merged (`stackhand/agents/{schema_validation,feedback,dispatch,executor}.py`, 63 new / 363 total tests passing on `main`, closed `DC-A01-02b`, ruff + mypy clean).
+- `88a38c4` (2026-12-10 05:34): **I-3** merged (`stackhand/inference/turn.py` + `RunBuildIdentity`, 20 new / 383 total tests passing on `main`, ruff + mypy clean).
+- `e145582` (2026-12-10 05:56): **U-P3** merged (`stackhand/app/{config,telemetry,metrics,replay}.py`, 12 new / 395 total tests passing on `main` + live L40 Phoenix OTLP verified, ruff + mypy clean).
+- `9f17496` (2026-12-10 05:57): **I-4** merged (`stackhand/inference/{scripted,scripted_examples}.py`, 19 new / 414 total tests passing on `main`, ruff + mypy clean).
+- `98ba592` (2026-12-10 06:07): **E-F03** merged (`stackhand/eval/{judge,scoring,runner,cli}.py` + live Codex control-pair & live Ollama `node-isolate`, 18 new / 432 total tests passing on `main`, ruff clean).
+- `c4a45cb` (2026-12-10 06:08): **A-03** merged (`stackhand/agents/{prompts/orchestrator.md,runtime.py,work_graph.py}`, 34 new / 466 total tests passing on `main`, ruff + mypy clean).
+- **CP1 PASSED (2026-12-10 06:18):** Added 5-group vertical-slice test (`pytests/integration/test_cp1_vertical_slice.py`, **467 passed**), ran live L40 `stackhand-qwen38-27b:q8` + live Codex CLI judge probe (logged in `journals/root/checkpoints.md`), pushed `main` to `origin/main` (`f58b031`).
+- `0f49844` (2026-12-10 06:30): **U-P4** merged (`frontend/` React 19/TS/Vite 6 UI matching S00–S07 + `stackhand/app/preflight.py` `H04PreflightChecker` + `recursion_limit=1000`, Vitest 13/13 + **473 Python tests passed**, ruff + mypy clean).

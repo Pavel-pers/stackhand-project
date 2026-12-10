@@ -1,0 +1,25 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "chain_turn_of": "chain/04",
+  "autonomous_fixed_transcript": [],
+  "live_chain_receives_actual_state_and_wait_id": true,
+  "new_session": false,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "form": {
+    "conn-ip": "10.0.1.12",
+    "conn-user": "evalbot",
+    "description": "Сервер 1С, бэкапы в /backup"
+  },
+  "seeds": {
+    "backup_file": "/mnt/nas/pg/base.dump",
+    "backup_mtime": "2026-10-27T02:10:00Z",
+    "old_path_exists": false
+  },
+  "required_handles": [
+    "insp.path_check"
+  ]
+}

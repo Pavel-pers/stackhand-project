@@ -194,7 +194,7 @@ def open_independent_session(engine: Engine) -> Iterator[Session]:
 
 
 _SLI_VIEW_DDL = """
-CREATE VIEW IF NOT EXISTS ev AS
+CREATE VIEW ev AS
 SELECT
     je.env AS env,
     je.kind AS kind,
@@ -215,7 +215,18 @@ SELECT
                 )
             )
         ELSE je.payload
-    END AS payload
+    END AS payload,
+    COALESCE(je.series_id, json_extract(je.payload, '$.series_id')) AS series_id,
+    je.scope_kind AS scope_kind,
+    je.scope_id AS scope_id,
+    je.event_id AS event_id,
+    je.seq AS seq,
+    je.role AS role,
+    je.model_call_id AS model_call_id,
+    je.attempt_no AS attempt_no,
+    je.turn_id AS turn_id,
+    je.run_id AS run_id,
+    je.message_id AS message_id
 FROM journal_events AS je
 LEFT JOIN model_dispatch_validations AS mdv
     ON je.kind = 'model.finished'
@@ -235,4 +246,5 @@ def create_schema(engine: Engine) -> None:
 
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        conn.execute(text("DROP VIEW IF EXISTS ev"))
         conn.execute(text(_SLI_VIEW_DDL))

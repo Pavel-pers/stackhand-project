@@ -1,0 +1,14 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "I, добавление srv-1c. После submit инспектора есть артефакт, записи и тулкита ещё нет. Скрипт выдаёт три карточки. На каждую приходит remark «название покороче», требующий следующей редакции."
+  },
+  "synthetic_history": [],
+  "user_prompt": "название покороче",
+  "scripted_model": true
+}

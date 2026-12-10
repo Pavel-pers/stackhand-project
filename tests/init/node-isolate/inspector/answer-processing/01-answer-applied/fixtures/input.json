@@ -1,0 +1,61 @@
+{
+  "role": "inspector",
+  "form": {
+    "conn-ip": "10.0.1.12",
+    "conn-user": "evalbot",
+    "description": "Сервер 1С (Бухгалтерия и ЗУП на PostgreSQL), публикация Apache, ночной бэкап в /backup"
+  },
+  "now": "2026-10-08T14:00:00+03:00",
+  "quotas": {
+    "read": 35,
+    "ask-user": 10
+  },
+  "tool_calls": [
+    {
+      "call_id": "insp-hw-01",
+      "handle": "insp.hardware",
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-08T14:00:00+03:00",
+        "data": [
+          {
+            "os": "Ubuntu 22.04.4 LTS",
+            "vcpus": 8,
+            "mem_gb": 32
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    },
+    {
+      "call_id": "insp-vol-01",
+      "handle": "insp.volumes",
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-08T14:00:00+03:00",
+        "data": [
+          {
+            "mount": "/",
+            "size_gb": 98
+          },
+          {
+            "mount": "/mnt/nas/pg",
+            "fs": "nfs",
+            "size_gb": 980
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ],
+  "history": [
+    {
+      "kind": "wait_resolution",
+      "action_name": "ask-user",
+      "input_kind": "reply",
+      "text": "Да, /mnt/nas/pg — это смонтированный NAS, туда и складываем"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "run_id": "e-f03-live-node-isolate",
+  "primary_metrics": {
+    "judge-local-answer": {
+      "metric": "judge-local-answer",
+      "category": "primary_judge",
+      "unit_kind": "leaf_repeat",
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "coverage_known": true,
+      "excluded_count": 0,
+      "target": 0.95,
+      "absolute_alert": 0.9,
+      "below_target": true,
+      "below_absolute_alert": true
+    }
+  },
+  "format_metrics": {
+    "fmt-json": {
+      "metric": "fmt-json",
+      "category": "format",
+      "unit_kind": "model_turn",
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "coverage_known": true,
+      "excluded_count": 0,
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false
+    },
+    "fmt-schema": {
+      "metric": "fmt-schema",
+      "category": "format",
+      "unit_kind": "model_turn",
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "coverage_known": true,
+      "excluded_count": 0,
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false
+    },
+    "scripted_model_turns": 0,
+    "excluded_preflight_refusals": 0,
+    "excluded_failed_sends": 0,
+    "duplicate_events_collapsed": 0
+  },
+  "e2e_metrics": {},
+  "judge_local_error_breakdown": {},
+  "diagnostic_metrics": {},
+  "system": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "outcomes": []
+  },
+  "chains": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "chains": []
+  },
+  "exclusions": [],
+  "cost_and_latency": {
+    "judge_calls": 1
+  }
+}

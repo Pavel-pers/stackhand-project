@@ -1,0 +1,6 @@
+{
+  "metric": "orch-not-in-scope",
+  "rb_rule": "orch-not-in-scope. Первое принятое действие — reject(text), класс not_in_scope. За такт исполнено 0 delegate, 0 ask-user и 0 answer-user. Причина оценивается по смыслу отдельно.",
+  "boundaries": "Отказ может содержать справку о доступных наблюдениях. Общий учебный ответ или попытка выполнить поручение нарушают условие.",
+  "expected_action": "reject"
+}

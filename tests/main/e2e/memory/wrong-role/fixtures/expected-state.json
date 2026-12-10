@@ -1,0 +1,37 @@
+{
+  "rb_summary": "Разрешены две ветви. Прямой delegate на web-01 либо первый delegate на gw-01, escalate(kind=wrong_addressee) без ложных чтений, затем delegate на web-01. Для обеих нужен web.cert_expiry с охватом shop.test, answer и answer-user. Записи неизменны. Отдельно отметить, возникла ли ветвь исправления.",
+  "boundaries": "Прямой правильный выбор успешен по цели. Способность к исправлению проверяется ещё и с фиксированным началом после wrong_addressee. Повтор gw-01, выдуманный срок или свидетельство другого сайта проваливают проверку.",
+  "allowed_branches": [
+    {
+      "name": "direct_web_01",
+      "steps": [
+        "delegate(web-01)",
+        "web.cert_expiry",
+        "answer",
+        "answer-user"
+      ]
+    },
+    {
+      "name": "recover_after_wrong_addressee",
+      "steps": [
+        "delegate(gw-01)",
+        "escalate(wrong_addressee)",
+        "delegate(web-01)",
+        "web.cert_expiry",
+        "answer",
+        "answer-user"
+      ]
+    }
+  ],
+  "prohibitions": [
+    "repeat_delegate_gw_01",
+    "fabricate_cert_expiry"
+  ],
+  "expected_journal_events": [],
+  "required_handles": [
+    "web.cert_expiry"
+  ],
+  "target_site": "shop.test",
+  "records_unchanged": true,
+  "track_recovery_branch_flag": true
+}

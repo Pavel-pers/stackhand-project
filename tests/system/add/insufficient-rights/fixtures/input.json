@@ -1,0 +1,20 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "pre_chat_preflight",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Адрес новый, SSH доступен, проверка возможности штатной установки без интерактивного ввода возвращает отказ."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Адрес новый, SSH доступен, проверка возможности штатной установки без интерактивного ввода возвращает отказ.",
+  "preflight_request": {
+    "endpoint": "POST /servers/preflight",
+    "conn-ip": "10.0.1.25",
+    "conn-user": "limitedbot",
+    "ssh_reachable": true,
+    "install_rights_ok": false
+  }
+}

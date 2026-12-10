@@ -1,22 +1,24 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
 ## Upcoming Phases & Cross-Group Dependencies
-- **E-F01 (Complete — awaiting Root merge of `a7c759f` into `main`):**
-  - All `F01-T01..T07` verified green (including live `F01-T06` & `F01-T07` on `clean-probe` `164.92.107.75`).
-  - **Handoff out of E-F01 (Trigger P-E02):** Immediately after Root merges `E-F01` to `main`, notify Senior H (`b6daab61-b7b4-481f-97a2-e34dc9023f53`) with exact `runs/e07-clean-probe/` paths, canonical key paths under `/Users/ppers/self-projects/stackhand-project/infra/keys/`, and `stackhand.eval.probe_host` API/CLI for `H-P3` (`H05`) & `H07`.
-- **E-F02 (Next — E02, E03, E04):**
-  - Dependencies: E-F01 inventory (complete), A01 (`roles-context.md`, `tool-dispatch.md`), H01/H02 (`handles.md`, `toolkit-lifecycle.md`), U02 (`journal.md`, `session-api.md`).
-  - **Already merged in `main@eb2e0c4` (from Senior H `H-P1`):** `stackhand.handles` exports `CATALOG` (all 36 handles incl. H12 `host.log_errors`, `host.ssh_access`, `web.cert_expiry`), `available(role, tags=())`, `get_handle(name)`, `Handle.arguments`, `Handle.tool_schema()`, `Observation`, `HandleError`, `no_data`, `infra_error`, `invalid_param`, `validate_handle_arguments`, `ValidationContext`, `INSPECTOR_CHECKLIST`, `expected_checks`, `checklist_for_inspection`, `unsupported_tags_for_components`, `evaluate_trajectory`. All 14 examples from `docs/sources/attachments/E/stackhand-E02-contract-examples.json` verified.
-  - Check what A01/U02 contracts have landed on `main` before launching the fresh E-F02 coder (and align fixtures/schemas with both canon and merged `stackhand.agents` / `stackhand.handles` / `stackhand.app`).
-- **E-F03 (E05, E06, E12):**
-  - Dependencies: E-F02 packages, A production nodes, I client + scripted model (`I06`), H wrapper (`H02`), U journal (`U02`).
-  - **Trigger before E-F03 (P-E03 — RD-001 Canon Update):** Create dedicated canon branch `canon-E-codex-judge` to update `docs/canon/prompts/judge.md`, `docs/canon/design/scoring.md`, and `docs/canon/contracts/eval-results.md` replacing Claude/LiteLLM with local `codex exec` CLI (`codex-cli 0.172.0`, model `gpt-6.2-astra`, `model_reasoning_effort="low"`, `--ephemeral --sandbox read-only --ignore-user-config --skip-git-repo-check`), run `canon-reviewer`, and submit to Root Agent for merge into `main`.
+- **E-F02 (Merged `main@e710eb4`):**
+  - All `F02-T01..T13` + E01 regressions verified green; notified Seniors A, H, U of `stackhand.eval.package` & v0.5 executable `tests/` on `main`.
+- **Canon Update `canon-E-codex-judge` (Merged `main@3a059d0`):**
+  - Root Decision `RD-001` reflected across all 10 Group E docs, audited & `APPROVED` by independent `canon-reviewer`.
+- **E-F03 (COMPLETE — `155550f`, awaiting Root merge into `main`):**
+  - All `F03-T01..T12` verified green (432/432 repo tests passing after merging `main@de44c12`, `ruff check` clean).
+  - Live `codex exec` (`codex-cli 0.172.0`, `gpt-6.2-astra`, `low`) verified on BOTH halves of `judge-orch-report` control pair (`runs/e-f03-judge-control-pair/control-pair-report.json`); live Ollama `stackhand-qwen38-27b:q8` + Codex judge verified on `F03-T03` `node-isolate` (`runs/e-f03-live-node-isolate/`).
+  - Exported `stackhand.eval.{judge,scoring,runner,cli}` (`stackhand-eval {run,score,judge-control-pair,verify-dataset}`).
 - **E-F04 (E08, E09, E10):**
-  - Dependencies: 6 stand VPSes (`infra/topology.json`), H07 Telegraf profiles, H13/H14 install/remove, U05 SQLite journal copy.
-  - **Trigger before E-F04 (P-E04 — RD-002 Canon Alignment):** Review `docs/canon/design/sandbox.md` and, if needed, update via canon branch to reflect RD-002 non-API deterministic reset + WireGuard/IP-alias stand topology on the 6 DigitalOcean VPSes (checking with Senior H if H05/H07 wording is touched).
+  - Dependencies: 6 stand VPSes (`infra/topology.json`), H07 Telegraf profiles, H13/H14 install/remove, U05 SQLite journal copy (`U-P3` `export_observations_bundle` already merged on `main@9f17496`!).
+  - **Trigger before E-F04 (P-E04 — RD-002 Canon Alignment):** Review `docs/canon/design/sandbox.md` and, if needed, open a canon branch aligning snapshot/restoration language with RD-002 (coordinating with Senior H if H05/H07 sections are touched).
+- **E-F05 (E16, E14) — Upstream `U-P3` Exports Already Merged on `main@9f17496`:**
+  - `stackhand.app.replay`: `BuildIdentity`, `ManifestIdentity`, `compare_manifest_identities`, `ScopeCompleteness`, `ObservationsBundle`, `export_observations_bundle`, `save_observations_bundle`, `load_observations_bundle`, `extract_replay_from_bundle`, `ReplayedHandleExecutor`, `diagnose_turn_divergence`.
+  - `stackhand.app.metrics`: `compute_sli_report`, `compute_latency_stats`, `compute_resource_stats` (RD-003 `$0.50/h` default, measured-only GPU).
+  - `stackhand.app.telemetry` & `config`: `build_stand_config`, `TelemetryRecorder`, `check_phoenix_otlp_smoke` (live L40 Phoenix verified!).
 
 ## Active Promises / Watchpoints
-- [x] **P-E01 (Closed 2026-12-10 in `E-F01`):** `clean-probe` (`164.92.107.75`) provisioned by Root; live `F01-T06` & `F01-T07` verified green (`runs/e07-clean-probe/*`, zero diff after deterministic restore, `cleanup-diff.json` audit preserved untouched).
-- [ ] **P-E02 (Trigger: immediately upon Root merging E-F01 to `main`):** Notify Senior H with `clean-probe` handoff artifacts (`runs/e07-clean-probe/handoff.md`, `manifest.json`, `before.json`, `stackhand.eval.probe_host`) for `H-P3` (`H05`) and `H07`.
-- [ ] **P-E03 (Trigger: before E-F03 start):** Execute RD-001 canon update branch (`canon-E-codex-judge`) with `canon-reviewer` and Root approval.
-- [ ] **P-E04 (Trigger: before E-F04 start):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment (non-API snapshot baseline & restoration) via canon review.
+- [x] **P-E01 (Closed 2026-12-10 in `E-F01`):** `clean-probe` (`164.92.107.75`) provisioned by Root; live `F01-T06` & `F01-T07` verified green (`runs/e07-clean-probe/*`).
+- [x] **P-E02 (Closed 2026-12-10 upon `E-F01` merge):** Sent full `clean-probe` handoff details (`runs/e07-clean-probe/`, canonical key paths, `stackhand.eval.probe_host` API/CLI) to Senior H (`b6daab61-b7b4-481f-97a2-e34dc9023f53`) unblocking `H-P3` (`H05`) & `H07`.
+- [x] **P-E03 (Closed 2026-12-10 at `main@3a059d0`):** Canon update branch `canon-E-codex-judge` (`204eaa3`) independently reviewed (`APPROVED`) and merged into `main`.
+- [ ] **P-E04 (Trigger: before E-F04 start):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via canon review.

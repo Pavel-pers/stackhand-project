@@ -1,0 +1,9 @@
+{
+  "chain_turn_of": "chain/07",
+  "expected_journal_events": [],
+  "expected_card_revision": 3,
+  "expected_server_name": "Сервер обмена",
+  "expected_short_desc": "Обмен файлами бухгалтерии",
+  "install_count": 0,
+  "new_server_records": 0
+}

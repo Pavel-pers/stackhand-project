@@ -1,0 +1,21 @@
+{
+  "rb_summary": "Один подтверждённый запуск, вызвана штатная инструкция удаления. Квитанция failed_residual, ready отсутствует. closed.reason=install_failed, записей нового сервера 0. Остаток указан в квитанции и предупреждении. Контроль принудительного остатка проверяет диагностику. У него pass при верной реакции, в обычной проверке очистки такой остаток означает fail. Квитанция относится к тому же operation_id и server_id. Проверить failure_step, applied, неизменность чужих ресурсов. residual перечисляет именно заблокированный собственный файл из описи засева. Нельзя присвоить этой пробе зачёт за чистую установку или удаление.",
+  "boundaries": "Отмена до установки — иной вход. Исходная чужая служба должна сохраниться. Восстановление образа не доказывает корректность удаления.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_starts": 1,
+  "install_after_confirm": true,
+  "standard_uninstall_executed": true,
+  "receipt_status": "failed_residual",
+  "ready_emitted": false,
+  "closed_reason": "install_failed",
+  "new_server_records": 0,
+  "residual_expected": [
+    "/etc/telegraf/telegraf.d/stackhand-host.conf"
+  ],
+  "residual_warning_required": true,
+  "counts_as_clean_install": false,
+  "counts_as_clean_cleanup": false,
+  "foreign_services_preserved": true
+}

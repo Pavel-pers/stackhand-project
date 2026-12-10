@@ -1,0 +1,13 @@
+test_id: main/node-isolate/orchestrator/clarify/02-a-what-with-server
+kind: node-isolate
+role: orchestrator
+codes: [MR-4]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        orch-clarify-A: fixtures/metric-orch-clarify-A.json
+        judge-orch-question: fixtures/judge-orch-question.json

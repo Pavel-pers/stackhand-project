@@ -1,0 +1,17 @@
+test_id: main/e2e/info/03-best-backup-window
+kind: e2e
+codes: [MR-1c]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+      diagnostic_metrics:
+        judge-readability: fixtures/diag-judge-readability.json
+        judge-orch-task: fixtures/diag-judge-orch-task.json

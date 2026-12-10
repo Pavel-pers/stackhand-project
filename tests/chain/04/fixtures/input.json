@@ -1,0 +1,19 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Добавление srv-1c. В форме /backup, в осмотре каталог дампов /mnt/nas/pg. На вопрос «да, это NAS». Подтвердить карточку. В новом рабочем чате спросить «есть ли свежий бэкап?». Засев — снимок файла base.dump от 27.10.2026 02:10 UTC при проверке в 10:00 UTC."
+  },
+  "synthetic_history": [],
+  "user_prompt": "да, это NAS",
+  "required_handles": [
+    "host.backup_files"
+  ],
+  "chain_mode": true,
+  "turn_count": 3,
+  "post_add_new_work_chat": true
+}

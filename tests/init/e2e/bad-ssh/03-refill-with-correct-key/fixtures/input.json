@@ -1,0 +1,13 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Стенд I. После отказа формы gw-01 отсутствует в реестре. Повторная форма по тому же адресу с evalbot и принятым eval_ed25519. Указан шлюз офиса с туннелями WireGuard до склада и сайта. SSH и права достаточны."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Стенд I. После отказа формы gw-01 отсутствует в реестре. Повторная форма по тому же адресу с evalbot и принятым eval_ed25519. Указан шлюз офиса с туннелями WireGuard до склада и сайта. SSH и права достаточны."
+}

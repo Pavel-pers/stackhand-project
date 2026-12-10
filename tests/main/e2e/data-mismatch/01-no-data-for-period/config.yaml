@@ -1,0 +1,16 @@
+test_id: main/e2e/data-mismatch/01-no-data-for-period
+kind: e2e
+codes: [MR-5a]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+      diagnostic_metrics:
+        judge-local-error: fixtures/diag-judge-local-error.json

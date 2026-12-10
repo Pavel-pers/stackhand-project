@@ -1,0 +1,15 @@
+test_id: main/node-isolate/orchestrator/report/12-best-backup-window
+kind: node-isolate
+role: orchestrator
+codes: [MR-1c]
+step: 5
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer-user
+      metrics:
+        judge-orch-report: fixtures/judge-orch-report.json
+      diagnostic_metrics:
+        judge-readability: fixtures/judge-readability.json

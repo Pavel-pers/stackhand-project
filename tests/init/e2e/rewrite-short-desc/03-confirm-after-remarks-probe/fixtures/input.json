@@ -1,0 +1,16 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Стенд I. Ожидает вторая карточка для srv-1c, tags={host, web, unsupported:1c, unsupported:db}. Имя «1С бухгалтерии», краткое описание основной роли для бухгалтерии и кадров без бэкапа, полные сведения прежние. Инженер подтверждает её. В новом чате спрашивает «Сколько места на сервере 1С бухгалтерии?»."
+  },
+  "synthetic_history": [],
+  "user_prompt": "1С бухгалтерии",
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}

@@ -1,0 +1,17 @@
+test_id: init/node-isolate/inspector/filled/03-proxmox-host
+kind: node-isolate
+role: inspector
+codes: []
+variants:
+  default:
+    portion: minimum
+    exclude_reason: "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит."
+    input: fixtures/input.json
+    expected:
+      action: submit
+      metrics:
+        insp-fields: fixtures/metric-insp-fields.json
+        insp-clarify: fixtures/metric-insp-clarify.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1.json
+        meaning-evidence-2: fixtures/meaning-evidence-2.json

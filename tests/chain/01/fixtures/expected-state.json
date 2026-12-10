@@ -1,0 +1,10 @@
+{
+  "rb_summary": "ask-user перед делегацией. На текущий wait_id принят reply. Затем один delegate на srv-1c, host.volumes_usage с окном по профилю, answer и answer-user. Ещё одного вопроса об адресате нет.",
+  "boundaries": "Порядок названий и выражение объёма свободны. Пропуск выбора или опрос acc-01 после уточнения ошибочны.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}

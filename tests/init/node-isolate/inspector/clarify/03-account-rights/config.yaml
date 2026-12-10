@@ -1,0 +1,13 @@
+test_id: init/node-isolate/inspector/clarify/03-account-rights
+kind: node-isolate
+role: inspector
+codes: []
+variants:
+  default:
+    portion: 1c-db
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        insp-clarify: fixtures/metric-insp-clarify.json
+        judge-insp-question: fixtures/judge-insp-question.json

@@ -1,0 +1,30 @@
+test_id: init/e2e/n-server-cafe/01-new-cafe-question
+kind: e2e
+codes: [IN-1a]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-A.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-B.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

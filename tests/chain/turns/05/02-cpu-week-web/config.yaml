@@ -1,0 +1,19 @@
+test_id: chain/turns/05/02-cpu-week-web
+kind: e2e
+codes: []
+chain_turn_of: chain/05
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+    script:
+      - wait: {allows: prompt}
+        reply: {kind: prompt, text: "а за неделю и на сервере сайта?"}

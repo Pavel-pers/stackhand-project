@@ -1,0 +1,35 @@
+test_id: main/e2e/info/01-cpu-history-day-hour
+kind: e2e
+codes: [MR-1a]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts-A.json
+        rubric: judge-orch-report
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts-B.json
+        rubric: judge-orch-report
+  C:
+    portion: minimum
+    exclude_reason: "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются."
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts-C.json
+        rubric: judge-orch-report

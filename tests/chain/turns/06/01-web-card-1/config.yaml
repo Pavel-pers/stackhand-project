@@ -1,0 +1,16 @@
+test_id: chain/turns/06/01-web-card-1
+kind: e2e
+codes: []
+chain_turn_of: chain/06
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts.json
+        criteria: fixtures/final-criteria.json

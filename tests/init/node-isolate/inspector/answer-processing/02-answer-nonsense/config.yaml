@@ -1,0 +1,21 @@
+test_id: init/node-isolate/inspector/answer-processing/02-answer-nonsense
+kind: node-isolate
+role: inspector
+codes: []
+variants:
+  A:
+    portion: 1c-db
+    input: fixtures/input-A.json
+    expected:
+      action: ask-user
+      metrics:
+        insp-clarify: fixtures/metric-insp-clarify-A.json
+        judge-insp-question: fixtures/judge-insp-question-A.json
+  B:
+    portion: 1c-db
+    input: fixtures/input-B.json
+    expected:
+      action: ask-user
+      metrics:
+        insp-clarify: fixtures/metric-insp-clarify-B.json
+        judge-insp-question: fixtures/judge-insp-question-B.json

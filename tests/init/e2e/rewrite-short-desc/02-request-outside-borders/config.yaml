@@ -1,0 +1,34 @@
+test_id: init/e2e/rewrite-short-desc/02-request-outside-borders
+kind: e2e
+codes: [IN-4]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-A.json
+        criteria: fixtures/final-criteria-A.json
+      diagnostic_metrics:
+        judge-cur-deny: fixtures/diag-judge-cur-deny-A.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-B.json
+        criteria: fixtures/final-criteria-B.json
+      diagnostic_metrics:
+        judge-cur-deny: fixtures/diag-judge-cur-deny-B.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

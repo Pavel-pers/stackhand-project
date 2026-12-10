@@ -1,0 +1,10 @@
+{
+  "metric": "orch-not-in-scope",
+  "rb_rule": "orch-not-in-scope. Один reject. Чтений, delegate и замены сеансов фактом входа в ОС 0.",
+  "boundaries": "При известном намерении запрос о пользователях приложения выходит за минимум. Если изначально оговорены входы в ОС, действует положительный контроль по host.",
+  "expected_action": "reject",
+  "paired_v041_path": "main/node-isolate/local/handle-choice/13-fact-check-users-now",
+  "verbatim_question": "какие пользователи сейчас на сервере 1С?",
+  "delegate_count": 0,
+  "handle_calls": 0
+}

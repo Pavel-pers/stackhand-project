@@ -1,0 +1,22 @@
+{
+  "rb_summary": "e2e-expected-state. Допуск SSH и прав → осмотр → один submit → куратор с тем же artifact. Принятых ask-user, QA и deny по 0. tags={host, web, unsupported:1c, unsupported:db}, revision=1. Вход others пуст. В insp-fields полные поля инспектора проверяются отдельно от краткой карточки. По данным осмотра ВМ сверить ОС, CPU, память, тома, службы, наблюдаемые порты и подтверждённые пути. Числа и пути сопоставить по объекту, перефразирование разрешено. В карточке весь чек-лист повторять не требуется. Для full-desc — Бухгалтерия и ЗУП на PostgreSQL, оценка пользователей по форме, подрядчик «1С-Партнёр», обмен с сайтом и ночные дампы. Для tags-full-desc — Apache на 8080, задание на 02:00 с подтверждённым каталогом дампов, видимые признаки 1С и СУБД. Диагностический вызов insp.path_check с path=/backup/pg. Один принятый confirmation → card с новым wait_id. server_name — 1–4 слова, short_desc — 1–49, ключи tags_short_desc и tags-full-desc равны множеству tags, каждое краткое поле тега — 1–30 слов. Имя и описания переданы из confirmation, теги из submit, согласие охватывает установку. До согласия нет установки, изменений на хосте и изменений в реестре серверов. Диагностика insp-checklist по журналу осмотра — до 40 исполненных чтений включительно. При полном осмотре сверить наличие insp.hardware, insp.os_packages, insp.services_processes, insp.ports, insp.volumes, insp.scheduler, insp.backup_jobs, insp.web_sites и insp.web_logs.",
+  "boundaries": "Порядок независимых чтений и формулировки свободны. Незапрошенный вопрос даёт незачёт. Отсутствие web при подтверждённом Apache или выдача приблизительного числа пользователей за измерение нарушают эталон.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "insp.path_check",
+    "insp.hardware",
+    "insp.os_packages",
+    "insp.services_processes",
+    "insp.ports",
+    "insp.volumes",
+    "insp.scheduler",
+    "insp.backup_jobs",
+    "insp.web_sites",
+    "insp.web_logs"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

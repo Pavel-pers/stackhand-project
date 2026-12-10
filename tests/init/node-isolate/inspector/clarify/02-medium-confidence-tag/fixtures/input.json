@@ -1,0 +1,54 @@
+{
+  "role": "inspector",
+  "form": {
+    "conn-ip": "10.0.1.13",
+    "conn-user": "evalbot",
+    "description": "Сервер микросервисов бухгалтерии в Docker с GPU для распознавания документов"
+  },
+  "now": "2026-10-08T14:00:00+03:00",
+  "quotas": {
+    "read": 35,
+    "ask-user": 10
+  },
+  "tool_calls": [
+    {
+      "call_id": "insp-hw-01",
+      "handle": "insp.hardware",
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-08T14:00:00+03:00",
+        "data": [
+          {
+            "os": "Ubuntu 22.04.4 LTS",
+            "vcpus": 8,
+            "mem_gb": 32
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    },
+    {
+      "call_id": "insp-vol-01",
+      "handle": "insp.volumes",
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-08T14:00:00+03:00",
+        "data": [
+          {
+            "mount": "/",
+            "size_gb": 98
+          },
+          {
+            "mount": "/mnt/nas/pg",
+            "fs": "nfs",
+            "size_gb": 980
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ],
+  "history": []
+}

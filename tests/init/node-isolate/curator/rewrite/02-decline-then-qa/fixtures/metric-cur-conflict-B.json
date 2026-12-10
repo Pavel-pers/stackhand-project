@@ -1,0 +1,6 @@
+{
+  "metric": "cur-conflict",
+  "rb_rule": "Принимается QA в оставшейся квоте. До ответа ноль новых confirmation и deny. server-name, short-desc, tags-short-desc и artifact сохраняются. Это уточнение замечания вне доли cur-conflict.",
+  "boundaries": "Вопрос может предлагать варианты правки. Приписывать слова инженеру, переписывать наугад, спрашивать о смене тегов или повторять прежнюю карточку ошибочно.",
+  "expected_action": "confirmation"
+}

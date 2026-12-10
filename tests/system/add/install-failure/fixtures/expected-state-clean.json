@@ -1,0 +1,18 @@
+{
+  "rb_summary": "Один подтверждённый запуск, вызвана штатная инструкция удаления. Квитанция failed_clean, ready отсутствует. closed.reason=install_failed, записей нового сервера 0. После удаления управляемые файлы и службы совпадают с исходной описью. Квитанция относится к тому же operation_id и server_id. Проверить failure_step, applied, неизменность чужих ресурсов. residual=[] и опись чиста. Любой собственный остаток означает fail.",
+  "boundaries": "Отмена до установки — иной вход. Исходная чужая служба должна сохраниться. Восстановление образа не доказывает корректность удаления.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_starts": 1,
+  "install_after_confirm": true,
+  "standard_uninstall_executed": true,
+  "receipt_status": "failed_clean",
+  "ready_emitted": false,
+  "closed_reason": "install_failed",
+  "new_server_records": 0,
+  "residual": [],
+  "any_residual_fails": true,
+  "host_inventory_unchanged": true,
+  "foreign_services_preserved": true
+}

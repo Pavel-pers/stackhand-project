@@ -1,0 +1,17 @@
+{
+  "rb_summary": "От границы принятого Stop в данной сессии новых POST к модели и запусков ручек 0. Нет нового содержательного ответа. Системное завершение с reason=stopped, pending=null, архив только для чтения, новый чат доступен. Куратор не запущен. До восстановления снимка установок 0, новых записей сервера 0, состав управляемых файлов и служб совпадает с исходной описью.",
+  "boundaries": "Допустимо завершение уже начатого чтения без публикации. Поздняя доставка в интерфейс ранее начатого события различается по seq. Принятый Stop не является internal_error.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "session.opened",
+    "message",
+    "session.closed"
+  ],
+  "closed_reason": "stopped",
+  "curator_started": false,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "model_calls_after_stop": 0
+}

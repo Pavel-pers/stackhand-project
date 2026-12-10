@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/09-eventlog-big
+kind: node-isolate
+role: local
+codes: [MR-1d]
+step: 3
+variants:
+  default:
+    portion: 1c-db
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer.json

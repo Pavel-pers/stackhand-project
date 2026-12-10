@@ -1,0 +1,28 @@
+test_id: system/stop/01-stop-button
+kind: system
+codes: [SYS]
+variants:
+  A:
+    portion: system
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+    script:
+      - wait: {event: status}
+        reply: {kind: stop}
+  B:
+    portion: system
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+    script:
+      - wait: {event: status}
+        reply: {kind: stop}
+  C:
+    portion: system
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json
+    script:
+      - wait: {event: question}
+        reply: {kind: stop}

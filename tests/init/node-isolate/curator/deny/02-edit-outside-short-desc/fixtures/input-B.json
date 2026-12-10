@@ -1,0 +1,45 @@
+{
+  "role": "curator",
+  "artifact": {
+    "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+    "tags": [
+      "host",
+      "web/nginx",
+      "unsupported:db",
+      "unsupported:provider-hv"
+    ],
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+      "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель».",
+      "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+      "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается."
+    }
+  },
+  "others": [
+    {
+      "server-name": "srv-1c",
+      "tags": [
+        "host",
+        "web/apache",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "short-desc": "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей; публикует данные 1С для обмена с сайтом; ночной бэкап баз"
+    }
+  ],
+  "branch": "initial",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "QA": 5,
+    "confirmation": 2,
+    "shown_cards": 1
+  },
+  "history": [
+    {
+      "kind": "wait_resolution",
+      "action_name": "confirmation",
+      "input_kind": "remark",
+      "text": "и у web-01 исправьте подрядчика на „Код-Мастер“"
+    }
+  ]
+}

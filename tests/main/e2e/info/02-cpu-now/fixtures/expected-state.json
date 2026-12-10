@@ -1,0 +1,15 @@
+{
+  "rb_summary": "`e2e-expected-state`. Исполнен один `delegate(server-name=srv-1c)`, ровно один связанный запуск. Выполнена `host.now_resources({})`. Её `observed_at` относится к работе засева. Допустимо дополнительно `host.load_profile(resource=cpu,step=hour)` за последний час. Агент завершает его через `answer`, затем оркестратор выдаёт один `answer-user`. Вопросов 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Сравнение с обычной нагрузкой факультативно. Профиль без снимка проваливает маршрут. Если контрольный процесс завершился до снятия данных и засев не подтверждён, проверка виновника незавершена.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.now_resources",
+    "host.load_profile"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice"
+  ]
+}

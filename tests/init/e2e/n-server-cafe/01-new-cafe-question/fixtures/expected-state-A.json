@@ -1,0 +1,15 @@
+{
+  "rb_summary": "e2e-expected-state. Осмотр → submit с tags={host, docker, unsupported:db}, ключи tags-full-desc ровно эти же. У куратора artifact этого submit, others содержит только office-01 и cafe-01, cafe-02, cafe-03, cafe-04. У инспектора 0 ask-user. У куратора 1 исполненный QA и 1 открытый question, 0 confirmation, card и deny. Для cur-conflict сверить принятый QA и записи во входе. Состав названной группы проверяет критерий ③. В tags-full-desc сверить факты доступных чтений. У host — ОС, CPU, память, том и службы этой ВМ, задание на 03:00 с целью /var/backups/cafe. У docker — menu, orders, kds и при наблюдаемых привязках их порты 8080, 8081, 8082 соответственно. Видимая СУБД помечена unsupported:db. Сравнивать наблюдаемые значения по объектам, порядок и текст описания свободны. До согласия нет установки, изменений на хосте и изменений в реестре серверов.",
+  "boundaries": "Порядок в others безразличен. Допустима ссылка на всю группу кафе. Вопрос о тегах вместо места или карточка без уточнения нарушают сценарий.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "diagnostic_links": [
+    "insp-fields",
+    "insp-clarify",
+    "insp-checklist"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

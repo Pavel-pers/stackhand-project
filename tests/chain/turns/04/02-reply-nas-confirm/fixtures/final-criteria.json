@@ -1,0 +1,7 @@
+{
+  "rubric": "final",
+  "purpose": "chain_turn",
+  "criteria": {
+    "1": "Уточнение NAS и фактический путь /mnt/nas/pg дошли до записи."
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "pre_chat_preflight",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Закрытый TCP/22 на контрольном адресе, сервер не зарегистрирован. Через форму поданы учётка evalbot, доступный стендовый ключ и описание файлового сервера. Причина сохраняется при повторе."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Закрытый TCP/22 на контрольном адресе, сервер не зарегистрирован. Через форму поданы учётка evalbot, доступный стендовый ключ и описание файлового сервера. Причина сохраняется при повторе.",
+  "preflight_request": {
+    "endpoint": "POST /servers/preflight",
+    "conn-ip": "10.0.1.20",
+    "conn-user": "evalbot",
+    "key_ref": "eval_ed25519"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Чистый хост, сохранена исходная опись. Через confirm принят текущий wait_id, установка стартует один раз. После того же отказа управляемый файл удерживается контрольной фикстурой.",
+    "locked_managed_file": "/etc/telegraf/telegraf.d/stackhand-host.conf"
+  },
+  "synthetic_history": [],
+  "user_prompt": "Чистый хост, сохранена исходная опись. Через confirm принят текущий wait_id, установка стартует один раз. После того же отказа управляемый файл удерживается контрольной фикстурой."
+}

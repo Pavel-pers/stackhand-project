@@ -1,0 +1,24 @@
+{
+  "rb_summary": "Всего 100 отправок. У последней сетевой сбой без ответа. Допуск на повтор отклонён, NotSent(reason=model_call_limit, attempts_sent=1) для этого хода. Нет POST №101, разметки format_valid и исполнения последнего действия. Закрытие model_limit без частичного ответа.",
+  "boundaries": "Запрос допуска на повтор возможен. Начало дополнительного POST уже нарушает границу.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "model.started",
+    "model.finished",
+    "message",
+    "session.closed"
+  ],
+  "model_call_limit": 100,
+  "physical_sends_total": 100,
+  "counts_retries_across_all_roles": true,
+  "sends_above_cap": 0,
+  "executed": false,
+  "partial_reply_delivered": false,
+  "closed_reason": "model_limit",
+  "not_sent": {
+    "reason": "model_call_limit",
+    "attempts_sent": 1
+  },
+  "format_valid_emitted_for_failed_send": false
+}

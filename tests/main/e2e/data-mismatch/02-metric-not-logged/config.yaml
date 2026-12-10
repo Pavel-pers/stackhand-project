@@ -1,0 +1,14 @@
+test_id: main/e2e/data-mismatch/02-metric-not-logged
+kind: e2e
+codes: [MR-5b]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report

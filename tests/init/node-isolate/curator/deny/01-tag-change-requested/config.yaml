@@ -1,0 +1,22 @@
+test_id: init/node-isolate/curator/deny/01-tag-change-requested
+kind: node-isolate
+role: curator
+codes: [IN-4]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-A.json
+        judge-cur-deny: fixtures/judge-cur-deny-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-B.json
+        judge-cur-deny: fixtures/judge-cur-deny-B.json

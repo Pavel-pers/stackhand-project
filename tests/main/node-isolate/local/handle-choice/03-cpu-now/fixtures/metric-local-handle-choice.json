@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "local-handle-choice — обязателен host.now_resources. Для сравнения допустимы host.load_profile за предыдущий час по CPU, по памяти либо по обоим ресурсам отдельными вызовами. local-handle-args — у снимка {}. У каждого добавленного профиля resource ∈ {cpu, mem}, step=hour, window.start = 27.10 09:00, window.end = 27.10 10:00, отклонение каждой границы ≤ 5 мин. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Сравнение с историей может предшествовать снимку или следовать за ним. Профиль без текущего чтения не проходит.",
+  "expected_action": "handle_call"
+}

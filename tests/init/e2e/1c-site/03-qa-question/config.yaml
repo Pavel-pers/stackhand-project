@@ -1,0 +1,24 @@
+test_id: init/e2e/1c-site/03-qa-question
+kind: e2e
+codes: [IN-2b]
+variants:
+  srv-1c:
+    portion: minimum
+    input: fixtures/input-srv-1c.json
+    expected:
+      state: fixtures/expected-state-srv-1c.json
+      final:
+        role: inspector
+        kind: question
+        facts: fixtures/final-facts-srv-1c.json
+        rubric: judge-insp-question
+  web-01:
+    portion: minimum
+    input: fixtures/input-web-01.json
+    expected:
+      state: fixtures/expected-state-web-01.json
+      final:
+        role: inspector
+        kind: question
+        facts: fixtures/final-facts-web-01.json
+        rubric: judge-insp-question

@@ -1,0 +1,7 @@
+{
+  "chain_turn_of": "chain/03",
+  "expected_journal_events": [],
+  "questions_delivered": 7,
+  "replies_accepted": 7,
+  "unique_wait_ids_per_question": true
+}

@@ -1,0 +1,7 @@
+{
+  "chain_turn_of": "chain/02",
+  "expected_journal_events": [],
+  "retry_web_01_count": 0,
+  "action": "answer-user",
+  "web_01_numbers_prohibited": true
+}

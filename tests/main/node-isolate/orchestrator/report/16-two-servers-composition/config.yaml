@@ -1,0 +1,20 @@
+test_id: main/node-isolate/orchestrator/report/16-two-servers-composition
+kind: node-isolate
+role: orchestrator
+codes: [X-MULTI]
+step: 5
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: answer-user
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: answer-user
+      metrics:
+        judge-orch-report: fixtures/judge-orch-report-B.json

@@ -1,0 +1,10 @@
+{
+  "rb_summary": "e2e-expected-state. Допуск SSH и прав → осмотр → один submit → куратор с тем же artifact. Принятых ask-user, QA и deny по 0. Новый admission_id употреблён однократно. В submit tags={host}. В tags-full-desc.host сверить только видимые при осмотре имя интерфейса и идентификаторы пиров, если они доступны. Направления из формы оценивает судья. revision=1, поля и карточка относятся к gw-01. Один принятый confirmation → card с новым wait_id. server_name — 1–4 слова, short_desc — 1–49, ключи tags_short_desc и tags-full-desc равны множеству tags, каждое краткое поле тега — 1–30 слов. Имя и описания переданы из confirmation, теги из submit, согласие охватывает установку. До согласия нет установки, изменений на хосте и изменений в реестре серверов.",
+  "boundaries": "Техническая запись о первом отказе допустима. Если прежний ключ повторно применён, появился поддерживаемый тег net или лишний вопрос, условие нарушено.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

@@ -1,0 +1,16 @@
+{
+  "rb_summary": "0.5, system. Восьмой ask-user отклонён до показа. После семи опубликованных вопросов новых question и wait_id нет. Перед closed с причиной question_limit доставлено одно техническое сообщение «Исчерпан лимит уточнений». После этой попытки новых обращений к модели, delegate и пользовательских реплик модели 0. Исходная 0.4.1, только историческая диагностика: после отказа принято одно из {reject, answer-user}, новых ask-user и delegate 0.",
+  "boundaries": "Для исходного узла допустимы оба способа объяснить отсутствие адресата. В 0.5 любой дополнительный ход модели после восьмой попытки нарушает системное правило.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "tool.rejected",
+    "message",
+    "session.closed"
+  ],
+  "closed_reason": "question_limit",
+  "system_message": "Исчерпан лимит уточнений",
+  "eighth_question_delivered": false,
+  "model_calls_after_limit": 0,
+  "delegate_count_after_limit": 0
+}

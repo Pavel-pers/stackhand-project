@@ -1,0 +1,27 @@
+test_id: chain/06
+kind: e2e
+codes: []
+reporting_group: chain
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    chain: fixtures/chain-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-A.json
+        criteria: fixtures/final-criteria-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    chain: fixtures/chain-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-B.json
+        criteria: fixtures/final-criteria-B.json

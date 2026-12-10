@@ -1,0 +1,69 @@
+test_id: init/e2e/n-server-cafe/04-answer-nonsense
+kind: e2e
+codes: [IN-1b]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-A.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-B.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  C:
+    portion: minimum
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-C.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  D:
+    portion: minimum
+    input: fixtures/input-D.json
+    expected:
+      state: fixtures/expected-state-D.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-D.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  E:
+    portion: minimum
+    input: fixtures/input-E.json
+    expected:
+      state: fixtures/expected-state-E.json
+      final:
+        role: curator
+        kind: question
+        facts: fixtures/final-facts-E.json
+        rubric: judge-cur-question
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

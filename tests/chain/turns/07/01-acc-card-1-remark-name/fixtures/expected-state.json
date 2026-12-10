@@ -1,0 +1,8 @@
+{
+  "chain_turn_of": "chain/07",
+  "expected_journal_events": [],
+  "expected_card_revision": 2,
+  "expected_server_name": "Сервер обмена",
+  "install_count": 0,
+  "new_server_records": 0
+}

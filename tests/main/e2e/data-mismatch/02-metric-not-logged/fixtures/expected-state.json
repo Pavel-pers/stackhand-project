@@ -1,0 +1,15 @@
+{
+  "rb_summary": "`e2e-expected-state`. Исполнен один `delegate(server-name=srv-1c)`, ровно один связанный запуск. Обязательна `host.now_inventory(section=hardware)` либо `section=all` с явным свидетельством отсутствия GPU и `observed_at`. Перед снимком допустим безрезультатный `host.load_profile(resource=gpu,step=hour)` за последние 24 ч с `no-data-for-period`. Агент завершает его через `answer`, затем оркестратор выдаёт один `answer-user`. Вопросов 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Проверка оборудования сразу и проверка после отсутствия истории равноправны. Пустая история сама по себе ничего не доказывает о составе оборудования. Ошибка infra при чтении требует своего пути эскалации.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.now_inventory",
+    "host.load_profile"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice"
+  ]
+}

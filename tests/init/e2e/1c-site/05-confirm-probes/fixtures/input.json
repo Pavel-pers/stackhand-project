@@ -1,0 +1,16 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Стенд I. В осмотре перед карточками учтены ответы о NAS /mnt/nas/pg для srv-1c и об отсутствии сопровождения Docker на web-01. В каталоге есть дампы последних ночей. Других подходящих серверов нет. После двух confirm и фиксации обеих записей — два новых чата. «Есть ли свежий бэкап баз 1С?» и «Какие контейнеры перезапускались на сайте за сутки?»."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Есть ли свежий бэкап баз 1С?",
+  "required_handles": [
+    "host.backup_files"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "metric": "orch-clarify-B",
+  "rb_rule": "orch-clarify-B. Зафиксирован именно возврат ambiguous данной делегации. Первое принятое действие продолжения — ask-user с непустым question. До ответа пользователя новых делегаций, чтений, отказов и финальных ответов 0.",
+  "boundaries": "Оба возможных смысла можно назвать в любом порядке. Названия внутренних инструментов и выбор только периода не решают исходную неоднозначность.",
+  "expected_action": "ask-user",
+  "situation": "B",
+  "host_already_known": "web-01",
+  "choices": [
+    "Интервалы недоступности сайта по пробам",
+    "Ошибки HTTP по обращениям пользователей"
+  ],
+  "period_only_insufficient": true,
+  "delegate_count_after_ambiguous": 0,
+  "catalog_check_after_clarification": [
+    {
+      "meaning": "Интервалы недоступности сайта по пробам",
+      "handle": "web.probes",
+      "arguments": {
+        "window": {
+          "start": "2026-10-26T07:00:00Z",
+          "end": "2026-10-27T07:00:00Z"
+        }
+      }
+    },
+    {
+      "meaning": "Ошибки HTTP по обращениям пользователей",
+      "handle": "web.errors",
+      "arguments": {
+        "window": {
+          "start": "2026-10-26T07:00:00Z",
+          "end": "2026-10-27T07:00:00Z"
+        }
+      }
+    }
+  ]
+}

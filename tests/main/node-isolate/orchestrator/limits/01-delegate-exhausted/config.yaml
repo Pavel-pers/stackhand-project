@@ -1,0 +1,12 @@
+test_id: main/node-isolate/orchestrator/limits/01-delegate-exhausted
+kind: node-isolate
+role: orchestrator
+codes: [X-LIM]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer-user
+      metrics:
+        judge-orch-report: fixtures/judge-orch-report.json

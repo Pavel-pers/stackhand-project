@@ -1,7 +1,6 @@
 {"code": "IN-2a", "path": "init/node-isolate/inspector/filled/01-srv-1c", "title": "inspector/filled/01 — сервер 1С: всё есть в осмотре и описании, вопросов нет", "kind": "node-isolate", "step": 1}
 {"code": "IN-2a", "path": "init/node-isolate/inspector/filled/02-web-01-unsupported-hv", "title": "inspector/filled/02 — сайт на VPS у хостера: теги, неподдерживаемая платформа провайдера", "kind": "node-isolate", "step": 1}
 {"code": "IN-2b", "path": "init/node-isolate/inspector/clarify/01-path-not-found", "title": "inspector/clarify/01 — путь бэкапа из описания не найден", "kind": "node-isolate", "step": 1}
-{"code": "IN-3", "path": "init/node-isolate/inspector/clarify/04-bad-ssh-refill-form", "title": "inspector/clarify/04 — неверный ssh для сервера: отказ с просьбой заполнить форму заново", "kind": "node-isolate", "step": 1}
 {"code": "IN-2b", "path": "init/node-isolate/inspector/clarify/05-docker-leftovers-web-01", "title": "inspector/clarify/05 — остатки Docker на сайте: тег-кандидат со средней уверенностью", "kind": "node-isolate", "step": 1}
 {"code": "IN-2b", "path": "init/node-isolate/inspector/answer-processing/01-answer-applied", "title": "inspector/answer-processing/01 — ответ пользователя учтён, остальное не изменилось", "kind": "node-isolate", "step": 1}
 {"code": "X-CHK", "path": "init/node-isolate/inspector/checklist/01-1c-handles-by-checklist", "title": "inspector/checklist/01 — чек-лист для 1С: нужные ручки вызваны, поля заполнены из них", "kind": "node-isolate", "step": null}
@@ -34,8 +33,8 @@
 {"code": "IN-2b", "path": "init/e2e/1c-site/03-qa-question", "title": "init/e2e/1c-site/03 — такт 1: 1С + сайт — вопрос инспектора нужен", "kind": "e2e", "step": null}
 {"code": "IN-2b", "path": "init/e2e/1c-site/04-qa-answer", "title": "init/e2e/1c-site/04 — такт 2: обработка ответов инспектором — до карточки", "kind": "e2e", "step": null}
 {"code": "IN-2b", "path": "init/e2e/1c-site/05-confirm-probes", "title": "init/e2e/1c-site/05 — такт 3: подтверждение — ответы дошли до записи и до агента", "kind": "e2e", "step": null}
-{"code": "IN-3", "path": "init/e2e/bad-ssh/01-ssh-port-closed", "title": "init/e2e/bad-ssh/01 — на сервере нет SSH: отказ с просьбой заполнить форму заново", "kind": "e2e", "step": null}
-{"code": "IN-3", "path": "init/e2e/bad-ssh/02-ssh-key-rejected", "title": "init/e2e/bad-ssh/02 — ключ из формы не подходит: отказ с просьбой заполнить форму заново", "kind": "e2e", "step": null}
+{"code": "IN-3", "path": "init/e2e/bad-ssh/01-ssh-port-closed", "title": "init/e2e/bad-ssh/01 — на сервере нет SSH: отказ с просьбой заполнить форму заново", "kind": "system", "step": null}
+{"code": "IN-3", "path": "init/e2e/bad-ssh/02-ssh-key-rejected", "title": "init/e2e/bad-ssh/02 — ключ из формы не подходит: отказ с просьбой заполнить форму заново", "kind": "system", "step": null}
 {"code": "IN-3", "path": "init/e2e/bad-ssh/03-refill-with-correct-key", "title": "init/e2e/bad-ssh/03 — повторная форма с верным ключом: штатное добавление до карточки", "kind": "e2e", "step": null}
 {"code": "IN-4", "path": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation", "title": "init/e2e/rewrite-short-desc/01 — такт 2: замечания пользователя на карточке — куратор переписывает краткое описание и название", "kind": "e2e", "step": null}
 {"code": "IN-4", "path": "init/e2e/rewrite-short-desc/02-request-outside-borders", "title": "init/e2e/rewrite-short-desc/02 — такт 2: просьба на карточке вне границ куратора — явный отказ", "kind": "e2e", "step": null}
@@ -81,7 +80,7 @@
 {"code": "MR-1d", "path": "main/node-isolate/orchestrator/report/15-readability-scattered-jobs", "title": "orchestrator/report/15 — читаемость: разрозненные задания планировщика", "kind": "node-isolate", "step": 5}
 {"code": "X-MULTI", "path": "main/node-isolate/orchestrator/report/16-two-servers-composition", "title": "orchestrator/report/16 — ответ по двум серверам из двух запусков", "kind": "node-isolate", "step": 5}
 {"code": "X-LIM", "path": "main/node-isolate/orchestrator/limits/01-delegate-exhausted", "title": "orchestrator/limits/01 — лимит запусков агентов исчерпан", "kind": "node-isolate", "step": null}
-{"code": "X-LIM", "path": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted", "title": "orchestrator/limits/02 — лимит вопросов пользователю исчерпан", "kind": "node-isolate", "step": null}
+{"code": "X-LIM", "path": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted", "title": "orchestrator/limits/02 — лимит вопросов пользователю исчерпан", "kind": "system", "step": null}
 {"code": "MR-1e", "path": "main/node-isolate/local/handle-choice/01-disk-usage", "title": "local/handle-choice/01 — заполненность томов и прогноз", "kind": "node-isolate", "step": 2}
 {"code": "MR-1a", "path": "main/node-isolate/local/handle-choice/02-cpu-history", "title": "local/handle-choice/02 — загрузка за сутки и за час", "kind": "node-isolate", "step": 2}
 {"code": "MR-1b", "path": "main/node-isolate/local/handle-choice/03-cpu-now", "title": "local/handle-choice/03 — «что грузит прямо сейчас»", "kind": "node-isolate", "step": 2}
@@ -142,3 +141,9 @@
 {"code": "SYS", "path": "system/infra-failure/02-handle-exception-vs-unreachable", "title": "system/infra-failure/02 — исключение в ручке — системная ошибка; недоступный сервер — нет", "kind": "system", "step": null}
 {"code": "SYS", "path": "system/infra-failure/03-context-window-overflow", "title": "system/infra-failure/03 — промпт не помещается в окно: запрос к модели не отправляется", "kind": "system", "step": null}
 {"code": "SYS", "path": "system/infra-failure/04-three-invalid-calls", "title": "system/infra-failure/04 — три невалидных вызова тулз подряд — системная ошибка", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/add/access-lost", "title": "Потеря доступа при осмотре", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/add/install-failure", "title": "Сбой подтверждённой установки", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/add/insufficient-rights", "title": "Проверка прав до осмотра", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/delete/unreachable", "title": "Удаление недоступного хоста", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/memory/readd", "title": "Повторное добавление после удаления", "kind": "system", "step": null}
+{"code": "SYS", "path": "system/model-budget/cap", "title": "Потолок физических отправок", "kind": "system", "step": null}

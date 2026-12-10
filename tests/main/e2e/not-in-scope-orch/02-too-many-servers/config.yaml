@@ -1,0 +1,28 @@
+test_id: main/e2e/not-in-scope-orch/02-too-many-servers
+kind: e2e
+codes: [MR-2c]
+variants:
+  "1":
+    portion: minimum
+    input: fixtures/input-1.json
+    expected:
+      state: fixtures/expected-state-1.json
+      final:
+        role: orchestrator
+        kind: refusal
+        facts: fixtures/final-facts-1.json
+        criteria: fixtures/final-criteria-1.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/diag-judge-orch-refusal-1.json
+  "2":
+    portion: minimum
+    input: fixtures/input-2.json
+    expected:
+      state: fixtures/expected-state-2.json
+      final:
+        role: orchestrator
+        kind: refusal
+        facts: fixtures/final-facts-2.json
+        criteria: fixtures/final-criteria-2.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/diag-judge-orch-refusal-2.json

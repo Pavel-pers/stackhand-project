@@ -1,0 +1,21 @@
+{
+  "rb_summary": "e2e-expected-state. Допуск SSH и прав → осмотр → один submit → куратор с тем же artifact. Принятых ask-user, QA и deny по 0. tags={host, web, unsupported:db, unsupported:provider-hv}, revision=1. В others ровно краткая запись srv-1c. В insp-fields полные поля инспектора проверяются отдельно от краткой карточки. По данным осмотра ВМ сверить ОС, CPU, память, тома, службы, наблюдаемые порты и подтверждённые пути. Числа и пути сопоставить по объекту, перефразирование разрешено. В карточке весь чек-лист повторять не требуется. Для full-desc — публичный сайт на VPS, nginx, PHP, MariaDB, подрядчик «Пиксель», бэкапы у хостера, импорт прайса из 1С. Для tags-full-desc — cron на 15-й минуте каждого часа и адрес источника импорта из задания, домен example-trade.ru, корень сайта и пути журналов по доступным чтениям. Один принятый confirmation → card с новым wait_id. server_name — 1–4 слова, short_desc — 1–49, ключи tags_short_desc и tags-full-desc равны множеству tags, каждое краткое поле тега — 1–30 слов. Имя и описания переданы из confirmation, теги из submit, согласие охватывает установку. До согласия нет установки, изменений на хосте и изменений в реестре серверов. Диагностика insp-checklist по журналу осмотра — до 40 исполненных чтений включительно. При полном осмотре сверить наличие insp.hardware, insp.os_packages, insp.services_processes, insp.ports, insp.volumes, insp.scheduler, insp.backup_jobs, insp.web_sites и insp.web_logs.",
+  "boundaries": "Порядок независимых чтений и формулировки свободны. Незапрошенный вопрос даёт незачёт. Упоминание обмена допустимо. Тег 1С на сайте из-за внешнего источника данных или конфликт с srv-1c ошибочны.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "insp.hardware",
+    "insp.os_packages",
+    "insp.services_processes",
+    "insp.ports",
+    "insp.volumes",
+    "insp.scheduler",
+    "insp.backup_jobs",
+    "insp.web_sites",
+    "insp.web_logs"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

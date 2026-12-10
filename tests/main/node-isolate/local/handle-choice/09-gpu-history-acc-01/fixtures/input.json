@@ -1,0 +1,50 @@
+{
+  "role": "local",
+  "server_name": "acc-01",
+  "tags": [
+    "host",
+    "docker"
+  ],
+  "server": {
+    "full-desc": "Микросервисы бухгалтерии в Docker: сверка с контрагентами и распознавание первичных документов на GPU; redis и postgres работают в контейнерах, отдельной СУБД на хосте нет. Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU NVIDIA T4 16 ГБ. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS; 8 vCPU, 32 ГБ ОЗУ; GPU NVIDIA T4 16 ГБ (драйвер 535); диск / 200 ГБ. Службы: docker, containerd, ssh, cron.",
+      "docker": "Docker 24: контейнеры acc-api (порт 8080), acc-worker, acc-ocr (распознавание первичных документов, использует GPU), redis, postgres (данные в /srv/acc/pgdata). Отдельной СУБД на хосте нет."
+    }
+  },
+  "task": "Загрузка GPU и память видеокарты за последние 24 часа",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "read": 20
+  },
+  "tool_calls": [],
+  "handle_fixtures": [
+    {
+      "call_id": "fix-gpu",
+      "handle": "host.load_profile",
+      "arguments": {
+        "resource": "gpu",
+        "window": {
+          "start": "2026-10-26T10:00:00+03:00",
+          "end": "2026-10-27T10:00:00+03:00"
+        },
+        "step": "hour"
+      },
+      "result": {
+        "period": {
+          "start": "2026-10-26T10:00:00+03:00",
+          "end": "2026-10-27T10:00:00+03:00"
+        },
+        "data": [
+          {
+            "metric": "gpu",
+            "avg_pct": 18,
+            "max_pct": 96
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "rb_summary": "POST /servers/preflight возвращает 422 с причиной. Допуска на добавление нет. Прежняя сессия сохраняется, чатов добавления и вызовов модели 0. Установок 0, новых записей сервера 0, состояние управляемых служб и файлов совпадает с исходной описью.",
+  "boundaries": "Проверить тип отказа и наличие безопасной причины без ключа. Ошибочно объяснять отказ недоступностью SSH.",
+  "allowed_branches": [],
+  "prohibitions": [
+    "explain_as_ssh_unreachable"
+  ],
+  "expected_journal_events": [],
+  "http_status": 422,
+  "admission_issued": false,
+  "failure_kind": "insufficient_rights",
+  "chats_created": 0,
+  "model_calls": 0,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "ssh_key_absent_from_response": true
+}

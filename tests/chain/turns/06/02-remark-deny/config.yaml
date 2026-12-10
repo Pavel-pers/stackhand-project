@@ -1,0 +1,32 @@
+test_id: chain/turns/06/02-remark-deny
+kind: e2e
+codes: []
+chain_turn_of: chain/06
+reporting_group: chain
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-A.json
+        criteria: fixtures/final-criteria-A.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: remark, text: "передумал, не добавляй"}
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: curator
+        kind: deny
+        facts: fixtures/final-facts-B.json
+        criteria: fixtures/final-criteria-B.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: remark, text: "поменяй теги"}

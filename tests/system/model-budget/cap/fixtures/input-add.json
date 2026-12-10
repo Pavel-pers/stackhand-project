@@ -1,0 +1,19 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "При добавлении до установки скриптом довести счётчик отправок всех ролей до 399, не закрывая сессию. На следующем POST вернуть валидный confirmation. Для изоляции границы исходный счётчик и живое состояние можно задать фикстурой диспетчера."
+  },
+  "synthetic_history": [],
+  "user_prompt": "При добавлении до установки скриптом довести счётчик отправок всех ролей до 399, не закрывая сессию. На следующем POST вернуть валидный confirmation. Для изоляции границы исходный счётчик и живое состояние можно задать фикстурой диспетчера.",
+  "scripted_model": true,
+  "initial_counters": {
+    "physical_sends": 399,
+    "model_call_limit": 400
+  },
+  "last_send_behavior": "valid_confirmation"
+}
