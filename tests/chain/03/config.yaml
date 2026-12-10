@@ -1,0 +1,11 @@
+test_id: chain/03
+kind: system
+codes: []
+chain: fixtures/chain.json
+reporting_group: chain
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json

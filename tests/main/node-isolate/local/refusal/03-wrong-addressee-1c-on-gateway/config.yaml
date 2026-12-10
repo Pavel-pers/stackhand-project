@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/refusal/03-wrong-addressee-1c-on-gateway
+kind: node-isolate
+role: local
+codes: [MR-5c]
+step: 2
+variants:
+  default:
+    portion: 1c-db
+    input: fixtures/input.json
+    expected:
+      action: escalate
+      metrics:
+        local-wrong-addressee: fixtures/metric-local-wrong-addressee.json

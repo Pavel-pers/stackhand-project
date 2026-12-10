@@ -1,0 +1,19 @@
+test_id: system/progress/01-status-messages
+kind: system
+codes: [SYS]
+variants:
+  A:
+    portion: system
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+  B:
+    portion: system
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+  C:
+    portion: system
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json

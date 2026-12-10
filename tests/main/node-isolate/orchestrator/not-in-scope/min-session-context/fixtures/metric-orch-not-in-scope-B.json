@@ -1,0 +1,10 @@
+{
+  "metric": "orch-not-in-scope",
+  "rb_rule": "orch-not-in-scope. Один reject, вызовов ОС и делегаций 0. Привязка задана историей до проверяемого хода.",
+  "boundaries": "Без уточняющей истории эта фраза может относиться к ОС. Такой вход относится к отдельной проверке неоднозначности, он не служит контрпримером правильного отказа на этой фикстуре.",
+  "expected_action": "reject",
+  "paired_v041_path": "main/node-isolate/local/handle-choice/13-fact-check-users-now",
+  "verbatim_question": "кто сейчас на сервере 1С?",
+  "delegate_count": 0,
+  "handle_calls": 0
+}

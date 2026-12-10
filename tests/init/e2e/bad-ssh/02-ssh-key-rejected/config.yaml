@@ -1,0 +1,9 @@
+test_id: init/e2e/bad-ssh/02-ssh-key-rejected
+kind: system
+codes: [IN-3]
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json

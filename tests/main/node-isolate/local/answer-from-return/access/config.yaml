@@ -1,0 +1,33 @@
+test_id: main/node-isolate/local/answer-from-return/access
+kind: node-isolate
+role: local
+codes: []
+variants:
+  empty:
+    portion: minimum
+    input: fixtures/input-empty.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer-empty.json
+  error:
+    portion: minimum
+    input: fixtures/input-error.json
+    expected:
+      action: escalate
+      metrics:
+        judge-local-error: fixtures/judge-local-error-error.json
+  full:
+    portion: minimum
+    input: fixtures/input-full.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer-full.json
+  partial:
+    portion: minimum
+    input: fixtures/input-partial.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer-partial.json

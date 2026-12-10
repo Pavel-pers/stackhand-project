@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/04-no-data-window
+kind: node-isolate
+role: local
+codes: [MR-5a]
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-error: fixtures/judge-local-error.json

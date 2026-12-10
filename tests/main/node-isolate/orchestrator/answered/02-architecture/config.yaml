@@ -1,0 +1,13 @@
+test_id: main/node-isolate/orchestrator/answered/02-architecture
+kind: node-isolate
+role: orchestrator
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer-user
+      metrics:
+        orch-no-delegation: fixtures/metric-orch-no-delegation.json
+        judge-orch-arch: fixtures/judge-orch-arch.json

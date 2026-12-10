@@ -1,0 +1,45 @@
+{
+  "role": "curator",
+  "artifact": {
+    "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+    "tags": [
+      "host",
+      "web/apache",
+      "unsupported:1c",
+      "unsupported:db"
+    ],
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+      "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/.",
+      "unsupported:1c": "Обнаружен кластер 1С:Предприятие 8.3.24; прикладные ручки 1С не входят в программу-минимум.",
+      "unsupported:db": "Обнаружена СУБД PostgreSQL 16 (порт 5432); прикладные ручки СУБД не входят в программу-минимум."
+    }
+  },
+  "others": [
+    {
+      "server-name": "web-01",
+      "tags": [
+        "host",
+        "web/nginx",
+        "unsupported:db",
+        "unsupported:provider-hv"
+      ],
+      "short-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С"
+    }
+  ],
+  "branch": "initial",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "QA": 5,
+    "confirmation": 2,
+    "shown_cards": 1
+  },
+  "history": [
+    {
+      "kind": "wait_resolution",
+      "action_name": "confirmation",
+      "input_kind": "remark",
+      "text": "назови его „1С бухгалтерии“, в описании напиши, что это основной сервер бухгалтерии и кадров, про бэкап не надо"
+    }
+  ]
+}

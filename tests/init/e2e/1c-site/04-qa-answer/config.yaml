@@ -1,0 +1,34 @@
+test_id: init/e2e/1c-site/04-qa-answer
+kind: e2e
+codes: [IN-2b]
+variants:
+  srv-1c:
+    portion: minimum
+    input: fixtures/input-srv-1c.json
+    expected:
+      state: fixtures/expected-state-srv-1c.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts-srv-1c.json
+        criteria: fixtures/final-criteria-srv-1c.json
+      diagnostic_metrics:
+        judge-cur-summary: fixtures/diag-judge-cur-summary-srv-1c.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}
+  web-01:
+    portion: minimum
+    input: fixtures/input-web-01.json
+    expected:
+      state: fixtures/expected-state-web-01.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts-web-01.json
+        criteria: fixtures/final-criteria-web-01.json
+      diagnostic_metrics:
+        judge-cur-summary: fixtures/diag-judge-cur-summary-web-01.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

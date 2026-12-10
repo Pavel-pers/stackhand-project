@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/05-fact-check
+kind: node-isolate
+role: local
+codes: [MR-7a]
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer.json

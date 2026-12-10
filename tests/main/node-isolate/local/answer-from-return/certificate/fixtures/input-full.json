@@ -1,0 +1,50 @@
+{
+  "role": "local",
+  "server_name": "web-01",
+  "tags": [
+    "host",
+    "web/nginx",
+    "unsupported:db",
+    "unsupported:provider-hv"
+  ],
+  "server": {
+    "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+      "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель».",
+      "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+      "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается."
+    }
+  },
+  "task": "Когда истечёт сертификат сайта shop.test и осталось ли меньше 14 дней?",
+  "now": "2026-10-27T12:00:00Z",
+  "quotas": {
+    "read": 19
+  },
+  "tool_calls": [
+    {
+      "call_id": "call-web-cert_expiry-full",
+      "run_id": "run-h12-full",
+      "handle": "web.cert_expiry",
+      "arguments": {
+        "site": "shop.test",
+        "as_of": "2026-10-27T12:00:00Z"
+      },
+      "result": {
+        "observed_at": "2026-10-27T12:00:00Z",
+        "data": [
+          {
+            "site": "shop.test",
+            "binding": "active",
+            "not_after": "2026-11-03T12:00:00Z",
+            "seconds_remaining": 604800,
+            "days_remaining": 7,
+            "below_14_days": true
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ]
+}

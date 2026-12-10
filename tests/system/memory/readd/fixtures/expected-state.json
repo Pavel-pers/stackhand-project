@@ -1,0 +1,24 @@
+{
+  "rb_summary": "В архиве исходный чат читается. В новом входе ролей, карточке и новой строке нет OLD-ACC-9 и старых полей, отсутствующих в новом осмотре. Новый server_id, один новый осмотр, один commit после confirm и ready. Запись по адресу ровно одна.",
+  "boundaries": "Совпадающие сведения от нового осмотра допустимы. Само наличие старого события в журнале не означает утечки памяти.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "server.deleted",
+    "session.opened",
+    "add.step",
+    "session.closed"
+  ],
+  "archive_chat_readable": true,
+  "server_id_changed": true,
+  "forbidden_marker": "OLD-ACC-9",
+  "forbidden_in": [
+    "new_role_inputs",
+    "confirmation_card",
+    "new_server_record"
+  ],
+  "install_after_confirm": true,
+  "ready_before_record": true,
+  "records_for_ip_count": 1,
+  "closed_reason": "added"
+}

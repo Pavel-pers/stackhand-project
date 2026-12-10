@@ -1,0 +1,16 @@
+test_id: init/node-isolate/inspector/clarify/01-path-not-found
+kind: node-isolate
+role: inspector
+codes: [IN-2b]
+step: 1
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        insp-clarify: fixtures/metric-insp-clarify.json
+        judge-insp-question: fixtures/judge-insp-question.json
+      diagnostic_metrics:
+        insp-checklist: fixtures/metric-insp-checklist.json

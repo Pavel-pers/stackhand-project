@@ -1,0 +1,10 @@
+[
+  {
+    "test_id": "chain/turns/05/01-cpu-day-1c",
+    "variant": "default"
+  },
+  {
+    "test_id": "chain/turns/05/02-cpu-week-web",
+    "variant": "default"
+  }
+]

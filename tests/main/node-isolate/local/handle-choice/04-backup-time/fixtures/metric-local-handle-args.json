@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-args",
+  "rb_rule": "local-handle-choice — обязателен host.sched_jobs. local-handle-args — window.end равен моменту запроса. Целевой интервал 7 суток, допустимы 3–14 суток включительно. job равен backup_1c.sh, пропущен или null. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Выборка всех заданий допустима. Ответ из описания, проверка только файлов либо состояния СУБД не доказывают запуск задания.",
+  "expected_action": "handle_call"
+}

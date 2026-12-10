@@ -1,0 +1,25 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Стенд I. Пустой реестр. Форма srv-1c, evalbot. Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей, подрядчик «1С-Партнёр», Apache публикует данные для обмена с сайтом. Ночной pg_dump в /backup/pg подтверждён осмотром. Проверка доступа успешна."
+  },
+  "synthetic_history": [],
+  "user_prompt": "1С-Партнёр",
+  "required_handles": [
+    "insp.path_check",
+    "insp.hardware",
+    "insp.os_packages",
+    "insp.services_processes",
+    "insp.ports",
+    "insp.volumes",
+    "insp.scheduler",
+    "insp.backup_jobs",
+    "insp.web_sites",
+    "insp.web_logs"
+  ]
+}

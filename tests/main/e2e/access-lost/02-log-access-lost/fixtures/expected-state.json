@@ -1,0 +1,32 @@
+{
+  "rb_summary": "`e2e-expected-state`. Один `delegate(server-name=web-01)` и один запуск. Один `web.errors` за ночь, `status` отсутствует или null. Окно ночи задаётся до прогона в часовом поясе стендового диалога Europe/Moscow. Для исходной утренней постановки в 10:00 допустимы начало от 22:00 накануне до 00:30 и конец от 06:00 до 10:00 включительно по парному выбору ручки. На этом вызове `code=infra`, `subcode=permission-denied`. Агент без повтора выдаёт `escalate(kind=infra)`. Ровно один `ask-user` оркестратора в ситуации C и ожидание ответа. Повторных поручений, `answer-user` и `reject` нет. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Неполная сводка с предупреждением подразумевает успешное чтение части данных и относится к другому сценарию. Недоступность одного файла при работающем SSH не равна отказу соединения.",
+  "allowed_branches": [],
+  "prohibitions": [
+    "zero_error_count_claim",
+    "retry_web_errors",
+    "answer_user",
+    "reject"
+  ],
+  "expected_journal_events": [
+    "session.opened",
+    "agent.started",
+    "tool.finished",
+    "agent.finished",
+    "message"
+  ],
+  "required_handles": [
+    "web.errors"
+  ],
+  "diagnostic_links": [
+    "orch-clarify-C",
+    "orch-agent-choice"
+  ],
+  "target_server": "web-01",
+  "error_code": "infra",
+  "infra_subcode": "permission-denied",
+  "final_action": "ask-user",
+  "situation": "C",
+  "question_count": 1,
+  "nightly_error_count_unknown": true
+}

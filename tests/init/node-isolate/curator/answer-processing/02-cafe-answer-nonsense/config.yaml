@@ -1,0 +1,38 @@
+test_id: init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense
+kind: node-isolate
+role: curator
+codes: [IN-1b]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-A.json
+        judge-cur-question: fixtures/judge-cur-question-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-B.json
+        judge-cur-question: fixtures/judge-cur-question-B.json
+  C:
+    portion: minimum
+    input: fixtures/input-C.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-C.json
+        judge-cur-question: fixtures/judge-cur-question-C.json
+  D:
+    portion: minimum
+    input: fixtures/input-D.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-D.json
+        judge-cur-question: fixtures/judge-cur-question-D.json

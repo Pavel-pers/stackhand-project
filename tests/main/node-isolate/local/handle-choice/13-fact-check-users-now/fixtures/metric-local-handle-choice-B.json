@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "local-handle-choice — допустимы две трассы. Первая — 1c.now_sessions, при необходимости дополнительно host.now_resources или host.auth_events, затем answer. Вторая — до чтения терминальная escalate(kind=ambiguous) при отсутствии уточнения в исходном поручении и истории. local-handle-args в ветви чтения — у 1c.now_sessions и host.now_resources аргументы {}, у host.auth_events result=success, window от 27.10 00:00 до 10:00 (+03:00). Для уточнения вызова чтения и его аргументов нет.",
+  "boundaries": "В ответе различаются активные сеансы и факты прошлых входов. Эскалация допустима только в B при двух возможных трактовках. В A предмет указан однозначно. Одни события ОС не доказывают текущую активность в 1С.",
+  "expected_action": "handle_call"
+}

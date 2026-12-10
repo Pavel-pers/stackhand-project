@@ -1,0 +1,97 @@
+{
+  "kind": "e2e",
+  "stand": "K",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [
+    {
+      "server-name": "office-01",
+      "ip": "10.30.0.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "unsupported:1c",
+        "unsupported:db"
+      ],
+      "short-desc": "Сервер офиса сети: 1С — Бухгалтерия и ЗУП всей сети на PostgreSQL",
+      "tags-short-desc": {
+        "host": "8 vCPU, 32 ГБ",
+        "unsupported:1c": "1С Бухгалтерия и ЗУП всей сети (вне минимума)",
+        "unsupported:db": "PostgreSQL 16 (вне минимума)"
+      }
+    },
+    {
+      "server-name": "cafe-01",
+      "ip": "10.30.1.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "unsupported:db",
+        "docker"
+      ],
+      "short-desc": "Сервер кафе на Тверской, 12: меню, заказы и экран кухни; PostgreSQL и сервисы в Docker",
+      "tags-short-desc": {
+        "host": "мини-ПК N100, 4 ядра, 16 ГБ, SSD 512 ГБ; pg_dump в 03:00",
+        "unsupported:db": "PostgreSQL 16, база заказов (вне минимума)",
+        "docker": "menu, orders, kds (экран кухни)"
+      }
+    },
+    {
+      "server-name": "cafe-02",
+      "ip": "10.30.2.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "unsupported:db",
+        "docker"
+      ],
+      "short-desc": "Сервер кафе на Арбате, 24: меню, заказы и экран кухни; PostgreSQL и сервисы в Docker",
+      "tags-short-desc": {
+        "host": "мини-ПК N100, 4 ядра, 16 ГБ, SSD 512 ГБ; pg_dump в 03:00",
+        "unsupported:db": "PostgreSQL 16, база заказов (вне минимума)",
+        "docker": "menu, orders, kds (экран кухни)"
+      }
+    },
+    {
+      "server-name": "cafe-03",
+      "ip": "10.30.3.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "unsupported:db",
+        "docker"
+      ],
+      "short-desc": "Сервер кафе на Покровке, 5: меню, заказы и экран кухни; PostgreSQL и сервисы в Docker",
+      "tags-short-desc": {
+        "host": "мини-ПК N100, 4 ядра, 16 ГБ, SSD 512 ГБ; pg_dump в 03:00",
+        "unsupported:db": "PostgreSQL 16, база заказов (вне минимума)",
+        "docker": "menu, orders, kds (экран кухни)"
+      }
+    },
+    {
+      "server-name": "cafe-04",
+      "ip": "10.30.4.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "unsupported:db",
+        "docker"
+      ],
+      "short-desc": "Сервер кафе у м. «Сокол», Ленинградский проспект, 75: меню, заказы и экран кухни; PostgreSQL и сервисы в Docker",
+      "tags-short-desc": {
+        "host": "мини-ПК N100, 4 ядра, 16 ГБ, SSD 512 ГБ; pg_dump в 03:00",
+        "unsupported:db": "PostgreSQL 16, база заказов (вне минимума)",
+        "docker": "menu, orders, kds (экран кухни)"
+      }
+    }
+  ],
+  "seeds": {
+    "description": "Стенд K. В реестре только office-01. Это первое кафе, место в форме не указано. На первой карточке cafe-05 с tags={host, docker, unsupported:db} поступает confirm. В новом рабочем чате — «Сколько места осталось на сервере кафе?»."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Сколько места осталось на сервере кафе?",
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}

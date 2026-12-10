@@ -588,17 +588,13 @@
     "group": "Init 3",
     "description": "Неверный ssh для сервера — отказ с просьбой заполнить форму заново (conn-info не меняется инспектором и куратором)",
     "e2e": [
-      "init/e2e/bad-ssh/01-ssh-port-closed",
-      "init/e2e/bad-ssh/02-ssh-key-rejected",
       "init/e2e/bad-ssh/03-refill-with-correct-key"
     ],
-    "node_isolate": [
-      {
-        "path": "init/node-isolate/inspector/clarify/04-bad-ssh-refill-form",
-        "step": 1
-      }
-    ],
-    "system": []
+    "node_isolate": [],
+    "system": [
+      "init/e2e/bad-ssh/01-ssh-port-closed",
+      "init/e2e/bad-ssh/02-ssh-key-rejected"
+    ]
   },
   {
     "code": "IN-4",
@@ -650,13 +646,11 @@
       {
         "path": "main/node-isolate/orchestrator/limits/01-delegate-exhausted",
         "step": null
-      },
-      {
-        "path": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
-        "step": null
       }
     ],
-    "system": []
+    "system": [
+      "main/node-isolate/orchestrator/limits/02-ask-user-exhausted"
+    ]
   },
   {
     "code": "X-MULTI",
@@ -731,7 +725,13 @@
       "system/infra-failure/01-engine-or-storage-down",
       "system/infra-failure/02-handle-exception-vs-unreachable",
       "system/infra-failure/03-context-window-overflow",
-      "system/infra-failure/04-three-invalid-calls"
+      "system/infra-failure/04-three-invalid-calls",
+      "system/add/access-lost",
+      "system/add/install-failure",
+      "system/add/insufficient-rights",
+      "system/delete/unreachable",
+      "system/memory/readd",
+      "system/model-budget/cap"
     ]
   }
 ]

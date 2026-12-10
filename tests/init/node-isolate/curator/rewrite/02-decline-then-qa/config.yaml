@@ -1,0 +1,24 @@
+test_id: init/node-isolate/curator/rewrite/02-decline-then-qa
+kind: node-isolate
+role: curator
+codes: [IN-4]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-A.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-B.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1-B.json

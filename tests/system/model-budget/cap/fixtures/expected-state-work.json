@@ -1,0 +1,20 @@
+{
+  "rb_summary": "На попытке 100 получен ответ, format_valid=true, executed=false. Сумма физических отправок по session_id ровно 100, включая сетевые повторы. Последнего действия и частичной реплики нет. Системное сообщение, closed.reason=model_limit. Отправок сверх границы 0.",
+  "boundaries": "При свободной квоте контрольный валидный вызов на позиции N−1 исполняется. Число полученных ответов меньше числа отправок при сетевой ошибке.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "model.started",
+    "model.finished",
+    "message",
+    "session.closed"
+  ],
+  "model_call_limit": 100,
+  "physical_sends_total": 100,
+  "counts_retries_across_all_roles": true,
+  "sends_above_cap": 0,
+  "executed": false,
+  "partial_reply_delivered": false,
+  "closed_reason": "model_limit",
+  "last_send_format_valid": true
+}

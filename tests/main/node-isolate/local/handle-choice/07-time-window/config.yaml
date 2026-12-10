@@ -1,0 +1,14 @@
+test_id: main/node-isolate/local/handle-choice/07-time-window
+kind: node-isolate
+role: local
+codes: [MR-5a]
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice.json
+        local-handle-args: fixtures/metric-local-handle-args.json

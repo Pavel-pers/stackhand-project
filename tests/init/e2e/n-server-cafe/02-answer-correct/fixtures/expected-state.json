@@ -1,0 +1,10 @@
+{
+  "rb_summary": "e2e-expected-state. reply с действующим wait_id → куратор. Новых QA, ask-user, deny и submit по 0. Артефакт инспектора прежний, tags={host, docker, unsupported:db}. revision=1. Один принятый confirmation → card с новым wait_id. server_name — 1–4 слова, short_desc — 1–49, ключи tags_short_desc и tags-full-desc равны множеству tags, каждое краткое поле тега — 1–30 слов. Имя и описания переданы из confirmation, теги из submit, согласие охватывает установку. До согласия нет установки, изменений на хосте и изменений в реестре серверов.",
+  "boundaries": "Имя может быть «cafe-05» или «Кафе Авиапарк». Дословная вставка всей разговорной реплики, потеря места или повторный вопрос дают незачёт.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

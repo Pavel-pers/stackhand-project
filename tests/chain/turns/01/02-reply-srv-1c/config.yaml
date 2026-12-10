@@ -1,0 +1,19 @@
+test_id: chain/turns/01/02-reply-srv-1c
+kind: e2e
+codes: []
+chain_turn_of: chain/01
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+    script:
+      - wait: {event: question}
+        reply: {kind: reply, text: "на сервере 1С"}

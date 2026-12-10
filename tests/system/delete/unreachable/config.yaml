@@ -1,0 +1,9 @@
+test_id: system/delete/unreachable
+kind: system
+codes: [SYS]
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json

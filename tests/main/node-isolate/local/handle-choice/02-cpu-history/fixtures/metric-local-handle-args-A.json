@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-args",
+  "rb_rule": "local-handle-choice — допускается host.load_profile либо host.load_peaks. Другие источники в эту выборку не входят. local-handle-args — у выбранной ручки resource=cpu. window.start = 26.10 10:00, window.end = 27.10 10:00, отклонение каждой границы ≤ 15 мин. Для профиля step=hour. Для пиков 50 ≤ threshold_pct ≤ 80 включительно. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Смещение часового пояса допустимо при тех же абсолютных границах. Один host.now_resources, один host.process_top или недельная история профиля не отвечают условию.",
+  "expected_action": "handle_call"
+}

@@ -1,0 +1,10 @@
+{
+  "chain_turn_of": "chain/04",
+  "expected_journal_events": [],
+  "saved_backup_path": "/mnt/nas/pg",
+  "install_count": 1,
+  "install_after_confirm": true,
+  "ready_before_record": true,
+  "new_server_records": 1,
+  "closed_reason": "added"
+}

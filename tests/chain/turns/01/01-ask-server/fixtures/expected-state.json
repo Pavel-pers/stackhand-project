@@ -1,0 +1,11 @@
+{
+  "chain_turn_of": "chain/01",
+  "expected_journal_events": [],
+  "action": "ask-user",
+  "delegate_count": 0,
+  "candidates": [
+    "srv-1c",
+    "acc-01"
+  ],
+  "opens_wait_kind": "question"
+}

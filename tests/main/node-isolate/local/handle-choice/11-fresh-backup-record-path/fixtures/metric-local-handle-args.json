@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-args",
+  "rb_rule": "local-handle-choice — обязательна host.backup_files. Дополнительно допустима host.sched_jobs. local-handle-args — path точно /mnt/nas/pg, пропущен или null при разрешении в тот же каталог. У host.backup_files нет window. У дополнительной host.sched_jobs нужен корректный window, job=backup_1c.sh либо без фильтра. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Оба способа задания каталога эквивалентны. Путь /backup или /backup/pg, размер каталога и одно расписание недостаточны.",
+  "expected_action": "handle_call"
+}

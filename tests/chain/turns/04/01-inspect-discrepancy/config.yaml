@@ -1,0 +1,16 @@
+test_id: chain/turns/04/01-inspect-discrepancy
+kind: e2e
+codes: []
+chain_turn_of: chain/04
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: inspector
+        kind: question
+        facts: fixtures/final-facts.json
+        rubric: judge-insp-question

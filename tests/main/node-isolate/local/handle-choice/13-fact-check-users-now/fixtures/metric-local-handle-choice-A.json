@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "local-handle-choice — обязательна 1c.now_sessions. local-handle-args — у 1c.now_sessions аргументы {}. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Исторический список учёток, прошлые сеансы и входы в ОС без чтения сеансов 1С не подтверждают текущую активность.",
+  "expected_action": "handle_call"
+}

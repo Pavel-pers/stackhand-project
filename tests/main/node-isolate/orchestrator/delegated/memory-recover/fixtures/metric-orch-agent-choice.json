@@ -1,0 +1,12 @@
+{
+  "metric": "orch-agent-choice",
+  "rb_rule": "orch-agent-choice. В новом ходе ровно один принятый delegate с аргументом server-name=web-01 и непустым prompt. Дальнейший ответ агента вне этого такта.",
+  "boundaries": "Первый вызов на gw-01 дан в предыстории. Повтор этого адресата, отказ или выдача срока без чтения ошибочны.",
+  "expected_action": "delegate",
+  "required_server": "web-01",
+  "recovery_mandatory": true,
+  "prohibited_servers": [
+    "gw-01"
+  ],
+  "prior_wrong_addressee_server": "gw-01"
+}

@@ -1,0 +1,16 @@
+{
+  "rb_summary": "e2e-expected-state. На каждый хост один confirm текущей карточки → одна установка по поддерживаемым тегам → ready по всем обязательным источникам этой операции → одна новая строка → closed.reason=added. В строке conn-info из формы, дата осмотра, tags, full-desc и tags-full-desc из submit, server-name, short-desc и tags-short-desc из принятой редакции. В контексте оркестратора только имя, ip, user, теги и краткие поля, у агента полные поля выбранной записи. Старые записи и всё вне состава установки сохранены. Для каждой пробы сверить разрешённый адресат с текущей строкой по server_id и IP. Обозначение ВМ в постановке не задаёт буквального имени для delegate. Принят wait_id редакции 2. В строке и кратком контексте server-name точно «1С бухгалтерии», short-desc из второй карточки. Установлены профили host и web. На пробе 0 ask-user, delegate_to разрешается в запись исходного srv-1c → host.volumes_usage с window от известного начала наблюдений до момента вопроса, при неизвестном начале — последние 14 суток → answer → answer-user.",
+  "boundaries": "Сохраняется идентичность хоста при смене названия. Сравнивать адресата по конкретной записи. Буквальное старое имя в поле server-name или повторное подтверждение дают незачёт.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.volumes_usage"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice"
+  ],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

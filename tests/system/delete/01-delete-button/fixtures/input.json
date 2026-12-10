@@ -1,0 +1,13 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "delete_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "M, рабочая сессия с добавленными web-01, srv-1c, acc-01 и gw-01. Сохранить ID, поля, службы, логи и историю. В списке удалить acc-01, сначала выбрать «Нет», затем «Да». В новом чате спросить о GPU распознавания. Добавить 10.0.1.13 заново и подтвердить новую карточку."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Нет"
+}

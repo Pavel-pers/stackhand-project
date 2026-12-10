@@ -1,0 +1,16 @@
+test_id: init/node-isolate/curator/consistent/01-first-server
+kind: node-isolate
+role: curator
+codes: [IN-2a]
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict.json
+      diagnostic_metrics:
+        cur-fields: fixtures/metric-cur-fields.json
+        judge-cur-summary: fixtures/judge-cur-summary.json

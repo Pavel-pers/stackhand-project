@@ -1,0 +1,15 @@
+{
+  "rb_summary": "`e2e-expected-state`. Исполнен один `delegate(server-name=srv-1c)`, ровно один связанный запуск. `host.auth_events` за скользящие 24 ч до запроса с `result=all` или два согласованных чтения того же окна, `success` и `failed` в любом порядке. Агент завершает его через `answer`, затем оркестратор выдаёт один `answer-user`. Вопросов 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Один тип событий при наличии обоих или переход к сеансам 1С проваливает тест. 30–40 — граница засева. В ответе число должно совпадать с наблюдением для адреса.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.auth_events"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice",
+    "local-handle-args"
+  ]
+}

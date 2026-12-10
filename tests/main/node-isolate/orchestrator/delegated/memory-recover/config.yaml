@@ -1,0 +1,13 @@
+test_id: main/node-isolate/orchestrator/delegated/memory-recover
+kind: node-isolate
+role: orchestrator
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice.json
+        judge-orch-task: fixtures/judge-orch-task.json

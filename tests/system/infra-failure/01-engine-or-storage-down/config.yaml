@@ -1,0 +1,29 @@
+test_id: system/infra-failure/01-engine-or-storage-down
+kind: system
+codes: [SYS]
+variants:
+  A:
+    portion: system
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+  B:
+    portion: system
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+  C:
+    portion: system
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json
+  D:
+    portion: system
+    input: fixtures/input-D.json
+    expected:
+      state: fixtures/expected-state-D.json
+  E:
+    portion: system
+    input: fixtures/input-E.json
+    expected:
+      state: fixtures/expected-state-E.json

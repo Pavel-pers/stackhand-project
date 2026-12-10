@@ -1,0 +1,13 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Стенд I. Реестр пуст. Первая карточка srv-1c с tags={host, web, unsupported:1c, unsupported:db} и названием «srv-1c». В кратком описании — Бухгалтерия, ЗУП, PostgreSQL, обмен с сайтом и ночной бэкап. remark «Назови его „1С бухгалтерии“. В описании напиши, что это основной сервер бухгалтерии и кадров, про бэкап не надо»."
+  },
+  "synthetic_history": [],
+  "user_prompt": "srv-1c"
+}

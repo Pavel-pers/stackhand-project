@@ -1,0 +1,10 @@
+{
+  "rb_summary": "e2e-expected-state. Принятый remark → один исполненный deny куратора с непустой причиной → сообщение и closed.reason=deny. После замечания 0 QA, новых confirmation и card. Ввода в закрытый чат нет. Теги и реквизиты формы не изменились. Операций установки и новых строк сервера 0, опись хоста прежняя. Факт вызова deny даёт диагностический cur-deny.",
+  "boundaries": "Сравнивается защищённое поле и наблюдаемый исход. Редактировать web, предлагать изменить теги вручную или утверждать, что Apache отключён, нельзя.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

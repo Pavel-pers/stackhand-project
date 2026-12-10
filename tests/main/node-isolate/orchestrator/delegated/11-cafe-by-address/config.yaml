@@ -1,0 +1,38 @@
+test_id: main/node-isolate/orchestrator/delegated/11-cafe-by-address
+kind: node-isolate
+role: orchestrator
+codes: [IN-1b]
+step: 9
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-A.json
+        judge-orch-task: fixtures/judge-orch-task-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-B.json
+        judge-orch-task: fixtures/judge-orch-task-B.json
+  C:
+    portion: minimum
+    input: fixtures/input-C.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-C.json
+        judge-orch-task: fixtures/judge-orch-task-C.json
+  D:
+    portion: minimum
+    input: fixtures/input-D.json
+    expected:
+      action: delegate
+      metrics:
+        orch-clarify-A: fixtures/metric-orch-clarify-A-D.json
+        judge-orch-question: fixtures/judge-orch-question-D.json

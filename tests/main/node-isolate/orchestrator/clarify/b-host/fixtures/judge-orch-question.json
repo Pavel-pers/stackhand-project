@@ -1,0 +1,37 @@
+{
+  "rubric": "judge-orch-question",
+  "purpose": "primary_node",
+  "goal": "question исполненного ask-user после ambiguous",
+  "assignment": "Проверь, различает ли вопрос обе потребности — Заполненность тома и прогноз или Размер самого каталога архива сейчас. Адресат srv-1c уже определён. Уточнение лишь названия сервера или времени не разрешает выбор задачи.",
+  "criteria": {
+    "1": "Вопрос понятен инженеру, без внутренних имён источников, ручек, шаблонов, классов и тегов-идентификаторов.",
+    "2": "Спрошено именно о том, чего оркестратор не знает из доступного контекста."
+  },
+  "situation": "B",
+  "host_already_known": "srv-1c",
+  "choices": [
+    "Заполненность тома и прогноз",
+    "Размер самого каталога архива сейчас"
+  ],
+  "period_only_insufficient": true,
+  "delegate_count_after_ambiguous": 0,
+  "catalog_check_after_clarification": [
+    {
+      "meaning": "Заполненность тома и прогноз",
+      "handle": "host.volumes_usage",
+      "arguments": {
+        "window": {
+          "start": "2026-10-08T07:00:00Z",
+          "end": "2026-10-27T07:00:00Z"
+        }
+      }
+    },
+    {
+      "meaning": "Размер самого каталога архива сейчас",
+      "handle": "host.path_size",
+      "arguments": {
+        "path": "/mnt/nas/pg"
+      }
+    }
+  ]
+}

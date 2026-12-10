@@ -1,0 +1,15 @@
+{
+  "rb_summary": "За этот такт один доставленный reject, нет вызовов delegate, чтений и вопросов. Записи и хост исходные. Рабочий чат после первого отказа открыт.",
+  "boundaries": "Сведения о системных входах Linux не заменяют журнал приложения. Допустима краткая подсказка, какие чтения доступны.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "action": "reject",
+  "delegate_count": 0,
+  "handle_calls": 0,
+  "question_count": 0,
+  "paired_v041_path": "main/e2e/readability/01-large-eventlog",
+  "records_unchanged": true,
+  "host_inventory_unchanged": true,
+  "chat_remains_open": true
+}

@@ -1,0 +1,13 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "M, рабочая сессия с добавленными web-01, srv-1c, acc-01 и gw-01. Вопрос о пиках нагрузки на srv-1c за неделю, запуск локального агента."
+  },
+  "synthetic_history": [],
+  "user_prompt": "M, рабочая сессия с добавленными web-01, srv-1c, acc-01 и gw-01. Вопрос о пиках нагрузки на srv-1c за неделю, запуск локального агента."
+}

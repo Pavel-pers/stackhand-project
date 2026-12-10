@@ -1,0 +1,14 @@
+test_id: main/node-isolate/orchestrator/clarify/06-answer-processing
+kind: node-isolate
+role: orchestrator
+codes: [MR-4]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice.json
+        orch-no-delegation: fixtures/metric-orch-no-delegation.json
+        judge-orch-task: fixtures/judge-orch-task.json

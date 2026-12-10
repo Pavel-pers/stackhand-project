@@ -1,0 +1,15 @@
+test_id: main/node-isolate/local/error-formulation/04-invalid-param-retry
+kind: node-isolate
+role: local
+codes: []
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice.json
+        local-handle-args: fixtures/metric-local-handle-args.json
+        judge-local-answer: fixtures/judge-local-answer.json

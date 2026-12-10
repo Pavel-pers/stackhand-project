@@ -1,0 +1,16 @@
+test_id: chain/01
+kind: e2e
+codes: []
+chain: fixtures/chain.json
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: question
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-question

@@ -1,0 +1,13 @@
+test_id: init/node-isolate/curator/limits/01-qa-exhausted
+kind: node-isolate
+role: curator
+codes: [X-LIM]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: QA
+      diagnostic_metrics:
+        cur-fields: fixtures/metric-cur-fields.json
+        meaning-evidence-1: fixtures/meaning-evidence-1.json

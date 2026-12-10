@@ -1,0 +1,14 @@
+test_id: main/node-isolate/orchestrator/delegated/10-redelegate-after-wrong-addressee
+kind: node-isolate
+role: orchestrator
+codes: [MR-5c]
+step: 1
+variants:
+  default:
+    portion: 1c-db
+    input: fixtures/input.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice.json
+        judge-orch-task: fixtures/judge-orch-task.json

@@ -1,0 +1,22 @@
+test_id: init/e2e/1c-site/05-confirm-probes
+kind: e2e
+codes: [IN-2b]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+      additional_finals:
+        - role: orchestrator
+          kind: refusal
+          facts: fixtures/final-facts-extra-1.json
+          criteria: fixtures/final-criteria-extra-1.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

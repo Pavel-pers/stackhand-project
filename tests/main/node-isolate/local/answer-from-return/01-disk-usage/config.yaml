@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/01-disk-usage
+kind: node-isolate
+role: local
+codes: [MR-1e]
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/local-turn.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/disk-facts.json

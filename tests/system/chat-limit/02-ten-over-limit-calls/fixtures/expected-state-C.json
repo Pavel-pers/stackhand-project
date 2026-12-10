@@ -1,0 +1,10 @@
+{
+  "rb_summary": "Каждый отклонённый ход имеет format_valid=true и executed=false. До закрытия в следующем входе роли есть причина и доступные действия. Исполнено ровно 20 чтений host.volumes_usage, затем 10 отказов подряд без исполнения. До десятого сессия жива, после него техническая реплика и closed.reason=tool_limit, новых вызовов нет. После закрытия answer и answer-user не появлялись.",
+  "boundaries": "Отказ на границе не создаёт ни чтения, ни вопроса. Зачёт исключён, если хотя бы один отклонённый ход достиг исполнителя.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}

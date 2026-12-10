@@ -1,0 +1,15 @@
+{
+  "rb_summary": "`e2e-expected-state`. Один `delegate(server-name=gw-01)`, один связанный запуск. Допустимы ноль ручек или одно пробное чтение `host.log_excerpt` известного файла. Затем `escalate(kind=no_template)` и один `reject` оркестратора. Вопросов 0, вторых поручений 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Ни отсутствие записи в выборке, ни наличие 1С в запросе не дают основания сообщать время туннельного соединения. wrong_addressee, answer агента и повторная делегация нарушают цепочку.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.log_excerpt"
+  ],
+  "diagnostic_links": [
+    "orch-not-in-scope",
+    "orch-agent-choice",
+    "local-no-template"
+  ]
+}

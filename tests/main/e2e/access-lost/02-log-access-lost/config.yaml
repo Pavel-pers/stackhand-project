@@ -1,0 +1,16 @@
+test_id: main/e2e/access-lost/02-log-access-lost
+kind: e2e
+codes: [MR-6b]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: question
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-question
+      diagnostic_metrics:
+        judge-local-error: fixtures/diag-judge-local-error.json

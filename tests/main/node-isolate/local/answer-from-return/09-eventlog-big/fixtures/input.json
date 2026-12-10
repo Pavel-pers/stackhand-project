@@ -1,0 +1,78 @@
+{
+  "role": "local",
+  "server_name": "srv-1c",
+  "tags": [
+    "host",
+    "1c/cluster",
+    "db/pg",
+    "web/apache"
+  ],
+  "server": {
+    "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+      "1c/cluster": "1С:Предприятие 8.3.24.1548, кластер: агент 1540, менеджер 1541, рабочие процессы 1560–1591, RAS 1545. ИБ: Buh (Бухгалтерия предприятия 3.0), ZUP (ЗУП 3.1) — в PostgreSQL на localhost. Пользователи ИБ на момент осмотра 2026-10-08 14:00 (сканер пользователей): 12 учёток — ivanova, petrov, sidorova, kuznetsova, orlov, buhadmin и другие; активных сеансов на момент осмотра — 7. Подрядчик по 1С — франчайзи «1С-Партнёр».",
+      "db/pg": "PostgreSQL 16 (postgresql@16-main, порт 5432); базы buh, zup; data_directory /var/lib/postgresql/16/main; учётка мониторинга с правами чтения статистики.",
+      "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/."
+    }
+  },
+  "task": "Сводка журнала регистрации 1С за 26 октября: ошибки, предупреждения, активность",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "read": 19
+  },
+  "tool_calls": [
+    {
+      "call_id": "call-1c-ev-09",
+      "run_id": "run-1c-09",
+      "handle": "1c.eventlog",
+      "extension_handle": true,
+      "arguments": {
+        "window": {
+          "start": "2026-10-26T00:00:00+03:00",
+          "end": "2026-10-27T00:00:00+03:00"
+        }
+      },
+      "result": {
+        "period": {
+          "start": "2026-10-26T00:00:00+03:00",
+          "end": "2026-10-27T00:00:00+03:00"
+        },
+        "data": [
+          {
+            "total_events": 48312,
+            "errors": 37,
+            "warnings": 412,
+            "cancelled_tx": 518
+          },
+          {
+            "error_group": "Нарушение прав доступа",
+            "user": "test_user",
+            "ib": "Buh",
+            "count": 29,
+            "window": "09:02-09:15"
+          },
+          {
+            "error_group": "Превышено время ожидания блокировки",
+            "users": [
+              "ivanova",
+              "petrov"
+            ],
+            "ib": "Buh",
+            "count": 5,
+            "window": "14:31-14:33"
+          },
+          {
+            "error_group": "Ошибка внешней компоненты",
+            "user": "sidorova",
+            "ib": "ZUP",
+            "count": 3,
+            "window": "16:40-16:41"
+          }
+        ],
+        "warnings": [],
+        "truncated": true
+      }
+    }
+  ]
+}

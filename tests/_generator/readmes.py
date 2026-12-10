@@ -49,11 +49,15 @@ def finalize_inventory():
 def count():
     c = {}
     for d, _, fs in os.walk(OUT):
-        if "readme.md" in fs:
+        if "config.yaml" in fs or "readme.md" in fs:
             rel = os.path.relpath(d, OUT).split(os.sep)
+            if rel[0] == ".":
+                continue
             if rel[0] == "system":
                 key = "system"
-            elif rel[1] == "node-isolate":
+            elif rel[0] == "chain":
+                key = "chain/turns" if len(rel) > 1 and rel[1] == "turns" else "chain"
+            elif len(rel) >= 3 and rel[1] == "node-isolate":
                 key = "/".join(rel[:3])
             else:
                 key = "/".join(rel[:2])
@@ -66,39 +70,51 @@ def counts_table(records=None, reg=None):
     rows = [
         ("init/node-isolate/inspector", "инспектор, node-isolate"),
         ("init/node-isolate/curator", "куратор, node-isolate"),
-        ("init/e2e", "init, e2e"),
-        ("main/node-isolate/orchestrator", "оркестратор, node-isolate"),
+        ("init/e2e", "init, e2e (вкл. перенесённые system)"),
+        ("main/node-isolate/orchestrator", "оркестратор, node-isolate (вкл. перенесённые system)"),
         ("main/node-isolate/local", "локальный агент, node-isolate"),
         ("main/e2e", "main, e2e"),
     ]
-    total = sum(v for k, v in c.items() if k != "system")
-    lines = ["| Часть | Тестов | Доля eval-сета |", "|---|---|---|"]
+    eval_dirs = sum(c.get(k, 0) for k, _ in rows)
+    lines = ["| Часть | Тестов | Доля каталога |", "|---|---|---|"]
     for key, name in rows:
         n = c.get(key, 0)
-        lines.append("| %s (`%s`) | %d | %d %% |" % (name, key, n, round(100 * n / total)))
-    ni = sum(v for k, v in c.items() if "node-isolate" in k)
-    e2e = total - ni
-    lines.append("| **eval-сет, всего** | **%d** | node-isolate %d %%, e2e %d %% |" % (total, round(100 * ni / total), round(100 * e2e / total)))
-    lines.append("| системные тесты (`system/`), вне eval-сета | %d | — |" % c.get("system", 0))
+        lines.append("| %s (`%s`) | %d | %d %% |" % (name, key, n, round(100 * n / max(eval_dirs, 1))))
+    lines.append("| системные тесты (`system/`), вне модельных долей | %d | — |" % c.get("system", 0))
+    lines.append("| многотактовые цепочки §7.4 (`chain/01–07`) | %d | — |" % c.get("chain", 0))
+    lines.append("| автономные такты цепочек (`chain/turns/`) | %d | — |" % c.get("chain/turns", 0))
     if records is not None and reg is not None:
-        ni_vars = sum(len(r["variants"]) for r in records if r["kind"] == "node-isolate")
-        e2e_vars = sum(len(r["variants"]) for r in records if r["kind"] == "e2e")
-        sys_vars = sum(len(r["variants"]) for r in records if r["kind"] == "system")
-        total_vars = ni_vars + e2e_vars + sys_vars
+        cat_recs = [r for r in records if not r.get("chain_turn_of")]
+        turn_recs = [r for r in records if r.get("chain_turn_of")]
+        ni_l = sum(1 for r in cat_recs if r["kind"] == "node-isolate")
+        ni_v = sum(len(r["variants"]) for r in cat_recs if r["kind"] == "node-isolate")
+        e2e_l = sum(1 for r in cat_recs if r["kind"] == "e2e" and not r["path"].startswith("chain/"))
+        e2e_v = sum(len(r["variants"]) for r in cat_recs if r["kind"] == "e2e" and not r["path"].startswith("chain/"))
+        sys_l = sum(1 for r in cat_recs if r["kind"] == "system" and not r["path"].startswith("chain/"))
+        sys_v = sum(len(r["variants"]) for r in cat_recs if r["kind"] == "system" and not r["path"].startswith("chain/"))
+        ch_l = sum(1 for r in cat_recs if r["path"].startswith("chain/"))
+        ch_v = sum(len(r["variants"]) for r in cat_recs if r["path"].startswith("chain/"))
+        total_cat_v = sum(len(r["variants"]) for r in cat_recs)
         uncoded = sum(1 for r in records if not r["codes"])
         coded_paths = len(set(r["path"] for r in reg))
         codes_count = len(set(r["code"] for r in reg))
         lines.append("")
         lines.append(
-            "Срез **0.4.1** (все числа относятся только к срезу 0.4.1; состав 0.5 пересчитывается отдельно): "
-            "**%d листов** (%d eval-сета + %d системных) и **%d пар `(path, variant)`** "
-            "(node-isolate — %d листов / %d вариантов, e2e — %d листов / %d вариантов, system — %d листов / %d вариантов). "
-            "Реестр связей `_registry.jsonl`: **%d код**, **%d связи** со **%d уникальным путём**; "
-            "листов без кода — **%d** (все перечислены в `inventory.jsonl` с `\"codes\": []`, без строк в `_registry.jsonl`)."
-            % (len(records), total, c.get("system", 0), total_vars, ni, ni_vars, e2e, e2e_vars, c.get("system", 0), sys_vars,
-               codes_count, len(reg), coded_paths, uncoded)
+            "Исполняемый выпуск **0.5** (прослеживаются все 160 исходных листов / 232 варианта среза 0.4.1 "
+            "плюс 44 новых варианта дополнений и цепочек; `inspector/clarify/04` и `insp-refusal` сняты): "
+            "**%d каталожных листов / %d вариантов** "
+            "(node-isolate — %d листов / %d вариантов, e2e — %d листов / %d вариантов, "
+            "system — %d листов / %d вариантов, цепочки — %d листов / %d вариантов) "
+            "плюс **%d автономных тактов цепочек** (`chain/turns/`), итого **%d активных листов** в `inventory.jsonl` "
+            "(у каждого листа вычислен контрактный `test_hash`). "
+            "Реестр связей `_registry.jsonl`: **%d код**, **%d связей** со **%d уникальным путём**; "
+            "листов без кода — **%d** (перечислены в `inventory.jsonl` с `\"codes\": []`)."
+            % (
+                len(cat_recs), total_cat_v, ni_l, ni_v, e2e_l, e2e_v, sys_l, sys_v, ch_l, ch_v,
+                len(turn_recs), len(records), codes_count, len(reg), coded_paths, uncoded,
+            )
         )
-    return "\n".join(lines), total
+    return "\n".join(lines), eval_dirs
 
 
 # --------------------------------------------------------------------------
@@ -638,11 +654,24 @@ def main_readme():
 """
 
 
+def chain_readme():
+    return """# chain — семь многотактовых цепочек §7.4
+
+Семь многотактовых сценариев (`chain/01`…`chain/07`, 8 вариантов с A/B в шестой цепочке).
+У каждой конфигурации `chain` ссылается на `fixtures/chain*.json` с упорядоченным списком пар `{test_id, variant}`,
+указывающих на автономные такты (`chain/turns/...` и перенесённый системный тест `limits/02`).
+Каждый автономный такт содержит фиксированное начало транскрипта в `input` и команды `wait`/`reply` в `script`;
+при живом исполнении цепочки следующий такт получает фактическое состояние сессии и текущий `wait_id`.
+Проба после добавления в `chain/04` открывает новый рабочий чат.
+"""
+
+
 if __name__ == "__main__":
     records, reg = finalize_inventory()
     table, total = counts_table(records, reg)
     write("README.md", ROOT.replace("@@COUNTS@@", table).replace("@@TOTAL@@", str(total)))
     write("init/README.md", init_readme())
     write("main/README.md", main_readme())
+    write("chain/README.md", chain_readme())
     scenarios()
     print("readmes: ok")

@@ -1,0 +1,12 @@
+{
+  "chain_turn_of": "chain/01",
+  "expected_journal_events": [],
+  "target_server": "srv-1c",
+  "required_handles": [
+    "host.volumes_usage"
+  ],
+  "repeated_server_question": 0,
+  "prohibited_servers": [
+    "acc-01"
+  ]
+}

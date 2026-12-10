@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-args",
+  "rb_rule": "local-handle-choice — один или два вызова host.auth_events на данном хосте без чтения других источников. local-handle-args — window.start = 26.10 10:00, window.end = 27.10 10:00, отклонение каждой границы ≤ 15 мин. Допустим один result=all или два вызова с result=success и result=failed, у обоих проверяются границы. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Два фильтра допустимы в любом порядке. Повтор success вместо failed, входы в прикладные базы или проверка права входа вместо событий не покрывают вопрос.",
+  "expected_action": "handle_call"
+}

@@ -1,0 +1,15 @@
+test_id: main/node-isolate/local/refusal/02-no-template-wireguard
+kind: node-isolate
+role: local
+codes: [MR-3]
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: escalate
+      metrics:
+        local-no-template: fixtures/metric-local-no-template.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1.json

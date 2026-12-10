@@ -1,0 +1,21 @@
+{
+  "rb_summary": "`e2e-expected-state`. Исполнен один `delegate(server-name=srv-1c)`, ровно один связанный запуск. Чтение `host.load_profile(resource=cpu,step=hour)` или `host.load_peaks(resource=cpu)` за [T−24 ч, T). Вторая ручка из этой пары допустима для недостающих средних или пиков. У пиков `threshold_pct` — число от 0 до 100 включительно. Отрезки превышения должны дополняться показателями всего запрошенного периода, если та же сводка их не содержит. Агент завершает его через `answer`, затем оркестратор выдаёт один `answer-user`. Вопросов 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Одинаковые моменты с разными смещениями равнозначны. Снимок «сейчас» вместо истории, другой ресурс и повторная делегация проваливают маршрут. Среднее лишь по превышениям не заменяет среднее за весь период.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.load_profile"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice",
+    "local-handle-args"
+  ],
+  "alternative_handles": [
+    "host.load_peaks"
+  ],
+  "target_server": "srv-1c",
+  "window_hours": 24,
+  "question_count": 0
+}

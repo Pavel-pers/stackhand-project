@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/07-raw-path-size
+kind: node-isolate
+role: local
+codes: []
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer.json

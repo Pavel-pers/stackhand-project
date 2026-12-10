@@ -1,0 +1,19 @@
+test_id: chain/turns/07/03-acc-card-3-confirm
+kind: e2e
+codes: []
+chain_turn_of: chain/07
+reporting_group: chain
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts.json
+        criteria: fixtures/final-criteria.json
+    script:
+      - wait: {event: card, revision: 3}
+        reply: {kind: confirm}

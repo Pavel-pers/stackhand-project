@@ -1,0 +1,14 @@
+test_id: main/node-isolate/orchestrator/report/10-template-error
+kind: node-isolate
+role: orchestrator
+codes: [MR-6b]
+step: 5
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        orch-clarify-C: fixtures/metric-orch-clarify-C.json
+        judge-orch-question: fixtures/judge-orch-question.json

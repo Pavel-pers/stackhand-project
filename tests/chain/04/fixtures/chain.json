@@ -1,0 +1,14 @@
+[
+  {
+    "test_id": "chain/turns/04/01-inspect-discrepancy",
+    "variant": "default"
+  },
+  {
+    "test_id": "chain/turns/04/02-reply-nas-confirm",
+    "variant": "default"
+  },
+  {
+    "test_id": "chain/turns/04/03-probe-backup-new-chat",
+    "variant": "default"
+  }
+]

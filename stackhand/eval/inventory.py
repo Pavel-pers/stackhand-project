@@ -20,12 +20,22 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from stackhand.eval.package import (
+    EVAL_FORMAT_VERSION,
+    IGNORED_FILES,
+    compute_test_hash,
+    load_test_package,
+)
+
 SLICE_041 = "0.4.1"
+SLICE_05 = EVAL_FORMAT_VERSION
+VALID_SLICES = frozenset({SLICE_041, SLICE_05})
 VALID_KINDS = frozenset({"node-isolate", "e2e", "system"})
 VALID_ROLES = frozenset({"inspector", "curator", "orchestrator", "local"})
 VALID_PRELIMINARY_PORTIONS = frozenset(
     {"minimum", "1c-db", "system", "deferred", "removed", "extension-2"}
 )
+VALID_PORTIONS = frozenset({"minimum", "1c-db", "system"})
 VALID_CODE_PREFIXES = ("MR-", "IN-", "X-", "SYS")
 
 
@@ -38,6 +48,8 @@ class VariantEntry:
     preliminary_portion: str
     included: bool
     reason: str
+    portion: str | None = None
+    exclude_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +66,10 @@ class InventoryRecord:
     variants: tuple[VariantEntry, ...]
     role: str | None = None
     step: int | None = None
+    test_hash: str | None = None
+    chain: str | None = None
+    chain_turn_of: str | None = None
+    reporting_group: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +127,8 @@ def _parse_variant(raw: Any) -> VariantEntry:
         preliminary_portion=str(raw.get("preliminary_portion", "")),
         included=raw.get("included") if isinstance(raw.get("included"), bool) else False,
         reason=str(raw.get("reason", "")),
+        portion=raw.get("portion") if isinstance(raw.get("portion"), str) else None,
+        exclude_reason=raw.get("exclude_reason") if isinstance(raw.get("exclude_reason"), str) else None,
     )
 
 
@@ -132,6 +150,10 @@ def _parse_inventory_record(raw: dict[str, Any]) -> InventoryRecord:
         expected=str(raw.get("expected", "")),
         rationale=str(raw.get("rationale", "")),
         variants=tuple(_parse_variant(v) for v in variants_raw),
+        test_hash=raw.get("test_hash") if isinstance(raw.get("test_hash"), str) else None,
+        chain=raw.get("chain") if isinstance(raw.get("chain"), str) else None,
+        chain_turn_of=raw.get("chain_turn_of") if isinstance(raw.get("chain_turn_of"), str) else None,
+        reporting_group=raw.get("reporting_group") if isinstance(raw.get("reporting_group"), str) else None,
     )
 
 
@@ -219,7 +241,7 @@ def build_eval_tree(
     if out_path.exists():
         if not out_path.is_dir():
             raise ValueError(f"Output path exists and is not a directory: {out_path}")
-        if any(out_path.iterdir()):
+        if any(p.name not in IGNORED_FILES for p in out_path.iterdir()):
             raise ValueError(
                 f"Output directory is not empty: {out_path}. "
                 "Every build MUST target a new empty directory."
@@ -242,13 +264,17 @@ def build_eval_tree(
 
 def _discover_leaf_dirs(tests_root: Path) -> set[str]:
     leaves: set[str] = set()
-    for top in ("init", "main", "system"):
+    for top in ("init", "main", "system", "chain"):
         top_dir = tests_root / top
         if not top_dir.is_dir():
             continue
-        for readme in top_dir.rglob("readme.md"):
-            rel_dir = readme.parent.relative_to(tests_root).as_posix()
-            leaves.add(rel_dir)
+        for fname in ("config.yaml", "readme.md"):
+            for marker in top_dir.rglob(fname):
+                rel_parts = marker.relative_to(tests_root).parts
+                if any(part in IGNORED_FILES for part in rel_parts):
+                    continue
+                rel_dir = marker.parent.relative_to(tests_root).as_posix()
+                leaves.add(rel_dir)
     return leaves
 
 
@@ -330,6 +356,8 @@ def _verify_against_git_baseline(
     baseline_ref: str,
     repo_root: Path,
     issues: list[VerificationIssue],
+    *,
+    is_v05: bool = False,
 ) -> None:
     ls_proc = subprocess.run(
         ["git", "-C", str(repo_root), "ls-tree", "-r", "--name-only", baseline_ref, "--", "tests"],
@@ -352,6 +380,41 @@ def _verify_against_git_baseline(
             leaf = rel[len("tests/") : -len("/readme.md")]
             if leaf.startswith(("init/", "main/", "system/")):
                 baseline_leaves.add(leaf)
+
+    if is_v05:
+        mig_path = tests_root / "migration.json"
+        retired_paths: set[str] = set()
+        if mig_path.is_file():
+            mig = json.loads(mig_path.read_text(encoding="utf-8"))
+            for row in mig.get("v041_variants", []):
+                if row.get("status") == "retired":
+                    retired_paths.add(row["v041_path"])
+        else:
+            issues.append(
+                VerificationIssue(
+                    issue_type="missing_migration_manifest",
+                    path="migration.json",
+                    message="v0.5 tests tree requires migration.json for baseline traceability",
+                )
+            )
+        accounted = leaf_dirs | retired_paths
+        for missing_leaf in sorted(baseline_leaves - accounted):
+            issues.append(
+                VerificationIssue(
+                    issue_type="baseline_missing_leaf",
+                    path=missing_leaf,
+                    message=f"Leaf from {baseline_ref} is neither active nor explicitly retired in 0.5: {missing_leaf}",
+                )
+            )
+        for retired_still_active in sorted(retired_paths & leaf_dirs):
+            issues.append(
+                VerificationIssue(
+                    issue_type="retired_leaf_active",
+                    path=retired_still_active,
+                    message=f"Retired 0.4.1 leaf must not remain active in 0.5: {retired_still_active}",
+                )
+            )
+        return
 
     for missing_leaf in sorted(baseline_leaves - leaf_dirs):
         issues.append(
@@ -518,10 +581,19 @@ def verify_eval_tree(
             )
         )
 
+    detected_slices = {str(r.get("slice", "")) for r in raw_records if isinstance(r, dict)}
+    is_v05 = detected_slices == {SLICE_05}
+
     # Load generator variant metadata if present inside tests_dir
     gen_variant_meta = _load_generator_variant_meta(tests_root)
     if gen_variant_meta is not None:
-        for missing_meta_leaf in sorted(set(gen_variant_meta) - set(inv_by_path)):
+        retired_in_meta = {
+            p
+            for p, vs in gen_variant_meta.items()
+            if vs and all(v.get("preliminary_portion") == "removed" for v in vs)
+        }
+        expected_meta_leaves = set(gen_variant_meta) - (retired_in_meta if is_v05 else set())
+        for missing_meta_leaf in sorted(expected_meta_leaves - set(inv_by_path)):
             issues.append(
                 VerificationIssue(
                     issue_type="missing_inventory_leaf",
@@ -533,12 +605,13 @@ def verify_eval_tree(
     # 3. Validate each leaf record & its variants
     inv_links: dict[tuple[str, str], dict[str, Any]] = {}
     for path, raw in inv_by_path.items():
-        if raw.get("slice") != SLICE_041:
+        rec_slice = raw.get("slice")
+        if rec_slice not in VALID_SLICES or (is_v05 and rec_slice != SLICE_05):
             issues.append(
                 VerificationIssue(
                     issue_type="invalid_slice",
                     path=path,
-                    message=f"Expected slice {SLICE_041!r}, got {raw.get('slice')!r}",
+                    message=f"Expected slice in {sorted(VALID_SLICES)}, got {rec_slice!r}",
                 )
             )
         kind = raw.get("kind")
@@ -701,6 +774,67 @@ def verify_eval_tree(
                         message=f"Variant {vkey!r} on {path} must have boolean 'included'",
                     )
                 )
+
+        # Cross-check v0.5 executable package, config.yaml, and contract test_hash
+        if is_v05:
+            rec_hash = raw.get("test_hash")
+            leaf_path = tests_root / path
+            cfg_file = leaf_path / "config.yaml"
+            if not cfg_file.is_file():
+                issues.append(
+                    VerificationIssue(
+                        issue_type="missing_config_yaml",
+                        path=path,
+                        message=f"v0.5 leaf {path} is missing config.yaml",
+                    )
+                )
+            else:
+                computed_hash = compute_test_hash(leaf_path)
+                if not isinstance(rec_hash, str) or len(rec_hash) != 64:
+                    issues.append(
+                        VerificationIssue(
+                            issue_type="missing_test_hash",
+                            path=path,
+                            message=f"v0.5 inventory record {path} missing valid 64-char test_hash",
+                        )
+                    )
+                elif rec_hash != computed_hash:
+                    issues.append(
+                        VerificationIssue(
+                            issue_type="test_hash_mismatch",
+                            path=path,
+                            message=f"inventory.jsonl test_hash ({rec_hash}) != computed ({computed_hash}) for {path}",
+                        )
+                    )
+                pkg = load_test_package(tests_root, path, inventory_hashes={path: computed_hash})
+                if not pkg.executable:
+                    issues.append(
+                        VerificationIssue(
+                            issue_type="invalid_v05_package",
+                            path=path,
+                            message=f"v0.5 package {path} is not executable: {pkg.all_diagnostics}",
+                        )
+                    )
+                else:
+                    cfg_vkeys = set(pkg.variants.keys())
+                    for missing_vk in sorted(cfg_vkeys - seen_vkeys):
+                        issues.append(
+                            VerificationIssue(
+                                issue_type="missing_variant",
+                                path=path,
+                                variant=missing_vk,
+                                message=f"Variant {missing_vk!r} in {path}/config.yaml is missing from inventory.jsonl",
+                            )
+                        )
+                    for extra_vk in sorted(seen_vkeys - cfg_vkeys):
+                        issues.append(
+                            VerificationIssue(
+                                issue_type="unexpected_variant",
+                                path=path,
+                                variant=extra_vk,
+                                message=f"Variant {extra_vk!r} in inventory.jsonl is missing from {path}/config.yaml",
+                            )
+                        )
 
         # Cross-check leaf readme.md codes and explicit variant labels
         readme_file = tests_root / path / "readme.md"
@@ -962,7 +1096,9 @@ def verify_eval_tree(
     # 6. Optional git baseline comparison (e.g. dfce642)
     if baseline_ref is not None:
         resolved_repo = Path(repo_root).resolve() if repo_root else tests_root.parent
-        _verify_against_git_baseline(tests_root, disk_leaves, baseline_ref, resolved_repo, issues)
+        _verify_against_git_baseline(
+            tests_root, disk_leaves, baseline_ref, resolved_repo, issues, is_v05=is_v05
+        )
 
     # Compute summary stats
     kind_leaves: Counter[str] = Counter()

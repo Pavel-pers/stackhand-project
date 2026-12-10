@@ -1,0 +1,17 @@
+test_id: init/node-isolate/inspector/filled/02-web-01-unsupported-hv
+kind: node-isolate
+role: inspector
+codes: [IN-2a]
+step: 1
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: submit
+      metrics:
+        insp-fields: fixtures/metric-insp-fields.json
+        insp-clarify: fixtures/metric-insp-clarify.json
+      diagnostic_metrics:
+        meaning-evidence-1: fixtures/meaning-evidence-1.json
+        meaning-evidence-2: fixtures/meaning-evidence-2.json
