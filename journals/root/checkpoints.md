@@ -141,5 +141,34 @@ Each checkpoint records high-level, user-vision-grounded verification (not merel
   6. **`CP-S2-F6` (Low — Russian pluralization & header polish):** Fix `"Показать все 21 записей"` → proper Russian pluralization (`21 запись`, `5 записей`), `"изменено 1 хост"` → `"изменён 1 хост"`, and keep header refresh button width stable during loading.
 - **`CP-S2` Status:** **COMPLETED WITH 6 ACTIONABLE UX FINDINGS** — dispatching final Phase `S-P4` to `Senior S`.
 
+---
+
+## Sandbox Party Checkpoint `CP-S3` — Final Live Two-Tab Browser E2E & Full Release Gate (2026-12-11 01:05 MSK)
+- **Merged Final Phase:** `S-P4` (`74b6326` + `ca51659`, merged at `00dc8dd` / `688632e`) — closed ALL 6 `CP-S2` UX findings (`CP-S2-F1..F6`), added `GET /api/presets` (8 capability-scoped per-server incident presets + 4 validated Stand `M` demo scenarios, strictly draft-only), `DemoScenariosStrip.tsx`, `RestoreStandIDialog.tsx` (`role="alertdialog"` → `POST /api/restore-stand-i`), regenerated `openapi.json`/`types.ts`, and delivered `stackhand/sandbox/SANDBOX.md`.
+- **Live Two-Tab Browser E2E (`cp_s3_two_tab_e2e.py` in headless Chromium `1440×900` driving BOTH live `stackhand.sandbox :18087` AND live `stackhand.app --env eval :18086` on L40 `stackhand-qwen38-27b:q8` + 5 live DO VPSes — EXIT CODE 0, ALL CHECKS PASS):**
+  1. **Tab 1 — Sandbox (`:18087`) & Visual Closure of ALL 6 `CP-S2` Findings:**
+     - Header live-detected Stackhand `eval готов` + L40 Ollama (`доступно: 3`) + `Ключи: OK`.
+     - Verified `CP-S2-F1` (`position: sticky` action bar + `0` overlap at bottom scroll), `CP-S2-F2` (clicking whole `web-01` & `gw-01` tile bodies opens drawer), `CP-S2-F4` (clean Russian host roles: `Веб-сервер Nginx / PHP`, `Сервер 1С + PostgreSQL`, `Docker-хост сервисов`, `WireGuard-шлюз`), `CP-S2-F5` (honest muted `Нагрузка: штатно`), `CP-S2-F6` (Russian pluralization `"2 хоста"`).
+     - Clicked 1-click preset `Истекающий TLS (5 дн.)` (`server-preset-web_expiring_tls`) on `web-01`; toggled `gw-01` to unauthorized + `logger_mode="absent"`; clicked `"Применить состояние"` → completed live on 4 VPSes + live Stackhand reset in **`11.77 s`**.
+     - Header auto-refreshed to `3 серв.`; verified `CP-S2-F3` (completed job log auto-collapsed to 1-line `"Журнал выполнения · готово 7/7 | Показать подробности ▾"`).
+  2. **Tab 2 — Live Stackhand (`:18086`, WITHOUT restart) + L40 `stackhand-qwen38-27b:q8`:**
+     - `"Серверы"` immediately showed ONLY `web-01`, `srv-1c`, `acc-01` (`gw-01` absent).
+     - Live Working Chat asked: *"Проверь прямо сейчас, сколько дней осталось у TLS-сертификата на web-01?"* → answered in `61.42 s`: **`Осталось: 5 дней`** (`example-trade.ru`, `2026-12-16 10:02:43 UTC`).
+     - Manual `"Добавить сервер"` for unauthorized `gw-01` (`165.232.149.14`, user `eval-seed`, key `Скрыт`) passed real WAN `H04` SSH preflight and opened live `"Осматриваю сервер..."` session.
+  3. **Tab 1 — Clean Stand `I` Restore via UI `alertdialog`:**
+     - Clicked `"Вернуть стенд в чистый Stand I"` → `"Подтвердить откат в Stand I"` → purged all 5 live VPSes (`web-01`, `srv-1c`, `acc-01`, `gw-01`, `cafe-05`), auto-synced draft to Stand `I` (`TLS 364д`, all `Неизвестен` / `Без тулкита`), and reset live Stackhand `/servers` to `[]` (`0 серв.`) without restart.
+  4. **Zero Errors & Zero Secret Leaks:** `console_errors = []`, `page_errors = []` on BOTH tabs; `0` SSH private key leaks in Sandbox DOM, Stackhand DOM, and Stackhand JSONL log; all 5 screenshots visually inspected.
+- **Full Repository Release Gate & Infrastructure Hygiene:**
+  - `pytest -q`: **1,077 passed, 4 skipped (opt-in live L40), 0 failed**.
+  - `ruff check stackhand pytests`: **0 issues**.
+  - `mypy`: **87 source files, 0 issues** (`72` in `agents/handles/inference/app` + `15` in `sandbox`).
+  - `frontend`: `tsc --noEmit` + Vitest **`48/48` PASS (7 files)**; `frontend-sandbox`: `tsc --noEmit` + `vite build` + Vitest **`23/23` PASS (8 files)**.
+  - Total automated suite: **1,148 passed, 0 failed**.
+  - `clean-probe` (`164.92.107.75`): untouched (`telegraf=inactive`, `/var/log/stackhand=absent`, `/etc/stackhand=absent`).
+  - All 5 stand VPSes: clean `Stand I` (`telegraf=inactive`, `/var/log/stackhand=absent`, `wg-stand=up`, disk `9–10%`).
+  - Hygiene grep: `0` personal `/Users/` paths, `0` secret leaks in Group `S` code/docs.
+- **`CP-S3` Status:** **PASSED 100%** — Sandbox Party («Песочница Stackhand», Group `S`) COMPLETE! Syncing all 12 worktrees and pushing `main` to `origin/main`.
+
+
 
 
