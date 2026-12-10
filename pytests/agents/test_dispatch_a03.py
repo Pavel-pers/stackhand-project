@@ -670,6 +670,7 @@ def test_row4_dual_field_single_deduction_content_and_arguments_and_failure_prot
         ('"502"', False, "ожидается integer или null, получено string."),
         ("true", False, "ожидается integer или null, получено boolean."),
         ("502.0", False, "ожидается integer или null, получено number."),
+        ("1e2", False, "ожидается integer или null, получено number."),
         ("5e2", False, "ожидается integer или null, получено number."),
         ("200", False, 'нарушено ограничение поля — {"minimum":400}.'),
         ("600", False, 'нарушено ограничение поля — {"maximum":599}.'),

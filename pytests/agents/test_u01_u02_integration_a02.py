@@ -597,3 +597,118 @@ def test_missing_engine_id_local_binding_and_safe_close_in_journal(tmp_path: Pat
     assert any(e.kind == "system.error" for e in events)
     assert any(e.kind == "session.closed" and e.payload["reason"] == "internal_error" for e in events)
 
+
+def test_journal_store_count_zero_text_and_quota_refusal_priority7(tmp_path: Path) -> None:
+    """Real JournalStore records count=0 plain text (0/0, format_valid=0) & Priority 7 quota refusal (1/1, format_valid=1, executed=False)."""
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'journal_text_quota.db'}")
+    create_schema(engine)
+    store = JournalStore(engine, env="eval")
+    sink = JournalStoreDispatchSink(store)
+
+    session_id = "sess-text-quota"
+    t0 = datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC)
+    t1 = datetime(2026, 10, 27, 10, 0, 1, tzinfo=UTC)
+    store.open_session(session_id, mode="work", ts=t0)
+
+    tools = build_tools("local_agent", tags=("host",), handle_catalog=available)
+    work_sess = WorkGraphState.start(
+        thread_id=session_id,
+        prompt="Проверь CPU",
+        received_at=t0,
+        servers=[],
+    )
+    run = LocalAgentRunState.new_run(
+        thread_id=session_id,
+        run_id="run-tq-1",
+        parent_call_id="del-tq-1",
+        prompt="Проверь CPU",
+        server_record={"full-desc": "Ubuntu host", "tags-full-desc": {"host": "Ubuntu"}},
+        server_tags=("host",),
+        server_id="srv-tq-1",
+    )
+    run.quotas.read_remaining = 0
+
+    # Scenario A: count=0 (plain text instead of native tool call)
+    msg_text = decode_ollama_reply(
+        {
+            "model": "stackhand-qwen38-27b:q8",
+            "done": True,
+            "done_reason": "stop",
+            "message": {"role": "assistant", "content": "Загрузка CPU сейчас 24 %."},
+        }
+    )
+    dec_text = dispatch_turn(
+        Reply(message=msg_text, elapsed_ns=9_000),
+        state=run,
+        session_state=work_sess,
+        tools=tools,
+        event_sink=sink,
+        meta=TurnMetadata(turn_id="t1", model_call_id="mc-text-0", ts=t0),
+    )
+    assert dec_text.kind == "retry"
+    assert (dec_text.fmt_json, dec_text.fmt_schema, dec_text.format_valid, dec_text.executed) == (
+        False,
+        False,
+        False,
+        False,
+    )
+
+    # Scenario B: Priority 7 normal quota refusal (valid call when read_remaining == 0)
+    dec_quota = dispatch_turn(
+        _ollama_reply([{"id": "q-over-1", "function": {"name": "host.now_resources", "arguments": {}}}]),
+        state=run,
+        session_state=work_sess,
+        tools=tools,
+        event_sink=sink,
+        meta=TurnMetadata(turn_id="t2", model_call_id="mc-quota-1", ts=t1),
+    )
+    assert dec_quota.kind == "retry"
+    assert (dec_quota.fmt_json, dec_quota.fmt_schema, dec_quota.format_valid, dec_quota.executed) == (
+        True,
+        True,
+        True,
+        False,
+    )
+
+    # Verify both tool.rejected events and ModelDispatchValidationRow records in SQLite
+    rejected = [
+        e for e in store.list_events(scope_kind="session", scope_id=session_id) if e.kind == "tool.rejected"
+    ]
+    assert len(rejected) == 2
+    assert rejected[0].model_call_id == "mc-text-0"
+    assert rejected[0].call_id is None
+    assert rejected[0].payload["format_valid"] is False
+    assert rejected[0].payload["fmt_json"] is False
+    assert rejected[0].payload["fmt_schema"] is False
+    assert rejected[0].payload["executed"] is False
+    assert rejected[0].payload["reason"] == "call_count_zero"
+
+    assert rejected[1].model_call_id == "mc-quota-1"
+    assert rejected[1].call_id == "q-over-1"
+    assert rejected[1].payload["format_valid"] is True
+    assert rejected[1].payload["fmt_json"] is True
+    assert rejected[1].payload["fmt_schema"] is True
+    assert rejected[1].payload["executed"] is False
+    assert rejected[1].payload["reason"] == "quota_exceeded"
+    assert rejected[1].payload["used"] == 20
+    assert rejected[1].payload["limit"] == 20
+
+    with Session(engine) as session:
+        row_text = session.get(ModelDispatchValidationRow, ("session", session_id, "mc-text-0"))
+        row_quota = session.get(ModelDispatchValidationRow, ("session", session_id, "mc-quota-1"))
+        assert row_text is not None
+        assert (row_text.format_valid, row_text.fmt_json, row_text.fmt_schema, row_text.executed) == (
+            0,
+            0,
+            0,
+            0,
+        )
+        assert row_quota is not None
+        assert (row_quota.format_valid, row_quota.fmt_json, row_quota.fmt_schema, row_quota.executed) == (
+            1,
+            1,
+            1,
+            0,
+        )
+
+
