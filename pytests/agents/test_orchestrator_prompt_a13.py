@@ -100,7 +100,9 @@ def test_a13_orchestrator_prompt_covers_all_canon_rules_and_examples() -> None:
     assert "фоновом мониторинге" in text
     assert "удалить сервер из списка и добавить его заново через форму" in text
 
-    # Post-delegation escalations & limits
+    # Post-delegation escalations, date+time preservation & limits
+    assert "и дату, и время с часовым поясом" in text
+    assert "не ограничиваясь только временем суток" in text
     for esc in ("wrong_addressee", "no_template", "ambiguous", "infra"):
         assert esc in text
     assert "15 поручений" in text
@@ -265,6 +267,6 @@ async def test_row01_sole_site_a13_system_message_four_schemas_and_journal_promp
 
 
 def test_a13_load_role_prompt_rejects_unregistered_role() -> None:
-    """`load_role_prompt` raises `ContextAssemblyError` for roles without a prompt file in A-03."""
+    """`load_role_prompt` raises `ContextAssemblyError` for roles without a tracked prompt file yet."""
     with pytest.raises(Exception, match="No tracked prompt file"):
-        load_role_prompt("local_agent")
+        load_role_prompt("inspector")

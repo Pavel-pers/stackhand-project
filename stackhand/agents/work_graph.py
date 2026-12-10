@@ -30,8 +30,18 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from stackhand.app.journal import JournalStorageError, redact_secrets
-from stackhand.handles import HandleError
+from stackhand.app.journal import JournalStorageError, JournalStore, redact_secrets
+from stackhand.app.servers import LocalAgentProjection, ServerRepository, TransportCredentials
+from stackhand.handles import (
+    Connection,
+    HandleError,
+    HandleExecutor,
+    HandleImpl,
+    HostReader,
+    HostRuntimeContext,
+    TransportFailure,
+    available,
+)
 
 if TYPE_CHECKING:
     from stackhand.app.graph_adapter import SessionRuntimeContext
@@ -52,8 +62,28 @@ from .executor import (
     apply_delegate_result,
     apply_wait_resolution,
 )
-from .projections import OrchestratorServerProjection, project_orchestrator_server
-from .prompts import load_orchestrator_prompt
+from .local_agent import (
+    DEFAULT_LOCAL_AGENT_RECURSION_LIMIT,
+    LOCAL_AGENT_EXEC_CONFIG_KEY,
+    AgentRunEventSink,
+    FixtureHandleOverride,
+    LocalAgentExecutionContext,
+    LocalAgentSubgraphDeps,
+    LocalHandleDispatcher,
+    TypeAHandleHook,
+    compile_local_agent_subgraph,
+    compose_agent_run_sinks,
+    format_delegate_outcome,
+    make_journal_agent_run_sink,
+    parse_local_agent_output,
+)
+from .projections import (
+    LocalAgentServerProjection,
+    OrchestratorServerProjection,
+    project_local_agent_server,
+    project_orchestrator_server,
+)
+from .prompts import load_local_agent_prompt, load_orchestrator_prompt
 from .runtime import (
     SessionBudgetRegistry,
     compose_dispatch_sinks,
@@ -76,7 +106,14 @@ from .state import (
     WaitState,
     WorkGraphState,
 )
-from .types import CloseReason, GraphMode, InvalidStateError, RoleName, WaitKind
+from .types import (
+    CloseReason,
+    GraphMode,
+    HandleCatalogSource,
+    InvalidStateError,
+    RoleName,
+    WaitKind,
+)
 
 DEFAULT_WORK_RECURSION_LIMIT = 250
 
@@ -509,11 +546,28 @@ class WorkGraphDeps:
     turn_runner: TurnRunner
     delegate_handler: DelegateHandler | None = None
     instruction: InstructionTemplate | None = None
+    local_agent_instruction: InstructionTemplate | None = None
     budget_registry: SessionBudgetRegistry = field(default_factory=SessionBudgetRegistry)
     admission_factory: Callable[[str, GraphMode, int], AttemptAdmission] | None = None
     server_resolver: ServerResolverSource | None = None
+    server_repo: ServerRepository | None = None
+    journal: JournalStore | None = None
     observer: TurnObserver | None = None
     event_sink: DispatchEventSink | None = None
+    agent_run_sink: AgentRunEventSink | None = None
+    handle_catalog: HandleCatalogSource = available
+    handle_executor: HandleExecutor | None = None
+    fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None
+    type_a_handler: TypeAHandleHook | None = None
+    known_hosts: str | None = None
+    ssh_port: int = 22
+    ssh_retry_delay_s: float = 5.0
+    ssh_check_timeout_s: float = 30.0
+    host_reader_factory: Callable[[ResolvedDelegateTarget, TransportCredentials | None], HostReader] | None = None
+    connection_factory: Callable[[ResolvedDelegateTarget, TransportCredentials], Connection] | None = None
+    host_runtime_context_factory: Callable[[ResolvedDelegateTarget], HostRuntimeContext] | None = None
+    local_agent_projection_loader: Callable[[ResolvedDelegateTarget], Any] | None = None
+    local_agent_recursion_limit: int = DEFAULT_LOCAL_AGENT_RECURSION_LIMIT
     env: JournalEnv = "client"
     is_fixture: bool = False
     fixture_ref: str | None = None
@@ -530,11 +584,23 @@ class WorkGraphDeps:
             raise InvalidStateError(
                 f"WorkGraphDeps.instruction must target 'orchestrator', got {self.instruction.role!r}"
             )
+        if self.local_agent_instruction is None:
+            self.local_agent_instruction = load_local_agent_prompt()
+        elif self.local_agent_instruction.role != "local_agent":
+            raise InvalidStateError(
+                f"WorkGraphDeps.local_agent_instruction must target 'local_agent', "
+                f"got {self.local_agent_instruction.role!r}"
+            )
 
     @property
     def resolved_instruction(self) -> InstructionTemplate:
         assert self.instruction is not None
         return self.instruction
+
+    @property
+    def resolved_local_agent_instruction(self) -> InstructionTemplate:
+        assert self.local_agent_instruction is not None
+        return self.local_agent_instruction
 
     def resolve_admission(
         self,
@@ -639,14 +705,35 @@ def _resolve_initial_prompt(state: Mapping[str, Any]) -> str:
     raise InvalidStateError("Work graph start requires 'initial_prompt' or non-empty 'prompts'")
 
 
+def _resolve_server_repo(
+    deps: WorkGraphDeps,
+    runtime: SessionRuntimeContext | None,
+) -> ServerRepository | None:
+    if deps.server_repo is not None:
+        return deps.server_repo
+    if runtime is not None:
+        return runtime.server_repo
+    return None
+
+
+def _resolve_journal(
+    deps: WorkGraphDeps,
+    runtime: SessionRuntimeContext | None,
+) -> JournalStore | None:
+    if runtime is not None:
+        return runtime.journal
+    return deps.journal
+
+
 def _resolve_sinks_and_observer(
     deps: WorkGraphDeps,
     runtime: SessionRuntimeContext | None,
-) -> tuple[TurnObserver | None, DispatchEventSink | None]:
-    journal = runtime.journal if runtime is not None else None
+) -> tuple[TurnObserver | None, DispatchEventSink | None, AgentRunEventSink | None]:
+    journal = _resolve_journal(deps, runtime)
     observer = compose_turn_observers(make_journal_turn_observer(journal), deps.observer)
     event_sink = compose_dispatch_sinks(make_journal_dispatch_sink(journal), deps.event_sink)
-    return observer, event_sink
+    agent_sink = compose_agent_run_sinks(make_journal_agent_run_sink(journal), deps.agent_run_sink)
+    return observer, event_sink, agent_sink
 
 
 def _resolve_server_resolver(
@@ -656,9 +743,95 @@ def _resolve_server_resolver(
 ) -> ServerResolverSource:
     if deps.server_resolver is not None:
         return deps.server_resolver
+    if deps.server_repo is not None:
+        return deps.server_repo
     if runtime is not None:
         return runtime.server_repo
     return ws.servers
+
+
+def _resolve_delegate_runtime_target(
+    deps: WorkGraphDeps,
+    runtime: SessionRuntimeContext | None,
+    target: ResolvedDelegateTarget,
+) -> tuple[str, LocalAgentServerProjection, tuple[str, ...], HostReader, HostRuntimeContext]:
+    """Resolve full projection, backend-only SSH credentials, `HostReader`, and `HostRuntimeContext`.
+
+    Credentials stay strictly inside `Connection` / `HostReader` and NEVER enter LangGraph state,
+    `ModelInput`, or `JournalStore`.
+    """
+    server_repo = _resolve_server_repo(deps, runtime)
+    server_id = target.server_id
+    if server_id is None and server_repo is not None:
+        resolved_ref = server_repo.resolve_server_for_delegate(
+            target.server_name,
+            canonical_ip=target.ip,
+        )
+        server_id = resolved_ref.server_id
+
+    tags: tuple[str, ...] = target.tags
+    if deps.local_agent_projection_loader is not None:
+        raw_proj = deps.local_agent_projection_loader(target)
+        if isinstance(raw_proj, LocalAgentProjection):
+            projection = project_local_agent_server(raw_proj)
+            tags = raw_proj.tags
+            server_id = server_id or raw_proj.server_id
+        else:
+            projection = project_local_agent_server(raw_proj)
+            if not tags and isinstance(raw_proj, Mapping):
+                raw_tags = raw_proj.get("tags")
+                if isinstance(raw_tags, Sequence) and not isinstance(raw_tags, (str, bytes)):
+                    tags = tuple(str(t) for t in raw_tags)
+    elif server_repo is not None and server_id is not None:
+        u01_proj = server_repo.get_local_agent_projection(server_id)
+        projection = project_local_agent_server(u01_proj)
+        tags = u01_proj.tags
+    else:
+        raise InvalidStateError(
+            "Cannot resolve local_agent server projection without server_repo or "
+            "local_agent_projection_loader"
+        )
+
+    effective_server_id = server_id or f"{target.server_name}@{target.ip}"
+    effective_tags = tags if tags else ("host",)
+
+    creds: TransportCredentials | None = None
+    if server_repo is not None and server_id is not None:
+        creds = server_repo.get_transport_credentials(server_id)
+        if creds.ip != target.ip:
+            raise InvalidStateError(
+                f"Transport credentials IP {creds.ip!r} disagrees with resolved target IP {target.ip!r}"
+            )
+
+    if deps.host_reader_factory is not None:
+        reader = deps.host_reader_factory(target, creds)
+    else:
+        if creds is None:
+            raise InvalidStateError(
+                "Cannot construct HostReader without ServerRepository credentials or host_reader_factory"
+            )
+        if deps.connection_factory is not None:
+            conn = deps.connection_factory(target, creds)
+        else:
+            if not deps.known_hosts:
+                raise InvalidStateError(
+                    "WorkGraphDeps.known_hosts is required to construct default SSH Connection"
+                )
+            conn = Connection(
+                host=creds.ip,
+                user=creds.user,
+                private_key=creds.get_ssh_key(),
+                known_hosts=deps.known_hosts,
+                port=deps.ssh_port,
+            )
+        reader = HostReader(conn, retry_delay_s=deps.ssh_retry_delay_s)
+
+    host_ctx = (
+        deps.host_runtime_context_factory(target)
+        if deps.host_runtime_context_factory is not None
+        else HostRuntimeContext()
+    )
+    return effective_server_id, projection, effective_tags, reader, host_ctx
 
 
 def _normalize_delegate_return(raw_result: DelegateReturn) -> tuple[str, HandleError | None]:
@@ -704,11 +877,40 @@ def _closed_state_update(
 
 
 def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
-    """Build the canonical A06/A09 working-chat LangGraph ``StateGraph``.
+    """Build the canonical A06/A07/A08/A09 working-chat LangGraph ``StateGraph``.
 
     Returns an uncompiled ``StateGraph`` ready to plug directly into
     ``LangGraphSessionRunner(work_graph=build_work_graph(deps))`` or ``compile_work_graph(deps)``.
     """
+    handle_dispatcher = LocalHandleDispatcher(
+        handle_executor=deps.handle_executor,
+        fixture_handle_overrides=deps.fixture_handle_overrides,
+        type_a_handler=deps.type_a_handler,
+    )
+    local_subgraph_deps = LocalAgentSubgraphDeps(
+        turn_runner=deps.turn_runner,
+        instruction=deps.resolved_local_agent_instruction,
+        handle_catalog=deps.handle_catalog,
+        handle_dispatcher=handle_dispatcher,
+        budget_registry=deps.budget_registry,
+        admission_factory=deps.admission_factory,
+        journal=deps.journal,
+        observer=deps.observer,
+        event_sink=deps.event_sink,
+        agent_run_sink=deps.agent_run_sink,
+        env=deps.env,
+        is_fixture=deps.is_fixture,
+        fixture_ref=deps.fixture_ref,
+        utc_now=deps.utc_now,
+        id_factory=deps.id_factory,
+    )
+    # Compiled with checkpointer=None so per-invocation calls inherit the parent InMemorySaver
+    # under an isolated checkpoint namespace without leaking state across delegations.
+    compiled_local_subgraph = compile_local_agent_subgraph(
+        local_subgraph_deps,
+        checkpointer=None,
+        recursion_limit=deps.local_agent_recursion_limit,
+    )
 
     async def init_session(
         state: WorkLangGraphState,
@@ -716,6 +918,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
     ) -> dict[str, Any]:
         session_id = _extract_thread_id(state, config)
         runtime = _extract_runtime(config)
+        server_repo = _resolve_server_repo(deps, runtime)
 
         raw_ws = state.get("work_state")
         if isinstance(raw_ws, Mapping):
@@ -725,8 +928,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             received_at = state.get("initial_prompt_received_at") or deps.utc_now()
             if "servers" in state and state["servers"] is not None:
                 raw_servers: Sequence[Any] = state["servers"]
-            elif runtime is not None:
-                raw_servers = runtime.server_repo.list_orchestrator_projections()
+            elif server_repo is not None:
+                raw_servers = server_repo.list_orchestrator_projections()
             else:
                 raw_servers = ()
             ws = WorkGraphState.start(
@@ -810,7 +1013,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 turn_id=turn_id,
             )
 
-        observer, event_sink = _resolve_sinks_and_observer(deps, runtime)
+        observer, event_sink, _ = _resolve_sinks_and_observer(deps, runtime)
         server_resolver = _resolve_server_resolver(deps, runtime, ws)
         admission = deps.resolve_admission(ws.thread_id, initial_used=ws.session_model_calls)
 
@@ -952,7 +1155,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             raise InvalidStateError("execute_delegate entered without pending_delegate")
 
         runtime = _extract_runtime(config)
-        _, event_sink = _resolve_sinks_and_observer(deps, runtime)
+        journal = _resolve_journal(deps, runtime)
+        observer, event_sink, agent_run_sink = _resolve_sinks_and_observer(deps, runtime)
 
         if deps.emit_statuses and runtime is not None:
             await runtime.emit_status(
@@ -972,26 +1176,132 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             fixture_ref=deps.fixture_ref,
         )
 
-        req = DelegateRequest(
-            session_id=ws.thread_id,
-            turn_id=pending.turn_id,
-            model_call_id=pending.model_call_id,
-            call_id=pending.call_id,
-            server_name=pending.target.server_name,
-            prompt=pending.target.delegation_prompt,
-            raw_prompt=pending.target.raw_prompt,
-            target=pending.target,
-            runtime=runtime,
-        )
-
-        try:
-            if deps.delegate_handler is None:
-                raise InvalidStateError("No delegate_handler configured for work graph")
-            maybe_result = deps.delegate_handler(req)
-            raw_result = (
-                await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
+        # Path A: Explicit custom DelegateHandler override (A-03 unit/dialog tests).
+        if deps.delegate_handler is not None:
+            req = DelegateRequest(
+                session_id=ws.thread_id,
+                turn_id=pending.turn_id,
+                model_call_id=pending.model_call_id,
+                call_id=pending.call_id,
+                server_name=pending.target.server_name,
+                prompt=pending.target.delegation_prompt,
+                raw_prompt=pending.target.raw_prompt,
+                target=pending.target,
+                runtime=runtime,
             )
-            result_content, handle_error = _normalize_delegate_return(raw_result)
+            try:
+                maybe_result = deps.delegate_handler(req)
+                raw_result = (
+                    await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
+                )
+                result_content, handle_error = _normalize_delegate_return(raw_result)
+            except asyncio.CancelledError:
+                raise
+            except JournalStorageError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — unexpected delegate bug maps to system.error + internal_error
+                safe_detail = str(redact_secrets(f"{type(exc).__name__}: {exc}"))
+                if event_sink is not None:
+                    event_sink.on_system_error(
+                        session_id=ws.thread_id,
+                        role="orchestrator",
+                        turn_id=pending.turn_id,
+                        model_call_id=pending.model_call_id,
+                        step="execute:delegate",
+                        detail=safe_detail,
+                        exception_type=type(exc).__name__,
+                        format_valid=True,
+                        fmt_json=True,
+                        fmt_schema=True,
+                        call_id=pending.call_id,
+                        meta=meta,
+                    )
+                ws.closed_reason = "internal_error"
+                return _closed_state_update(ws, reason="internal_error", step_name="execute:delegate")
+
+            decision = pending.to_dispatch_decision(ws.consecutive_failures)
+            apply_delegate_result(
+                ws,
+                decision,
+                result_content=result_content,
+                error=handle_error,
+                event_sink=event_sink,
+                meta=meta,
+            )
+            return {
+                "work_state": work_state_to_dict(ws),
+                "pending_delegate": None,
+                "next_route": "orchestrator_turn",
+            }
+
+        # Path B: Real A-04 delegation (SSH pre-check via HostReader.before_delegate -> per-invocation subgraph).
+        try:
+            (
+                server_id,
+                server_projection,
+                server_tags,
+                reader,
+                host_context,
+            ) = _resolve_delegate_runtime_target(deps, runtime, pending.target)
+
+            # 1. Verify SSH connectivity ONLY before every local-agent launch (2 attempts, 5s pause, 0 sudo).
+            try:
+                await reader.before_delegate(timeout_s=deps.ssh_check_timeout_s)
+            except TransportFailure as ssh_exc:
+                # Pre-launch SSH failure: return HandleError(infra) on parent delegate, ZERO agent.started!
+                decision = pending.to_dispatch_decision(ws.consecutive_failures)
+                apply_delegate_result(
+                    ws,
+                    decision,
+                    result_content="",
+                    error=ssh_exc.error,
+                    event_sink=event_sink,
+                    meta=meta,
+                )
+                return {
+                    "work_state": work_state_to_dict(ws),
+                    "pending_delegate": None,
+                    "next_route": "orchestrator_turn",
+                }
+
+            # 2. SSH succeeded -> launch per-invocation local_agent LangGraph subgraph (fresh memory, 20 reads).
+            run_id = deps.id_factory("run")
+            admission = deps.resolve_admission(ws.thread_id, initial_used=ws.session_model_calls)
+            exec_ctx = LocalAgentExecutionContext(
+                reader=reader,
+                host_context=host_context,
+                admission=admission,
+                observer=observer,
+                event_sink=event_sink,
+                agent_run_sink=agent_run_sink,
+                handle_dispatcher=handle_dispatcher,
+            )
+            base_configurable = (
+                dict(config.get("configurable", {})) if isinstance(config, Mapping) else {}
+            )
+            base_configurable[LOCAL_AGENT_EXEC_CONFIG_KEY] = exec_ctx
+            sub_config: dict[str, Any] = dict(config) if isinstance(config, Mapping) else {}
+            sub_config["configurable"] = base_configurable
+            sub_config["recursion_limit"] = max(
+                int(sub_config.get("recursion_limit", 25)),
+                deps.local_agent_recursion_limit,
+            )
+            sub_input: dict[str, Any] = {
+                "session_id": ws.thread_id,
+                "run_id": run_id,
+                "parent_call_id": pending.call_id,
+                "parent_turn_id": pending.turn_id,
+                "server_id": server_id,
+                "server_name": pending.target.server_name,
+                "delegation_prompt": pending.target.delegation_prompt,
+                "server_projection": server_projection.to_wire_dict(),
+                "server_tags": list(server_tags),
+                "session_model_calls": ws.session_model_calls,
+                "consecutive_invalid": ws.consecutive_failures.consecutive_invalid,
+                "consecutive_quota_refusal": ws.consecutive_failures.consecutive_quota_refusal,
+            }
+            raw_sub_output = await compiled_local_subgraph.ainvoke(sub_input, config=sub_config)
+            run_result = parse_local_agent_output(raw_sub_output)
         except asyncio.CancelledError:
             raise
         except JournalStorageError:
@@ -1016,12 +1326,48 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             ws.closed_reason = "internal_error"
             return _closed_state_update(ws, reason="internal_error", step_name="execute:delegate")
 
+        # 3. Sync shared session counters (POST ceiling 100 & consecutive failure streaks) back to parent.
+        ws.session_model_calls = run_result.session_model_calls
+        ws.consecutive_failures = run_result.consecutive_failures
+
+        # 4. Propagate terminal session closure from subgraph (model_limit, tool_limit, internal_error).
+        if run_result.outcome == "closed":
+            close_reason: CloseReason = run_result.close_reason or "internal_error"
+            ws.closed_reason = close_reason
+            if journal is not None:
+                journal.record_dispatch_validation(
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    model_call_id=pending.model_call_id,
+                    format_valid=True,
+                    fmt_json=True,
+                    fmt_schema=True,
+                    executed=True,
+                    first_problem=None,
+                    linked_event_id=None,
+                    ts=deps.utc_now(),
+                )
+            return {
+                **_closed_state_update(
+                    ws,
+                    reason=close_reason,
+                    step_name=run_result.step_name or str(close_reason),
+                ),
+                "last_turn_id": run_result.last_turn_id or state.get("last_turn_id"),
+                "last_model_call_id": run_result.last_model_call_id or state.get("last_model_call_id"),
+                "last_decision_kind": "close",
+                "last_format_valid": run_result.last_format_valid,
+                "last_executed": False,
+            }
+
+        # 5. Bind single answer/escalate outcome back to original parent delegate tool_call_id.
+        tool_content, finished_payload = format_delegate_outcome(run_result)
         decision = pending.to_dispatch_decision(ws.consecutive_failures)
         apply_delegate_result(
             ws,
             decision,
-            result_content=result_content,
-            error=handle_error,
+            result_content=tool_content,
+            result_payload=finished_payload,
             event_sink=event_sink,
             meta=meta,
         )
@@ -1188,10 +1534,11 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         received_at = resume_payload.get("received_at") or deps.utc_now()
         runtime = _extract_runtime(config)
+        server_repo = _resolve_server_repo(deps, runtime)
         if "servers" in resume_payload and resume_payload["servers"] is not None:
             refreshed_servers: Sequence[Any] = resume_payload["servers"]
-        elif runtime is not None:
-            refreshed_servers = runtime.server_repo.list_orchestrator_projections()
+        elif server_repo is not None:
+            refreshed_servers = server_repo.list_orchestrator_projections()
         else:
             refreshed_servers = ws.servers
 
