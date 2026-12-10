@@ -254,28 +254,20 @@ async def test_row12_work_session_15_16_delegates_boundary_zero_16th_ssh(tmp_pat
 
             client = make_i06_client(steps, fixture_ref="row12-15-16-delegates")
             clock = step_utc_clock(datetime(2026, 12, 7, 10, 0, 0, tzinfo=UTC))
-            sid = "sess-row12-15-del"
-            journal.open_session(sid, mode="work", ts=clock())
-
             deps = WorkGraphDeps(
                 turn_runner=TurnRunner(client, get_real_qwen38_gate(), utc_now=clock),
-                server_repo=repo,
-                journal=journal,
                 connection_factory=make_fixture_connection_factory({"192.0.2.10": host}),
                 host_runtime_context_factory=make_fixed_host_context(),
                 ssh_retry_delay_s=0.01,
                 utc_now=clock,
             )
-            # Use compile_work_graph with recursion_limit >= 250 (15 delegates = ~35 parent steps).
-            app = compile_work_graph(deps, recursion_limit=250)
-            result = await app.ainvoke(
-                {
-                    "session_id": sid,
-                    "initial_prompt": "Выполни серию проверок web-01.",
-                    "initial_prompt_received_at": "2026-12-07T10:00:00Z",
-                },
-                config={"configurable": {"thread_id": sid}},
-            )
+            # Run end-to-end through real U-P4 LangGraphSessionRunner (default recursion_limit=1000,
+            # closing DC-A03-03 for 15 sequential delegates = >32 parent supersteps without explicit override).
+            runner = LangGraphSessionRunner(work_graph=build_work_graph(deps))
+            assert runner.recursion_limit == 1000
+            mgr = SessionManager(server_repo=repo, journal=journal, runner=runner)
+
+            sid = await run_work_prompt(mgr, "Выполни серию проверок web-01.")
             client.assert_complete()
 
             # Exactly 15 real SSH before_delegate handshakes and 15 distinct agent.started runs (0 for 16th!).
@@ -294,8 +286,12 @@ async def test_row12_work_session_15_16_delegates_boundary_zero_16th_ssh(tmp_pat
             # Diagnostic on final orchestrator turn listed ["answer-user","ask-user","reject"] (no delegate).
             last_sys = str(client.snapshots[-1].messages[0].content)
             assert 'Доступные действия — ["answer-user","ask-user","reject"]' in last_sys
-            assert result.get("__interrupt__")
-            assert "15 проверок" in result["__interrupt__"][0].value["reply_text"]
+
+            snap = await mgr.get_snapshot(sid)
+            assert snap.closed is None
+            assert snap.pending is not None and snap.pending.kind == "prompt"
+            assistant_msgs = snapshot_messages(snap, speaker="assistant")
+            assert len(assistant_msgs) == 1 and "15 проверок" in assistant_msgs[0]
         finally:
             engine.dispose()
 
