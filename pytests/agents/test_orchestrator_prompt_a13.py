@@ -9,6 +9,7 @@ Covers:
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -76,18 +77,10 @@ def test_a13_orchestrator_prompt_covers_all_canon_rules_and_examples() -> None:
     assert "Сколько у нас серверов?" in text
     assert "1С" in text and "СУБД" in text
 
-    # H06-aligned plain-Russian capabilities across host / web / docker without internal handle IDs
+    # H06-aligned plain-Russian capabilities across host / web / docker without ANY internal handle IDs
     for tag in ("host", "web", "docker"):
         assert tag in text
-    for forbidden_internal_handle in (
-        "host.now_resources",
-        "host.load_profile",
-        "host.load_peaks",
-        "web.errors",
-        "docker.now_containers",
-        "insp.hardware",
-    ):
-        assert forbidden_internal_handle not in text
+    assert re.search(r"\b(?:host|web|docker|insp)\.[a-z_]+", text) is None
 
     # delegate rules, period rules (ISO-8601, UTC default, omitted period), duplicate-name IP rule
     assert "delegate(server-name, prompt)" in text
