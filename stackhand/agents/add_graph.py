@@ -72,7 +72,6 @@ from stackhand.handles import (
     HandleExecutor,
     HandleImpl,
     HandleResult,
-    HostObservationProfile,
     HostReader,
     HostRuntimeContext,
     InstallPolicy,
@@ -2738,38 +2737,28 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     if deps.manifest_version in installer.catalog.versions
                     else installer.catalog.active_version
                 )
-                if (
-                    installer._manifest_builder is not None
-                    or installer._observation_profile_resolver is not None
-                ):
-                    now_preview_iso = deps.utc_now().astimezone(UTC).isoformat()
-                    preview_intent = InstallIntent(
-                        operation_id=operation_id,
-                        session_id=add_state.thread_id,
-                        server_id=deps.fixed_server_id or "preview",
-                        card_revision=revision,
-                        manifest_version=eff_version,
-                        ip=credentials.ip,
-                        user=credentials.user,
-                        server_name=add_state.current_card.server_name,
-                        short_desc=add_state.current_card.short_desc,
-                        full_desc=add_state.artifact.full_desc,
-                        tags=tuple(clean_tags),
-                        tags_short_desc=dict(add_state.current_card.tags_short_desc),
-                        tags_full_desc=dict(add_state.artifact.tags_full_desc),
-                        inspected_on=inspected_on,
-                        install_spec=None,
-                        status="pending",
-                        created_at=now_preview_iso,
-                        updated_at=now_preview_iso,
-                    )
-                    toolkit_manifest = installer._build_manifest_for_intent(preview_intent)
-                else:
-                    profile = HostObservationProfile(tags=tuple(clean_tags))
-                    toolkit_manifest = installer.catalog.build_manifest(
-                        profile,
-                        version=eff_version,
-                    )
+                now_preview_iso = deps.utc_now().astimezone(UTC).isoformat()
+                preview_intent = InstallIntent(
+                    operation_id=operation_id,
+                    session_id=add_state.thread_id,
+                    server_id=deps.fixed_server_id or "preview",
+                    card_revision=revision,
+                    manifest_version=eff_version,
+                    ip=credentials.ip,
+                    user=credentials.user,
+                    server_name=add_state.current_card.server_name,
+                    short_desc=add_state.current_card.short_desc,
+                    full_desc=add_state.artifact.full_desc,
+                    tags=tuple(clean_tags),
+                    tags_short_desc=dict(add_state.current_card.tags_short_desc),
+                    tags_full_desc=dict(add_state.artifact.tags_full_desc),
+                    inspected_on=inspected_on,
+                    install_spec=None,
+                    status="pending",
+                    created_at=now_preview_iso,
+                    updated_at=now_preview_iso,
+                )
+                toolkit_manifest = installer.build_manifest_for_intent(preview_intent)
                 manifest_spec = manifest_to_install_spec(toolkit_manifest)
             else:
                 manifest_spec = build_default_manifest_spec(deps.manifest_version, clean_tags)

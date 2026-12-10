@@ -72,68 +72,83 @@ def test_a14_tracked_prompt_file_exists_and_hash_is_canonical(tmp_path: Path) ->
 
 
 def test_a14_prompt_covers_all_canon_rules_example_counterexamples_and_date_time_rule() -> None:
-    """Verify exact A14 canon requirements in `local_agent.md` + date+time preservation rule."""
+    """Verify exact A14 canon requirements, bookended contract, E17 fixes, and A-10 cherry-picks in `local_agent.md`."""
     tmpl = load_local_agent_prompt()
     text = tmpl.text
 
-    # Role rules: single native call, Russian output, fresh run memory via prompt
-    assert "# Инструкция локального агента" in text
+    # Bookended <output_contract> and clean XML sections; zero fenced JSON
+    assert text.startswith("<output_contract>\n")
+    assert text.endswith("\n</output_contract>")
+    assert text.count("<output_contract>") == 2
+    assert text.count("</output_contract>") == 2
+    for section in ("<role>", "</role>", "<decision_rules>", "</decision_rules>", "<time_policy>", "</time_policy>", "<reporting>", "</reporting>"):
+        assert section in text
+    assert "```json" not in text.lower()
+
+    # Role rules: single native call, empty content, Russian polite «Вы», full scope execution
     assert "ровно один нативный вызов" in text
+    assert "строго пустым `content`" in text
     assert "по-русски" in text
-    assert "текст нового поручения" in text
+    assert "на «Вы»" in text
 
-    # Period rules ([start, end), omitted period default catalog window, observed_at)
+    # Tag check before reading (wrong_addressee, forbid substituting host.service_events)
+    assert "wrong_addressee" in text
+    assert "host.service_events" in text
+
+    # Period rules ([start, end), omitted period window, observed_at, last_snapshot vs period.end, incomplete coverage)
     assert "start" in text and "end" in text
-    assert "включённым началом и исключённым концом" in text
-    assert "host.sched_jobs" in text
-    assert "7 суток" in text
+    assert "начало включено, конец исключён" in text
     assert "observed_at" in text
+    assert "last_snapshot" in text and "period.end" in text
+    assert "итог за всё запрошенное окно неизвестен" in text
 
-    # Date + time + timezone preservation rule (from CP1 live-eval finding)
-    assert "и дату, и время" in text
-    assert "часовым поясом" in text
-    assert "не ограничиваясь только временем суток" in text
+    # Date + time + timezone + units + completeness checklist preservation rule
+    assert "полная дата и время с часовым поясом" in text
+    assert "ГиБ" in text and "ГБ" in text
+    assert "Чек-лист перед `answer(text)`" in text
 
-    # Passport divergence rule (name both versions + source, do not mutate passport)
-    assert "расходится с наблюдением" in text
+    # Passport divergence rule (name both versions without editing passport) & zero confirmation rule
+    assert "при расхождении с паспортом" in text
     assert "обе версии" in text
-    assert "паспорт сервера не изменяется" in text
-    assert "удаление и повторное добавление сервера" in text
+    assert "без правки паспорта" in text
+    assert "Ноль сообщайте только при подтверждающем покрытии" in text
+
+    # Prohibition on subjective evaluations
+    for forbidden_eval in ("в пределах нормы", "угрозы нет", "проблем нет", "работает стабильно"):
+        assert forbidden_eval in text
 
     # Error handling & quota rules
     assert "invalid-param" in text
     assert "comment" in text and "example" in text
     assert "no-data-for-period" in text
-    assert "Самостоятельно сдвигать окно нельзя" in text
+    assert "не сдвигайте окно" in text
     assert "infra" in text
-    assert "Чтение с таким исходом не повторяйте" in text
-    assert "20 ручек A/B" in text
-    assert "вне этой квоты" in text
-    assert "журнал измерений процессора" in text
-    assert "разовая проверка ресурсов" in text
+    assert "без повтора" in text
+    assert "permission-denied" in text and "доступен по SSH" in text
+    assert "до 20 вызовов чтения A/B" in text
+    assert "вне квоты" in text
 
     # All 4 escalation kinds
     for esc in ("wrong_addressee", "no_template", "ambiguous", "infra"):
         assert esc in text
 
-    # Canonical CPU peaks example (6 Dec 2026, web-01, host.load_peaks, 18:10-18:20, 87 %, 94 %)
-    assert "# Пример одного поручения" in text
-    assert "web-01" in text
-    assert "host.load_peaks" in text
-    assert '"resource":"cpu"' in text
-    assert '"threshold_pct":80' in text
-    assert '"start":"2026-12-06T00:00:00+03:00"' in text
-    assert '"end":"2026-12-07T00:00:00+03:00"' in text
-    assert "18:10" in text and "18:20" in text
-    assert "87 %" in text
-    assert "94 %" in text
+    # Wave A-10 cherry-pick (a): user-facing hygiene in answer/escalate
+    assert "host.*" in text and "web.*" in text and "docker.*" in text
+    assert "srv-1c" in text and "acc-01" in text
+    assert "source-missing" in text
 
-    # Both counterexamples: one-shot 24 % at 10:00 vs yesterday peaks, AND 8 Dec start vs full 0 peaks
-    assert "# Контрпримеры" in text
-    assert "24 %" in text and "10:00" in text
-    assert "8 декабря" in text and "6 декабря" in text
-    assert "За 6 декабря данных о нагрузке нет, первые измерения относятся к 8 декабря" in text
-    assert "По журналу за 6 декабря превышений 80 % не обнаружено" in text
+    # Wave A-10 cherry-pick (b): strict factuality on empty response / errors / timeouts
+    assert "При пустом ответе, ошибке или таймауте ручки" in text
+    assert "не экстраполируйте" in text
+    assert "сертификат в порядке / проблем нет" in text
+    assert "доступность самого хоста от отсутствия прав на файл" in text
+
+    # Wave A-10 cherry-pick (c): full delegation scope & TLS certificate scope caveat
+    assert "в полном объёме" in text
+    assert "пользовательский контекст" in text
+    assert "web.cert_expiry" in text
+    assert "активные HTTPS-привязки/конфиги Nginx/Apache на хосте" in text
+    assert "не выдумывайте ненастроенные домены" in text
 
 
 async def test_a14_work_graph_deps_defaults_and_journal_prompt_hashes_across_both_roles(
