@@ -1,8 +1,9 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
 ## Phase Completion Summary
-- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) are COMPLETE!**
-  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), and **`A-07` (`2cd33f7`, awaiting final merge onto `main@b2564be`)**.
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) are MERGED on `main`!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`).
+- **Post-`A-07` Optimization Wave (`A-E17-Opt`, `group-A-code@392d1bf` on `main@deb7419`):** Completed CPU-only and awaiting merge into `main` for immediate Group E live L40 A/B/C screening.
 
 ## Closure Ledger of All Group A Promises & Deferred Checks
 
@@ -20,9 +21,12 @@
 | `DC-A04-02` | Replace Type A `FixtureHandleOverride` (`host.load_peaks`, `host.sched_jobs`, `host.backup_files`) with real `H-P5` Telegraf history handles (`type_a_handler=None`) | **CLOSED (`A-07`, `2cd33f7`)** | Verified live in A17 (`host.load_profile`) & A18 (`host.backup_files`) with `type_a_handler=None`, `is_fixture=False` |
 | `DC-A03-02` / `DC-A04-01` / `DC-A05-02` | Live L40 `stackhand-qwen38-27b:q8` prompt verification across all 4 tracked prompts (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`) | **CLOSED (`A-07`, `2cd33f7`)** | 4/4 passed (9/9 live turns `format_valid=True`, live date+time retention & live `H-P4` inlined `window` dict confirmed!) |
 | `DC-A06-01` | Real `H-P6` `SystemToolkitInstaller` full install, confirmed mid-install rollback (bit-exact inventory restoration), and `SystemServerRemover` uninstall | **Verified locally on real `H-P6` + AsyncSSH (`A-07`); live remote-VPS run handed to CP3 / `H-P7` / `E-F06`** | Respecting VPS mutex (`clean-probe` locked by `H-P7`; 6 stand VMs owned by `E-F06`); available for 2-min `clean-probe` run if Root requests after `H-P7` releases lock |
+| `DC-AOpt-01` | Live L40 A/B/C screening (`baseline` vs `cand_1_bookended` vs `cand_2_grounded` vs `cand_3_compact_zeroshot`) + live verification of `context.py` non-JSON rejection fix on `qwen38-27b` & `qwen36-35b-a3b-r38` | **DEFERRED TO GROUP E SCREENING** | Trigger: right after Root merges `group-A-code@392d1bf` into `main` (~18:10 MSK); Group E switches via `STACKHAND_PROMPT_CANDIDATE=<name>` on the 20-case slice |
+| `DC-AOpt-02` | Promote screening-winning candidate into default `stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md` (and update any prompt-structure tests if needed) | **DEFERRED UNTIL SCREENING RESULT** | Trigger: Root selects winning candidate after Group E's A/B/C screening |
+| `DC-AOpt-03` | Sync Group A-owned canon `docs/canon/design/context-assembly.md` (L58, L62–64, L79–84) to document non-JSON `RejectedAttemptEvent` summary & tail diagnostic marker (`AD-018`) | **DEFERRED UNTIL POST-SCREENING** | Trigger: once live L40 screening confirms `fmt-json` gain; open dedicated `canon-A-rejection-format` branch → `canon-reviewer` → peer Senior I agreement → Root approval |
 
-## Handoffs Ready for Downstream / CP3 & CP4 Consumers
+## Handoffs Ready for Downstream / E17 Screening & CP4 Consumers
+- **Group E (`E17` Live A/B/C Screening):** Set `STACKHAND_PROMPT_CANDIDATE=cand_1_bookended` / `cand_2_grounded` / `cand_3_compact_zeroshot` (or unset / `"baseline"` for untouched baseline), or call `stackhand.agents.load_prompt_set(candidate=...)` / `load_role_prompt(role, candidate=...)`. `WorkGraphDeps` and `AddGraphDeps` automatically pick up `STACKHAND_PROMPT_CANDIDATE` and record distinct per-file SHA-256 `version_hash` in `JournalStore` and eval manifests.
 - **Group E (`E11`, `E13`, `E14`, `E-F06`):** `stackhand.agents.acceptance` (`WaitPointSnapshot`, `WaitMismatchError`, `extract_wait_point`, `assert_expected_wait`, `ScriptedInputStep`, `drive_wait_step`, `summarize_wait_points`) + `U14` replay verification.
-- **Group I (`I10`, `I11`, `I-6`):** `build_i10_four_role_reference_inputs(...)` giving exact reproducible 4-role `ModelInput`s + A-04 single-handle scenario (`3,084` / `11,151` / `11,220` / `3,314` / `2,541` tokens under real `ContextBudgetGate`).
-- **Group U (`U15` / `stackhand.app.production`):** `add_graph.py` now auto-resolves `H-P6` `SystemToolkitInstaller` manifests out-of-the-box via `manifest_to_install_spec` (`AD-016`).
-- **CP3 / CP4 Standby:** Group A stands ready to support any bug fix, live `clean-probe` check, or prompt refinement surfaced by CP3 live stand simulation or Group E's full baseline runs.
+- **Group I (`I10`, `I11`, `I-6`):** `build_i10_four_role_reference_inputs(...)` + backwards-compatible `REJECTED_ACTION_MARKER` prefix contract (`AD-018`).
+- **Group U (`U15` / `stackhand.app.production`):** `add_graph.py` auto-resolves `H-P6` `SystemToolkitInstaller` manifests out-of-the-box via `manifest_to_install_spec` (`AD-016`).

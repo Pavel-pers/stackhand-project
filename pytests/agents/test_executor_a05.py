@@ -347,7 +347,14 @@ def test_row7_depth_first_property_order_window_start_then_end() -> None:
     assert "Поле — window.end" in sys_text
     assert "Поле — window.start" not in sys_text
     assert not any(isinstance(m, ToolMessage) for m in mi.messages)
-    assert sum(1 for m in mi.messages if isinstance(m, HumanMessage) and m.content == REJECTED_ACTION_MARKER) == 2
+    rejection_humans = [
+        m for m in mi.messages[2:] if isinstance(m, HumanMessage) and str(m.content).startswith(REJECTED_ACTION_MARKER)
+    ]
+    assert len(rejection_humans) == 2
+    assert rejection_humans[0].content == REJECTED_ACTION_MARKER
+    assert "Поле — window.end" in str(rejection_humans[1].content)
+    assert "Поле — window.start" not in "\n".join(str(m.content) for m in mi.messages)
+    assert "Схема аргументов —" not in str(rejection_humans[1].content)
 
 
 # ---------------------------------------------------------------------------

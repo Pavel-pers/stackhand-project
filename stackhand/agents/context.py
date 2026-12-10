@@ -50,8 +50,107 @@ CURATOR_AFTER_THIRD_CARD_NOTE: str = (
     "Доступны deny и confirmation. Новая карточка не показывается."
 )
 REJECTED_ACTION_MARKER: str = "[Граф] Предыдущее действие отклонено до исполнения."
+REJECTED_TAIL_INSTRUCTION: str = (
+    "Верни ровно один нативный вызов инструмента без текста в ответе."
+)
 _RAW_CALLS_KEY: str = "ollama_tool_calls"
 _LOCAL_CALL_IDS_KEY: str = "ollama_local_tool_call_ids"
+
+
+def _escape_control_chars(text: str) -> str:
+    """Escape `<`, `>`, and `&` so embedded text cannot forge template control tags."""
+    return (
+        text.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+
+
+def _sanitize_action_name(name: str) -> str:
+    """Sanitize an action name for non-JSON summary text (no `<`, `>`, `&`, `{`, `}`)."""
+    return (
+        _escape_control_chars(name)
+        .replace("{", "\\u007b")
+        .replace("}", "\\u007d")
+    )
+
+
+def format_rejected_attempt_summary(event: RejectedAttemptEvent) -> str:
+    """Format a rejected model attempt as plain Russian text without JSON or raw arguments.
+
+    Prevents thinking/MoE models from echoing raw `{"arguments":...,"count":...,"name":...}`
+    JSON into subsequent `AIMessage.content` turns (the `call_count_zero` cascade root cause),
+    while never leaking invalid argument values, extra keys, or secrets.
+    """
+    if event.count == 0:
+        return (
+            "Отклонённый ход: модель вернула текст без нативного вызова инструмента "
+            "(действие не выполнено)."
+        )
+    if event.count > 1:
+        return (
+            f"Отклонённый ход: получено несколько вызовов инструментов — {event.count} "
+            "(ни один не выполнен)."
+        )
+    if event.name is None:
+        return (
+            "Отклонённый ход: указано нераспознанное или недоступное действие "
+            "(действие не выполнено)."
+        )
+    safe_name = _sanitize_action_name(event.name)
+    if event.arguments is None:
+        return (
+            f"Отклонённый ход: действие {safe_name} с некорректными аргументами "
+            "(действие не выполнено)."
+        )
+    return (
+        f"Отклонённый ход: действие {safe_name} с невалидными аргументами "
+        "(действие не выполнено)."
+    )
+
+
+def format_tail_rejection_marker(active_diagnostic: str | None) -> str:
+    """Build the tail `HumanMessage` marker for the latest rejected attempt.
+
+    When `active_diagnostic` is empty/None, returns exact `REJECTED_ACTION_MARKER`.
+    When `active_diagnostic` is active, starts with exact `REJECTED_ACTION_MARKER` and appends
+    a compact diagnostic summary (excluding bulky `Схема аргументов — {...}`) plus an explicit
+    native-call reminder so the rejection reason sits right at the generation cursor without
+    accumulating stale diagnostics in history.
+    """
+    if active_diagnostic is None or not active_diagnostic.strip():
+        return REJECTED_ACTION_MARKER
+
+    raw_lines = [line.strip() for line in active_diagnostic.splitlines() if line.strip()]
+    has_named_invalid = any(line.startswith("Действие — ") for line in raw_lines)
+    brief_lines: list[str] = []
+
+    for line in raw_lines:
+        if line.startswith("Схема аргументов — "):
+            continue
+        if has_named_invalid:
+            if line.startswith(("Действие — ", "Поле — ", "Причина — ", "Исправление — ")):
+                brief_lines.append(_escape_control_chars(line))
+        else:
+            if (
+                (line.startswith("Действие ") and line.endswith("отклонено. Лимит исчерпан."))
+                or line.startswith(("Причина — ", "Исправление — ", "Доступные действия — "))
+            ):
+                brief_lines.append(_escape_control_chars(line))
+
+    if not brief_lines:
+        # Fallback for custom/non-canonical diagnostic strings (e.g. unit-test fixtures).
+        for line in raw_lines:
+            if line.startswith("Схема аргументов — "):
+                continue
+            brief_lines.append(_escape_control_chars(line))
+            if len(brief_lines) >= 4:
+                break
+
+    if not brief_lines:
+        return REJECTED_ACTION_MARKER
+
+    return "\n".join((REJECTED_ACTION_MARKER, *brief_lines, REJECTED_TAIL_INSTRUCTION))
 
 
 @dataclass(frozen=True)
@@ -269,10 +368,15 @@ def _build_executed_ai_message(
     )
 
 
-def project_history_events(events: Sequence[RoleHistoryEvent]) -> list[BaseMessage]:
+def project_history_events(
+    events: Sequence[RoleHistoryEvent],
+    *,
+    active_diagnostic: str | None = None,
+) -> list[BaseMessage]:
     """Project ordered role history events into LangChain messages per context-assembly.md."""
     messages: list[BaseMessage] = []
-    for event in events:
+    last_index = len(events) - 1
+    for idx, event in enumerate(events):
         if isinstance(event, SubsequentPromptEvent):
             messages.append(
                 HumanMessage(
@@ -336,13 +440,18 @@ def project_history_events(events: Sequence[RoleHistoryEvent]) -> list[BaseMessa
                 additional_kwargs["reasoning_content"] = event.thinking
             messages.append(
                 AIMessage(
-                    content=dumps_model_json(event.to_record_dict()),
+                    content=format_rejected_attempt_summary(event),
                     tool_calls=[],
                     invalid_tool_calls=[],
                     additional_kwargs=additional_kwargs,
                 )
             )
-            messages.append(HumanMessage(content=REJECTED_ACTION_MARKER))
+            marker = (
+                format_tail_rejection_marker(active_diagnostic)
+                if idx == last_index
+                else REJECTED_ACTION_MARKER
+            )
+            messages.append(HumanMessage(content=marker))
         else:
             raise ContextAssemblyError(f"Unsupported history event type: {type(event).__name__}")
     return messages
@@ -379,7 +488,10 @@ def assemble_orchestrator_input(
             f"{dumps_model_json(task_payload)}"
         )
     )
-    history_messages = project_history_events(state.history)
+    history_messages = project_history_events(
+        state.history,
+        active_diagnostic=state.active_diagnostic,
+    )
     tools = build_tools("orchestrator")
     return ModelInput(
         messages=(system_message, task_message, *history_messages),
@@ -413,7 +525,10 @@ def assemble_local_agent_input(
     task_message = HumanMessage(
         content=f"[Поручение оркестратора]\n{dumps_model_json(task_payload)}"
     )
-    history_messages = project_history_events(run_state.history)
+    history_messages = project_history_events(
+        run_state.history,
+        active_diagnostic=run_state.active_diagnostic,
+    )
     tools = build_tools(
         "local_agent",
         tags=run_state.server_tags,
@@ -463,7 +578,10 @@ def assemble_inspector_input(
     task_message = HumanMessage(
         content=f"[Форма]\n{form_json}\n\n[Чек-лист]\n{state.checklist}"
     )
-    history_messages = project_history_events(state.inspector_history)
+    history_messages = project_history_events(
+        state.inspector_history,
+        active_diagnostic=state.inspector_active_diagnostic,
+    )
     tools = build_tools("inspector", handle_catalog=handle_catalog)
     return ModelInput(
         messages=(system_message, task_message, *history_messages),
@@ -509,7 +627,10 @@ def assemble_curator_input(
         "others": [other.to_wire_dict() for other in state.others],
     }
     task_message = HumanMessage(content=f"[Осмотр]\n{dumps_model_json(task_payload)}")
-    history_messages = project_history_events(state.curator_history)
+    history_messages = project_history_events(
+        state.curator_history,
+        active_diagnostic=state.curator_active_diagnostic,
+    )
     tools = build_tools("curator", curator_branch=state.curator_branch)
     return ModelInput(
         messages=(system_message, task_message, *history_messages),
