@@ -333,10 +333,10 @@ class LangGraphSessionRunner:
             raise ValueError("recursion_limit must be an integer >= 1.")
         self._recursion_limit = recursion_limit
         self._checkpointer = checkpointer or InMemorySaver()
-        work_builder = work_graph if work_graph is not None else build_scripted_work_graph()
-        add_builder = add_graph if add_graph is not None else build_scripted_add_graph()
-        self._work_app: Any = work_builder.compile(checkpointer=self._checkpointer)
-        self._add_app: Any = add_builder.compile(checkpointer=self._checkpointer)
+        self._work_builder = work_graph if work_graph is not None else build_scripted_work_graph()
+        self._add_builder = add_graph if add_graph is not None else build_scripted_add_graph()
+        self._work_app: Any = self._work_builder.compile(checkpointer=self._checkpointer)
+        self._add_app: Any = self._add_builder.compile(checkpointer=self._checkpointer)
         self._stats: dict[str, ThreadExecutionStats] = {}
 
     @property
@@ -346,6 +346,13 @@ class LangGraphSessionRunner:
     @property
     def recursion_limit(self) -> int:
         return self._recursion_limit
+
+    def reset_runtime_state(self) -> None:
+        """Reset the in-memory LangGraph checkpointer and clear per-thread execution stats."""
+        self._checkpointer = InMemorySaver()
+        self._work_app = self._work_builder.compile(checkpointer=self._checkpointer)
+        self._add_app = self._add_builder.compile(checkpointer=self._checkpointer)
+        self._stats.clear()
 
     def _graph_for_mode(self, mode: GraphMode) -> Any:
         return self._work_app if mode == "work" else self._add_app

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from ipaddress import ip_address
 from typing import Any, Literal
 from uuid import uuid4
@@ -18,11 +18,17 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy import JSON, Date, Engine, ForeignKey, Integer, String, Text, delete, select
+from sqlalchemy import JSON, Date, Engine, ForeignKey, Integer, String, Text, delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
-from stackhand.app.db import Base, immediate_transaction, open_independent_session, utc_now_iso
+from stackhand.app.db import (
+    Base,
+    immediate_transaction,
+    normalize_utc_timestamp,
+    open_independent_session,
+    utc_now_iso,
+)
 
 VALID_INTENT_STATUSES = frozenset(
     {"pending", "committed", "failed_clean", "failed_residual", "unknown", "aborted"}
@@ -780,6 +786,74 @@ def _row_to_install_intent(row: Any) -> InstallIntent:
     )
 
 
+def _resolve_inspection_timestamps(
+    *,
+    inspected_on: date | None,
+    inspected_at: datetime | str | None,
+) -> tuple[date, str]:
+    """Normalize optional ``inspected_at`` to fixed-width UTC ISO and resolve ``inspected_on``."""
+    if inspected_at is not None:
+        if isinstance(inspected_at, datetime):
+            dt_utc = (
+                inspected_at.replace(tzinfo=UTC)
+                if inspected_at.tzinfo is None or inspected_at.utcoffset() is None
+                else inspected_at.astimezone(UTC)
+            )
+            ts_iso = normalize_utc_timestamp(dt_utc)
+        elif isinstance(inspected_at, str):
+            try:
+                ts_iso = normalize_utc_timestamp(inspected_at)
+            except ValueError as exc:
+                raise ServerValidationError(
+                    "invalid_inspected_at",
+                    "inspected_at must be a valid ISO-8601 datetime with timezone.",
+                    field="inspected_at",
+                ) from exc
+            dt_utc = datetime.fromisoformat(ts_iso)
+        else:
+            raise ServerValidationError(
+                "invalid_inspected_at",
+                "inspected_at must be a datetime, ISO-8601 string, or None.",
+                field="inspected_at",
+            )
+        resolved_date = inspected_on if inspected_on is not None else dt_utc.date()
+        return resolved_date, ts_iso
+
+    if inspected_on is None:
+        raise ServerValidationError(
+            "invalid_inspected_on",
+            "inspected_on must be a calendar date.",
+            field="inspected_on",
+        )
+    return inspected_on, utc_now_iso()
+
+
+def _normalize_optional_created_at(created_at: datetime | str | None) -> str:
+    if created_at is None:
+        return utc_now_iso()
+    if isinstance(created_at, datetime):
+        dt_utc = (
+            created_at.replace(tzinfo=UTC)
+            if created_at.tzinfo is None or created_at.utcoffset() is None
+            else created_at.astimezone(UTC)
+        )
+        return normalize_utc_timestamp(dt_utc)
+    if isinstance(created_at, str):
+        try:
+            return normalize_utc_timestamp(created_at)
+        except ValueError as exc:
+            raise ServerValidationError(
+                "invalid_created_at",
+                "created_at must be a valid ISO-8601 datetime with timezone.",
+                field="created_at",
+            ) from exc
+    raise ServerValidationError(
+        "invalid_created_at",
+        "created_at must be a datetime, ISO-8601 string, or None.",
+        field="created_at",
+    )
+
+
 class ServerRepository:
     """SQLAlchemy 2.x repository implementing U01 storage, transactions, and strict projections."""
 
@@ -794,6 +868,15 @@ class ServerRepository:
     # Duplicate check & lifecycle writes
     # ------------------------------------------------------------------
 
+    def count_servers(self) -> int:
+        """Return the number of currently committed server records (never selects ``ssh_key``)."""
+        try:
+            with Session(self._engine, expire_on_commit=False) as session:
+                total = session.execute(select(func.count(ServerRow.server_id))).scalar_one()
+                return int(total)
+        except (SQLAlchemyError, OSError) as exc:
+            raise StorageUnavailableError() from exc
+
     def check_duplicate_ip(self, raw_ip: str) -> bool:
         """Return True if a committed current server already owns canonical ``raw_ip``."""
         canonical_ip = normalize_ip(raw_ip)
@@ -805,6 +888,172 @@ class ServerRepository:
                 return found is not None
         except (SQLAlchemyError, OSError) as exc:
             raise StorageUnavailableError() from exc
+
+    def create_install_intent_in_session(
+        self,
+        session: Session,
+        *,
+        operation_id: str,
+        session_id: str,
+        card_revision: int,
+        manifest_version: str,
+        conn_ip: str,
+        conn_user: str,
+        ssh_key: str | SecretStr,
+        server_name: str,
+        short_desc: str,
+        full_desc: str,
+        tags: Sequence[str],
+        tags_short_desc: Mapping[str, str],
+        tags_full_desc: Mapping[str, str],
+        inspected_on: date | None = None,
+        inspected_at: datetime | str | None = None,
+        server_id: str | None = None,
+        install_spec: Mapping[str, Any] | None = None,
+    ) -> InstallIntent:
+        """Stage a reserved ``server_id`` and install intent inside an existing SQLAlchemy transaction."""
+        if not isinstance(operation_id, str) or not operation_id.strip():
+            raise ServerValidationError("invalid_operation_id", "operation_id must be non-empty.")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise ServerValidationError("invalid_session_id", "session_id must be non-empty.")
+        if not isinstance(card_revision, int) or isinstance(card_revision, bool) or card_revision < 1:
+            raise ServerValidationError("invalid_card_revision", "card_revision must be an integer >= 1.")
+        if not isinstance(manifest_version, str) or not manifest_version.strip():
+            raise ServerValidationError("invalid_manifest_version", "manifest_version must be non-empty.")
+
+        resolved_inspected_on, now = _resolve_inspection_timestamps(
+            inspected_on=inspected_on,
+            inspected_at=inspected_at,
+        )
+        raw_key = ssh_key.get_secret_value() if isinstance(ssh_key, SecretStr) else ssh_key
+        validated = validate_server_fields(
+            server_name=server_name,
+            short_desc=short_desc,
+            full_desc=full_desc,
+            tags=tags,
+            tags_short_desc=tags_short_desc,
+            tags_full_desc=tags_full_desc,
+            conn_ip=conn_ip,
+            conn_user=conn_user,
+            ssh_key=raw_key,
+            inspected_on=resolved_inspected_on,
+        )
+        canonical_ip: str = validated["conn_ip"]
+        spec_dict = dict(install_spec) if install_spec is not None else None
+        chosen_server_id = validate_server_id(server_id) if server_id is not None else f"srv-{uuid4().hex}"
+
+        existing = session.execute(
+            select(
+                InstallIntentRow.operation_id,
+                InstallIntentRow.session_id,
+                InstallIntentRow.server_id,
+                InstallIntentRow.card_revision,
+                InstallIntentRow.manifest_version,
+                InstallIntentRow.conn_ip,
+                InstallIntentRow.conn_user,
+                InstallIntentRow.server_name,
+                InstallIntentRow.short_desc,
+                InstallIntentRow.full_desc,
+                InstallIntentRow.tags,
+                InstallIntentRow.tags_short_desc,
+                InstallIntentRow.tags_full_desc,
+                InstallIntentRow.inspected_on,
+                InstallIntentRow.install_spec,
+                InstallIntentRow.status,
+                InstallIntentRow.created_at,
+                InstallIntentRow.updated_at,
+            ).where(InstallIntentRow.operation_id == operation_id)
+        ).first()
+        if existing is not None:
+            same_target = (
+                existing.session_id == session_id
+                and (server_id is None or existing.server_id == chosen_server_id)
+                and existing.card_revision == card_revision
+                and existing.manifest_version == manifest_version
+                and existing.conn_ip == canonical_ip
+                and existing.conn_user == validated["conn_user"]
+                and existing.server_name == validated["server_name"]
+                and existing.short_desc == validated["short_desc"]
+                and existing.full_desc == validated["full_desc"]
+                and list(existing.tags) == validated["tags"]
+                and dict(existing.tags_short_desc) == validated["tags_short_desc"]
+                and dict(existing.tags_full_desc) == validated["tags_full_desc"]
+                and existing.inspected_on == validated["inspected_on"]
+                and existing.install_spec == spec_dict
+            )
+            if not same_target:
+                raise IntentMismatchError(
+                    f"Install intent {operation_id!r} already exists with different attributes."
+                )
+            return _row_to_install_intent(existing)
+
+        # Reject duplicate canonical IP among current committed servers.
+        dup_ip = session.execute(
+            select(ServerRow.server_id).where(ServerRow.conn_ip == canonical_ip)
+        ).first()
+        if dup_ip is not None:
+            raise DuplicateServerIPError(canonical_ip)
+
+        # Enforce permanent server_id non-reuse via allocated_server_ids ledger.
+        existing_id = session.execute(
+            select(AllocatedServerIdRow.server_id).where(
+                AllocatedServerIdRow.server_id == chosen_server_id
+            )
+        ).first()
+        if existing_id is not None:
+            raise RetiredServerIdError(chosen_server_id)
+
+        session.add(
+            AllocatedServerIdRow(
+                server_id=chosen_server_id,
+                allocated_at=now,
+                retired_at=None,
+            )
+        )
+        session.add(
+            InstallIntentRow(
+                operation_id=operation_id,
+                session_id=session_id,
+                server_id=chosen_server_id,
+                card_revision=card_revision,
+                manifest_version=manifest_version,
+                conn_ip=canonical_ip,
+                conn_user=validated["conn_user"],
+                ssh_key=raw_key,
+                server_name=validated["server_name"],
+                short_desc=validated["short_desc"],
+                full_desc=validated["full_desc"],
+                tags=validated["tags"],
+                tags_short_desc=validated["tags_short_desc"],
+                tags_full_desc=validated["tags_full_desc"],
+                inspected_on=validated["inspected_on"],
+                install_spec=spec_dict,
+                status="pending",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.flush()
+        return InstallIntent(
+            operation_id=operation_id,
+            session_id=session_id,
+            server_id=chosen_server_id,
+            card_revision=card_revision,
+            manifest_version=manifest_version,
+            ip=canonical_ip,
+            user=validated["conn_user"],
+            server_name=validated["server_name"],
+            short_desc=validated["short_desc"],
+            full_desc=validated["full_desc"],
+            tags=tuple(validated["tags"]),
+            tags_short_desc=dict(validated["tags_short_desc"]),
+            tags_full_desc=dict(validated["tags_full_desc"]),
+            inspected_on=validated["inspected_on"],
+            install_spec=dict(spec_dict) if spec_dict is not None else None,
+            status="pending",
+            created_at=now,
+            updated_at=now,
+        )
 
     def create_install_intent(
         self,
@@ -822,151 +1071,33 @@ class ServerRepository:
         tags: Sequence[str],
         tags_short_desc: Mapping[str, str],
         tags_full_desc: Mapping[str, str],
-        inspected_on: date,
+        inspected_on: date | None = None,
+        inspected_at: datetime | str | None = None,
         server_id: str | None = None,
         install_spec: Mapping[str, Any] | None = None,
     ) -> InstallIntent:
         """Reserve a future ``server_id`` and persist an install intent invisible to server reads."""
-        if not isinstance(operation_id, str) or not operation_id.strip():
-            raise ServerValidationError("invalid_operation_id", "operation_id must be non-empty.")
-        if not isinstance(session_id, str) or not session_id.strip():
-            raise ServerValidationError("invalid_session_id", "session_id must be non-empty.")
-        if not isinstance(card_revision, int) or isinstance(card_revision, bool) or card_revision < 1:
-            raise ServerValidationError("invalid_card_revision", "card_revision must be an integer >= 1.")
-        if not isinstance(manifest_version, str) or not manifest_version.strip():
-            raise ServerValidationError("invalid_manifest_version", "manifest_version must be non-empty.")
-
-        raw_key = ssh_key.get_secret_value() if isinstance(ssh_key, SecretStr) else ssh_key
-        validated = validate_server_fields(
-            server_name=server_name,
-            short_desc=short_desc,
-            full_desc=full_desc,
-            tags=tags,
-            tags_short_desc=tags_short_desc,
-            tags_full_desc=tags_full_desc,
-            conn_ip=conn_ip,
-            conn_user=conn_user,
-            ssh_key=raw_key,
-            inspected_on=inspected_on,
-        )
-        canonical_ip: str = validated["conn_ip"]
-        spec_dict = dict(install_spec) if install_spec is not None else None
-        chosen_server_id = validate_server_id(server_id) if server_id is not None else f"srv-{uuid4().hex}"
-
         try:
             with immediate_transaction(self._engine) as session:
-                existing = session.execute(
-                    select(
-                        InstallIntentRow.operation_id,
-                        InstallIntentRow.session_id,
-                        InstallIntentRow.server_id,
-                        InstallIntentRow.card_revision,
-                        InstallIntentRow.manifest_version,
-                        InstallIntentRow.conn_ip,
-                        InstallIntentRow.conn_user,
-                        InstallIntentRow.server_name,
-                        InstallIntentRow.short_desc,
-                        InstallIntentRow.full_desc,
-                        InstallIntentRow.tags,
-                        InstallIntentRow.tags_short_desc,
-                        InstallIntentRow.tags_full_desc,
-                        InstallIntentRow.inspected_on,
-                        InstallIntentRow.install_spec,
-                        InstallIntentRow.status,
-                        InstallIntentRow.created_at,
-                        InstallIntentRow.updated_at,
-                    ).where(InstallIntentRow.operation_id == operation_id)
-                ).first()
-                if existing is not None:
-                    same_target = (
-                        existing.session_id == session_id
-                        and (server_id is None or existing.server_id == chosen_server_id)
-                        and existing.card_revision == card_revision
-                        and existing.manifest_version == manifest_version
-                        and existing.conn_ip == canonical_ip
-                        and existing.conn_user == validated["conn_user"]
-                        and existing.server_name == validated["server_name"]
-                        and existing.short_desc == validated["short_desc"]
-                        and existing.full_desc == validated["full_desc"]
-                        and list(existing.tags) == validated["tags"]
-                        and dict(existing.tags_short_desc) == validated["tags_short_desc"]
-                        and dict(existing.tags_full_desc) == validated["tags_full_desc"]
-                        and existing.inspected_on == validated["inspected_on"]
-                        and existing.install_spec == spec_dict
-                    )
-                    if not same_target:
-                        raise IntentMismatchError(
-                            f"Install intent {operation_id!r} already exists with different attributes."
-                        )
-                    return _row_to_install_intent(existing)
-
-                # Reject duplicate canonical IP among current committed servers.
-                dup_ip = session.execute(
-                    select(ServerRow.server_id).where(ServerRow.conn_ip == canonical_ip)
-                ).first()
-                if dup_ip is not None:
-                    raise DuplicateServerIPError(canonical_ip)
-
-                # Enforce permanent server_id non-reuse via allocated_server_ids ledger.
-                existing_id = session.execute(
-                    select(AllocatedServerIdRow.server_id).where(
-                        AllocatedServerIdRow.server_id == chosen_server_id
-                    )
-                ).first()
-                if existing_id is not None:
-                    raise RetiredServerIdError(chosen_server_id)
-
-                now = utc_now_iso()
-                session.add(
-                    AllocatedServerIdRow(
-                        server_id=chosen_server_id,
-                        allocated_at=now,
-                        retired_at=None,
-                    )
-                )
-                session.add(
-                    InstallIntentRow(
-                        operation_id=operation_id,
-                        session_id=session_id,
-                        server_id=chosen_server_id,
-                        card_revision=card_revision,
-                        manifest_version=manifest_version,
-                        conn_ip=canonical_ip,
-                        conn_user=validated["conn_user"],
-                        ssh_key=raw_key,
-                        server_name=validated["server_name"],
-                        short_desc=validated["short_desc"],
-                        full_desc=validated["full_desc"],
-                        tags=validated["tags"],
-                        tags_short_desc=validated["tags_short_desc"],
-                        tags_full_desc=validated["tags_full_desc"],
-                        inspected_on=validated["inspected_on"],
-                        install_spec=spec_dict,
-                        status="pending",
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
-                session.flush()
-                return InstallIntent(
+                return self.create_install_intent_in_session(
+                    session,
                     operation_id=operation_id,
                     session_id=session_id,
-                    server_id=chosen_server_id,
                     card_revision=card_revision,
                     manifest_version=manifest_version,
-                    ip=canonical_ip,
-                    user=validated["conn_user"],
-                    server_name=validated["server_name"],
-                    short_desc=validated["short_desc"],
-                    full_desc=validated["full_desc"],
-                    tags=tuple(validated["tags"]),
-                    tags_short_desc=dict(validated["tags_short_desc"]),
-                    tags_full_desc=dict(validated["tags_full_desc"]),
-                    inspected_on=validated["inspected_on"],
-                    install_spec=dict(spec_dict) if spec_dict is not None else None,
-                    status="pending",
-                    created_at=now,
-                    updated_at=now,
+                    conn_ip=conn_ip,
+                    conn_user=conn_user,
+                    ssh_key=ssh_key,
+                    server_name=server_name,
+                    short_desc=short_desc,
+                    full_desc=full_desc,
+                    tags=tags,
+                    tags_short_desc=tags_short_desc,
+                    tags_full_desc=tags_full_desc,
+                    inspected_on=inspected_on,
+                    inspected_at=inspected_at,
+                    server_id=server_id,
+                    install_spec=install_spec,
                 )
         except (DuplicateServerIPError, RetiredServerIdError, IntentMismatchError, ServerValidationError):
             raise
@@ -1034,6 +1165,7 @@ class ServerRepository:
         server_id: str,
         *,
         ready_verified: bool = True,
+        created_at: datetime | str | None = None,
     ) -> CommittedServerReceipt:
         """Stage a ready-gated server commit inside an existing transaction without committing it.
 
@@ -1128,7 +1260,7 @@ class ServerRepository:
         if dup_ip is not None:
             raise DuplicateServerIPError(canonical_ip)
 
-        now = utc_now_iso()
+        now = _normalize_optional_created_at(created_at)
         session.add(
             ServerRow(
                 server_id=server_id,
@@ -1169,6 +1301,7 @@ class ServerRepository:
         server_id: str,
         *,
         ready_verified: bool = True,
+        created_at: datetime | str | None = None,
     ) -> CommittedServerReceipt:
         """Atomically commit a server row from its install intent after installer ``ready``."""
         try:
@@ -1178,6 +1311,7 @@ class ServerRepository:
                     operation_id,
                     server_id,
                     ready_verified=ready_verified,
+                    created_at=created_at,
                 )
         except (
             IntentNotFoundError,

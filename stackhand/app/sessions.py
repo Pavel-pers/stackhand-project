@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
@@ -174,6 +175,8 @@ class SessionManager:
         self._runner: SessionGraphRunner = runner or LangGraphSessionRunner()
         self._installer: ToolkitInstaller = installer or SuccessToolkitInstaller()
         self._lock = asyncio.Lock()
+        self._reset_lock = asyncio.Lock()
+        self._resetting: bool = False
         self._admissions: dict[str, AdmissionRecord] = {}
         self._create_receipts: dict[str, _CreateReceiptEntry] = {}
         self._sessions: dict[str, _LiveSession] = {}
@@ -184,10 +187,29 @@ class SessionManager:
         return self._runner
 
     @property
+    def installer(self) -> ToolkitInstaller:
+        return self._installer
+
+    @property
     def active_session_id(self) -> str | None:
         if self._active_session is not None and not self._active_session.is_closed:
             return self._active_session.session_id
         return None
+
+    def _is_protected_install_locked(self) -> bool:
+        active = self._active_session
+        if active is None or active.is_closed:
+            return False
+        return bool(active.protected_install or not active.can_stop)
+
+    @property
+    def is_protected_install(self) -> bool:
+        return self._is_protected_install_locked()
+
+    async def get_sandbox_status_state(self) -> tuple[str | None, bool]:
+        """Atomically snapshot ``(active_session_id, protected_install)`` under ``self._lock``."""
+        async with self._lock:
+            return self.active_session_id, self._is_protected_install_locked()
 
     # ------------------------------------------------------------------
     # Preflight Admission Registry
@@ -210,6 +232,11 @@ class SessionManager:
             consumed=False,
         )
         async with self._lock:
+            if self._resetting:
+                raise SessionConflictError(
+                    "sandbox_reset_in_progress",
+                    "Выполняется сброс стенда; повторите запрос после завершения.",
+                )
             self._admissions[admission_id] = record
         return record
 
@@ -227,6 +254,11 @@ class SessionManager:
         """Create a ``work`` or ``add`` session, optionally replacing the active session."""
         fingerprint = (req.mode, req.admission_id, req.replace_session_id)
         async with self._lock:
+            if self._resetting:
+                raise SessionConflictError(
+                    "sandbox_reset_in_progress",
+                    "Выполняется сброс стенда; повторите запрос после завершения.",
+                )
             # 1. Process-wide command_id lookup FIRST (even after close or consumed admission!).
             existing = self._create_receipts.get(req.command_id)
             if existing is not None:
@@ -378,6 +410,11 @@ class SessionManager:
         fingerprint = input_payload.model_dump()
 
         async with self._lock:
+            if self._resetting:
+                raise SessionConflictError(
+                    "sandbox_reset_in_progress",
+                    "Выполняется сброс стенда; повторите запрос после завершения.",
+                )
             session = self._sessions.get(session_id)
             if session is None:
                 # Distinguish post-restart SQLite archive (409) from unknown session (404).
@@ -725,6 +762,11 @@ class SessionManager:
             )
 
         async with self._lock:
+            if self._resetting:
+                raise SessionConflictError(
+                    "sandbox_reset_in_progress",
+                    "Выполняется сброс стенда; повторите запрос после завершения.",
+                )
             session = self._sessions.get(session_id)
             if session is not None:
                 if after_cursor > session.cursor:
@@ -794,6 +836,59 @@ class SessionManager:
                     tasks.append(session.task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    @asynccontextmanager
+    async def reset_guard(self) -> AsyncIterator[None]:
+        """Serialize eval sandbox reset against concurrent session starts or install confirms."""
+        async with self._reset_lock:
+            async with self._lock:
+                if self._is_protected_install_locked():
+                    raise SessionConflictError(
+                        "protected_phase",
+                        "Сброс стенда недоступен во время защищённой фазы установки.",
+                    )
+                self._resetting = True
+            try:
+                yield
+            finally:
+                async with self._lock:
+                    self._resetting = False
+
+    async def reset_runtime_state(self) -> None:
+        """Cancel active tasks, close SSE subscriber queues, and clear all in-memory session state.
+
+        Raises ``SessionConflictError('protected_phase', ...)`` without mutating state when an
+        active session is currently inside a protected installation phase.
+        """
+        tasks: list[asyncio.Task[None]] = []
+        async with self._lock:
+            if self._is_protected_install_locked():
+                raise SessionConflictError(
+                    "protected_phase",
+                    "Сброс стенда недоступен во время защищённой фазы установки.",
+                )
+            prev_resetting = self._resetting
+            self._resetting = True
+            for session in self._sessions.values():
+                session.shutting_down = True
+                for queue in list(session.subscribers):
+                    queue.put_nowait(None)
+                session.subscribers.clear()
+                if session.task is not None and not session.task.done():
+                    session.task.cancel()
+                    tasks.append(session.task)
+
+        try:
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            async with self._lock:
+                self._active_session = None
+                self._sessions.clear()
+                self._admissions.clear()
+                self._create_receipts.clear()
+        finally:
+            async with self._lock:
+                self._resetting = prev_resetting
 
     # ------------------------------------------------------------------
     # Internal Helpers (Lock-Disciplined)

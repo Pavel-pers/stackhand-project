@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -17,6 +18,7 @@ from stackhand.agents.types import CloseReason, GraphMode, WaitKind
 from stackhand.app.servers import (
     ServerValidationError,
     normalize_ip,
+    validate_server_fields,
     validate_server_id,
     validate_tags,
 )
@@ -578,6 +580,208 @@ class FeedbackResponse(BaseModel):
     ts: Annotated[str, Field(min_length=1)]
 
 
+# ---------------------------------------------------------------------------
+# Internal Eval-Only Sandbox Schemas (U-P10, never exported to public OpenAPI)
+# ---------------------------------------------------------------------------
+
+
+class SandboxStatusResponse(BaseModel):
+    """Response body for ``GET /internal/sandbox/status`` (eval-only, ``include_in_schema=False``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    env: Literal["eval"]
+    active_session_id: str | None
+    protected_install: bool
+    server_count: Annotated[int, Field(ge=0)]
+
+
+class SandboxResetServerInput(BaseModel):
+    """Validated server seed entry for ``POST /internal/sandbox/reset`` (full U01 passport rules)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    server_id: str | None = None
+    server_name: str
+    ip: str
+    ssh_user: str = "evalbot"
+    ssh_key: SecretStr | None = None
+    short_desc: str
+    full_desc: str
+    tags: list[str]
+    tags_short_desc: dict[str, str]
+    tags_full_desc: dict[str, str]
+    manifest_version: str = "1"
+    operation_id: str | None = None
+    inspected_at: datetime | None = None
+
+    @field_validator("server_id")
+    @classmethod
+    def _check_server_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return validate_server_id(value)
+        except ServerValidationError as exc:
+            raise ValueError(exc.message) from None
+
+    @field_validator("server_name")
+    @classmethod
+    def _check_server_name(cls, value: str) -> str:
+        if not (1 <= _word_count(value) <= 4):
+            raise ValueError("server_name must contain 1 to 4 words.")
+        return value
+
+    @field_validator("ip")
+    @classmethod
+    def _check_ip(cls, value: str) -> str:
+        try:
+            return normalize_ip(value)
+        except ServerValidationError as exc:
+            raise ValueError(exc.message) from None
+
+    @field_validator("ssh_user")
+    @classmethod
+    def _check_ssh_user(cls, value: str) -> str:
+        return _require_non_blank(value, "ssh_user")
+
+    @field_validator("ssh_key")
+    @classmethod
+    def _check_ssh_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("SSH key must be non-empty.")
+        return value
+
+    @field_validator("short_desc")
+    @classmethod
+    def _check_short_desc(cls, value: str) -> str:
+        if not (1 <= _word_count(value) <= 49):
+            raise ValueError("short_desc must contain 1 to 49 words.")
+        return value
+
+    @field_validator("full_desc")
+    @classmethod
+    def _check_full_desc(cls, value: str) -> str:
+        if _word_count(value) < 1:
+            raise ValueError("full_desc must be non-empty.")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def _check_tags(cls, value: list[str]) -> list[str]:
+        try:
+            return validate_tags(value)
+        except ServerValidationError as exc:
+            raise ValueError(exc.message) from None
+
+    @field_validator("manifest_version")
+    @classmethod
+    def _check_manifest_version(cls, value: str) -> str:
+        return _require_non_blank(value, "manifest_version")
+
+    @field_validator("operation_id")
+    @classmethod
+    def _check_operation_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _require_non_blank(value, "operation_id")
+
+    @field_validator("inspected_at", mode="before")
+    @classmethod
+    def _reject_bool_inspected_at(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise TypeError("inspected_at must be an ISO-8601 datetime or None.")
+        return value
+
+    @field_validator("inspected_at", mode="after")
+    @classmethod
+    def _normalize_inspected_at_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _check_full_u01_passport(self) -> SandboxResetServerInput:
+        try:
+            validated = validate_server_fields(
+                server_name=self.server_name,
+                short_desc=self.short_desc,
+                full_desc=self.full_desc,
+                tags=self.tags,
+                tags_short_desc=self.tags_short_desc,
+                tags_full_desc=self.tags_full_desc,
+                conn_ip=self.ip,
+                conn_user=self.ssh_user,
+                ssh_key=self.ssh_key.get_secret_value() if self.ssh_key is not None else None,
+            )
+        except ServerValidationError as exc:
+            raise ValueError(exc.message) from None
+        self.ip = str(validated["conn_ip"])
+        self.tags = list(validated["tags"])
+        self.tags_short_desc = dict(validated["tags_short_desc"])
+        self.tags_full_desc = dict(validated["tags_full_desc"])
+        return self
+
+
+class SandboxResetRequest(BaseModel):
+    """Request body for ``POST /internal/sandbox/reset`` (eval-only, ``include_in_schema=False``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ssh_key: SecretStr | None = None
+    servers: list[SandboxResetServerInput] = Field(default_factory=list)
+
+    @field_validator("ssh_key")
+    @classmethod
+    def _check_top_level_ssh_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            raise ValueError("SSH key must be non-empty.")
+        return value
+
+    @model_validator(mode="after")
+    def _check_servers_consistency(self) -> SandboxResetRequest:
+        seen_ips: set[str] = set()
+        seen_server_ids: set[str] = set()
+        seen_operation_ids: set[str] = set()
+
+        for idx, srv in enumerate(self.servers):
+            effective_key = srv.ssh_key if srv.ssh_key is not None else self.ssh_key
+            if effective_key is None or not effective_key.get_secret_value().strip():
+                raise ValueError(
+                    f"servers[{idx}].ssh_key or top-level ssh_key is required and must be non-empty."
+                )
+
+            if srv.ip in seen_ips:
+                raise ValueError(f"Duplicate canonical IP address in servers[{idx}]: {srv.ip}.")
+            seen_ips.add(srv.ip)
+
+            if srv.server_id is not None:
+                if srv.server_id in seen_server_ids:
+                    raise ValueError(f"Duplicate server_id in servers[{idx}]: {srv.server_id}.")
+                seen_server_ids.add(srv.server_id)
+
+            if srv.operation_id is not None:
+                if srv.operation_id in seen_operation_ids:
+                    raise ValueError(f"Duplicate operation_id in servers[{idx}]: {srv.operation_id}.")
+                seen_operation_ids.add(srv.operation_id)
+
+        return self
+
+
+class SandboxResetResponse(BaseModel):
+    """Response body for ``POST /internal/sandbox/reset`` (eval-only, ``include_in_schema=False``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ok: Literal[True]
+    env: Literal["eval"]
+    cleared_tables: Annotated[int, Field(ge=0)]
+    server_count: Annotated[int, Field(ge=0)]
+    server_ids: list[str]
+
+
 __all__ = [
     "CardEventData",
     "ChatRegistryEntryResponse",
@@ -605,6 +809,10 @@ __all__ = [
     "QuestionEventData",
     "RemarkInput",
     "ReplyInput",
+    "SandboxResetRequest",
+    "SandboxResetResponse",
+    "SandboxResetServerInput",
+    "SandboxStatusResponse",
     "ServerCleanupOutcome",
     "ServerDetailResponse",
     "ServerListItem",

@@ -30,7 +30,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI
@@ -47,6 +47,7 @@ from stackhand.app.api import create_app
 from stackhand.app.config import (
     AppRuntimeConfig,
     build_client_config,
+    build_stand_config,
     configure_json_file_logger,
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
@@ -305,6 +306,7 @@ class ProductionServicesBundle:
 def build_production_services(
     config: AppRuntimeConfig | None = None,
     *,
+    env: Literal["client", "eval"] | None = None,
     known_hosts: str | Path | Sequence[str] | None = None,
     model_name: str = DEFAULT_PRODUCTION_MODEL_NAME,
     model_profile: BuildProfile | str | None = None,
@@ -337,6 +339,7 @@ def build_production_services(
     preflight_checker: PreflightChecker | None = None,
     rights_rechecker: RightsRechecker | None = None,
     toolkit_installer: ToolkitInstaller | None = None,
+    budget_registry: SessionBudgetRegistry | None = None,
     server_remover: ServerRemover | None = None,
     handle_executor: HandleExecutor | None = None,
     reader_factory: ReaderFactory | None = None,
@@ -365,7 +368,16 @@ def build_production_services(
       ``ToolkitManifest`` -> U09 ``InstallManifestSpec`` bridge (``manifest_to_install_spec``)
     - ``LangGraphSessionRunner(..., recursion_limit=1000)`` + ``SessionManager``
     """
-    runtime_cfg = config if config is not None else build_client_config()
+    if config is not None:
+        if env is not None and env != config.env:
+            raise ValueError(f"Conflicting env={env!r} and config.env={config.env!r}.")
+        runtime_cfg = config
+    elif env is None or env == "client":
+        runtime_cfg = build_client_config()
+    elif env == "eval":
+        runtime_cfg = build_stand_config(tracing_enabled=(span_exporter is not None))
+    else:
+        raise ValueError(f"Unsupported env={env!r}; expected 'client' or 'eval'.")
     resolved_profile = _resolve_build_profile(model_name, model_profile)
     effective_seed = DEFAULT_PRODUCTION_SEED if seed is None else seed
     if type(effective_seed) is not int:
@@ -685,12 +697,14 @@ def build_production_services(
     )
 
     # 10. Group A: real A-04 work_graph + real A-06 add_graph
-    budget_registry = SessionBudgetRegistry()
+    resolved_budget_registry = (
+        budget_registry if budget_registry is not None else SessionBudgetRegistry()
+    )
     effective_utc_now = utc_now if utc_now is not None else (lambda: datetime.now(UTC))
 
     work_deps = WorkGraphDeps(
         turn_runner=turn_runner,
-        budget_registry=budget_registry,
+        budget_registry=resolved_budget_registry,
         server_repo=server_repo,
         journal=journal,
         handle_executor=resolved_handle_executor,
@@ -707,7 +721,7 @@ def build_production_services(
 
     add_deps = AddGraphDeps(
         turn_runner=turn_runner,
-        budget_registry=budget_registry,
+        budget_registry=resolved_budget_registry,
         server_repo=server_repo,
         journal=journal,
         handle_executor=resolved_handle_executor,
@@ -767,7 +781,7 @@ def build_production_services(
         context_gate=resolved_context_gate,
         attempt_client=resolved_attempt_client,
         turn_runner=turn_runner,
-        budget_registry=budget_registry,
+        budget_registry=resolved_budget_registry,
         runner=runner,
         session_manager=session_manager,
         catalog=resolved_catalog,
@@ -795,6 +809,7 @@ def create_production_app(
         runner=bundle.runner,
         preflight_checker=bundle.preflight_checker,
         installer=bundle.toolkit_installer,
+        budget_registry=bundle.budget_registry,
         server_remover=bundle.server_remover,
         deletion_service=bundle.deletion_service,
         sse_keepalive_seconds=sse_keepalive_seconds,

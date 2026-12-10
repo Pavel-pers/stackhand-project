@@ -6,27 +6,34 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path as FilePath
-from typing import Annotated, Any
+from typing import Annotated, Any, Protocol, runtime_checkable
 from uuid import uuid4
 
-from fastapi import FastAPI, Header, Path, Query, Request, Response
+from fastapi import Body, FastAPI, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import Engine
+from pydantic import SecretStr, TypeAdapter, ValidationError
+from sqlalchemy import Engine, delete
+from sqlalchemy.exc import SQLAlchemyError
 
 from stackhand.app.config import (
     AppRuntimeConfig,
     close_logger_handlers,
     configure_json_file_logger,
 )
-from stackhand.app.db import create_schema, create_sqlite_engine
+from stackhand.app.db import (
+    create_schema,
+    create_sqlite_engine,
+    immediate_transaction,
+    normalize_utc_timestamp,
+)
 from stackhand.app.graph_adapter import (
     AllowAllPreflightChecker,
     CleanServerRemover,
@@ -41,10 +48,13 @@ from stackhand.app.install import DEFAULT_UNINSTALL_TIMEOUT_S
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
     FeedbackConflictError,
+    FeedbackRecordRow,
+    JournalEventRow,
     JournalNotFoundError,
     JournalStorageError,
     JournalStore,
     JournalValidationError,
+    ModelDispatchValidationRow,
     PublicStreamEvent,
     scrub_secret_text,
 )
@@ -63,6 +73,10 @@ from stackhand.app.schemas import (
     PreflightRequest,
     PreflightResponse,
     QuestionEventData,
+    SandboxResetRequest,
+    SandboxResetResponse,
+    SandboxResetServerInput,
+    SandboxStatusResponse,
     ServerDetailResponse,
     ServerListItem,
     ServerNotFoundErrorResponse,
@@ -74,10 +88,13 @@ from stackhand.app.schemas import (
     ValidationFieldError,
 )
 from stackhand.app.servers import (
+    AllocatedServerIdRow,
+    InstallIntentRow,
     ServerFormInput,
     ServerNotFoundError,
     ServerReadError,
     ServerRepository,
+    ServerRow,
     ServerValidationError,
     StorageUnavailableError,
     form_to_transport_credentials,
@@ -98,6 +115,32 @@ _SSE_HEADERS = {
 _STRICT_NON_NEGATIVE_INT_RE = re.compile(r"^\d+$")
 
 _SERVER_LIST_ADAPTER = TypeAdapter(list[ServerListItem])
+_SANDBOX_RESET_BODY: Any = Body(default_factory=SandboxResetRequest)
+
+_SANDBOX_RESET_TABLES: tuple[type[Any], ...] = (
+    FeedbackRecordRow,
+    ModelDispatchValidationRow,
+    JournalEventRow,
+    ServerRow,
+    InstallIntentRow,
+    AllocatedServerIdRow,
+)
+
+_SECRET_BODY_KEY_SUBSTRINGS: tuple[str, ...] = (
+    "ssh",
+    "secret",
+    "private_key",
+    "private-key",
+    "api_key",
+    "api-key",
+)
+
+
+@runtime_checkable
+class ResettableBudgetRegistry(Protocol):
+    """Public reset protocol satisfied by ``stackhand.agents.runtime.SessionBudgetRegistry``."""
+
+    def clear(self) -> None: ...
 
 
 @dataclass
@@ -116,6 +159,8 @@ class AppServices:
     telemetry: TelemetryRecorder | None = None
     static_dir: FilePath | None = None
     app_logger: logging.Logger | None = None
+    toolkit_installer: ToolkitInstaller | None = None
+    budget_registry: ResettableBudgetRegistry | None = None
 
 
 def format_sse_event(ev: PublicStreamEvent) -> str:
@@ -124,12 +169,47 @@ def format_sse_event(ev: PublicStreamEvent) -> str:
     return f"id: {ev.seq}\nevent: {ev.event_type}\ndata: {payload}\n\n"
 
 
+def _extract_raw_secrets_from_body(value: Any) -> list[str]:
+    """Recursively collect raw SSH/secret strings from a parsed request body for error scrubbing."""
+    collected: list[str] = []
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, Mapping):
+            for k, v in node.items():
+                key_lower = str(k).strip().lower()
+                is_secret_key = any(sub in key_lower for sub in _SECRET_BODY_KEY_SUBSTRINGS)
+                if is_secret_key:
+                    if isinstance(v, SecretStr):
+                        raw = v.get_secret_value()
+                        if raw:
+                            collected.append(raw)
+                    elif isinstance(v, str) and v:
+                        collected.append(v)
+                else:
+                    _walk(v)
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                _walk(item)
+
+    _walk(value)
+    return collected
+
+
+def _scrub_with_secrets(text: str, raw_secrets: Sequence[str]) -> str:
+    cleaned = scrub_secret_text(text)
+    for secret in raw_secrets:
+        if secret:
+            cleaned = scrub_secret_text(cleaned, raw_secret=secret)
+    return cleaned
+
+
 def _sanitize_request_validation_errors(exc: RequestValidationError) -> list[ValidationFieldError]:
     """Build sanitized 422 error entries stripping raw ``input``, ``ctx``, and any SSH key material."""
+    raw_secrets = _extract_raw_secrets_from_body(exc.body)
     items: list[ValidationFieldError] = []
     for err in exc.errors():
         raw_loc = err.get("loc", ())
-        loc = [str(part) for part in raw_loc]
+        loc = [_scrub_with_secrets(str(part), raw_secrets) for part in raw_loc]
         err_type = str(err.get("type", "value_error"))
         loc_lower = ".".join(loc).lower()
         if err_type == "json_invalid":
@@ -138,7 +218,7 @@ def _sanitize_request_validation_errors(exc: RequestValidationError) -> list[Val
             msg = "Проверьте поле SSH-ключа."
         else:
             raw_msg = str(err.get("msg", "Некорректное значение поля."))
-            msg = scrub_secret_text(raw_msg)
+            msg = _scrub_with_secrets(raw_msg, raw_secrets)
         items.append(ValidationFieldError(loc=loc, type=err_type, msg=msg))
     return items
 
@@ -263,6 +343,8 @@ def create_app(
     runner: SessionGraphRunner | None = None,
     preflight_checker: PreflightChecker | None = None,
     installer: ToolkitInstaller | None = None,
+    toolkit_installer: ToolkitInstaller | None = None,
+    budget_registry: ResettableBudgetRegistry | None = None,
     server_remover: ServerRemover | None = None,
     remover: ServerRemover | None = None,
     deletion_service: ServerDeletionService | None = None,
@@ -342,11 +424,19 @@ def create_app(
         remover=effective_remover,
         uninstall_timeout_s=uninstall_timeout_s,
     )
+    if installer is not None and toolkit_installer is not None and installer is not toolkit_installer:
+        raise ValueError("Pass only one of 'installer' or 'toolkit_installer' to create_app.")
+    explicit_installer = installer if installer is not None else toolkit_installer
+    effective_installer: ToolkitInstaller = (
+        explicit_installer
+        if explicit_installer is not None
+        else (session_manager.installer if session_manager is not None else SuccessToolkitInstaller())
+    )
     mgr = session_manager or SessionManager(
         server_repo=repo,
         journal=store,
         runner=runner or LangGraphSessionRunner(),
-        installer=installer or SuccessToolkitInstaller(),
+        installer=effective_installer,
     )
 
     services = AppServices(
@@ -362,6 +452,8 @@ def create_app(
         telemetry=effective_telemetry,
         static_dir=effective_static_dir,
         app_logger=resolved_logger,
+        toolkit_installer=effective_installer,
+        budget_registry=budget_registry,
     )
 
     @asynccontextmanager
@@ -913,6 +1005,202 @@ def create_app(
             ts=rec.ts,
         )
 
+    # ------------------------------------------------------------------
+    # Internal Eval-Only Sandbox Control Routes (U-P10, hidden from OpenAPI)
+    # ------------------------------------------------------------------
+
+    if effective_env == "eval":
+
+        @app.get(
+            "/internal/sandbox/status",
+            response_model=SandboxStatusResponse,
+            include_in_schema=False,
+        )
+        async def sandbox_status(response: Response) -> SandboxStatusResponse:
+            active_sid, protected = await services.session_manager.get_sandbox_status_state()
+            server_count = services.server_repo.count_servers()
+            response.headers["Cache-Control"] = "no-store"
+            return SandboxStatusResponse(
+                env="eval",
+                active_session_id=active_sid,
+                protected_install=protected,
+                server_count=server_count,
+            )
+
+        @app.post(
+            "/internal/sandbox/reset",
+            response_model=SandboxResetResponse,
+            include_in_schema=False,
+        )
+        async def sandbox_reset(
+            response: Response,
+            req: SandboxResetRequest = _SANDBOX_RESET_BODY,
+        ) -> SandboxResetResponse | JSONResponse:
+            # Pre-check protected installation guard BEFORE acquiring reset lock or mutating state.
+            if services.session_manager.is_protected_install:
+                return JSONResponse(
+                    status_code=409,
+                    content=ErrorDetailResponse(
+                        code="protected_phase",
+                        message="Сброс стенда недоступен во время защищённой фазы установки.",
+                    ).model_dump(),
+                    headers=_NO_STORE_HEADERS,
+                )
+
+            raw_secrets: list[str] = []
+            if req.ssh_key is not None:
+                raw_secrets.append(req.ssh_key.get_secret_value())
+            for srv in req.servers:
+                if srv.ssh_key is not None:
+                    raw_secrets.append(srv.ssh_key.get_secret_value())
+
+            prepared_seeds: list[
+                tuple[SandboxResetServerInput, SecretStr, str, date, str, str]
+            ] = []
+            for srv in req.servers:
+                effective_key = srv.ssh_key if srv.ssh_key is not None else req.ssh_key
+                assert effective_key is not None
+                inspected_dt = srv.inspected_at if srv.inspected_at is not None else datetime.now(UTC)
+                inspected_iso = normalize_utc_timestamp(inspected_dt)
+                op_id = srv.operation_id if srv.operation_id is not None else f"op-sandbox-{uuid4().hex}"
+                seed_sid = f"sandbox-seed-{op_id}"
+                prepared_seeds.append(
+                    (srv, effective_key, inspected_iso, inspected_dt.date(), op_id, seed_sid)
+                )
+
+            async with services.session_manager.reset_guard():
+                # 1. Cancel active background tasks, terminate SSE queues, clear SessionManager state.
+                await services.session_manager.reset_runtime_state()
+
+                # 2. Reset runner, toolkit installer, and budget registry via PUBLIC methods ONLY.
+                reset_runner = getattr(services.session_manager.runner, "reset_runtime_state", None)
+                if callable(reset_runner):
+                    reset_runner()
+
+                if services.toolkit_installer is not None:
+                    clear_installer = getattr(services.toolkit_installer, "clear_runtime_state", None)
+                    if callable(clear_installer):
+                        clear_installer()
+
+                if services.budget_registry is not None:
+                    services.budget_registry.clear()
+
+                # 3. Single atomic immediate_transaction: wipe all 6 tables (FK-safe order) & seed.
+                seeded_ids: list[str] = []
+                try:
+                    with immediate_transaction(services.engine) as db_session:
+                        for table_cls in _SANDBOX_RESET_TABLES:
+                            db_session.execute(delete(table_cls))
+
+                        for (
+                            srv,
+                            effective_key,
+                            inspected_iso,
+                            inspected_on,
+                            op_id,
+                            seed_sid,
+                        ) in prepared_seeds:
+                            intent = services.server_repo.create_install_intent_in_session(
+                                db_session,
+                                operation_id=op_id,
+                                session_id=seed_sid,
+                                card_revision=1,
+                                manifest_version=srv.manifest_version,
+                                conn_ip=srv.ip,
+                                conn_user=srv.ssh_user,
+                                ssh_key=effective_key,
+                                server_name=srv.server_name,
+                                short_desc=srv.short_desc,
+                                full_desc=srv.full_desc,
+                                tags=srv.tags,
+                                tags_short_desc=srv.tags_short_desc,
+                                tags_full_desc=srv.tags_full_desc,
+                                inspected_on=inspected_on,
+                                inspected_at=inspected_iso,
+                                server_id=srv.server_id,
+                            )
+                            receipt = services.server_repo.commit_server_from_intent_in_session(
+                                db_session,
+                                intent.operation_id,
+                                intent.server_id,
+                                ready_verified=True,
+                                created_at=inspected_iso,
+                            )
+                            seeded_ids.append(receipt.server_id)
+                except ServerValidationError as exc:
+                    safe_msg = _scrub_with_secrets(exc.message, raw_secrets)
+                    return JSONResponse(
+                        status_code=422,
+                        content=ErrorDetailResponse(code=exc.code, message=safe_msg).model_dump(),
+                        headers=_NO_STORE_HEADERS,
+                    )
+                except (SQLAlchemyError, OSError, StorageUnavailableError) as exc:
+                    if services.app_logger is not None:
+                        safe_detail = _scrub_with_secrets(str(exc) or type(exc).__name__, raw_secrets)
+                        services.app_logger.error(
+                            json.dumps(
+                                {
+                                    "event": "sandbox.reset.failed",
+                                    "env": "eval",
+                                    "error_type": type(exc).__name__,
+                                    "detail": safe_detail,
+                                },
+                                ensure_ascii=False,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            )
+                        )
+                    raise StorageUnavailableError() from None
+                except Exception as exc:  # noqa: BLE001 — never expose secrets in 500 response/logs
+                    if services.app_logger is not None:
+                        safe_detail = _scrub_with_secrets(str(exc) or type(exc).__name__, raw_secrets)
+                        services.app_logger.error(
+                            json.dumps(
+                                {
+                                    "event": "sandbox.reset.failed",
+                                    "env": "eval",
+                                    "error_type": type(exc).__name__,
+                                    "detail": safe_detail,
+                                },
+                                ensure_ascii=False,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            )
+                        )
+                    return JSONResponse(
+                        status_code=500,
+                        content=ErrorDetailResponse(
+                            code="sandbox_reset_failed",
+                            message=INTERNAL_ERROR_USER_MESSAGE,
+                        ).model_dump(),
+                        headers=_NO_STORE_HEADERS,
+                    )
+
+            if services.app_logger is not None:
+                services.app_logger.info(
+                    json.dumps(
+                        {
+                            "event": "sandbox.reset",
+                            "env": "eval",
+                            "cleared_tables": len(_SANDBOX_RESET_TABLES),
+                            "server_count": len(seeded_ids),
+                            "server_ids": seeded_ids,
+                        },
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                )
+
+            response.headers["Cache-Control"] = "no-store"
+            return SandboxResetResponse(
+                ok=True,
+                env="eval",
+                cleared_tables=len(_SANDBOX_RESET_TABLES),
+                server_count=len(seeded_ids),
+                server_ids=seeded_ids,
+            )
+
     _attach_custom_openapi(app)
 
     _favicon_svg = (
@@ -943,6 +1231,7 @@ def create_app(
 
 __all__ = [
     "AppServices",
+    "ResettableBudgetRegistry",
     "create_app",
     "format_sse_event",
 ]
