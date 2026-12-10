@@ -1,38 +1,37 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Phase:** `A-05` — **Completed & Ready for Merge into `main`** (awaiting Root Agent merge & go-ahead for `A-06`)
-- **Code Branch:** `group-A-code` @ `c033749` (cleanly fast-forward on `main@d6dd5ad`)
-- **Docs Branch:** `group-A-docs` (journals committed for `A-05`)
+- **Active Phase:** `A-06` — **Completed & Ready for Merge into `main`** (awaiting Root Agent merge & go-ahead for final Group A Phase **`A-07`**!)
+- **Code Branch:** `group-A-code` @ `c60678f` (cleanly merged with `main@a385461`)
+- **Docs Branch:** `group-A-docs` (journals committed for `A-06`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History
 
 | Phase | Tasks | Status | Code Commit | Base `main` | Notes |
 |---|---|---|---|---|---|
-| `A-01` | A01, A02 | **Merged** (`4fdf7d4`) | `5fdf256` | `eb2e0c4` | 47/47 Group A, 151/151 repo at merge, `ruff` & `mypy` clean; real `I-1` & `H-P1` verified |
-| `A-02` | A03–A05 | **Merged** (`fdc647a`) | `0682512` | `dc498df` | 110/110 Group A, 383/383 repo at merge (`e710eb4`), `ruff` & `mypy` clean; closed `DC-A01-02b` |
-| `A-03` | A06, A09, A13 | **Merged** (`5a87d6b`) | `03d1c13` | `de44c12` | 144/144 Group A, 466/466 repo at merge (`c4a45cb`), `ruff` & `mypy` clean; closed `DC-A02-01` |
-| `A-04` | A07, A08, A14 | **Merged** (`6ac1ce4`) | `abd0b89` | `4c7c1b8` | 170/170 Group A, full repo green on `main@6ac1ce4`, `ruff` & `mypy` clean; closed `DC-A03-03` & `DC-A02-02a` |
-| `A-05` | A10, A11, A15, A16 | **Completed (awaiting merge)** | `c033749` | `d6dd5ad` | **201/201 Group A** (31 new A-05 tests), **617/617 full repo** (0 failed, 0 skipped!), `ruff` & `mypy` clean across 45 files; closed `DC-A02-02b` + delivered `$defs`-agnostic `Window` compat for Group H |
-| `A-06` | A12 | Next | — | — | Protected install node (`can_stop=false`), single-start consent, `RD-005` 120s/60s, real `H13` installer + `U09` `InstallCommitCoordinator` |
-| `A-07` | A17, A18 | Planned | — | — | End-to-end acceptance of work & add graphs with real I, H, U, E |
+| `A-01` | A01, A02 | **Merged** (`4fdf7d4`) | `5fdf256` | `eb2e0c4` | 47/47 Group A, 151/151 repo at merge, `ruff` & `mypy` clean |
+| `A-02` | A03–A05 | **Merged** (`fdc647a`) | `0682512` | `dc498df` | 110/110 Group A, 383/383 repo at merge, `ruff` & `mypy` clean; closed `DC-A01-02b` |
+| `A-03` | A06, A09, A13 | **Merged** (`5a87d6b`) | `03d1c13` | `de44c12` | 144/144 Group A, 466/466 repo at merge, `ruff` & `mypy` clean; closed `DC-A02-01` |
+| `A-04` | A07, A08, A14 | **Merged** (`6ac1ce4`) | `abd0b89` | `4c7c1b8` | 170/170 Group A, full repo green, `ruff` & `mypy` clean; closed `DC-A03-03` & `DC-A02-02a` |
+| `A-05` | A10, A11, A15, A16 | **Merged** (`11fd6ea`) | `c033749` | `d6dd5ad` | 201/201 Group A, 617/617 full repo, `ruff` & `mypy` clean; closed `DC-A02-02b` |
+| `A-06` | A12 | **Completed (awaiting merge)** | `c60678f` | `a385461` | **236/236 Group A** (35 new tests incl. `H-P5` `type_a_handler` precedence guard), **710/710 full repo** (0 failed, 0 skipped!), `ruff` & `mypy` clean across 49 files; closed `DC-A05-01` |
+| `A-07` | A17, A18 | Next (Final Group A Phase!) | — | — | End-to-end acceptance of work + add graphs (`A17`, `A18`), delete+re-add, wait-point handoffs to E |
 
-## Verified vs Deferred Checks (Cumulative through Phase A-05)
+## Verified vs Deferred Checks (Cumulative through Phase A-06)
 - **Verified (Real Components):**
-  - **A-01..A-04 (170 tests):** 100% passing (2 legacy prompt tests updated from unregistered `"inspector"`/`"curator"` to unknown `"unknown"` now that all 4 canonical roles are registered!).
-  - **A-05 (31 new tests; total 201/201 in `pytests/agents/`, 617/617 full repo, `ruff` & `mypy` clean across 45 files):**
-    - All 15 check rows of `docs/plans/A/A-05.md` + full orientation scenario + Row 16 (`LANGGRAPH_STRICT_MSGPACK=true`, shared 400-POST ceiling across inspector & curator, `$defs`/inline/`["object","null"]` `Window` compat, 4 subprocess circular-import checks).
-    - Real `H-P1`/`H-P2`: `INSPECTOR_CHECKLIST`, `available("inspector")` (12 `insp.*`), `HandleExecutor`, `HostReader.recheck_install_rights` over real AsyncSSH `FixtureHost`, `Connection`, `HostRuntimeContext`.
-    - Real `U-P1..U-P4`: SQLite `ServerRepository` (`build_curator_projection`, `find_by_ip`), `JournalStore` (`record_add_step`, `assert_no_secrets`, `ModelDispatchValidationRow`), `H04PreflightChecker`, `LangGraphSessionRunner(add_graph=...)`, `SessionManager`, FastAPI `create_app`.
-    - Real `I-1..I-4`: `TurnRunner`, `SessionCallBudget.for_mode("add")` (400 ceiling), GGUF `ContextBudgetGate`, `hash_prompt_instruction`, `ScriptedAttemptClient` + `assert_complete()`.
-    - Tracked Russian prompts for all 4 roles (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`) registered in `load_role_prompt(...)`.
-- **Test Doubles Used in A-05:**
-  - `FixtureHost` (in-process AsyncSSH/SFTP server) for real SSH/`insp.*`/`recheck_install_rights` without remote VMs.
-  - `ScriptedAttemptClient` (`I06`, strict `assert_complete()`) for deterministic multi-role turn sequences.
-  - `monkeypatch` on `asyncio.sleep` for instant verification of exact 5.0s SSH retry delay.
-  - Injectable test `ConsentReceiver` (with `asyncio.Event` barrier in Row 13) capturing `AddConsentPayload` without host install, SQLite write, or `added` outcome (real install & commit belong to `A-06`).
+  - **A-01..A-05 (201 tests):** 100% passing (including `H-P4` `$defs`-inlining compatibility verified directly against `main@a385461`).
+  - **A-06 (34 new tests; total 235/235 in `pytests/agents/`, 709/709 full repo, `ruff` & `mypy` clean across 49 files):**
+    - Landmark + all 11 local check rows of `docs/plans/A/A-06.md`.
+    - Two genuinely separated protected LangGraph nodes (`wait_card` → `install_toolkit` → `save_server` → `END`, both with 0 model calls, `LANGGRAPH_STRICT_MSGPACK=true` clean, 0 SSH keys in state/events/SSE/journal, 0 circular imports across all 4 subprocess import orders).
+    - Full `RD-005` timeouts (`DEFAULT_ADD_INSTALL_TIMEOUT_S = 120.0`, `DEFAULT_ADD_ROLLBACK_TIMEOUT_S = 60.0`), strictly decoupled from `30.0 s` handle timeout.
+    - Real `U-P1..U-P6`: SQLite `ServerRepository` (`BEGIN IMMEDIATE` + independent `NullPool` `reconcile_commit`), `JournalStore` (incl. JSON app-log fallback on SQLite outage), `H04PreflightChecker`, `H04RightsRechecker`, `validate_install_receipt` (incl. `portal` dual `input="front"` + `input="api"`, duplicate `front` rejection, foreign IDs, contradictory `ready`), `InstallManifestSpec`, `InstallCommitCoordinator.reconcile_interrupted_intent` interop (`install_started=False`), `LangGraphSessionRunner`, `SessionManager`, FastAPI `create_app`, and live TCP `uvicorn` SSE disconnect during protected install (`can_stop=false`, 409 on Stop & replace).
+    - Real `H-P1..H-P4` SSH/SFTP (`FixtureHost`, `Connection`, `HostReader.recheck_install_rights`, `HandleExecutor`, `$ref`-inlined schemas) & `I-1..I-6 Pt1` (`TurnRunner`, `ContextBudgetGate`, `ScriptedAttemptClient` + `.assert_complete()`).
+- **Test Doubles Used in A-06:**
+  - `ScriptedReconcilableInstaller` / `PlainNonReconcilableInstaller` (deterministic H13 contract doubles for barriers, `failed_clean`, `failed_residual`, timeouts, `unknown` reconcile, compensation).
+  - `ScriptedAttemptClient` (`I06`) for inspector/curator turns up to card confirmation.
+  - `commit_hook` fault injection for lost commit response, rollback, `UnsettledCommitTransactionError`, concurrent foreign-IP row, and SQLite file outage.
 - **Deferred Checks (with Triggers):**
-  - `DC-A05-01`: Wire `ConsentReceiver` / `handle_consent` to real `H13` toolkit installer + `U09` `InstallCommitCoordinator` (`RD-005` 120s install / 60s rollback), single-start consent, commit reconciliation & rollback. **Trigger:** Phase `A-06` (`A12`).
-  - `DC-A03-02` / `DC-A04-01` / `DC-A05-02`: Live L40 Qwen3.8 + Codex judge quality evaluation of all 4 tracked prompts (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`). **Trigger:** CP2 / Group E live eval runs & `A-07`.
+  - `DC-A06-01` (A-06 Check Row 12): Live stand VM rollback test with real `H13` failing mid-install after writing its own Telegraf config and verifying before/after host inventory + SQLite. **Trigger:** merge of `H-P6` (`H13`) & stand e2e run in `A-07`.
   - `DC-A04-02`: Replace Type A `FixtureHandleOverride` with real `H-P5` Telegraf history handles. **Trigger:** `H-P5` merge / `A-07`.
+  - `DC-A03-02` / `DC-A04-01` / `DC-A05-02`: Live L40 Qwen3.8 + Codex judge quality evaluation of all 4 tracked prompts (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`). **Trigger:** CP2/CP3 / Group E live eval runs & `A-07`.
