@@ -525,7 +525,7 @@ def extract_new_bytes_beyond_boundary(
     # 3. Same path in SFTP-only mode (no inode and no sha256)
     if cur_ino is None:
         for pre in known_pre:
-            if pre.path == current.boundary.path:
+            if pre.path == current.boundary.path and pre.content_sha256 is None:
                 if len(raw) <= pre.size_bytes:
                     return b"", pre.size_bytes
                 return raw[pre.size_bytes :], pre.size_bytes
