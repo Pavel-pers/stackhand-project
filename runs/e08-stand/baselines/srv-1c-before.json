@@ -1,0 +1,2427 @@
+{
+  "captured_at": "2026-12-10T03:45:05.952014+00:00",
+  "categories": {
+    "groups": {
+      "_ssh": {
+        "gid": 115,
+        "members": []
+      },
+      "adm": {
+        "gid": 4,
+        "members": [
+          "evalbot",
+          "syslog"
+        ]
+      },
+      "admin": {
+        "gid": 117,
+        "members": []
+      },
+      "audio": {
+        "gid": 29,
+        "members": []
+      },
+      "backup": {
+        "gid": 34,
+        "members": []
+      },
+      "bin": {
+        "gid": 2,
+        "members": []
+      },
+      "cdrom": {
+        "gid": 24,
+        "members": []
+      },
+      "crontab": {
+        "gid": 104,
+        "members": []
+      },
+      "daemon": {
+        "gid": 1,
+        "members": []
+      },
+      "dialout": {
+        "gid": 20,
+        "members": []
+      },
+      "dip": {
+        "gid": 30,
+        "members": []
+      },
+      "disk": {
+        "gid": 6,
+        "members": []
+      },
+      "eval-seed": {
+        "gid": 1001,
+        "members": []
+      },
+      "evalbot": {
+        "gid": 1000,
+        "members": []
+      },
+      "fax": {
+        "gid": 21,
+        "members": []
+      },
+      "floppy": {
+        "gid": 25,
+        "members": []
+      },
+      "fwupd-refresh": {
+        "gid": 999,
+        "members": []
+      },
+      "games": {
+        "gid": 60,
+        "members": []
+      },
+      "gnats": {
+        "gid": 41,
+        "members": []
+      },
+      "input": {
+        "gid": 107,
+        "members": []
+      },
+      "irc": {
+        "gid": 39,
+        "members": []
+      },
+      "kmem": {
+        "gid": 15,
+        "members": []
+      },
+      "kvm": {
+        "gid": 109,
+        "members": []
+      },
+      "landscape": {
+        "gid": 116,
+        "members": []
+      },
+      "list": {
+        "gid": 38,
+        "members": []
+      },
+      "lp": {
+        "gid": 7,
+        "members": []
+      },
+      "lxd": {
+        "gid": 119,
+        "members": []
+      },
+      "mail": {
+        "gid": 8,
+        "members": []
+      },
+      "man": {
+        "gid": 12,
+        "members": []
+      },
+      "messagebus": {
+        "gid": 105,
+        "members": []
+      },
+      "netdev": {
+        "gid": 118,
+        "members": []
+      },
+      "news": {
+        "gid": 9,
+        "members": []
+      },
+      "nogroup": {
+        "gid": 65534,
+        "members": []
+      },
+      "operator": {
+        "gid": 37,
+        "members": []
+      },
+      "plugdev": {
+        "gid": 46,
+        "members": []
+      },
+      "postgres": {
+        "gid": 121,
+        "members": []
+      },
+      "proxy": {
+        "gid": 13,
+        "members": []
+      },
+      "render": {
+        "gid": 110,
+        "members": []
+      },
+      "root": {
+        "gid": 0,
+        "members": []
+      },
+      "sasl": {
+        "gid": 45,
+        "members": []
+      },
+      "sgx": {
+        "gid": 108,
+        "members": []
+      },
+      "shadow": {
+        "gid": 42,
+        "members": []
+      },
+      "src": {
+        "gid": 40,
+        "members": []
+      },
+      "ssl-cert": {
+        "gid": 120,
+        "members": [
+          "postgres"
+        ]
+      },
+      "staff": {
+        "gid": 50,
+        "members": []
+      },
+      "sudo": {
+        "gid": 27,
+        "members": []
+      },
+      "sys": {
+        "gid": 3,
+        "members": []
+      },
+      "syslog": {
+        "gid": 111,
+        "members": []
+      },
+      "systemd-journal": {
+        "gid": 101,
+        "members": [
+          "evalbot"
+        ]
+      },
+      "systemd-network": {
+        "gid": 102,
+        "members": []
+      },
+      "systemd-resolve": {
+        "gid": 103,
+        "members": []
+      },
+      "systemd-timesync": {
+        "gid": 106,
+        "members": []
+      },
+      "tape": {
+        "gid": 26,
+        "members": []
+      },
+      "tcpdump": {
+        "gid": 114,
+        "members": []
+      },
+      "tss": {
+        "gid": 112,
+        "members": []
+      },
+      "tty": {
+        "gid": 5,
+        "members": []
+      },
+      "users": {
+        "gid": 100,
+        "members": []
+      },
+      "utmp": {
+        "gid": 43,
+        "members": []
+      },
+      "uucp": {
+        "gid": 10,
+        "members": []
+      },
+      "uuidd": {
+        "gid": 113,
+        "members": []
+      },
+      "video": {
+        "gid": 44,
+        "members": []
+      },
+      "voice": {
+        "gid": 22,
+        "members": []
+      },
+      "www-data": {
+        "gid": 33,
+        "members": []
+      }
+    },
+    "packages": {
+      "adduser": "3.118ubuntu5",
+      "apache2": "2.4.52-1ubuntu4.28",
+      "apache2-bin": "2.4.52-1ubuntu4.28",
+      "apache2-data": "2.4.52-1ubuntu4.28",
+      "apache2-utils": "2.4.52-1ubuntu4.28",
+      "apparmor": "3.0.4-2ubuntu2.5",
+      "apport": "2.20.11-0ubuntu82.10",
+      "apport-symptoms": "0.24",
+      "apt": "2.4.15ubuntu0.1",
+      "apt-transport-https": "2.4.15ubuntu0.1",
+      "apt-utils": "2.4.15ubuntu0.1",
+      "base-files": "12ubuntu4.7",
+      "base-passwd": "3.5.52build1",
+      "bash": "5.1-6ubuntu1.1",
+      "bash-completion": "1:2.11-5ubuntu1",
+      "bc": "1.07.1-3build1",
+      "bcache-tools": "1.0.8-4ubuntu3",
+      "bind9-dnsutils": "1:9.18.39-0ubuntu0.22.04.8",
+      "bind9-host": "1:9.18.39-0ubuntu0.22.04.8",
+      "bind9-libs": "1:9.18.39-0ubuntu0.22.04.8",
+      "binutils": "2.38-4ubuntu2.12",
+      "binutils-common": "2.38-4ubuntu2.12",
+      "binutils-x86-64-linux-gnu": "2.38-4ubuntu2.12",
+      "bolt": "0.9.2-1",
+      "bsdextrautils": "2.37.2-4ubuntu3.6",
+      "bsdutils": "1:2.37.2-4ubuntu3.6",
+      "btrfs-progs": "5.16.2-1",
+      "busybox-initramfs": "1:1.30.1-7ubuntu3.1",
+      "busybox-static": "1:1.30.1-7ubuntu3.1",
+      "byobu": "5.133-1",
+      "ca-certificates": "20261130ubuntu0.22.04.1",
+      "cloud-guest-utils": "0.32-22-g45fe84a5-0ubuntu1",
+      "cloud-init": "26.1-0ubuntu1~22.04.1",
+      "cloud-initramfs-copymods": "0.47ubuntu1",
+      "cloud-initramfs-dyn-netconf": "0.47ubuntu1",
+      "command-not-found": "22.04.0",
+      "console-setup": "1.205ubuntu3",
+      "console-setup-linux": "1.205ubuntu3",
+      "coreutils": "8.32-4.1ubuntu1.4",
+      "cpio": "2.13+dfsg-7ubuntu0.2",
+      "cron": "3.0pl1-137ubuntu3",
+      "cryptsetup": "2:2.4.3-1ubuntu1.3",
+      "cryptsetup-bin": "2:2.4.3-1ubuntu1.3",
+      "cryptsetup-initramfs": "2:2.4.3-1ubuntu1.3",
+      "curl": "7.81.0-1ubuntu1.30",
+      "dash": "0.5.11+git20210903+057cd650a4ed-3build1",
+      "dbus": "1.12.20-2ubuntu4.1",
+      "dbus-user-session": "1.12.20-2ubuntu4.1",
+      "debconf": "1.5.79ubuntu1",
+      "debconf-i18n": "1.5.79ubuntu1",
+      "debianutils": "5.5-1ubuntu2",
+      "diffutils": "1:3.8-0ubuntu2.1",
+      "dirmngr": "2.2.27-3ubuntu2.5",
+      "distro-info": "1.1ubuntu0.3",
+      "distro-info-data": "2026.10.12-0ubuntu0.22.04.1",
+      "dmeventd": "2:1.02.175-2.1ubuntu5",
+      "dmidecode": "3.3-3ubuntu0.2",
+      "dmsetup": "2:1.02.175-2.1ubuntu5",
+      "dosfstools": "4.2-1build3",
+      "dpkg": "1.21.1ubuntu2.6",
+      "droplet-agent": "1.4.4",
+      "droplet-agent-keyring": "2.0.0",
+      "e2fsprogs": "1.46.5-2ubuntu1.2",
+      "eatmydata": "130-2build1",
+      "ed": "1.18-1",
+      "efibootmgr": "17-1ubuntu2",
+      "eject": "2.37.2-4ubuntu3.6",
+      "ethtool": "1:5.16-1ubuntu0.2",
+      "fdisk": "2.37.2-4ubuntu3.6",
+      "file": "1:5.41-3ubuntu0.1",
+      "finalrd": "9build1",
+      "findutils": "4.8.0-1ubuntu3",
+      "fonts-ubuntu-console": "0.83-6ubuntu1",
+      "friendly-recovery": "0.2.42",
+      "ftp": "20210827-4build1",
+      "fuse3": "3.10.5-1build1",
+      "fwupd-signed": "1.51.1~22.04.1+1.4-0ubuntu0.1",
+      "gawk": "1:5.1.0-1ubuntu0.2",
+      "gcc-12-base": "12.3.0-1ubuntu1~22.04.3",
+      "gdisk": "1.0.8-4build1",
+      "gettext-base": "0.21-4ubuntu4",
+      "gir1.2-glib-2.0": "1.72.0-1",
+      "gir1.2-packagekitglib-1.0": "1.2.5-2ubuntu3.1",
+      "git": "1:2.34.1-1ubuntu1.18",
+      "git-man": "1:2.34.1-1ubuntu1.18",
+      "gnupg": "2.2.27-3ubuntu2.5",
+      "gnupg-l10n": "2.2.27-3ubuntu2.5",
+      "gnupg-utils": "2.2.27-3ubuntu2.5",
+      "gpg": "2.2.27-3ubuntu2.5",
+      "gpg-agent": "2.2.27-3ubuntu2.5",
+      "gpg-wks-client": "2.2.27-3ubuntu2.5",
+      "gpg-wks-server": "2.2.27-3ubuntu2.5",
+      "gpgconf": "2.2.27-3ubuntu2.5",
+      "gpgsm": "2.2.27-3ubuntu2.5",
+      "gpgv": "2.2.27-3ubuntu2.5",
+      "grep": "3.7-1build1",
+      "groff-base": "1.22.4-8build1",
+      "grub-common": "2.06-2ubuntu7.2",
+      "grub-efi-amd64-bin": "2.06-2ubuntu14.8",
+      "grub-efi-amd64-signed": "1.187.12+2.06-2ubuntu14.8",
+      "grub-gfxpayload-lists": "0.7",
+      "grub-pc": "2.06-2ubuntu7.2",
+      "grub-pc-bin": "2.06-2ubuntu7.2",
+      "grub2-common": "2.06-2ubuntu7.2",
+      "gzip": "1.10-4ubuntu4.2",
+      "hdparm": "9.60+ds-1build3",
+      "hostname": "3.23ubuntu2",
+      "htop": "3.0.5-7build2",
+      "info": "6.8-4build1",
+      "init": "1.62",
+      "init-system-helpers": "1.62",
+      "initramfs-tools": "0.140ubuntu13.5",
+      "initramfs-tools-bin": "0.140ubuntu13.5",
+      "initramfs-tools-core": "0.140ubuntu13.5",
+      "install-info": "6.8-4build1",
+      "iproute2": "5.15.0-1ubuntu2.2",
+      "iptables": "1.8.7-1ubuntu5.2",
+      "iputils-ping": "3:20211215-1ubuntu0.1",
+      "iputils-tracepath": "3:20211215-1ubuntu0.1",
+      "irqbalance": "1.8.0-1ubuntu0.2",
+      "isc-dhcp-client": "4.4.1-2.3ubuntu2.4",
+      "isc-dhcp-common": "4.4.1-2.3ubuntu2.4",
+      "iso-codes": "4.9.0-1",
+      "kbd": "2.3.0-3ubuntu4.22.04",
+      "keyboard-configuration": "1.205ubuntu3",
+      "keyutils": "1.6.1-2ubuntu3",
+      "klibc-utils": "2.0.10-4ubuntu0.2",
+      "kmod": "29-1ubuntu1.1",
+      "kpartx": "0.8.8-1ubuntu1.22.04.4",
+      "landscape-common": "23.02-0ubuntu1~22.04.7",
+      "less": "590-1ubuntu0.22.04.3",
+      "libacl1": "2.3.1-1",
+      "libaio1": "0.3.112-13build1",
+      "libapparmor1": "3.0.4-2ubuntu2.5",
+      "libappstream4": "0.15.2-2",
+      "libapr1": "1.7.0-8ubuntu0.22.04.2",
+      "libaprutil1": "1.6.1-5ubuntu4.22.04.3",
+      "libaprutil1-dbd-sqlite3": "1.6.1-5ubuntu4.22.04.3",
+      "libaprutil1-ldap": "1.6.1-5ubuntu4.22.04.3",
+      "libapt-pkg6.0": "2.4.15ubuntu0.1",
+      "libarchive13": "3.6.0-1ubuntu1.9",
+      "libargon2-1": "0~20171227-0.3",
+      "libassuan0": "2.5.5-1build1",
+      "libatasmart4": "0.19-5build2",
+      "libatm1": "1:2.5.1-4build2",
+      "libattr1": "1:2.5.1-1ubuntu0.1",
+      "libaudit-common": "1:3.0.7-1ubuntu0.1",
+      "libaudit1": "1:3.0.7-1ubuntu0.1",
+      "libbinutils": "2.38-4ubuntu2.12",
+      "libblkid1": "2.37.2-4ubuntu3.6",
+      "libblockdev-crypto2": "2.26-1ubuntu0.1",
+      "libblockdev-fs2": "2.26-1ubuntu0.1",
+      "libblockdev-loop2": "2.26-1ubuntu0.1",
+      "libblockdev-part-err2": "2.26-1ubuntu0.1",
+      "libblockdev-part2": "2.26-1ubuntu0.1",
+      "libblockdev-swap2": "2.26-1ubuntu0.1",
+      "libblockdev-utils2": "2.26-1ubuntu0.1",
+      "libblockdev2": "2.26-1ubuntu0.1",
+      "libbpf0": "1:0.5.0-1ubuntu22.04.1",
+      "libbrotli1": "1.0.9-2ubuntu0.1",
+      "libbsd0": "0.11.5-1",
+      "libbz2-1.0": "1.0.8-5ubuntu0.1",
+      "libc-bin": "2.35-0ubuntu3.18",
+      "libc6": "2.35-0ubuntu3.18",
+      "libcap-ng0": "0.7.9-2.2build3",
+      "libcap2": "1:2.44-1ubuntu0.22.04.3",
+      "libcap2-bin": "1:2.44-1ubuntu0.22.04.3",
+      "libcbor0.8": "0.8.0-2ubuntu1",
+      "libcom-err2": "1.46.5-2ubuntu1.2",
+      "libcrypt1": "1:4.4.27-1",
+      "libcryptsetup12": "2:2.4.3-1ubuntu1.3",
+      "libctf-nobfd0": "2.38-4ubuntu2.12",
+      "libctf0": "2.38-4ubuntu2.12",
+      "libcurl3-gnutls": "7.81.0-1ubuntu1.30",
+      "libcurl4": "7.81.0-1ubuntu1.30",
+      "libdb5.3": "5.3.28+dfsg1-0.8ubuntu3",
+      "libdbus-1-3": "1.12.20-2ubuntu4.1",
+      "libdebconfclient0": "0.261ubuntu1",
+      "libdevmapper-event1.02.1": "2:1.02.175-2.1ubuntu5",
+      "libdevmapper1.02.1": "2:1.02.175-2.1ubuntu5",
+      "libdns-export1110": "1:9.11.19+dfsg-2.1ubuntu3",
+      "libdrm-common": "2.4.113-2~ubuntu0.22.04.1",
+      "libdrm2": "2.4.113-2~ubuntu0.22.04.1",
+      "libdw1": "0.186-1ubuntu0.1",
+      "libeatmydata1": "130-2build1",
+      "libedit2": "3.1-20210910-1build1",
+      "libefiboot1": "37-6ubuntu2",
+      "libefivar1": "37-6ubuntu2",
+      "libelf1": "0.186-1ubuntu0.1",
+      "liberror-perl": "0.17029-1",
+      "libestr0": "0.1.10-2.1build3",
+      "libevent-core-2.1-7": "2.1.12-stable-1ubuntu0.2",
+      "libexpat1": "2.4.7-1ubuntu0.9",
+      "libext2fs2": "1.46.5-2ubuntu1.2",
+      "libfastjson4": "0.99.9-1build2",
+      "libfdisk1": "2.37.2-4ubuntu3.6",
+      "libffi8": "3.4.2-4",
+      "libfido2-1": "1.10.0-1",
+      "libflashrom1": "1.2-5build1",
+      "libfreetype6": "2.11.1+dfsg-1ubuntu0.4",
+      "libfribidi0": "1.0.8-2ubuntu3.1",
+      "libftdi1-2": "1.5-5build3",
+      "libfuse3-3": "3.10.5-1build1",
+      "libfwupd2": "1.7.9-1~22.04.3",
+      "libfwupdplugin5": "1.7.9-1~22.04.3",
+      "libgcab-1.0-0": "1.4-3build2",
+      "libgcc-s1": "12.3.0-1ubuntu1~22.04.3",
+      "libgcrypt20": "1.9.4-3ubuntu3.3",
+      "libgdbm-compat4": "1.23-1",
+      "libgdbm6": "1.23-1",
+      "libgirepository-1.0-1": "1.72.0-1",
+      "libglib2.0-0": "2.72.4-0ubuntu2.11",
+      "libglib2.0-bin": "2.72.4-0ubuntu2.11",
+      "libglib2.0-data": "2.72.4-0ubuntu2.11",
+      "libgmp10": "2:6.2.1+dfsg-3ubuntu1",
+      "libgnutls30": "3.7.3-4ubuntu1.9",
+      "libgpg-error0": "1.43-3",
+      "libgpgme11": "1.16.0-1.2ubuntu4.2",
+      "libgpm2": "1.20.7-10build1",
+      "libgssapi-krb5-2": "1.19.2-2ubuntu0.10",
+      "libgstreamer1.0-0": "1.20.3-0ubuntu1.2",
+      "libgudev-1.0-0": "1:237-2build1",
+      "libgusb2": "0.3.10-1",
+      "libhogweed6": "3.7.3-1build2",
+      "libicu70": "70.1-2",
+      "libidn2-0": "2.3.2-2build1",
+      "libinih1": "53-1ubuntu3",
+      "libintl-perl": "1.26-3build2",
+      "libintl-xs-perl": "1.26-3build2",
+      "libip4tc2": "1.8.7-1ubuntu5.2",
+      "libip6tc2": "1.8.7-1ubuntu5.2",
+      "libisc-export1105": "1:9.11.19+dfsg-2.1ubuntu3",
+      "libisns0": "0.101-0ubuntu2.1",
+      "libjansson4": "2.13.1-1.1build3",
+      "libjcat1": "0.2.3-1~ubuntu0.22.04.1",
+      "libjson-c5": "0.15-3~ubuntu1.22.04.2",
+      "libjson-glib-1.0-0": "1.6.6-1build1",
+      "libjson-glib-1.0-common": "1.6.6-1build1",
+      "libjson-perl": "4.04000-1",
+      "libk5crypto3": "1.19.2-2ubuntu0.10",
+      "libkeyutils1": "1.6.1-2ubuntu3",
+      "libklibc": "2.0.10-4ubuntu0.2",
+      "libkmod2": "29-1ubuntu1.1",
+      "libkrb5-3": "1.19.2-2ubuntu0.10",
+      "libkrb5support0": "1.19.2-2ubuntu0.10",
+      "libksba8": "1.6.0-2ubuntu0.2",
+      "libldap-2.5-0": "2.5.20+dfsg-0ubuntu0.22.04.1",
+      "libldap-common": "2.5.20+dfsg-0ubuntu0.22.04.1",
+      "libllvm14": "1:14.0.0-1ubuntu1.1",
+      "liblmdb0": "0.9.24-1build2",
+      "liblocale-gettext-perl": "1.07-4build3",
+      "liblua5.3-0": "5.3.6-1build1",
+      "liblvm2cmd2.03": "2.03.11-2.1ubuntu5",
+      "liblz4-1": "1.9.3-2build2",
+      "liblzma5": "5.2.5-2ubuntu1.2",
+      "liblzo2-2": "2.10-2build3",
+      "libmagic-mgc": "1:5.41-3ubuntu0.1",
+      "libmagic1": "1:5.41-3ubuntu0.1",
+      "libmaxminddb0": "1.5.2-1build2",
+      "libmbim-glib4": "1.28.0-1~ubuntu20.04.2",
+      "libmbim-proxy": "1.28.0-1~ubuntu20.04.2",
+      "libmd0": "1.0.4-1build1",
+      "libmm-glib0": "1.20.0-1~ubuntu22.04.4",
+      "libmnl0": "1.0.4-3build2",
+      "libmodule-find-perl": "0.15-1",
+      "libmodule-scandeps-perl": "1.31-1ubuntu0.1",
+      "libmount1": "2.37.2-4ubuntu3.6",
+      "libmpdec3": "2.5.1-2build2",
+      "libmpfr6": "4.1.0-3build3",
+      "libmspack0": "0.10.1-2ubuntu0.1",
+      "libncurses6": "6.3-2ubuntu0.3",
+      "libncursesw6": "6.3-2ubuntu0.3",
+      "libnetfilter-conntrack3": "1.0.9-1",
+      "libnetplan0": "0.107.1-3ubuntu0.22.04.5",
+      "libnettle8": "3.7.3-1build2",
+      "libnewt0.52": "0.52.21-5ubuntu2",
+      "libnfnetlink0": "1.0.1-3build3",
+      "libnfsidmap1": "1:2.6.1-1ubuntu1.2",
+      "libnftables1": "1.0.2-1ubuntu3.1",
+      "libnftnl11": "1.2.1-1build1",
+      "libnghttp2-14": "1.43.0-1ubuntu0.4",
+      "libnl-3-200": "3.5.0-0.1",
+      "libnl-genl-3-200": "3.5.0-0.1",
+      "libnpth0": "1.6-3build2",
+      "libnsl2": "1.3.0-2build2",
+      "libnspr4": "2:4.35-0ubuntu0.22.04.1",
+      "libnss-systemd": "249.11-0ubuntu3.23",
+      "libnss3": "2:3.98-0ubuntu0.22.04.5",
+      "libntfs-3g89": "1:2021.8.22-3ubuntu1.4",
+      "libnuma1": "2.0.14-3ubuntu2",
+      "libopeniscsiusr": "2.1.5-1ubuntu1.3",
+      "libp11-kit0": "0.24.0-6ubuntu0.1",
+      "libpackagekit-glib2-18": "1.2.5-2ubuntu3.1",
+      "libpam-cap": "1:2.44-1ubuntu0.22.04.3",
+      "libpam-modules": "1.4.0-11ubuntu2.8",
+      "libpam-modules-bin": "1.4.0-11ubuntu2.8",
+      "libpam-runtime": "1.4.0-11ubuntu2.8",
+      "libpam-systemd": "249.11-0ubuntu3.23",
+      "libpam0g": "1.4.0-11ubuntu2.8",
+      "libparted-fs-resize0": "3.4-2build1",
+      "libparted2": "3.4-2build1",
+      "libpcap0.8": "1.10.1-4ubuntu1.22.04.2",
+      "libpci3": "1:3.7.0-6",
+      "libpcre2-8-0": "10.39-3ubuntu0.2",
+      "libpcre3": "2:8.39-13ubuntu0.22.04.1",
+      "libperl5.34": "5.34.0-3ubuntu1.10",
+      "libpipeline1": "1.5.5-1",
+      "libplymouth5": "0.9.5+git20211018-1ubuntu3",
+      "libpng16-16": "1.6.37-3ubuntu0.7",
+      "libpolkit-agent-1-0": "0.105-33ubuntu0.2",
+      "libpolkit-gobject-1-0": "0.105-33ubuntu0.2",
+      "libpopt0": "1.18-3build1",
+      "libpq5": "14.25-0ubuntu0.22.04.2",
+      "libproc-processtable-perl": "0.634-1build1",
+      "libprocps8": "2:3.3.17-6ubuntu2.1",
+      "libpsl5": "0.21.0-1.2build2",
+      "libpython3-stdlib": "3.10.6-1~22.04.1",
+      "libpython3.10": "3.10.12-1~22.04.18",
+      "libpython3.10-minimal": "3.10.12-1~22.04.18",
+      "libpython3.10-stdlib": "3.10.12-1~22.04.18",
+      "libqmi-glib5": "1.32.0-1ubuntu0.22.04.1",
+      "libqmi-proxy": "1.32.0-1ubuntu0.22.04.1",
+      "libreadline8": "8.1.2-1",
+      "librtmp1": "2.4+20151223.gitfa8646d.1-2build4",
+      "libsasl2-2": "2.1.27+dfsg2-3ubuntu1.2",
+      "libsasl2-modules": "2.1.27+dfsg2-3ubuntu1.2",
+      "libsasl2-modules-db": "2.1.27+dfsg2-3ubuntu1.2",
+      "libseccomp2": "2.5.3-2ubuntu3~22.04.1",
+      "libselinux1": "3.3-1build2",
+      "libsemanage-common": "3.3-1build2",
+      "libsemanage2": "3.3-1build2",
+      "libsepol2": "3.3-1build1",
+      "libsgutils2-2": "1.46-1ubuntu0.22.04.2",
+      "libsigsegv2": "2.13-1ubuntu3",
+      "libslang2": "2.3.2-5build4",
+      "libsmartcols1": "2.37.2-4ubuntu3.6",
+      "libsmbios-c2": "2.4.3-1build1",
+      "libsodium23": "1.0.18-1ubuntu0.22.04.1",
+      "libsort-naturally-perl": "1.03-2",
+      "libsqlite3-0": "3.37.2-2ubuntu0.8",
+      "libss2": "1.46.5-2ubuntu1.2",
+      "libssh-4": "0.9.6-2ubuntu0.22.04.8",
+      "libssl3": "3.0.2-0ubuntu1.30",
+      "libstdc++6": "12.3.0-1ubuntu1~22.04.3",
+      "libstemmer0d": "2.2.0-1build1",
+      "libsystemd0": "249.11-0ubuntu3.23",
+      "libtasn1-6": "4.18.0-4ubuntu0.2",
+      "libtcl8.6": "8.6.12+dfsg-1build1",
+      "libterm-readkey-perl": "2.38-1build4",
+      "libtext-charwidth-perl": "0.04-10build3",
+      "libtext-iconv-perl": "1.7-7build3",
+      "libtext-wrapi18n-perl": "0.06-9",
+      "libtinfo6": "6.3-2ubuntu0.3",
+      "libtirpc-common": "1.3.2-2ubuntu0.1",
+      "libtirpc3": "1.3.2-2ubuntu0.1",
+      "libtss2-esys-3.0.2-0": "3.2.0-1ubuntu1.1",
+      "libtss2-mu0": "3.2.0-1ubuntu1.1",
+      "libtss2-sys1": "3.2.0-1ubuntu1.1",
+      "libtss2-tcti-cmd0": "3.2.0-1ubuntu1.1",
+      "libtss2-tcti-device0": "3.2.0-1ubuntu1.1",
+      "libtss2-tcti-mssim0": "3.2.0-1ubuntu1.1",
+      "libtss2-tcti-swtpm0": "3.2.0-1ubuntu1.1",
+      "libuchardet0": "0.0.7-1build2",
+      "libudev1": "249.11-0ubuntu3.23",
+      "libudisks2-0": "2.9.4-1ubuntu2.3",
+      "libunistring2": "1.0-1",
+      "libunwind8": "1.3.2-2build2.1",
+      "liburcu8": "0.13.1-1",
+      "libusb-1.0-0": "2:1.0.25-1ubuntu2",
+      "libutempter0": "1.2.1-2build2",
+      "libuuid1": "2.37.2-4ubuntu3.6",
+      "libuv1": "1.43.0-1ubuntu0.1",
+      "libvolume-key1": "0.3.12-3.1build3",
+      "libwrap0": "7.6.q-31build2",
+      "libx11-6": "2:1.7.5-1ubuntu0.4",
+      "libx11-data": "2:1.7.5-1ubuntu0.4",
+      "libxau6": "1:1.0.9-1build5",
+      "libxcb1": "1.14-3ubuntu3",
+      "libxdmcp6": "1:1.1.3-0ubuntu5",
+      "libxext6": "2:1.3.4-1build1",
+      "libxml2": "2.9.13+dfsg-1ubuntu0.14",
+      "libxmlb2": "0.3.24-1~ubuntu0.22.04.1",
+      "libxmlsec1": "1.2.33-1build2",
+      "libxmlsec1-openssl": "1.2.33-1build2",
+      "libxmuu1": "2:1.1.3-3",
+      "libxslt1.1": "1.1.34-4ubuntu0.22.04.5",
+      "libxtables12": "1.8.7-1ubuntu5.2",
+      "libxxhash0": "0.8.1-1",
+      "libyaml-0-2": "0.2.2-1build2",
+      "libzstd1": "1.4.8+dfsg-3build1",
+      "linux-base": "4.5ubuntu9+22.04.1",
+      "linux-headers-5.15.0-203": "5.15.0-203.213",
+      "linux-headers-5.15.0-203-generic": "5.15.0-203.213",
+      "linux-headers-5.15.0-204": "5.15.0-204.214",
+      "linux-headers-5.15.0-204-generic": "5.15.0-204.214",
+      "linux-headers-generic": "5.15.0.204.176",
+      "linux-headers-virtual": "5.15.0.204.176",
+      "linux-image-5.15.0-203-generic": "5.15.0-203.213",
+      "linux-image-5.15.0-204-generic": "5.15.0-204.214",
+      "linux-image-virtual": "5.15.0.204.176",
+      "linux-modules-5.15.0-203-generic": "5.15.0-203.213",
+      "linux-modules-5.15.0-204-generic": "5.15.0-204.214",
+      "linux-virtual": "5.15.0.204.176",
+      "locales": "2.35-0ubuntu3.18",
+      "login": "1:4.8.1-2ubuntu2.2",
+      "logrotate": "3.19.0-1ubuntu1.1",
+      "logsave": "1.46.5-2ubuntu1.2",
+      "lsb-base": "11.1.0ubuntu4",
+      "lsb-release": "11.1.0ubuntu4",
+      "lshw": "02.19.git.2021.06.19.996aaad9c7-2ubuntu0.22.04.1",
+      "lsof": "4.93.2+dfsg-1.1build2",
+      "lvm2": "2.03.11-2.1ubuntu5",
+      "lxd-agent-loader": "0.5",
+      "mailcap": "3.70+nmu1ubuntu1.22.04.1",
+      "man-db": "2.10.2-1",
+      "manpages": "5.10-1ubuntu1",
+      "mawk": "1.3.4.20200120-3",
+      "mdadm": "4.2-0ubuntu2",
+      "media-types": "7.0.0",
+      "mime-support": "3.66",
+      "mokutil": "0.6.0-2~22.04.2",
+      "motd-news-config": "12ubuntu4.7",
+      "mount": "2.37.2-4ubuntu3.6",
+      "mtr-tiny": "0.95-1",
+      "multipath-tools": "0.8.8-1ubuntu1.22.04.4",
+      "nano": "6.2-1ubuntu0.3",
+      "ncurses-base": "6.3-2ubuntu0.3",
+      "ncurses-bin": "6.3-2ubuntu0.3",
+      "ncurses-term": "6.3-2ubuntu0.3",
+      "needrestart": "3.5-5ubuntu2.6",
+      "netbase": "6.3",
+      "netcat-openbsd": "1.218-4ubuntu1",
+      "netplan-generator": "0.107.1-3ubuntu0.22.04.5",
+      "netplan.io": "0.107.1-3ubuntu0.22.04.5",
+      "networkd-dispatcher": "2.1-2ubuntu0.22.04.2",
+      "nfs-common": "1:2.6.1-1ubuntu1.2",
+      "nftables": "1.0.2-1ubuntu3.1",
+      "ntfs-3g": "1:2021.8.22-3ubuntu1.4",
+      "open-iscsi": "2.1.5-1ubuntu1.3",
+      "open-vm-tools": "2:12.3.5-3~ubuntu0.22.04.4",
+      "openssh-client": "1:8.9p1-3ubuntu0.18",
+      "openssh-server": "1:8.9p1-3ubuntu0.18",
+      "openssh-sftp-server": "1:8.9p1-3ubuntu0.18",
+      "openssl": "3.0.2-0ubuntu1.30",
+      "os-prober": "1.79ubuntu2",
+      "overlayroot": "0.47ubuntu1",
+      "packagekit": "1.2.5-2ubuntu3.1",
+      "packagekit-tools": "1.2.5-2ubuntu3.1",
+      "parted": "3.4-2build1",
+      "passwd": "1:4.8.1-2ubuntu2.2",
+      "pastebinit": "1.5.1-1ubuntu1",
+      "patch": "2.7.6-7build2",
+      "pci.ids": "0.0~2022.01.22-1ubuntu0.1",
+      "pciutils": "1:3.7.0-6",
+      "perl": "5.34.0-3ubuntu1.10",
+      "perl-base": "5.34.0-3ubuntu1.10",
+      "perl-modules-5.34": "5.34.0-3ubuntu1.10",
+      "pinentry-curses": "1.1.1-1build2",
+      "pkexec": "0.105-33ubuntu0.2",
+      "plymouth": "0.9.5+git20211018-1ubuntu3",
+      "plymouth-theme-ubuntu-text": "0.9.5+git20211018-1ubuntu3",
+      "policykit-1": "0.105-33ubuntu0.2",
+      "polkitd": "0.105-33ubuntu0.2",
+      "pollinate": "4.33-3ubuntu2.3",
+      "postgresql": "14+238",
+      "postgresql-14": "14.25-0ubuntu0.22.04.2",
+      "postgresql-client": "14+238",
+      "postgresql-client-14": "14.25-0ubuntu0.22.04.2",
+      "postgresql-client-common": "238",
+      "postgresql-common": "238",
+      "powermgmt-base": "1.36ubuntu0.22.04.1",
+      "procps": "2:3.3.17-6ubuntu2.1",
+      "psmisc": "23.4-2build3",
+      "publicsuffix": "20211207.1025-1",
+      "python-apt-common": "2.4.0ubuntu4.1",
+      "python-babel-localedata": "2.8.0+dfsg.1-7",
+      "python3": "3.10.6-1~22.04.1",
+      "python3-apport": "2.20.11-0ubuntu82.10",
+      "python3-apt": "2.4.0ubuntu4.1",
+      "python3-attr": "21.2.0-1ubuntu1",
+      "python3-automat": "20.2.0-1",
+      "python3-babel": "2.8.0+dfsg.1-7",
+      "python3-bcrypt": "3.2.0-1build1",
+      "python3-blinker": "1.4+dfsg1-0.4",
+      "python3-certifi": "2020.6.20-1",
+      "python3-cffi-backend": "1.15.0-1build2",
+      "python3-chardet": "4.0.0-1",
+      "python3-click": "8.0.3-1",
+      "python3-colorama": "0.4.4-1",
+      "python3-commandnotfound": "22.04.0",
+      "python3-configobj": "5.0.6-5ubuntu0.1",
+      "python3-constantly": "15.1.0-2",
+      "python3-cryptography": "3.4.8-1ubuntu2.4",
+      "python3-dbus": "1.2.18-3build1",
+      "python3-debconf": "1.5.79ubuntu1",
+      "python3-debian": "0.1.43ubuntu1.1",
+      "python3-distro": "1.7.0-1",
+      "python3-distro-info": "1.1ubuntu0.3",
+      "python3-distupgrade": "1:22.04.21",
+      "python3-distutils": "3.10.8-1~22.04",
+      "python3-gdbm": "3.10.8-1~22.04",
+      "python3-gi": "3.42.1-0ubuntu1",
+      "python3-hamcrest": "2.0.2-2",
+      "python3-httplib2": "0.20.2-2ubuntu0.1",
+      "python3-hyperlink": "21.0.0-3",
+      "python3-idna": "3.3-1ubuntu0.2",
+      "python3-importlib-metadata": "4.6.4-1",
+      "python3-incremental": "21.3.0-1",
+      "python3-jeepney": "0.7.1-3",
+      "python3-jinja2": "3.0.3-1ubuntu0.4",
+      "python3-json-pointer": "2.0-0ubuntu1",
+      "python3-jsonpatch": "1.32-2",
+      "python3-jsonschema": "3.2.0-0ubuntu2",
+      "python3-jwt": "2.3.0-1ubuntu0.6",
+      "python3-keyring": "23.5.0-1",
+      "python3-launchpadlib": "1.10.16-1",
+      "python3-lazr.restfulclient": "0.14.4-1",
+      "python3-lazr.uri": "1.0.6-2",
+      "python3-lib2to3": "3.10.8-1~22.04",
+      "python3-magic": "2:0.4.24-2",
+      "python3-markupsafe": "2.0.1-2build1",
+      "python3-minimal": "3.10.6-1~22.04.1",
+      "python3-more-itertools": "8.10.0-2",
+      "python3-netifaces": "0.11.0-1build2",
+      "python3-netplan": "0.107.1-3ubuntu0.22.04.5",
+      "python3-newt": "0.52.21-5ubuntu2",
+      "python3-oauthlib": "3.2.0-1ubuntu0.1",
+      "python3-openssl": "21.0.0-1ubuntu0.1",
+      "python3-packaging": "21.3-1",
+      "python3-pexpect": "4.8.0-2ubuntu1",
+      "python3-pkg-resources": "59.6.0-1.2ubuntu0.22.04.3",
+      "python3-problem-report": "2.20.11-0ubuntu82.10",
+      "python3-ptyprocess": "0.7.0-3",
+      "python3-pyasn1": "0.4.8-1ubuntu0.4",
+      "python3-pyasn1-modules": "0.2.1-1",
+      "python3-pyparsing": "2.4.7-1",
+      "python3-pyrsistent": "0.18.1-1build1",
+      "python3-requests": "2.25.1+dfsg-2ubuntu0.4",
+      "python3-secretstorage": "3.3.1-1",
+      "python3-serial": "3.5-1",
+      "python3-service-identity": "18.1.0-6",
+      "python3-setuptools": "59.6.0-1.2ubuntu0.22.04.3",
+      "python3-six": "1.16.0-3ubuntu1",
+      "python3-software-properties": "0.99.22.9",
+      "python3-systemd": "234-3ubuntu2",
+      "python3-twisted": "22.1.0-2ubuntu2.8",
+      "python3-tz": "2022.1-1ubuntu0.22.04.1",
+      "python3-update-manager": "1:22.04.22",
+      "python3-urllib3": "1.26.5-1~exp1ubuntu0.8",
+      "python3-wadllib": "1.3.6-1",
+      "python3-yaml": "5.4.1-1ubuntu1",
+      "python3-zipp": "1.0.0-3ubuntu0.1",
+      "python3-zope.interface": "5.4.0-1build1",
+      "python3.10": "3.10.12-1~22.04.18",
+      "python3.10-minimal": "3.10.12-1~22.04.18",
+      "readline-common": "8.1.2-1",
+      "rpcbind": "1.2.6-2build1",
+      "rsync": "3.2.7-0ubuntu0.22.04.7",
+      "rsyslog": "8.2112.0-2ubuntu2.5",
+      "run-one": "1.17-0ubuntu1",
+      "sbsigntool": "0.9.4-2ubuntu2",
+      "screen": "4.9.0-1ubuntu0.1",
+      "secureboot-db": "1.8",
+      "sed": "4.8-1ubuntu2.1",
+      "sensible-utils": "0.0.17",
+      "sg3-utils": "1.46-1ubuntu0.22.04.2",
+      "sg3-utils-udev": "1.46-1ubuntu0.22.04.2",
+      "shared-mime-info": "2.1-2",
+      "shim-signed": "1.51.4+15.8-0ubuntu1",
+      "snapd": "2.78+ubuntu22.04",
+      "software-properties-common": "0.99.22.9",
+      "sosreport": "4.11.2-0ubuntu0~22.04.2",
+      "squashfs-tools": "1:4.5-3build1",
+      "ssh-import-id": "5.11-0ubuntu1",
+      "ssl-cert": "1.1.2",
+      "strace": "5.16-0ubuntu3",
+      "sudo": "1.9.9-1ubuntu2.7",
+      "systemd": "249.11-0ubuntu3.23",
+      "systemd-hwe-hwdb": "249.11.6",
+      "systemd-sysv": "249.11-0ubuntu3.23",
+      "systemd-timesyncd": "249.11-0ubuntu3.23",
+      "sysvinit-utils": "3.01-1ubuntu1",
+      "tar": "1.34+dfsg-1ubuntu0.1.22.04.6",
+      "tcl": "8.6.11+1build2",
+      "tcl8.6": "8.6.12+dfsg-1build1",
+      "tcpdump": "4.99.1-3ubuntu0.2",
+      "telnet": "0.17-44build1",
+      "thin-provisioning-tools": "0.9.0-2ubuntu1",
+      "time": "1.9-0.1build2",
+      "tmux": "3.2a-4ubuntu0.3",
+      "tnftp": "20210827-4build1",
+      "tpm-udev": "0.6",
+      "tzdata": "2026e-0ubuntu0.22.04.1",
+      "ubuntu-advantage-tools": "38ubuntu0~22.04",
+      "ubuntu-keyring": "2021.03.26",
+      "ubuntu-minimal": "1.481.5",
+      "ubuntu-pro-client": "38ubuntu0~22.04",
+      "ubuntu-pro-client-l10n": "38ubuntu0~22.04",
+      "ubuntu-release-upgrader-core": "1:22.04.21",
+      "ubuntu-server": "1.481.5",
+      "ubuntu-standard": "1.481.5",
+      "ucf": "3.0043",
+      "udev": "249.11-0ubuntu3.23",
+      "ufw": "0.36.1-4ubuntu0.1",
+      "unattended-upgrades": "2.8ubuntu1",
+      "update-manager-core": "1:22.04.22",
+      "update-notifier-common": "3.192.54.8",
+      "usb-modeswitch": "2.6.1-3ubuntu2",
+      "usb-modeswitch-data": "20191128-4",
+      "usb.ids": "2022.04.02-1",
+      "usbutils": "1:014-1build1",
+      "usrmerge": "25ubuntu2",
+      "util-linux": "2.37.2-4ubuntu3.6",
+      "uuid-runtime": "2.37.2-4ubuntu3.6",
+      "vim": "2:8.2.3995-1ubuntu2.36",
+      "vim-common": "2:8.2.3995-1ubuntu2.36",
+      "vim-runtime": "2:8.2.3995-1ubuntu2.36",
+      "vim-tiny": "2:8.2.3995-1ubuntu2.36",
+      "wget": "1.21.2-2ubuntu1.5",
+      "whiptail": "0.52.21-5ubuntu2",
+      "wireguard-tools": "1.0.20210914-1ubuntu2",
+      "xauth": "1:1.1-1build2",
+      "xdg-user-dirs": "0.17-2ubuntu4",
+      "xfsprogs": "5.13.0-1ubuntu2.2",
+      "xkb-data": "2.33-1",
+      "xxd": "2:8.2.3995-1ubuntu2.36",
+      "xz-utils": "5.2.5-2ubuntu1.2",
+      "zerofree": "1.1.1-1build3",
+      "zlib1g": "1:1.2.11.dfsg-2ubuntu9.2",
+      "zstd": "1.4.8+dfsg-3build1"
+    },
+    "paths": {
+      "/etc/default/telegraf": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      },
+      "/etc/stackhand": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      },
+      "/etc/sudoers.d/stackhand-evalbot": {
+        "exists": true,
+        "group": "root",
+        "kind": "file",
+        "mode": "0440",
+        "owner": "root",
+        "sha256": "503ad253fd752d292fdd479cd39d66775afcbba337178b70d047ebdc6fe11609",
+        "size": 1277,
+        "symlink_target": null
+      },
+      "/etc/telegraf": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      },
+      "/usr/local/libexec/stackhand-h05-probe": {
+        "exists": true,
+        "group": "root",
+        "kind": "file",
+        "mode": "0755",
+        "owner": "root",
+        "sha256": "304d446feb932b42bfd1101836800b3f839ea3081d3dfd7e36c2bb5e95dae850",
+        "size": 1714,
+        "symlink_target": null
+      },
+      "/var/lib/stackhand": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      },
+      "/var/log/stackhand": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      },
+      "/var/log/telegraf": {
+        "exists": false,
+        "group": null,
+        "kind": "absent",
+        "mode": null,
+        "owner": null,
+        "sha256": null,
+        "size": null,
+        "symlink_target": null
+      }
+    },
+    "services": {
+      "NetworkManager.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "apache-htcacheclean.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "apache2.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "apparmor.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "apport-autoreport.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "apport.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "apt-daily-upgrade.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "apt-daily.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "auditd.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "auth-rpcgss-module.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "blk-availability.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "cloud-config.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "cloud-final.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "cloud-init-hotplugd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "cloud-init-local.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "cloud-init.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "connman.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "console-screen.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "console-setup.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "cron.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "dbus.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "display-manager.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "dm-event.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "dmesg.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "dpkg-db-backup.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "droplet-agent-update.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "droplet-agent.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "e2scrub_all.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "e2scrub_reap.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "emergency.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "fcoe.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "finalrd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "fstrim.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "getty-static.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "getty@tty1.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "grub-common.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "grub-initrd-fallback.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "gssproxy.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "hv_kvp_daemon.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "irqbalance.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "iscsi-shutdown.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "iscsid.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "kbd.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "keyboard-setup.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "kmod-static-nodes.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "logrotate.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "lvm2-activation-early.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "lvm2-activation.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "lvm2-lvmpolld.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "lvm2-monitor.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "lxd-agent.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "man-db.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "modprobe@configfs.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "modprobe@drm.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "modprobe@efi_pstore.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "modprobe@fuse.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "motd-news.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "multipathd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "netplan-ovs-cleanup.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "networkd-dispatcher.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "networking.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "nfs-server.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "nfs-utils.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "open-iscsi.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "open-vm-tools.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "ovsdb-server.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "packagekit.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "plymouth-quit-wait.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "plymouth-quit.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "plymouth-read-write.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "plymouth-start.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "polkit.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "pollinate.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "postgresql.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "postgresql@14-main.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "rbdmap.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "rc-local.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "rescue.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "rpc-gssd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "rpc-statd-notify.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "rpc-svcgssd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "rpcbind.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "rsyslog.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "secureboot-db.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "serial-getty@ttyS0.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "setvtrgb.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "snap.lxd.activate.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snap.lxd.daemon.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snap.lxd.user-daemon.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snapd.apparmor.service": {
+        "active": "failed",
+        "load": "loaded",
+        "sub": "failed"
+      },
+      "snapd.autoimport.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snapd.core-fixup.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snapd.failure.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snapd.recovery-chooser-trigger.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "snapd.seeded.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "snapd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "snapd.snap-repair.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "srv1cv8-8.3.24.1548@default.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "ssh.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "sshd-keygen.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "systemd-ask-password-console.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-ask-password-plymouth.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-ask-password-wall.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-binfmt.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-boot-system-token.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-fsck-root.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-fsck@dev-disk-by\\x2dlabel-UEFI.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-fsckd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-hwdb-update.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "systemd-initctl.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-journal-flush.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-journald.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-logind.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-machine-id-commit.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-modules-load.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-networkd-wait-online.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-networkd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-pstore.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-quotacheck.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-random-seed.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-remount-fs.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-resolved.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-rfkill.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-sysctl.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-sysusers.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-timesyncd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-tmpfiles-clean.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-tmpfiles-setup-dev.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-tmpfiles-setup.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-udev-trigger.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-udevd.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "systemd-update-done.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "systemd-update-utmp-runlevel.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "systemd-update-utmp.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-user-sessions.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "systemd-vconsole-setup.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "ua-auto-attach.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "ua-reboot-cmds.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "ua-timer.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "ubuntu-advantage-cloud-id-shim.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      },
+      "ubuntu-advantage.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "ufw.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "unattended-upgrades.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "update-notifier-download.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "update-notifier-motd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "user-runtime-dir@1001.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "user@1001.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "running"
+      },
+      "uuidd.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "vgauth.service": {
+        "active": "inactive",
+        "load": "loaded",
+        "sub": "dead"
+      },
+      "vpc-peering.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "wg-quick@wg-stand.service": {
+        "active": "active",
+        "load": "loaded",
+        "sub": "exited"
+      },
+      "zfs-mount.service": {
+        "active": "inactive",
+        "load": "not-found",
+        "sub": "dead"
+      }
+    },
+    "unit_files": {
+      "-.mount": "generated",
+      "apache-htcacheclean.service": "disabled",
+      "apache-htcacheclean@.service": "disabled",
+      "apache2.service": "enabled",
+      "apache2@.service": "disabled",
+      "apparmor.service": "enabled",
+      "apport-autoreport.path": "enabled",
+      "apport-autoreport.service": "static",
+      "apport-autoreport.timer": "enabled",
+      "apport-forward.socket": "enabled",
+      "apport-forward@.service": "static",
+      "apport.service": "generated",
+      "apt-daily-upgrade.service": "static",
+      "apt-daily-upgrade.timer": "enabled",
+      "apt-daily.service": "static",
+      "apt-daily.timer": "enabled",
+      "apt-news.service": "static",
+      "auth-rpcgss-module.service": "static",
+      "autovt@.service": "alias",
+      "basic.target": "static",
+      "blk-availability.service": "enabled",
+      "blockdev@.target": "static",
+      "bluetooth.target": "static",
+      "bolt.service": "static",
+      "boot-complete.target": "static",
+      "boot-efi.mount": "generated",
+      "cloud-config.service": "enabled",
+      "cloud-config.target": "static",
+      "cloud-final.service": "enabled",
+      "cloud-init-hotplugd.service": "static",
+      "cloud-init-hotplugd.socket": "enabled",
+      "cloud-init-local.service": "enabled",
+      "cloud-init.service": "enabled",
+      "cloud-init.target": "enabled-runtime",
+      "console-getty.service": "disabled",
+      "console-setup.service": "enabled",
+      "container-getty@.service": "static",
+      "cron.service": "enabled",
+      "cryptdisks-early.service": "masked",
+      "cryptdisks.service": "masked",
+      "cryptsetup-pre.target": "static",
+      "cryptsetup.target": "static",
+      "ctrl-alt-del.target": "alias",
+      "dbus-org.freedesktop.hostname1.service": "alias",
+      "dbus-org.freedesktop.locale1.service": "alias",
+      "dbus-org.freedesktop.login1.service": "alias",
+      "dbus-org.freedesktop.resolve1.service": "alias",
+      "dbus-org.freedesktop.timedate1.service": "alias",
+      "dbus-org.freedesktop.timesync1.service": "alias",
+      "dbus.service": "static",
+      "dbus.socket": "static",
+      "debug-shell.service": "disabled",
+      "default.target": "alias",
+      "dev-hugepages.mount": "static",
+      "dev-mqueue.mount": "static",
+      "dm-event.service": "static",
+      "dm-event.socket": "enabled",
+      "dmesg.service": "enabled",
+      "dpkg-db-backup.service": "static",
+      "dpkg-db-backup.timer": "enabled",
+      "droplet-agent-update.service": "static",
+      "droplet-agent-update.timer": "enabled",
+      "droplet-agent.service": "enabled",
+      "e2scrub@.service": "static",
+      "e2scrub_all.service": "static",
+      "e2scrub_all.timer": "enabled",
+      "e2scrub_fail@.service": "static",
+      "e2scrub_reap.service": "enabled",
+      "emergency.service": "static",
+      "emergency.target": "static",
+      "esm-cache.service": "static",
+      "exit.target": "disabled",
+      "final.target": "static",
+      "finalrd.service": "enabled",
+      "first-boot-complete.target": "static",
+      "friendly-recovery.service": "static",
+      "friendly-recovery.target": "static",
+      "fstrim.service": "static",
+      "fstrim.timer": "enabled",
+      "getty-pre.target": "static",
+      "getty-static.service": "static",
+      "getty.target": "static",
+      "getty@.service": "enabled",
+      "graphical.target": "static",
+      "grub-common.service": "enabled",
+      "grub-initrd-fallback.service": "enabled",
+      "halt.target": "disabled",
+      "hibernate.target": "static",
+      "hwclock.service": "masked",
+      "hybrid-sleep.target": "static",
+      "initrd-cleanup.service": "static",
+      "initrd-fs.target": "static",
+      "initrd-parse-etc.service": "static",
+      "initrd-root-device.target": "static",
+      "initrd-root-fs.target": "static",
+      "initrd-switch-root.service": "static",
+      "initrd-switch-root.target": "static",
+      "initrd-udevadm-cleanup-db.service": "static",
+      "initrd-usr-fs.target": "static",
+      "initrd.target": "static",
+      "irqbalance.service": "enabled",
+      "iscsi.service": "alias",
+      "iscsid.service": "disabled",
+      "iscsid.socket": "enabled",
+      "kexec.target": "disabled",
+      "keyboard-setup.service": "enabled",
+      "kmod-static-nodes.service": "static",
+      "kmod.service": "alias",
+      "local-fs-pre.target": "static",
+      "local-fs.target": "static",
+      "logrotate.service": "static",
+      "logrotate.timer": "enabled",
+      "lvm2-lvmpolld.service": "static",
+      "lvm2-lvmpolld.socket": "enabled",
+      "lvm2-monitor.service": "enabled",
+      "lvm2-pvscan@.service": "static",
+      "lvm2.service": "masked",
+      "lxd-agent.service": "enabled",
+      "machine.slice": "static",
+      "man-db.service": "static",
+      "man-db.timer": "enabled",
+      "mdadm-grow-continue@.service": "static",
+      "mdadm-last-resort@.service": "static",
+      "mdadm-last-resort@.timer": "static",
+      "mdcheck_continue.service": "static",
+      "mdcheck_continue.timer": "enabled",
+      "mdcheck_start.service": "static",
+      "mdcheck_start.timer": "enabled",
+      "mdmon@.service": "static",
+      "mdmonitor-oneshot.service": "static",
+      "mdmonitor-oneshot.timer": "enabled",
+      "mdmonitor.service": "static",
+      "mnt-nas.mount": "generated",
+      "modprobe@.service": "static",
+      "motd-news.service": "static",
+      "motd-news.timer": "enabled",
+      "multi-user.target": "static",
+      "multipath-tools-boot.service": "masked",
+      "multipath-tools.service": "alias",
+      "multipathd.service": "enabled",
+      "multipathd.socket": "enabled",
+      "netplan-ovs-cleanup.service": "enabled-runtime",
+      "network-online.target": "static",
+      "network-pre.target": "static",
+      "network.target": "static",
+      "networkd-dispatcher.service": "enabled",
+      "nfs-client.target": "enabled",
+      "nfs-common.service": "masked",
+      "nfs-idmapd.service": "static",
+      "nfs-utils.service": "static",
+      "nftables.service": "disabled",
+      "nss-lookup.target": "static",
+      "nss-user-lookup.target": "static",
+      "open-iscsi.service": "enabled",
+      "open-vm-tools.service": "enabled",
+      "packagekit-offline-update.service": "static",
+      "packagekit.service": "static",
+      "paths.target": "static",
+      "pg_basebackup@.service": "static",
+      "pg_basebackup@.timer": "disabled",
+      "pg_compresswal@.service": "static",
+      "pg_compresswal@.timer": "disabled",
+      "pg_dump@.service": "static",
+      "pg_dump@.timer": "disabled",
+      "pg_receivewal@.service": "disabled",
+      "plymouth-halt.service": "static",
+      "plymouth-kexec.service": "static",
+      "plymouth-log.service": "alias",
+      "plymouth-poweroff.service": "static",
+      "plymouth-quit-wait.service": "static",
+      "plymouth-quit.service": "static",
+      "plymouth-read-write.service": "static",
+      "plymouth-reboot.service": "static",
+      "plymouth-start.service": "static",
+      "plymouth-switch-root-initramfs.service": "static",
+      "plymouth-switch-root.service": "static",
+      "plymouth.service": "alias",
+      "polkit.service": "static",
+      "pollinate.service": "enabled",
+      "portmap.service": "alias",
+      "postgresql.service": "enabled",
+      "postgresql@.service": "indirect",
+      "poweroff.target": "disabled",
+      "printer.target": "static",
+      "proc-fs-nfsd.mount": "static",
+      "proc-sys-fs-binfmt_misc.automount": "static",
+      "proc-sys-fs-binfmt_misc.mount": "disabled",
+      "procps.service": "alias",
+      "quotaon.service": "static",
+      "rc-local.service": "static",
+      "rc.service": "masked",
+      "rcS.service": "masked",
+      "reboot.target": "disabled",
+      "remote-cryptsetup.target": "disabled",
+      "remote-fs-pre.target": "static",
+      "remote-fs.target": "enabled",
+      "remote-veritysetup.target": "disabled",
+      "rescue-ssh.target": "static",
+      "rescue.service": "static",
+      "rescue.target": "static",
+      "rpc-gssd.service": "static",
+      "rpc-statd-notify.service": "static",
+      "rpc-statd.service": "static",
+      "rpc-svcgssd.service": "static",
+      "rpc_pipefs.target": "generated",
+      "rpcbind.service": "enabled",
+      "rpcbind.socket": "enabled",
+      "rpcbind.target": "static",
+      "rsync.service": "disabled",
+      "rsyslog.service": "enabled",
+      "run-rpc_pipefs.mount": "generated",
+      "runlevel0.target": "alias",
+      "runlevel1.target": "alias",
+      "runlevel2.target": "alias",
+      "runlevel3.target": "alias",
+      "runlevel4.target": "alias",
+      "runlevel5.target": "alias",
+      "runlevel6.target": "alias",
+      "screen-cleanup.service": "masked",
+      "secureboot-db.service": "enabled",
+      "serial-getty@.service": "indirect",
+      "setvtrgb.service": "enabled",
+      "shutdown.target": "static",
+      "sigpwr.target": "static",
+      "sleep.target": "static",
+      "slices.target": "static",
+      "smartcard.target": "static",
+      "snap-core22-2987.mount": "enabled",
+      "snap-lxd-41283.mount": "enabled",
+      "snap-snapd-28332.mount": "enabled",
+      "snap.lxd.activate.service": "enabled",
+      "snap.lxd.daemon.service": "static",
+      "snap.lxd.daemon.unix.socket": "enabled",
+      "snap.lxd.user-daemon.service": "static",
+      "snap.lxd.user-daemon.unix.socket": "enabled",
+      "snapd.apparmor.service": "enabled",
+      "snapd.autoimport.service": "enabled",
+      "snapd.core-fixup.service": "enabled",
+      "snapd.failure.service": "static",
+      "snapd.gpio-chardev-setup.target": "static",
+      "snapd.mounts-pre.target": "static",
+      "snapd.mounts.target": "static",
+      "snapd.recovery-chooser-trigger.service": "enabled",
+      "snapd.seeded.service": "enabled",
+      "snapd.service": "enabled",
+      "snapd.snap-repair.service": "static",
+      "snapd.snap-repair.timer": "enabled",
+      "snapd.socket": "enabled",
+      "snapd.system-shutdown.service": "enabled",
+      "sockets.target": "static",
+      "sound.target": "static",
+      "srv1cv8-8.3.24.1548@.service": "indirect",
+      "ssh.service": "enabled",
+      "ssh.socket": "disabled",
+      "ssh@.service": "static",
+      "sshd.service": "alias",
+      "sudo.service": "masked",
+      "suspend-then-hibernate.target": "static",
+      "suspend.target": "static",
+      "swap.target": "static",
+      "sys-fs-fuse-connections.mount": "static",
+      "sys-kernel-config.mount": "static",
+      "sys-kernel-debug.mount": "static",
+      "sys-kernel-tracing.mount": "static",
+      "sysinit.target": "static",
+      "syslog.service": "alias",
+      "syslog.socket": "static",
+      "system-systemd\\x2dcryptsetup.slice": "static",
+      "system-update-cleanup.service": "static",
+      "system-update-pre.target": "static",
+      "system-update.target": "static",
+      "systemd-ask-password-console.path": "static",
+      "systemd-ask-password-console.service": "static",
+      "systemd-ask-password-plymouth.path": "static",
+      "systemd-ask-password-plymouth.service": "static",
+      "systemd-ask-password-wall.path": "static",
+      "systemd-ask-password-wall.service": "static",
+      "systemd-backlight@.service": "static",
+      "systemd-binfmt.service": "static",
+      "systemd-bless-boot.service": "static",
+      "systemd-boot-check-no-failures.service": "disabled",
+      "systemd-boot-system-token.service": "static",
+      "systemd-exit.service": "static",
+      "systemd-fsck-root.service": "enabled-runtime",
+      "systemd-fsck@.service": "static",
+      "systemd-fsckd.service": "static",
+      "systemd-fsckd.socket": "static",
+      "systemd-halt.service": "static",
+      "systemd-hibernate-resume@.service": "static",
+      "systemd-hibernate.service": "static",
+      "systemd-hostnamed.service": "static",
+      "systemd-hybrid-sleep.service": "static",
+      "systemd-initctl.service": "static",
+      "systemd-initctl.socket": "static",
+      "systemd-journal-flush.service": "static",
+      "systemd-journald-audit.socket": "static",
+      "systemd-journald-dev-log.socket": "static",
+      "systemd-journald-varlink@.socket": "static",
+      "systemd-journald.service": "static",
+      "systemd-journald.socket": "static",
+      "systemd-journald@.service": "static",
+      "systemd-journald@.socket": "static",
+      "systemd-kexec.service": "static",
+      "systemd-localed.service": "static",
+      "systemd-logind.service": "static",
+      "systemd-machine-id-commit.service": "static",
+      "systemd-modules-load.service": "static",
+      "systemd-network-generator.service": "disabled",
+      "systemd-networkd-wait-online.service": "enabled",
+      "systemd-networkd.service": "enabled",
+      "systemd-networkd.socket": "enabled",
+      "systemd-poweroff.service": "static",
+      "systemd-pstore.service": "enabled",
+      "systemd-quotacheck.service": "static",
+      "systemd-random-seed.service": "static",
+      "systemd-reboot.service": "static",
+      "systemd-remount-fs.service": "enabled-runtime",
+      "systemd-resolved.service": "enabled",
+      "systemd-rfkill.service": "static",
+      "systemd-rfkill.socket": "static",
+      "systemd-suspend-then-hibernate.service": "static",
+      "systemd-suspend.service": "static",
+      "systemd-sysctl.service": "static",
+      "systemd-sysext.service": "disabled",
+      "systemd-sysusers.service": "static",
+      "systemd-time-wait-sync.service": "disabled",
+      "systemd-timedated.service": "static",
+      "systemd-timesyncd.service": "enabled",
+      "systemd-tmpfiles-clean.service": "static",
+      "systemd-tmpfiles-clean.timer": "static",
+      "systemd-tmpfiles-setup-dev.service": "static",
+      "systemd-tmpfiles-setup.service": "static",
+      "systemd-udev-settle.service": "static",
+      "systemd-udev-trigger.service": "static",
+      "systemd-udevd-control.socket": "static",
+      "systemd-udevd-kernel.socket": "static",
+      "systemd-udevd.service": "static",
+      "systemd-update-utmp-runlevel.service": "static",
+      "systemd-update-utmp.service": "static",
+      "systemd-user-sessions.service": "static",
+      "systemd-volatile-root.service": "static",
+      "time-set.target": "static",
+      "time-sync.target": "static",
+      "timers.target": "static",
+      "ua-reboot-cmds.service": "enabled",
+      "ua-timer.service": "static",
+      "ua-timer.timer": "enabled",
+      "ubuntu-advantage.service": "enabled",
+      "udev.service": "alias",
+      "ufw.service": "enabled",
+      "umount.target": "static",
+      "unattended-upgrades.service": "enabled",
+      "update-notifier-download.service": "static",
+      "update-notifier-download.timer": "enabled",
+      "update-notifier-motd.service": "static",
+      "update-notifier-motd.timer": "enabled",
+      "usb-gadget.target": "static",
+      "usb_modeswitch@.service": "static",
+      "user-runtime-dir@.service": "static",
+      "user.slice": "static",
+      "user@.service": "static",
+      "uuidd.service": "indirect",
+      "uuidd.socket": "enabled",
+      "var-lib-nfs-rpc_pipefs.mount": "static",
+      "veritysetup-pre.target": "static",
+      "veritysetup.target": "static",
+      "vgauth.service": "enabled",
+      "vmtoolsd.service": "alias",
+      "vpc-peering.service": "enabled",
+      "wg-quick.target": "static",
+      "wg-quick@.service": "indirect",
+      "x11-common.service": "masked",
+      "xfs_scrub@.service": "static",
+      "xfs_scrub_all.service": "static",
+      "xfs_scrub_all.timer": "disabled",
+      "xfs_scrub_fail@.service": "static"
+    },
+    "users": {
+      "_apt": {
+        "gid": 65534,
+        "home": "/nonexistent",
+        "shell": "/usr/sbin/nologin",
+        "uid": 105
+      },
+      "_rpc": {
+        "gid": 65534,
+        "home": "/run/rpcbind",
+        "shell": "/usr/sbin/nologin",
+        "uid": 112
+      },
+      "backup": {
+        "gid": 34,
+        "home": "/var/backups",
+        "shell": "/usr/sbin/nologin",
+        "uid": 34
+      },
+      "bin": {
+        "gid": 2,
+        "home": "/bin",
+        "shell": "/usr/sbin/nologin",
+        "uid": 2
+      },
+      "daemon": {
+        "gid": 1,
+        "home": "/usr/sbin",
+        "shell": "/usr/sbin/nologin",
+        "uid": 1
+      },
+      "eval-seed": {
+        "gid": 1001,
+        "home": "/home/eval-seed",
+        "shell": "/bin/bash",
+        "uid": 1001
+      },
+      "evalbot": {
+        "gid": 1000,
+        "home": "/home/evalbot",
+        "shell": "/bin/bash",
+        "uid": 1000
+      },
+      "fwupd-refresh": {
+        "gid": 999,
+        "home": "/var/lib/fwupd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 999
+      },
+      "games": {
+        "gid": 60,
+        "home": "/usr/games",
+        "shell": "/usr/sbin/nologin",
+        "uid": 5
+      },
+      "gnats": {
+        "gid": 41,
+        "home": "/var/lib/gnats",
+        "shell": "/usr/sbin/nologin",
+        "uid": 41
+      },
+      "irc": {
+        "gid": 39,
+        "home": "/run/ircd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 39
+      },
+      "landscape": {
+        "gid": 116,
+        "home": "/var/lib/landscape",
+        "shell": "/usr/sbin/nologin",
+        "uid": 111
+      },
+      "list": {
+        "gid": 38,
+        "home": "/var/list",
+        "shell": "/usr/sbin/nologin",
+        "uid": 38
+      },
+      "lp": {
+        "gid": 7,
+        "home": "/var/spool/lpd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 7
+      },
+      "lxd": {
+        "gid": 119,
+        "home": "/var/snap/lxd/common/lxd",
+        "shell": "/bin/false",
+        "uid": 998
+      },
+      "mail": {
+        "gid": 8,
+        "home": "/var/mail",
+        "shell": "/usr/sbin/nologin",
+        "uid": 8
+      },
+      "man": {
+        "gid": 12,
+        "home": "/var/cache/man",
+        "shell": "/usr/sbin/nologin",
+        "uid": 6
+      },
+      "messagebus": {
+        "gid": 105,
+        "home": "/nonexistent",
+        "shell": "/usr/sbin/nologin",
+        "uid": 102
+      },
+      "news": {
+        "gid": 9,
+        "home": "/var/spool/news",
+        "shell": "/usr/sbin/nologin",
+        "uid": 9
+      },
+      "nobody": {
+        "gid": 65534,
+        "home": "/nonexistent",
+        "shell": "/usr/sbin/nologin",
+        "uid": 65534
+      },
+      "pollinate": {
+        "gid": 1,
+        "home": "/var/cache/pollinate",
+        "shell": "/bin/false",
+        "uid": 110
+      },
+      "postgres": {
+        "gid": 121,
+        "home": "/var/lib/postgresql",
+        "shell": "/bin/bash",
+        "uid": 114
+      },
+      "proxy": {
+        "gid": 13,
+        "home": "/bin",
+        "shell": "/usr/sbin/nologin",
+        "uid": 13
+      },
+      "root": {
+        "gid": 0,
+        "home": "/root",
+        "shell": "/bin/bash",
+        "uid": 0
+      },
+      "sshd": {
+        "gid": 65534,
+        "home": "/run/sshd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 109
+      },
+      "statd": {
+        "gid": 65534,
+        "home": "/var/lib/nfs",
+        "shell": "/usr/sbin/nologin",
+        "uid": 113
+      },
+      "sync": {
+        "gid": 65534,
+        "home": "/bin",
+        "shell": "/bin/sync",
+        "uid": 4
+      },
+      "sys": {
+        "gid": 3,
+        "home": "/dev",
+        "shell": "/usr/sbin/nologin",
+        "uid": 3
+      },
+      "syslog": {
+        "gid": 111,
+        "home": "/home/syslog",
+        "shell": "/usr/sbin/nologin",
+        "uid": 104
+      },
+      "systemd-network": {
+        "gid": 102,
+        "home": "/run/systemd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 100
+      },
+      "systemd-resolve": {
+        "gid": 103,
+        "home": "/run/systemd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 101
+      },
+      "systemd-timesync": {
+        "gid": 106,
+        "home": "/run/systemd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 103
+      },
+      "tcpdump": {
+        "gid": 114,
+        "home": "/nonexistent",
+        "shell": "/usr/sbin/nologin",
+        "uid": 108
+      },
+      "tss": {
+        "gid": 112,
+        "home": "/var/lib/tpm",
+        "shell": "/bin/false",
+        "uid": 106
+      },
+      "uucp": {
+        "gid": 10,
+        "home": "/var/spool/uucp",
+        "shell": "/usr/sbin/nologin",
+        "uid": 10
+      },
+      "uuidd": {
+        "gid": 113,
+        "home": "/run/uuidd",
+        "shell": "/usr/sbin/nologin",
+        "uid": 107
+      },
+      "www-data": {
+        "gid": 33,
+        "home": "/var/www",
+        "shell": "/usr/sbin/nologin",
+        "uid": 33
+      }
+    }
+  },
+  "evalbot_groups": [
+    "adm",
+    "evalbot",
+    "systemd-journal"
+  ],
+  "hardware": {
+    "disk_bytes": 31024283648,
+    "disk_gib": 28.89,
+    "memory_bytes": 4101824512,
+    "memory_gib": 3.82,
+    "vcpu": 2
+  },
+  "host_address": "24.199.123.192",
+  "image_id": "ubuntu-22.04-5.15.0-204-generic",
+  "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+  "kernel": "5.15.0-204-generic",
+  "os_release": "Ubuntu 22.04.5 LTS",
+  "restore_mechanism": "deterministic-baseline-script-rd002",
+  "schema_version": "e07-inventory-v1",
+  "scope": {
+    "categories": [
+      "paths",
+      "packages",
+      "unit_files",
+      "services",
+      "users",
+      "groups"
+    ],
+    "exclude_transient_unit_scopes": true,
+    "globs": [
+      "/etc/apt/keyrings/influx*",
+      "/etc/apt/sources.list.d/influx*",
+      "/etc/systemd/system/stackhand*",
+      "/etc/systemd/system/telegraf*",
+      "/lib/systemd/system/telegraf*",
+      "/usr/local/libexec/stackhand*",
+      "/usr/share/keyrings/influx*"
+    ],
+    "paths": [
+      "/etc/default/telegraf",
+      "/etc/stackhand",
+      "/etc/sudoers.d/stackhand-evalbot",
+      "/etc/telegraf",
+      "/usr/local/libexec/stackhand-h05-probe",
+      "/var/lib/stackhand",
+      "/var/log/stackhand",
+      "/var/log/telegraf"
+    ],
+    "toolkit_absent_checks": {
+      "globs": [
+        "/etc/apt/keyrings/influx*",
+        "/etc/apt/sources.list.d/influx*",
+        "/etc/systemd/system/stackhand*",
+        "/etc/systemd/system/telegraf*",
+        "/lib/systemd/system/telegraf*",
+        "/usr/share/keyrings/influx*"
+      ],
+      "packages": [
+        "telegraf"
+      ],
+      "paths": [
+        "/etc/default/telegraf",
+        "/etc/stackhand",
+        "/etc/telegraf",
+        "/var/lib/stackhand",
+        "/var/log/stackhand",
+        "/var/log/telegraf"
+      ],
+      "unit_prefixes": [
+        "telegraf",
+        "stackhand"
+      ],
+      "users": [
+        "telegraf"
+      ]
+    },
+    "version": "e07-h05-v1"
+  },
+  "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+  "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+  "toolkit_absent": true,
+  "toolkit_present_artifacts": [],
+  "vm_id": "do-628273418-c8a7c03c2174"
+}

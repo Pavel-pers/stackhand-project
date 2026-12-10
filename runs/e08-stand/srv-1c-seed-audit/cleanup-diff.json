@@ -1,0 +1,172 @@
+{
+  "changes_by_category": {
+    "groups": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "packages": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "paths": {
+      "added": {
+        "/etc/stackhand/e09-live-control-marker.conf": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "0894df35d92f184c6955f474d259467ad8fd5f87a305416fe8ac21012965cda3",
+          "size": 79,
+          "symlink_target": null
+        },
+        "/var/log/stackhand/auth.jsonl": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "856f7b307c2d5f485899ee5a5a5dbc8406f82a067fbfb7ad36de36ce1c903708",
+          "size": 1144,
+          "symlink_target": null
+        },
+        "/var/log/stackhand/backup_files.jsonl": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "47654716cd0fe2829b3a76f961192d294656a5f266497761fe8239c3b0a5923e",
+          "size": 194,
+          "symlink_target": null
+        },
+        "/var/log/stackhand/job_runs.jsonl": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "11eee43ee90d9ca513b9d888a8d648c440d583b2590102e772343479af3af5d1",
+          "size": 1043,
+          "symlink_target": null
+        },
+        "/var/log/stackhand/jobs.jsonl": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "0d6cb13c47337151f227b45f3947c40b7ef026bcc395cd911939c7e9881a5bf3",
+          "size": 240,
+          "symlink_target": null
+        }
+      },
+      "change_count": 7,
+      "changed": {
+        "/etc/stackhand": {
+          "exists": {
+            "after": true,
+            "before": false
+          },
+          "group": {
+            "after": "root",
+            "before": null
+          },
+          "kind": {
+            "after": "dir",
+            "before": "absent"
+          },
+          "mode": {
+            "after": "0755",
+            "before": null
+          },
+          "owner": {
+            "after": "root",
+            "before": null
+          },
+          "size": {
+            "after": 4096,
+            "before": null
+          }
+        },
+        "/var/log/stackhand": {
+          "exists": {
+            "after": true,
+            "before": false
+          },
+          "group": {
+            "after": "root",
+            "before": null
+          },
+          "kind": {
+            "after": "dir",
+            "before": "absent"
+          },
+          "mode": {
+            "after": "0755",
+            "before": null
+          },
+          "owner": {
+            "after": "root",
+            "before": null
+          },
+          "size": {
+            "after": 4096,
+            "before": null
+          }
+        }
+      },
+      "removed": {}
+    },
+    "services": {
+      "added": {
+        "user-runtime-dir@1000.service": {
+          "active": "active",
+          "load": "loaded",
+          "sub": "exited"
+        },
+        "user@1000.service": {
+          "active": "active",
+          "load": "loaded",
+          "sub": "running"
+        }
+      },
+      "change_count": 2,
+      "changed": {},
+      "removed": {}
+    },
+    "unit_files": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "users": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    }
+  },
+  "clean": false,
+  "compared_at": "2026-12-10T03:47:17.295474+00:00",
+  "control_check": true,
+  "host_address": "24.199.123.192",
+  "identity": {
+    "image_id": "ubuntu-22.04-5.15.0-204-generic",
+    "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+    "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+    "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+    "vm_id": "do-628273418-c8a7c03c2174"
+  },
+  "invalid_reasons": [],
+  "restore_mechanism": "deterministic-baseline-script-rd002",
+  "schema_version": "e07-diff-v1",
+  "total_changes": 9,
+  "valid": true,
+  "verdict": "dirty"
+}
