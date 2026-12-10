@@ -9,10 +9,10 @@
 - Setting up shared Python 3.12 project skeleton (`pyproject.toml`, `stackhand/`, `pytests/`, `journals/`), creating 10 git worktrees (5 coder + 5 docs-only senior), and launching Seniors A, H, I, U, E.
 
 ## Group Status Matrix
-| Group | Current Phase | Last Merged Commit | Notes |
-|---|---|---|---|
-| A | Starting A-01 | — | Waiting on worktree init |
-| H | Starting H-P1 | — | Waiting on worktree init |
-| I | Starting I-1 | — | Waiting on worktree init |
-| U | Starting U-P1 | — | Waiting on worktree init |
-| E | Starting E-F01 | — | Clean probe VM `164.92.107.75` available for E07 |
+| Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
+|---|---|---|---|---|
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-01 (in progress) | `89cda70` | Coder running in `coder-A` |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P1 (in progress) | `89cda70` | Coder running in `coder-H` |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-1 (in progress) | `89cda70` | Coder running in `coder-I` |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P1 (in progress) | `89cda70` | Coder running in `coder-U` |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F01 (in progress) | `89cda70` | Coder running in `coder-E`, `clean-probe` ready |
