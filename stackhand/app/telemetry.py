@@ -23,7 +23,14 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
-from opentelemetry.trace import SpanKind, Status, StatusCode, Tracer
+from opentelemetry.trace import (
+    Span,
+    SpanKind,
+    Status,
+    StatusCode,
+    Tracer,
+    set_span_in_context,
+)
 from pydantic import SecretStr
 
 from stackhand.app.config import DEFAULT_PHOENIX_OTLP_ENDPOINT, AppRuntimeConfig
@@ -43,6 +50,57 @@ class TraceSpanContext:
     @property
     def is_active(self) -> bool:
         return self.trace_id is not None and self.span_id is not None
+
+
+class ActiveTelemetrySpan:
+    """Explicit lifecycle handle for an OpenTelemetry span safe across async / LangGraph node boundaries.
+
+    Unlike ``start_as_current_span``, this handle never mutates ``contextvars`` tokens, so starting
+    a span in one LangGraph node (e.g. ``tool.started`` for ``delegate``) and ending it in another
+    node (``tool.finished``) never triggers cross-context token detach errors.
+    """
+
+    def __init__(self, span: Span) -> None:
+        self._span = span
+        ctx = span.get_span_context()
+        self._trace_id = f"{ctx.trace_id:032x}"
+        self._span_id = f"{ctx.span_id:016x}"
+        self._ended = False
+
+    @property
+    def trace_id(self) -> str:
+        return self._trace_id
+
+    @property
+    def span_id(self) -> str:
+        return self._span_id
+
+    @property
+    def is_ended(self) -> bool:
+        return self._ended
+
+    def as_parent_context(self) -> Any:
+        """Build an explicit OTel Context referencing this span as parent."""
+        return set_span_in_context(self._span)
+
+    def end(
+        self,
+        *,
+        error_message: str | None = None,
+        attributes: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Idempotently attach secret-scrubbed terminal attributes/error status and end the span."""
+        if self._ended:
+            return
+        self._ended = True
+        if attributes:
+            safe_attrs = sanitize_span_attributes(attributes)
+            for attr_key, attr_val in safe_attrs.items():
+                self._span.set_attribute(attr_key, attr_val)
+        if error_message is not None:
+            safe_msg = str(redact_secrets(error_message))
+            self._span.set_status(Status(StatusCode.ERROR, safe_msg))
+        self._span.end()
 
 
 @dataclass(frozen=True)
@@ -376,6 +434,107 @@ class TelemetryRecorder:
         ) as span_ctx:
             yield span_ctx
 
+    def _start_managed_span(
+        self,
+        span_name: str,
+        *,
+        kind: SpanKind,
+        base_attributes: Mapping[str, Any],
+        extra_attributes: Mapping[str, Any] | None,
+        parent_span: ActiveTelemetrySpan | None = None,
+    ) -> ActiveTelemetrySpan | None:
+        if not self._enabled or self._tracer is None:
+            return None
+        merged: dict[str, Any] = dict(base_attributes)
+        if extra_attributes:
+            merged.update(extra_attributes)
+        safe_attrs = sanitize_span_attributes(merged)
+        parent_ctx = parent_span.as_parent_context() if parent_span is not None else None
+        span = self._tracer.start_span(
+            span_name,
+            context=parent_ctx,
+            kind=kind,
+        )
+        for attr_key, attr_val in safe_attrs.items():
+            span.set_attribute(attr_key, attr_val)
+        return ActiveTelemetrySpan(span)
+
+    def start_model_span(
+        self,
+        *,
+        session_id: str,
+        role: str,
+        turn_id: str,
+        model_call_id: str,
+        attempt_no: int,
+        model: str | None = None,
+        run_id: str | None = None,
+        server_id: str | None = None,
+        attributes: Mapping[str, Any] | None = None,
+        parent_span: ActiveTelemetrySpan | None = None,
+    ) -> ActiveTelemetrySpan | None:
+        """Start an explicit non-contextvar model span (returns ``None`` in client/disabled mode)."""
+        base: dict[str, Any] = {
+            "openinference.span.kind": "LLM",
+            "stackhand.env": self._env,
+            "stackhand.session_id": session_id,
+            "stackhand.role": role,
+            "stackhand.turn_id": turn_id,
+            "stackhand.model_call_id": model_call_id,
+            "stackhand.attempt_no": attempt_no,
+        }
+        if model is not None:
+            base["llm.model_name"] = model
+        if run_id is not None:
+            base["stackhand.run_id"] = run_id
+        if server_id is not None:
+            base["stackhand.server_id"] = server_id
+        return self._start_managed_span(
+            f"stackhand.model.{role}",
+            kind=SpanKind.CLIENT,
+            base_attributes=base,
+            extra_attributes=attributes,
+            parent_span=parent_span,
+        )
+
+    def start_tool_span(
+        self,
+        *,
+        session_id: str,
+        call_id: str,
+        tool_name: str,
+        run_id: str | None = None,
+        parent_call_id: str | None = None,
+        model_call_id: str | None = None,
+        server_id: str | None = None,
+        attributes: Mapping[str, Any] | None = None,
+        parent_span: ActiveTelemetrySpan | None = None,
+    ) -> ActiveTelemetrySpan | None:
+        """Start an explicit non-contextvar tool span (returns ``None`` in client/disabled mode)."""
+        base: dict[str, Any] = {
+            "openinference.span.kind": "TOOL",
+            "stackhand.env": self._env,
+            "stackhand.session_id": session_id,
+            "stackhand.call_id": call_id,
+            "tool.name": tool_name,
+            "stackhand.tool_name": tool_name,
+        }
+        if run_id is not None:
+            base["stackhand.run_id"] = run_id
+        if parent_call_id is not None:
+            base["stackhand.parent_call_id"] = parent_call_id
+        if model_call_id is not None:
+            base["stackhand.model_call_id"] = model_call_id
+        if server_id is not None:
+            base["stackhand.server_id"] = server_id
+        return self._start_managed_span(
+            f"stackhand.tool.{tool_name}",
+            kind=SpanKind.INTERNAL,
+            base_attributes=base,
+            extra_attributes=attributes,
+            parent_span=parent_span,
+        )
+
     def force_flush(self, timeout_millis: int = 5000) -> bool:
         """Flush buffered spans if tracing is active."""
         if self._provider is None:
@@ -620,6 +779,7 @@ if __name__ == "__main__":
 
 
 __all__ = [
+    "ActiveTelemetrySpan",
     "PhoenixSmokeResult",
     "SpanAttributePrimitive",
     "SpanAttributeValue",

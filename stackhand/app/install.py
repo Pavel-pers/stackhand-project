@@ -564,6 +564,7 @@ class H04RightsRechecker:
         timeout_s: float = 30.0,
         retry_delay_s: float = 5.0,
         reader_factory: ReaderFactory | None = None,
+        connection_resolver: Callable[[TransportCredentials], Connection] | None = None,
     ) -> None:
         if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
             raise ValueError("port must be an integer between 1 and 65535.")
@@ -582,6 +583,7 @@ class H04RightsRechecker:
         self._reader_factory: ReaderFactory = reader_factory or (
             lambda conn, delay: HostReader(conn, retry_delay_s=delay)
         )
+        self._connection_resolver = connection_resolver
 
     async def recheck(
         self,
@@ -598,12 +600,16 @@ class H04RightsRechecker:
                     detail="Проверка ключа хоста не настроена: отсутствует known_hosts.",
                 )
             try:
-                connection = Connection(
-                    host=credentials.ip,
-                    user=credentials.user,
-                    private_key=raw_key,
-                    known_hosts=known_hosts_path,
-                    port=self.port,
+                connection = (
+                    self._connection_resolver(credentials)
+                    if self._connection_resolver is not None
+                    else Connection(
+                        host=credentials.ip,
+                        user=credentials.user,
+                        private_key=raw_key,
+                        known_hosts=known_hosts_path,
+                        port=self.port,
+                    )
                 )
             except (ValueError, TypeError) as exc:
                 return RightsRecheckResult(
