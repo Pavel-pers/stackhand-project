@@ -6,22 +6,25 @@
 - **SD-003 (Eval-Only Stackhand Sync):** Live Stackhand reset uses `U-P10` (`GET /internal/sandbox/status` + `POST /internal/sandbox/reset`, strictly `env == "eval"`, `include_in_schema=False`). Direct SQLite fallback is strictly forbidden when `:8000` is alive in `--env client` (allowed ONLY when `:8000` is offline).
 - **SD-004 (Relative Time Anchoring & 6 Logger Modes):** All 17 Type-A sources anchor to `now = apply_started_at` (UTC + `Europe/Moscow`), omit `tags.installation_id`, pass `validate_observation_line` + `parse_observation_stream`, and support all 6 `LoggerMode` values (`frozen_synthetic`, `live_telegraf`, `stale`, `empty`, `permission_denied`, `absent`).
 
-## Phase `S-P1` & `S-P2` Decisions
-- **SD-005 (`U-P10` Internal Sandbox API Contract — Agreed with Senior U & Verified in `CP-S1`):** `GET /internal/sandbox/status` + `POST /internal/sandbox/reset` (with optional `inspected_at`).
-- **SD-006 (`ApplyBackend` Precheck + Streaming + Restore Interface):** `is_dry_run`, `precheck`, `apply`, `restore_stand_i`.
-- **SD-007 (Pure-Python Deterministic TypeScript Contract Generation):** `stackhand/sandbox/openapi_export.py` -> `frontend-sandbox/src/api/{openapi.json,types.ts}`.
+## Phase `S-P1`–`S-P3` Decisions
+- **SD-005 (`U-P10` Contract):** `GET /internal/sandbox/status` + `POST /internal/sandbox/reset` (with optional `inspected_at`).
+- **SD-006 (`ApplyBackend` Interface):** `is_dry_run`, `precheck`, `apply`, `restore_stand_i`.
+- **SD-007 (Pure-Python Deterministic OpenAPI/TS Export):** `stackhand/sandbox/openapi_export.py` -> `frontend-sandbox/src/api/{openapi.json,types.ts}`.
 - **SD-008 (`Stand I` `bad-ssh` Targets Strictly in `stand_wg` Mode).**
-- **SD-009 (HTTP `409` Code `stackhand_client_mode` for Live `--env client` Refusal).**
-- **SD-010 (Zero Private Sibling Attribute Access — Verified by AST Audit).**
+- **SD-009 (HTTP `409` `stackhand_client_mode` Refusal for Live `--env client`).**
+- **SD-010 (Zero Private Sibling Attribute Access — AST Verified).**
 - **SD-011 (`CP-S1` Live Smoke Isolation in `stackhand/sandbox/smoke_cp_s1.py`).**
+- **SD-012 (Worktree-Safe Built-SPA Test Guard in `pytests/sandbox/test_built_spa.py`).**
+- **SD-013 (SSE + Automatic Job Polling Fallback in `frontend-sandbox/src/api/client.ts`).**
+- **SD-014 (Applied vs Draft Revert Semantics per `S-P3-T02`).**
 
-## Phase `S-P3` Decisions
-- **SD-012 (Worktree-Safe Built-SPA Test Guard):**
-  - `pytests/sandbox/test_built_spa.py` executes full HTTP serving assertions against real `frontend-sandbox/dist/` whenever `frontend-sandbox/dist/index.html` exists (`coder-S`, `main` after `npm run build`), and calls `pytest.skip(...)` with exact build instructions if absent in unbuilt sibling worktrees.
-  - Rationale: avoids breaking sibling groups' `pytest pytests/` runs when gitignored `frontend-sandbox/dist/` is not built in their worktree, while giving full real-bundle verification whenever built.
-- **SD-013 (SSE + Automatic Job Polling Fallback in `frontend-sandbox/src/api/client.ts`):**
-  - `subscribeJobEvents` streams real-time `event: step` and `event: complete` frames over `EventSource` and transparently falls back to polling `GET /api/jobs/{jobId}` on SSE disconnect/error.
-  - Rationale: guarantees resilient Apply progress reporting and completion banners even across local proxy hiccups or browser background tab throttling.
-- **SD-014 (Applied vs Draft Revert Semantics per `S-P3-T02`):**
-  - «Отменить правки» restores the draft to `applied_state` (including its `stand_id`) whenever a stand has been applied, or to current stand defaults if nothing applied yet; «Сбросить к дефолтам стенда» always reloads pristine defaults of the currently viewed stand.
-  - Rationale: gives engineers unambiguous control when inspecting another stand's draft while a live stand is deployed.
+## Phase `S-P4` Decisions
+- **SD-015 (Backend-Authoritative Preset Catalog via `GET /api/presets`):**
+  - `StandDemoPreset` carries a complete backend-built `desired_state: SandboxDesiredState` validated against `validate_desired_state(...)` for the requested `connection_mode`, while `ServerIncidentPreset` declares explicit `required_capabilities` (`supports_live_ssh`, `supports_web`, `supports_docker`, `supports_1c`) and structured `live_patch` / `history_patch` / `reset_to_default`.
+  - Frontend strictly filters server presets by `server.capabilities` and applies both server and stand presets strictly to the **draft** (0 automatic `/api/apply` calls).
+  - Rationale: guarantees 100% U01 validity and zero impossible scenarios (e.g., Docker/Web presets on `gw-01`) with single-source-of-truth definitions shared between Python and TypeScript.
+- **SD-016 (Zero Hardcoded Public VPS IPs in Group S Sources & Tests):**
+  - `DEFAULT_BASTION_IPS` in `stackhand/sandbox/models.py` retains RFC1918 bastion stand/VPC IPs statically while `_collect_forbidden_ips` loads `bastion-svc`'s public IP dynamically from `infra/topology.json`; frontend Vitest fixtures use RFC 5737 TEST-NET-3 (`203.0.113.11..15`).
+  - Automated `pytests/sandbox/test_presets_and_hygiene.py::test_zero_leak_hygiene_across_group_s_sources` enforces 0 private key markers, 0 `/Users/` paths, and 0 real public VPS IPs across all Group S sources and `SANDBOX.md`.
+- **SD-017 (Sticky Flex-Shell Action Bar & Auto-Collapsed Completed Job Log — `CP-S2-F1`/`F3`):**
+  - `.sb-action-bar` uses `position: sticky; bottom: 0` inside a `min-height: 100vh` flex column shell (never overlapping tiles/rows/logs), and `ApplyProgressPanel` auto-collapses the step log on `completed` while staying open during `pending`/`running` or on `failed`/`partial_failure`.

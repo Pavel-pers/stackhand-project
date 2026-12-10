@@ -2,39 +2,49 @@
 
 ## Status
 - **Initialized:** 2026-12-10
-- **Group Plan:** `docs/plans/S/README.md` (`S-P1`..`S-P4`, validated by 3 independent review passes)
-- **Active Phase:** `S-P3` completed (awaiting Root merge to `main`, visual/UX Chromium checkpoint `CP-S2`, and go-ahead for `S-P4`)
-- **Last Synced `main`:** `6994921` (includes `S-P1`, `S-P2`, `CP-S1` PASS 40/40, `H-P11`, `.gitignore` for `frontend-sandbox/`)
+- **Group Plan:** `docs/plans/S/README.md` (`S-P1`..`S-P4` — ALL 4 PHASES COMPLETED!)
+- **Active Phase:** `S-P4` completed & verified (awaiting Root merge to `main` and final live two-tab E2E checkpoint `CP-S3`)
+- **Last Synced `main`:** `da1dd2d`
 
 ## Phase History
 
 ### `S-P1` — Contract, 36-Handle Matrix, Stand Presets & API Skeleton (`S01`–`S03`)
 - **Status:** Completed & merged to `main` (`f8707ca` / `da768d0`).
-- **Highlights:** `stackhand/sandbox/{models,matrix,presets,status,jobs,api,openapi_export,__main__}.py`, 36-handle matrix, 4-stand presets (`M`/`I`/`K`/`K-20`), OpenAPI & strict-TS contract.
 
 ### `S-P2` — Batched SSH Mutators, 17 Type-A History Builder & Stackhand Sync (`S04`–`S06`)
 - **Status:** Completed, merged to `main` (`345826d`), and **Root `CP-S1` PASSED 40/40 live across all 5 stand VPSes** (`6994921`, `wg-stand` 5/5 intact, `restore_stand_i` 6.0s).
 
 ### `S-P3` — Standalone Sandbox Web SPA (`frontend-sandbox/`, `S07`–`S09`)
-- **Status:** Completed & verified, submitted to Root for merge & Chromium `CP-S2`.
+- **Status:** Completed, merged to `main` (`4330be9` / `4875656`), and **Root `CP-S2` Chromium Audit completed** (`da1dd2d`: 0 console/404 errors, 0 horizontal overflow at `1440×900` & `1024×768`, 0 secret leaks, 6 concrete UX findings handed off to `S-P4`).
+
+### `S-P4` — `CP-S2` UX Fixes, 1-Click Incident & Demo Presets, Stand I Restore Dialog & `SANDBOX.md` (`S10`–`S12`)
+- **Status:** Completed & verified, submitted to Root for merge & final live **`CP-S3`**.
 - **Branches & Commits:**
-  - `group-S-code`: `f051d7b` (28 files: standalone React 19 + TypeScript + Vite 6 + Vitest SPA in `frontend-sandbox/` + `pytests/sandbox/test_built_spa.py`; zero edits to `frontend/`, `stackhand/sandbox/`, or sibling packages; `node_modules/` and `dist/` properly gitignored)
+  - `group-S-code`: `74b6326` (30 files: 7 new, 23 modified, strictly within `stackhand/sandbox/`, `frontend-sandbox/`, `pytests/sandbox/`)
   - `group-S-docs`: updated in this phase commit
 - **Implemented:**
-  - `frontend-sandbox/` scaffolding (`package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `index.html` with inline SVG favicon -> 0 404/console errors, `styles/sandbox.css` with distinct slate/indigo control-plane identity and responsive `1440×900` & `1024×768` layout with zero horizontal overflow).
-  - `src/api/client.ts` & `src/utils/sandbox.ts`: strictly typed client against `src/api/types.ts` (`SANDBOX_API_ROUTES`), `SandboxApiError`, SSE `subscribeJobEvents` with automatic polling fallback, `Europe/Moscow` MSK time formatting, live U01 word-count validation & automatic tag sync (protecting `host`), relative time formatting, dirty diff helpers.
-  - `src/components/SandboxHeader.tsx`: «Stackhand Sandbox» branding, `/api/status` live pills (`eval готов`, `идёт установка`, `client — сброс недоступен`, `offline — SQLite fallback`, Ollama `/api/ps`+`/api/tags`, boolean-only key check), stand switcher (`M`/`I`/`K`/`K-20`), `public`/`stand_wg` toggle, link to `:8000`.
-  - `src/components/LiveServerTile.tsx` & `DbOnlyServerList.tsx`: two-tier layout (live VPS tiles + virtual `stand_wg` targets on top; compact collapsible `db_only` list below with search & `K-20` `4/15/16/20` cafe-count bar; `clean-probe` absent everywhere).
-  - `src/components/ServerConfigDrawer.tsx` & `drawer/{PassportPresenceSection,LiveStateTab,HistoryStateTab}.tsx`: accessible slide-over dialog; Presence toggle + U01 passport editor with auto-synced tag descriptions / secret-free `eval-seed` onboarding cheat-sheet + 1-click `absent` button; Live & History tabs grouped by tag (`В паспорте` vs `Для осмотра / расхождение с паспортом`), Group H handle chips from `/api/handles-matrix`, disabled unavailable capabilities + `read_only_host_fact` annotations, all 6 `LoggerMode` values, `sync_backup_path_with_passport`, and relative offsets (*«за N ч до применения»*).
-  - `src/components/ApplyProgressPanel.tsx` & `App.tsx`: `GET /api/state` restore surviving `F5`, cross-stand divergence banner, «Изменён» dirty badges, sticky action bar («Применить состояние», «Отменить правки» -> applied state, «Сбросить к дефолтам стенда»), SSE progress + polling fallback, draft-preserving 409/422/partial-failure error banners, post-Apply MSK banner with `:8000` link and `F5` reminder.
-- **Verified Checks (`S-P3-T01..S-P3-T08`):**
+  - **All 6 `CP-S2` UX findings closed (`S10`):**
+    - `CP-S2-F1`: `.sb-action-bar` switched from `position: fixed` to `position: sticky; bottom: 0` inside `.sb-app.sb-shell` flex column (`min-height: 100vh`, `<main>` `flex: 1`) — zero slicing over tiles/logs.
+    - `CP-S2-F2`: Entire `LiveServerTile` card and `DbOnlyServerList` row clickable (`role="button"`, `tabIndex={0}`, `Enter`/`Space`, hover lift, `stopPropagation()` on inner `"Настроить"`).
+    - `CP-S2-F3`: `ApplyProgressPanel` auto-collapses step log on `status === "completed"` into a 1-line toggle bar while keeping `pending`/`running`/`failed` expanded.
+    - `CP-S2-F4`: Clean Russian host role labels (`getRussianHostRole`) across tile footers & drawer subtitles.
+    - `CP-S2-F5`: Honest live load badge (`"Нагрузка: штатно"` muted when `load_worker_enabled == false`, `"Воркер: CPU X% · RAM Y%"` highlighted when `true`).
+    - `CP-S2-F6`: Proper Russian pluralization (`pluralizeRu`, `formatRecordsCountRu`, `formatModifiedHostsRu`) and fixed `32×32` `aria-label="Обновить статус"` refresh icon button.
+  - **1-Click Incident & Demo Presets (`S11`):**
+    - Backend: `PresetCategory`, `ServerIncidentPreset`, `StandDemoPreset`, `PresetsCatalogResponse`, `build_presets_catalog` (8 capability-scoped server presets + 4 validated `Stand M` demo scenarios), `GET /api/presets?connection_mode=public|stand_wg`, regenerated OpenAPI & strict-TS contract (`frontend-sandbox/src/api/{openapi.json,types.ts}`).
+    - Frontend: `DemoScenariosStrip` above Tier-1 tiles + capability-filtered «Быстрые пресеты сервера» inside `ServerConfigDrawer` (`gw-01` gets 0 web/docker/1c presets); strictly draft-only (0 auto-calls to `/api/apply`).
+  - **Safe Stand I Restore Dialog (`S11`):**
+    - `RestoreStandIDialog` (`role="alertdialog" aria-modal="true"`) from sticky action bar: Cancel/Escape makes 0 API calls; Confirm calls `POST /api/restore-stand-i` -> SSE progress -> refreshes state to `applied_stand="I"`.
+  - **Operator Guide & Zero-Leak Hygiene (`S12`):**
+    - `stackhand/sandbox/SANDBOX.md` practical Russian guide.
+    - Scrubbed all real public IPs from `models.py` (`DEFAULT_BASTION_IPS` keeps RFC1918 statically while `topology.json` loads public IP dynamically) and test fixtures (RFC 5737 `203.0.113.11..15`), verified by automated `test_zero_leak_hygiene_across_group_s_sources`.
+- **Verified Checks (`S-P4-T01..S-P4-T07`):**
+  - `python -m stackhand.sandbox.openapi_export` -> PASS
   - `frontend-sandbox`: `./node_modules/.bin/tsc --noEmit` -> PASS (0 errors)
-  - `frontend-sandbox`: `npm run build` -> PASS (`dist/index.html` + CSS/JS assets)
-  - `frontend-sandbox`: `npm test -- --run` -> PASS (**7 test files, 14 tests passed**, `S-P3-T01..T07`)
+  - `frontend-sandbox`: `npm run build` -> PASS (`dist/index.html`, CSS, JS in 379ms)
+  - `frontend-sandbox`: `npm test -- --run` -> PASS (**8 test files, 23 tests passed**)
   - `.venv/bin/ruff check stackhand/sandbox pytests/sandbox` -> PASS (`All checks passed!`)
   - `.venv/bin/mypy --follow-imports=silent stackhand/sandbox` -> PASS (`Success: no issues found in 15 source files`)
-  - `.venv/bin/pytest -q pytests/sandbox` -> PASS (**74 passed**, including real built-SPA test `pytests/sandbox/test_built_spa.py` verified `1 passed` with `-v` and safely guarded with `pytest.skip` for sibling worktrees lacking a built `dist/`)
-- **Deferred Checks (tracked in `plan-notes.md`):**
-  - Live headless Chromium visual/UX inspection at `1440×900` & `1024×768` -> Root checkpoint `CP-S2` immediately after merge (`cd frontend-sandbox && npm ci && npm run build`).
-  - `CP-S2` polish + 1-click presets (`GET /api/presets`) + Stand I reset button + `SANDBOX.md` -> `S-P4` + Root `CP-S3`.
-- **Phase Coder Hygiene:** `Phase S-P3 Coder` retired/killed after verification.
+  - `.venv/bin/pytest -q pytests/sandbox` -> PASS (**78 passed**, 0 failed, 0 skipped)
+  - Full backend regression (`pytests/{sandbox,app,handles,eval,agents,inference}`) -> **1072 passed, 4 skipped** (3 worktree-only failures for unbuilt read-only product `frontend/dist` & `frontend/node_modules`)
+- **Phase Coder Hygiene:** `Phase S-P4 Coder` retired/killed after verification.
