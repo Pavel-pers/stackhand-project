@@ -126,3 +126,72 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **Turn 1 (`host.now_resources`):** `5/5` valid native calls (`100%`).
 - **Turn 2 (terminal `answer(text)` after `ToolMessage`):** `1/5` valid on the 5-seed probe (`seed=42` passed; `seeds 43, 44, 45, 46` all failed with `raw_tool_call_count=0` / `call_count_zero` by replying in plain Russian prose without invoking `answer`). Combined with the initial cold-load `seed=42` failure (`raw_tool_call_count=0`, `eval_count=215`), Turn 2 failed `5/6` times across Run 1 + 5-seed probe, and the same `call_count_zero` plain-prose failure mode recurred at 53,775 tokens in I10 `full_accumulation_20` (`i10.passed=False`).
 - **Implication for CP4 (`I11 + E17 + ADR 008`):** `stackhand-qwen36-35b-a3b:q8-r38` satisfies all Ollama `0.40.21` protocol, renderer (`qwen3.8`), `think="low"`, orchestrator 5/5 thinking-retention, `57344`/`57345` calibration, and 100% VRAM @ 64k prerequisites (`i6_comparable_pair_ready=True`) at 4–10× lower latency than `stackhand-qwen38-27b:q8`, while exposing a systematic terminal-`answer` format-validity risk (`call_count_zero`) to be quantified across the 5-repeat canonical eval suite against the `>= 99%` tool-validity gate.
+
+<!-- I11_LIVE_PATHS_SECTION -->
+
+---
+
+# Phase I-6 Part 2a (`I11`) Live Two-Path Baseline Measurement & Uniform Hardware GPU Occupancy
+
+- **Executed (UTC):** `2026-12-10T08:47:01.086730Z` → `2026-12-10T09:10:18.942606Z` (`1397.856 s`)
+- **Stand config:** `env=eval`, `batch=1`, `ollama_base_url=http://127.0.0.1:11434`, `gpu_measurement_source=nvidia_smi_l40_100ms`, `tariff=$0.50/h` (RD-003 (L40 48 GiB))
+- **Read-only live stand hosts:** `web-01` (`10.0.1.11`, tags `host, web`) & `srv-1c` (`10.0.1.12`, tags `host, unsupported:1c, unsupported:db`), zero stand mutations.
+- **Minimal prompt (5 repeats, seeds `[1001, 1002, 1003, 1004, 1005]`):** `Какая сейчас загрузка CPU и памяти на сервере web-01?`
+- **Typical prompt (3 repeats, seeds `[2001, 2002, 2003]`):** `Сравни текущую загрузку CPU и памяти прямо сейчас на серверах web-01 и srv-1c и скажи, на каком сервере сейчас выше загрузка CPU.`
+- **Warm-up policy:** 1 tiny unrecorded warm-up load (`keep_alive="30m"`, `num_ctx=65536`) per candidate switch (`model_preloaded_in_vram=True`); actual `load_duration` recorded on every attempt.
+- **Artifact:** `models/inference/stand_reports/i11_live_paths.json` (verified via `assert_no_secrets`, zero raw public IPs).
+
+## I11 Two-Candidate Side-by-Side Comparison
+
+| Metric | `qwen38-27b` (`stackhand-qwen38-27b:q8`) | `qwen36-35b-a3b-r38` (`stackhand-qwen36-35b-a3b:q8-r38`) |
+|---|---:|---:|
+| Runtime Tag Digest (prefix) | `fc2c2411d9ff…` | `80ca873daa26…` |
+| Build Hash (`model_hash`, prefix) | `9439e81db51c…` | `90b5ddc203f4…` |
+| Minimal Path P50 / P95 (`<= 120 s` budget) | 60.14 s / 64.46 s (within=True) | 58.48 s / 68.95 s (within=True) |
+| Minimal Canonical 4-Call Match | 5/5 | 1/5 |
+| Typical Path P50 / P95 | 128.47 s / 138.23 s | 92.37 s / 112.13 s |
+| Typical Canonical 5–7 Call Match | 2/3 | 0/3 |
+| Per-Attempt P50 / P95 (`elapsed_ns`) | 8.32 s / 17.19 s | 3.92 s / 7.96 s |
+| Logical Turns / Physical Attempts | 42 / 42 | 57 / 57 |
+| `fmt-json` / `fmt-schema` / Tool Validity | 97.62% / 97.62% / 97.62% | 75.44% / 75.44% / 75.44% |
+| Retry-Diagnostic Recovered Repeats | 1 | 7 |
+| Measured Hardware GPU-Seconds (Total, 8 repeats) | 348.11 s | 127.20 s |
+| Measured Hardware GPU Cost @ `$0.50/h` (RD-003) | $0.048349 | $0.017667 |
+| Mean GPU-s & Cost / Minimal Repeat | 27.13 s ($0.003768) | 10.70 s ($0.001486) |
+| Mean GPU-s & Cost / Typical Repeat | 70.83 s ($0.009837) | 24.57 s ($0.003412) |
+| Ollama Engine Compute-s (separate, non-substitute) | 349.88 s (load=10.23 s) | 137.44 s (load=31.78 s) |
+| Role Input Tokens P50 / Max (`orchestrator`) | 3392 / 3891 | 3550 / 4246 |
+| Role Input Tokens P50 / Max (`local`) | 11088 / 11702 | 11076 / 12700 |
+| U13 ↔ I11 SQLite Cross-Verification Parity | True | True |
+
+## I11 Per-Repeat Ledger: `qwen38-27b` (`stackhand-qwen38-27b:q8`)
+
+- **Warm-up:** `model_preloaded_in_vram=True`, `load_duration_s=0.002`, `ollama_ps={'name': 'stackhand-qwen38-27b:q8', 'digest': 'fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b', 'size_bytes': 31912288583, 'size_vram_bytes': 31912288583, 'size_gib': 29.72, 'size_vram_gib': 29.72, 'full_vram_fit': True, 'context_length': 65536, 'expires_at': '2026-12-10T09:17:10.045439794Z'}`
+- **Phoenix traces:** `query_ok=True`, indexed traces `31/31`, indexed spans `42/42`
+
+| Path | Rep | Seed | Logical / Phys | Handles | Rejected | Retry Recov | Canon Match | E2E (s) | Session (s) | HW GPU (s) | Engine Compute (s) | Cost (USD) |
+|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|
+| `minimal` | 1 | 1001 | 4 / 4 | 1 | 0 | `False` | `True` | 60.14 | 60.15 | 26.74 | 26.79 | $0.003714 |
+| `minimal` | 2 | 1002 | 4 / 4 | 1 | 0 | `False` | `True` | 64.98 | 64.98 | 27.82 | 28.23 | $0.003864 |
+| `minimal` | 3 | 1003 | 4 / 4 | 1 | 0 | `False` | `True` | 58.85 | 58.86 | 28.63 | 28.68 | $0.003977 |
+| `minimal` | 4 | 1004 | 4 / 4 | 1 | 0 | `False` | `True` | 58.13 | 58.13 | 28.22 | 28.40 | $0.003919 |
+| `minimal` | 5 | 1005 | 4 / 4 | 1 | 0 | `False` | `True` | 62.36 | 62.37 | 24.22 | 24.24 | $0.003363 |
+| `typical` | 1 | 2001 | 8 / 8 | 2 | 1 | `True` | `False` | 128.47 | 128.47 | 67.11 | 67.87 | $0.009320 |
+| `typical` | 2 | 2002 | 7 / 7 | 2 | 0 | `False` | `True` | 139.32 | 139.32 | 79.54 | 79.89 | $0.011047 |
+| `typical` | 3 | 2003 | 7 / 7 | 2 | 0 | `False` | `True` | 128.02 | 128.03 | 65.83 | 65.79 | $0.009143 |
+
+## I11 Per-Repeat Ledger: `qwen36-35b-a3b-r38` (`stackhand-qwen36-35b-a3b:q8-r38`)
+
+- **Warm-up:** `model_preloaded_in_vram=True`, `load_duration_s=96.3734`, `ollama_ps={'name': 'stackhand-qwen36-35b-a3b:q8-r38', 'digest': '80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516', 'size_bytes': 37936022158, 'size_vram_bytes': 37936022158, 'size_gib': 35.33, 'size_vram_gib': 35.33, 'full_vram_fit': True, 'context_length': 65536, 'expires_at': '2026-12-10T09:30:36.131226935Z'}`
+- **Phoenix traces:** `query_ok=True`, indexed traces `32/32`, indexed spans `57/57`
+
+| Path | Rep | Seed | Logical / Phys | Handles | Rejected | Retry Recov | Canon Match | E2E (s) | Session (s) | HW GPU (s) | Engine Compute (s) | Cost (USD) |
+|---|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---:|---:|
+| `minimal` | 1 | 1001 | 5 / 5 | 1 | 1 | `True` | `False` | 62.11 | 62.12 | 15.18 | 16.02 | $0.002109 |
+| `minimal` | 2 | 1002 | 5 / 5 | 1 | 1 | `True` | `False` | 58.48 | 58.48 | 10.62 | 11.89 | $0.001475 |
+| `minimal` | 3 | 1003 | 5 / 5 | 1 | 1 | `True` | `False` | 51.21 | 51.22 | 7.63 | 8.71 | $0.001060 |
+| `minimal` | 4 | 1004 | 7 / 7 | 2 | 2 | `True` | `False` | 70.66 | 70.67 | 12.10 | 12.57 | $0.001680 |
+| `minimal` | 5 | 1005 | 4 / 4 | 1 | 0 | `False` | `True` | 43.24 | 43.25 | 7.97 | 8.96 | $0.001107 |
+| `typical` | 1 | 2001 | 10 / 10 | 2 | 3 | `True` | `False` | 92.37 | 92.38 | 28.37 | 29.23 | $0.003940 |
+| `typical` | 2 | 2002 | 9 / 9 | 2 | 2 | `True` | `False` | 85.38 | 85.38 | 17.85 | 19.88 | $0.002479 |
+| `typical` | 3 | 2003 | 12 / 12 | 3 | 4 | `True` | `False` | 114.32 | 114.32 | 27.48 | 30.17 | $0.003817 |

@@ -324,6 +324,7 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
             "gpu_seconds",
             "gpu_source",
             "gpu_measurement_source",
+            "gpu_time_source",
             "sent",
             "reason",
             "name",
@@ -400,6 +401,7 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
                 "prompt_eval_duration",
                 "eval_duration",
                 "gpu_ns",
+                "gpu_time_source",
                 "http_status",
                 "error_detail",
             ):
@@ -1897,7 +1899,9 @@ def _extract_gpu_obs_from_mapping(
             inferred_source = default_src
             break
 
-    explicit_source = _optional_str(raw.get("gpu_measurement_source") or raw.get("gpu_source"))
+    explicit_source = _optional_str(
+        raw.get("gpu_measurement_source") or raw.get("gpu_source") or raw.get("gpu_time_source")
+    )
     source = explicit_source if explicit_source is not None else (inferred_source if gpu_s is not None else None)
     missing_reason: str | None = None
     if gpu_s is None:

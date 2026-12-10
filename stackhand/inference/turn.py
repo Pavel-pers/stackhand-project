@@ -27,6 +27,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.context import ContextBudgetResult
+from stackhand.inference.gpu_sampler import GpuSamplerProtocol
 from stackhand.inference.profiles import RunBuildIdentity
 from stackhand.inference.types import (
     DEFAULT_ATTEMPT_TIMEOUT_S,
@@ -520,6 +521,7 @@ class ModelFinishedRecord:
     prompt_eval_duration: int | None = None
     eval_duration: int | None = None
     gpu_ns: int | None = None
+    gpu_time_source: str | None = None
     http_status: int | None = None
     error_detail: str | None = None
     run_id: str | None = None
@@ -829,6 +831,7 @@ class TurnRunner:
         build_identity: RunBuildIdentity | None = None,
         admission: AttemptAdmission | None = None,
         observer: TurnObserver | None = None,
+        gpu_sampler: GpuSamplerProtocol | None = None,
         timeout_s: float | None = None,
         clock_ns: Callable[[], int] | None = None,
         utc_now: Callable[[], datetime] | None = None,
@@ -841,6 +844,8 @@ class TurnRunner:
             raise TypeError(f"Expected ContextGateProtocol, got {type(context_gate).__name__}")
         if build_identity is not None and not isinstance(build_identity, RunBuildIdentity):
             raise TypeError(f"Expected RunBuildIdentity or None, got {type(build_identity).__name__}")
+        if gpu_sampler is not None and not isinstance(gpu_sampler, GpuSamplerProtocol):
+            raise TypeError(f"Expected GpuSamplerProtocol or None, got {type(gpu_sampler).__name__}")
         if (
             build_identity is not None
             and isinstance(attempt_client, OllamaAttempt)
@@ -861,6 +866,7 @@ class TurnRunner:
         self._build_identity = build_identity
         self._default_admission = admission
         self._default_observer = observer
+        self._gpu_sampler = gpu_sampler
         if timeout_s is not None:
             self._timeout_s = float(timeout_s)
         elif isinstance(attempt_client, OllamaAttempt):
@@ -907,6 +913,26 @@ class TurnRunner:
     def slot(self) -> asyncio.Lock:
         """Single-active-attempt (`batch=1`) lock guarding physical sends."""
         return self._slot
+
+    @property
+    def gpu_sampler(self) -> GpuSamplerProtocol | None:
+        """Optional uniform hardware GPU occupancy sampler attached to this runner."""
+        return self._gpu_sampler
+
+    def _measure_gpu_interval(
+        self,
+        start_ns: int,
+        end_ns: int,
+        *,
+        is_fixture: bool,
+    ) -> tuple[int | None, str | None]:
+        """Query attached hardware GPU sampler; scrub fixtures and incomplete intervals to None."""
+        if is_fixture or self._gpu_sampler is None:
+            return (None, None)
+        measurement = self._gpu_sampler.measure_interval(start_ns, max(start_ns, end_ns))
+        if not measurement.complete:
+            return (None, None)
+        return (measurement.active_gpu_time_ns, measurement.source)
 
     def _now_iso(self) -> str:
         return _format_utc_timestamp(self._utc_now())
@@ -1187,6 +1213,11 @@ class TurnRunner:
                         )
                     except asyncio.CancelledError:
                         cancel_elapsed_ns = max(0, self._clock_ns() - start_ns)
+                        cancel_gpu_ns, cancel_gpu_source = self._measure_gpu_interval(
+                            start_ns,
+                            start_ns + cancel_elapsed_ns,
+                            is_fixture=attempt_is_fixture,
+                        )
                         resolved_observer.on_finished(
                             ModelFinishedRecord(
                                 ts=self._now_iso(),
@@ -1218,7 +1249,8 @@ class TurnRunner:
                                 load_duration=None,
                                 prompt_eval_duration=None,
                                 eval_duration=None,
-                                gpu_ns=None,
+                                gpu_ns=cancel_gpu_ns,
+                                gpu_time_source=cancel_gpu_source,
                                 http_status=None,
                                 error_detail="cancelled",
                                 run_id=context.run_id,
@@ -1242,6 +1274,11 @@ class TurnRunner:
                         )
                         raw_thinking = outcome.message.additional_kwargs.get(REASONING_CONTENT_KEY)
                         thinking = raw_thinking if isinstance(raw_thinking, str) else None
+                        reply_gpu_ns, reply_gpu_source = self._measure_gpu_interval(
+                            start_ns,
+                            start_ns + outcome.elapsed_ns,
+                            is_fixture=attempt_is_fixture,
+                        )
                         resolved_observer.on_finished(
                             ModelFinishedRecord(
                                 ts=self._now_iso(),
@@ -1275,7 +1312,8 @@ class TurnRunner:
                                     None if metrics is None else metrics.prompt_eval_duration
                                 ),
                                 eval_duration=None if metrics is None else metrics.eval_duration,
-                                gpu_ns=None,
+                                gpu_ns=reply_gpu_ns,
+                                gpu_time_source=reply_gpu_source,
                                 http_status=None,
                                 error_detail=None,
                                 run_id=context.run_id,
@@ -1291,6 +1329,11 @@ class TurnRunner:
                         )
                         return outcome
 
+                    fail_gpu_ns, fail_gpu_source = self._measure_gpu_interval(
+                        start_ns,
+                        start_ns + outcome.elapsed_ns,
+                        is_fixture=attempt_is_fixture,
+                    )
                     resolved_observer.on_finished(
                         ModelFinishedRecord(
                             ts=self._now_iso(),
@@ -1322,7 +1365,8 @@ class TurnRunner:
                             load_duration=None,
                             prompt_eval_duration=None,
                             eval_duration=None,
-                            gpu_ns=None,
+                            gpu_ns=fail_gpu_ns,
+                            gpu_time_source=fail_gpu_source,
                             http_status=outcome.status,
                             error_detail=outcome.detail,
                             run_id=context.run_id,
@@ -1355,6 +1399,7 @@ async def run_turn(
     admission: AttemptAdmission,
     observer: TurnObserver | None = None,
     build_identity: RunBuildIdentity | None = None,
+    gpu_sampler: GpuSamplerProtocol | None = None,
     timeout_s: float | None = None,
     clock_ns: Callable[[], int] | None = None,
     utc_now: Callable[[], datetime] | None = None,
@@ -1368,6 +1413,7 @@ async def run_turn(
         build_identity=build_identity,
         admission=admission,
         observer=observer,
+        gpu_sampler=gpu_sampler,
         timeout_s=timeout_s,
         clock_ns=clock_ns,
         utc_now=utc_now,
