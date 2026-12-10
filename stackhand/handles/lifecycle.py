@@ -893,6 +893,10 @@ class SystemToolkitInstaller:
             self._op_locks[key] = lock
         return lock
 
+    def build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest:
+        """Build the canonical ``ToolkitManifest`` for ``intent``."""
+        return self._build_manifest_for_intent(intent)
+
     def _build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest:
         if self._manifest_builder is not None:
             return self._manifest_builder(intent, self.catalog)

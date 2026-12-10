@@ -10,6 +10,7 @@ Covers ``H-P4-T04``, ``H-P4-T05``, ``H-P4-T06``, ``H-P4-T07``.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import select
@@ -817,3 +818,36 @@ def test_h_p4_t05_and_t07_docker_events_open_live_event_and_disconnect_gap(tmp_p
         server_thread.join(timeout=3.0)
         if short_dir is not None:
             short_dir.cleanup()
+
+
+def test_rendered_collectors_valid_syntax_and_no_unclosed_open_reads() -> None:
+    """Every rendered stdlib collector compiles cleanly, defines esc_tag/esc_field, and avoids bare open().read()."""
+    scripts = {
+        "dirs": render_dirs_collector(["/var/log"]),
+        "jobs": render_jobs_collector(),
+        "backup_files": render_backup_files_collector(["/var/backups"]),
+        "journal": render_journal_execd_collector(),
+        "web_errors": render_web_errors_execd_collector(
+            [WebSiteLogSpec(site="main", input_id="access", path="/var/log/nginx/access.log")]
+        ),
+        "docker_events": render_docker_events_execd_collector(),
+    }
+    for name, src in scripts.items():
+        assert "__INFLUX_ESCAPE_SNIPPET__" not in src, f"Unreplaced escape snippet in {name}"
+        tree = ast.parse(src, filename=f"{name}.py")
+        compile(tree, filename=f"{name}.py", mode="exec")
+
+        top_fn_names = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+        assert {"esc_tag", "esc_field"}.issubset(top_fn_names), f"Missing esc helpers in {name}"
+
+        # Ensure no bare `open(...).read()` file-descriptor leak anywhere in rendered collector ASTs.
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "read"
+                and isinstance(node.func.value, ast.Call)
+                and isinstance(node.func.value.func, ast.Name)
+                and node.func.value.func.id == "open"
+            ):
+                raise AssertionError(f"Unclosed open(...).read() call found in rendered collector {name}")

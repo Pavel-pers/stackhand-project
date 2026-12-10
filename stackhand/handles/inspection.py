@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
@@ -1039,6 +1039,49 @@ def _parse_apache_config(text: str, source_file: str) -> tuple[list[dict[str, Js
     return sites, logs
 
 
+async def _scan_web_config_dirs(
+    session: HostSession,
+    directories: Sequence[str],
+    parser: Callable[[str, str], tuple[list[dict[str, JsonValue]], list[dict[str, str]]]],
+    *,
+    label: str,
+    sites: list[dict[str, JsonValue]],
+    logs: list[dict[str, str]],
+    warnings: list[str],
+) -> tuple[bool, TransportFailure | None]:
+    """Scan web server config directories via SFTP, collecting sites, logs, and permission warnings."""
+    any_read = False
+    denied_error: TransportFailure | None = None
+    for config_dir in directories:
+        try:
+            st = await session.stat_path(config_dir)
+            if not st.exists or st.kind != "directory":
+                continue
+            entries = await session.list_dir(config_dir)
+            any_read = True
+            for entry in entries:
+                if entry.kind not in {"file", "symlink"} or entry.name.startswith("."):
+                    continue
+                try:
+                    raw = await session.read_file(entry.path)
+                    parsed_sites, parsed_logs = parser(raw.decode("utf-8", errors="replace"), entry.path)
+                    sites.extend(parsed_sites)
+                    logs.extend(parsed_logs)
+                except TransportFailure as exc:
+                    if _is_fatal_transport(exc):
+                        raise
+                    if exc.error.subcode == "permission-denied":
+                        denied_error = denied_error or exc
+                        warnings.append(f"Нет прав на чтение конфигурации {label} {entry.path}.")
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            if exc.error.subcode == "permission-denied":
+                denied_error = denied_error or exc
+                warnings.append(f"Нет прав на просмотр каталога {label} {config_dir}.")
+    return any_read, denied_error
+
+
 async def collect_web_configs(
     session: HostSession,
 ) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]], list[str]]:
@@ -1066,62 +1109,30 @@ async def collect_web_configs(
 
     # 2. Fallback to SFTP nginx config directories if nginx -T did not succeed
     if not nginx_parsed_via_cmd:
-        for nginx_dir in ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"):
-            try:
-                st = await session.stat_path(nginx_dir)
-                if not st.exists or st.kind != "directory":
-                    continue
-                entries = await session.list_dir(nginx_dir)
-                any_config_read = True
-                for entry in entries:
-                    if entry.kind not in {"file", "symlink"} or entry.name.startswith("."):
-                        continue
-                    try:
-                        raw = await session.read_file(entry.path)
-                        n_sites, n_logs = _parse_nginx_config(raw.decode("utf-8", errors="replace"), entry.path)
-                        sites.extend(n_sites)
-                        logs.extend(n_logs)
-                    except TransportFailure as exc:
-                        if _is_fatal_transport(exc):
-                            raise
-                        if exc.error.subcode == "permission-denied":
-                            denied_error = denied_error or exc
-                            warnings.append(f"Нет прав на чтение конфигурации nginx {entry.path}.")
-            except TransportFailure as exc:
-                if _is_fatal_transport(exc):
-                    raise
-                if exc.error.subcode == "permission-denied":
-                    denied_error = denied_error or exc
-                    warnings.append(f"Нет прав на просмотр каталога nginx {nginx_dir}.")
+        nginx_read, nginx_denied = await _scan_web_config_dirs(
+            session,
+            ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"),
+            _parse_nginx_config,
+            label="nginx",
+            sites=sites,
+            logs=logs,
+            warnings=warnings,
+        )
+        any_config_read = any_config_read or nginx_read
+        denied_error = denied_error or nginx_denied
 
     # 3. Apache configs via SFTP
-    for apache_dir in ("/etc/apache2/sites-enabled", "/etc/httpd/conf.d"):
-        try:
-            st = await session.stat_path(apache_dir)
-            if not st.exists or st.kind != "directory":
-                continue
-            entries = await session.list_dir(apache_dir)
-            any_config_read = True
-            for entry in entries:
-                if entry.kind not in {"file", "symlink"} or entry.name.startswith("."):
-                    continue
-                try:
-                    raw = await session.read_file(entry.path)
-                    a_sites, a_logs = _parse_apache_config(raw.decode("utf-8", errors="replace"), entry.path)
-                    sites.extend(a_sites)
-                    logs.extend(a_logs)
-                except TransportFailure as exc:
-                    if _is_fatal_transport(exc):
-                        raise
-                    if exc.error.subcode == "permission-denied":
-                        denied_error = denied_error or exc
-                        warnings.append(f"Нет прав на чтение конфигурации Apache {entry.path}.")
-        except TransportFailure as exc:
-            if _is_fatal_transport(exc):
-                raise
-            if exc.error.subcode == "permission-denied":
-                denied_error = denied_error or exc
-                warnings.append(f"Нет прав на просмотр каталога Apache {apache_dir}.")
+    apache_read, apache_denied = await _scan_web_config_dirs(
+        session,
+        ("/etc/apache2/sites-enabled", "/etc/httpd/conf.d"),
+        _parse_apache_config,
+        label="Apache",
+        sites=sites,
+        logs=logs,
+        warnings=warnings,
+    )
+    any_config_read = any_config_read or apache_read
+    denied_error = denied_error or apache_denied
 
     if not any_config_read and not sites and denied_error is not None:
         raise denied_error
