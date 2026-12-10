@@ -19,7 +19,7 @@ import pytest
 
 from stackhand.agents import OrchestratorQuotas, WorkGraphState, project_orchestrator_servers
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.app.journal import JournalStore
+from stackhand.app.journal import JournalStore, SecretLeakageError
 from stackhand.app.metrics import (
     compute_latency_stats as u13_compute_latency_stats,
 )
@@ -39,8 +39,11 @@ from stackhand.eval.runner import (
     run_system_i06_scenario,
 )
 from stackhand.inference import (
+    DEFAULT_ADR008_JSON_FILENAME,
+    DEFAULT_ADR008_MD_FILENAME,
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_SOURCE,
+    I12_README_MARKER,
     MINIMAL_PATH_P95_BUDGET_S,
     EvalCycleData,
     GpuMeasurementObservation,
@@ -50,6 +53,8 @@ from stackhand.inference import (
     ScriptedProvenance,
     SessionCallBudget,
     analyze_eval_cycle,
+    assert_adr008_artifact_clean,
+    build_i12_adr008_analysis,
     compare_eval_cycles,
     compute_baseline_latency,
     compute_gpu_cost,
@@ -61,10 +66,13 @@ from stackhand.inference import (
     make_scripted_failure,
     render_adr008_markdown,
     render_baseline_table_markdown,
+    render_i12_adr008_markdown,
     summarize_model_calls,
     validate_series_integrity,
+    write_i12_adr008_artifacts,
 )
 from stackhand.inference.baseline import main as baseline_cli_main
+from stackhand.inference.i11_runner import I11_README_MARKER, load_topology_coordinates
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TESTS_DIR = REPO_ROOT / "tests"
@@ -2187,3 +2195,1025 @@ def test_load_stand_provenance_and_adr008_comparable_pair_with_real_qwen36_r38_r
     assert "stackhand-qwen36-35b-a3b:q8-r38" in adr_md
     assert "35.33" in adr_md
     assert "29.72" in adr_md
+
+
+# ---------------------------------------------------------------------------
+# Phase I-6 Part 2b (I12): Native E17 Schema, Reconciliation & ADR 008 Tests
+# ---------------------------------------------------------------------------
+
+
+def _build_synthetic_e17_run_dir(
+    base_dir: Path,
+    *,
+    run_id: str,
+    candidate_id: str,
+    display_name: str,
+    model_tag: str,
+    digest: str,
+    build_hash: str,
+    gguf_sha256: str,
+    modelfile_path: str,
+    modelfile_sha256: str,
+    include_web01_variant: bool,
+    include_extra_b_leaf_and_timeout: bool,
+    gpu_s_per_call: float,
+    elapsed_s_per_call: float,
+    local_valid: bool = True,
+    insp_clarify_pass: bool = True,
+    orch_clarify_pass: bool = True,
+    mutate_prompt_hash: bool = False,
+) -> Path:
+    """Create a self-contained synthetic E17 directory mirroring Group E's exact schemas."""
+    run_dir = base_dir / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    prompts = {
+        "curator": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+        "inspector": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+        "local_agent": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+        "orchestrator": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e",
+    }
+    judge_cfg = JudgeManifestConfig(codex_cli_version="0.172.0").to_dict()
+    model_block = {
+        "candidate_id": candidate_id,
+        "display_name": display_name,
+        "name": display_name,
+        "model_tag": model_tag,
+        "version": model_tag,
+        "runtime_tag_digest": digest,
+        "build_hash": build_hash,
+        "model_hash": build_hash,
+        "gguf_sha256": gguf_sha256,
+        "expected_gguf_sha256": gguf_sha256,
+        "verified_gguf_sha256": gguf_sha256,
+        "gguf_sha256_verified": True,
+        "modelfile_path": modelfile_path,
+        "modelfile_sha256": modelfile_sha256,
+        "ollama_version": "0.40.21",
+        "renderer_name": "qwen3.8",
+        "parser_name": "qwen3.5",
+        "parameters": {
+            "num_ctx": 65536,
+            "num_predict": 8192,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "think": "low",
+            "truncate": False,
+        },
+        "canonical_compatible": True,
+    }
+
+    h_e2e = "1" * 64
+    h_insp = "2" * 64
+    h_orch = "3" * 64
+    h_local = "4" * 64
+    h_extra = "5" * 64
+    h_timeout = "6" * 64
+    base_dt = datetime(2026, 12, 10, 13, 0, 0, tzinfo=UTC)
+
+    def _turn_events(
+        sess: str,
+        role: str,
+        mc_id: str,
+        offset_s: float,
+        *,
+        valid: bool,
+        in_tok: int = 2000,
+        out_tok: int = 120,
+        bad_prompt_hash: bool = False,
+    ) -> list[dict[str, Any]]:
+        ph_key = "local_agent" if role == "local" else role
+        ph = ("f" * 64) if bad_prompt_hash else prompts[ph_key]
+        evs: list[dict[str, Any]] = [
+            {
+                "event_id": f"{sess}-{mc_id}-start",
+                "scope_kind": "session",
+                "scope_id": sess,
+                "seq": 1,
+                "ts": _iso(base_dt, offset_s),
+                "kind": "model.started",
+                "role": role,
+                "model_call_id": mc_id,
+                "attempt_no": 1,
+                "is_fixture": False,
+                "payload": {
+                    "attempt_no": 1,
+                    "model": model_tag,
+                    "input_tokens": in_tok,
+                    "prompt_hash": ph,
+                },
+            },
+            {
+                "event_id": f"{sess}-{mc_id}-fin",
+                "scope_kind": "session",
+                "scope_id": sess,
+                "seq": 2,
+                "ts": _iso(base_dt, offset_s + elapsed_s_per_call),
+                "kind": "model.finished",
+                "role": role,
+                "model_call_id": mc_id,
+                "attempt_no": 1,
+                "is_fixture": False,
+                "payload": {
+                    "attempt_no": 1,
+                    "status": "ok",
+                    "elapsed_ns": int(elapsed_s_per_call * 1e9),
+                    "expected_tool": True,
+                    "format_valid": None,
+                    "fmt_json": None,
+                    "fmt_schema": None,
+                    "executed": None,
+                    "model": model_tag,
+                    "model_hash": None,
+                    "prompt_hash": ph,
+                    "input_tokens": in_tok,
+                    "prompt_eval_count": in_tok,
+                    "eval_count": out_tok,
+                    "prompt_eval_duration": int(gpu_s_per_call * 0.3 * 1e9),
+                    "eval_duration": int(gpu_s_per_call * 0.7 * 1e9),
+                    "load_duration": 100_000_000,
+                    "total_duration": int((gpu_s_per_call + 0.1) * 1e9),
+                    "gpu_ns": int(gpu_s_per_call * 1e9),
+                    "gpu_time_ns": int(gpu_s_per_call * 1e9),
+                    "gpu_time_source": "nvidia_smi_l40_100ms",
+                    "gpu_measurement_source": "nvidia_smi_l40_100ms",
+                },
+            },
+        ]
+        if valid:
+            evs.append(
+                {
+                    "event_id": f"{sess}-{mc_id}-tool",
+                    "scope_kind": "session",
+                    "scope_id": sess,
+                    "seq": 3,
+                    "ts": _iso(base_dt, offset_s + elapsed_s_per_call + 0.05),
+                    "kind": "tool.finished",
+                    "role": role,
+                    "model_call_id": mc_id,
+                    "is_fixture": False,
+                    "payload": {"name": "host.now_resources", "outcome": "ok", "executed": True},
+                }
+            )
+        else:
+            evs.append(
+                {
+                    "event_id": f"{sess}-{mc_id}-rej",
+                    "scope_kind": "session",
+                    "scope_id": sess,
+                    "seq": 3,
+                    "ts": _iso(base_dt, offset_s + elapsed_s_per_call + 0.05),
+                    "kind": "tool.rejected",
+                    "role": role,
+                    "model_call_id": mc_id,
+                    "is_fixture": False,
+                    "payload": {"reason": "no_tool_call", "format_valid": False},
+                }
+            )
+        return evs
+
+    observations: list[dict[str, Any]] = []
+    # 1. Partial-variant leaf: init/e2e/1c-site/01-no-question::srv-1c (both runs)
+    observations.append(
+        {
+            "test_id": "init/e2e/1c-site/01-no-question",
+            "test_hash": h_e2e,
+            "variant": "srv-1c",
+            "repeat": 1,
+            "seed": 347174036,
+            "stage": "add_server_e2e",
+            "kind": "e2e",
+            "session_id": f"{run_id}-s1",
+            "runtime_tag_digest": digest,
+            "model": model_block,
+            "completeness": {"complete": True, "reason": None},
+            "new_events": _turn_events(f"{run_id}-s1", "inspector", "mc-1", 0.0, valid=True, in_tok=4000, out_tok=200),
+            "metric_observations": [
+                {
+                    "test_id": "init/e2e/1c-site/01-no-question",
+                    "test_hash": h_e2e,
+                    "variant": "srv-1c",
+                    "repeat": 1,
+                    "metric": "e2e-expected-state",
+                    "status": "pass",
+                },
+                {
+                    "test_id": "init/e2e/1c-site/01-no-question",
+                    "test_hash": h_e2e,
+                    "variant": "srv-1c",
+                    "repeat": 1,
+                    "metric": "judge-final-card",
+                    "rubric_hash": "774e89109fa4922d51ae1e295d6223ee75df382bf5208b4fed7f252b2132216c",
+                    "status": "fail",
+                },
+                {
+                    "test_id": "init/e2e/1c-site/01-no-question",
+                    "test_hash": h_e2e,
+                    "variant": "srv-1c",
+                    "repeat": 1,
+                    "metric": "e2e",
+                    "status": "fail",
+                },
+            ],
+        }
+    )
+    if include_web01_variant:
+        observations.append(
+            {
+                "test_id": "init/e2e/1c-site/01-no-question",
+                "test_hash": h_e2e,
+                "variant": "web-01",
+                "repeat": 1,
+                "seed": 347174036,
+                "stage": "add_server_e2e",
+                "kind": "e2e",
+                "session_id": f"{run_id}-s1b",
+                "runtime_tag_digest": digest,
+                "model": model_block,
+                "completeness": {"complete": True, "reason": None},
+                "new_events": _turn_events(f"{run_id}-s1b", "inspector", "mc-1b", 20.0, valid=True, in_tok=3000, out_tok=150),
+                "metric_observations": [
+                    {
+                        "test_id": "init/e2e/1c-site/01-no-question",
+                        "test_hash": h_e2e,
+                        "variant": "web-01",
+                        "repeat": 1,
+                        "metric": "e2e-expected-state",
+                        "status": "fail",
+                    },
+                    {
+                        "test_id": "init/e2e/1c-site/01-no-question",
+                        "test_hash": h_e2e,
+                        "variant": "web-01",
+                        "repeat": 1,
+                        "metric": "e2e",
+                        "status": "fail",
+                    },
+                ],
+            }
+        )
+
+    # 2. Complete common leaf: inspector clarify
+    observations.append(
+        {
+            "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+            "test_hash": h_insp,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 60433379,
+            "stage": "node_isolate",
+            "kind": "node-isolate",
+            "session_id": f"{run_id}-s2",
+            "runtime_tag_digest": digest,
+            "model": model_block,
+            "completeness": {"complete": True, "reason": None},
+            "new_events": _turn_events(f"{run_id}-s2", "inspector", "mc-2", 40.0, valid=True),
+            "metric_observations": [
+                {
+                    "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+                    "test_hash": h_insp,
+                    "variant": "default",
+                    "repeat": 1,
+                    "metric": "insp-clarify",
+                    "status": "pass" if insp_clarify_pass else "fail",
+                }
+            ],
+        }
+    )
+    # 3. Complete common leaf: orchestrator clarify-A + judge-orch-question
+    observations.append(
+        {
+            "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+            "test_hash": h_orch,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 835534901,
+            "stage": "node_isolate",
+            "kind": "node-isolate",
+            "session_id": f"{run_id}-s3",
+            "runtime_tag_digest": digest,
+            "model": model_block,
+            "completeness": {"complete": True, "reason": None},
+            "new_events": _turn_events(f"{run_id}-s3", "orchestrator", "mc-3", 60.0, valid=True),
+            "metric_observations": [
+                {
+                    "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+                    "test_hash": h_orch,
+                    "variant": "default",
+                    "repeat": 1,
+                    "metric": "orch-clarify-A",
+                    "status": "pass" if orch_clarify_pass else "fail",
+                },
+                {
+                    "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+                    "test_hash": h_orch,
+                    "variant": "default",
+                    "repeat": 1,
+                    "metric": "judge-orch-question",
+                    "status": "pass" if orch_clarify_pass else "fail",
+                },
+            ],
+        }
+    )
+    # 4. Complete common leaf: local handle choice (optionally invalid format or mutated prompt hash)
+    observations.append(
+        {
+            "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+            "test_hash": h_local,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 111222333,
+            "stage": "node_isolate",
+            "kind": "node-isolate",
+            "session_id": f"{run_id}-s4",
+            "runtime_tag_digest": digest,
+            "model": model_block,
+            "completeness": {"complete": True, "reason": None},
+            "new_events": _turn_events(
+                f"{run_id}-s4",
+                "local",
+                "mc-4",
+                80.0,
+                valid=local_valid,
+                bad_prompt_hash=mutate_prompt_hash,
+            ),
+            "metric_observations": [
+                {
+                    "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+                    "test_hash": h_local,
+                    "variant": "default",
+                    "repeat": 1,
+                    "metric": "local-handle-choice",
+                    "status": "pass",
+                }
+            ],
+        }
+    )
+    # 5. Optional B-only extra leaf + B-only incomplete timeout scope (session:err-38)
+    if include_extra_b_leaf_and_timeout:
+        observations.append(
+            {
+                "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+                "test_hash": h_extra,
+                "variant": "default",
+                "repeat": 1,
+                "seed": 444555666,
+                "stage": "node_isolate",
+                "kind": "node-isolate",
+                "session_id": f"{run_id}-s5",
+                "runtime_tag_digest": digest,
+                "model": model_block,
+                "completeness": {"complete": True, "reason": None},
+                "new_events": _turn_events(f"{run_id}-s5", "local", "mc-5", 100.0, valid=True),
+                "metric_observations": [
+                    {
+                        "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+                        "test_hash": h_extra,
+                        "variant": "default",
+                        "repeat": 1,
+                        "metric": "local-handle-choice",
+                        "status": "pass",
+                    }
+                ],
+            }
+        )
+        observations.append(
+            {
+                "test_id": "main/e2e/info/06-price-import",
+                "test_hash": h_timeout,
+                "variant": "default",
+                "repeat": 1,
+                "seed": 777888999,
+                "stage": "working_e2e",
+                "kind": "e2e",
+                "session_id": "err-38",
+                "runtime_tag_digest": digest,
+                "model": model_block,
+                "completeness": {"complete": False, "reason": "runtime_exception:TimeoutError:"},
+                "new_events": [],
+                "metric_observations": [],
+            }
+        )
+
+    # Recompute exact matching summary.json fields (mirroring Group E's E17 schema)
+    all_evs = [ev for rec in observations for ev in rec["new_events"]]
+    acc = summarize_model_calls(all_evs)
+    gpu_rep = compute_gpu_cost(all_evs, hourly_rate_usd=0.50)
+    lat_rep = compute_baseline_latency(all_evs)
+    cf = acc.candidate_format
+
+    has_gap = include_extra_b_leaf_and_timeout
+    fmt_json_row: dict[str, Any] = {
+        "numerator": cf.fmt_json_numerator,
+        "denominator": None if has_gap else cf.denominator,
+        "confirmed_numerator": cf.fmt_json_numerator,
+        "confirmed_denominator": cf.denominator,
+        "evaluated": cf.evaluated,
+        "incomplete": 0,
+        "value": None if has_gap else cf.fmt_json_value,
+        "gaps": [{"scope_kind": "session", "scope_id": "err-38", "reason": "runtime_exception:TimeoutError:"}]
+        if has_gap
+        else [],
+        "reason": "incomplete_scope_format_coverage: runtime_exception:TimeoutError:" if has_gap else None,
+    }
+    fmt_schema_row: dict[str, Any] = {
+        "numerator": cf.fmt_schema_numerator,
+        "denominator": None if has_gap else cf.denominator,
+        "confirmed_numerator": cf.fmt_schema_numerator,
+        "confirmed_denominator": cf.denominator,
+        "evaluated": cf.evaluated,
+        "incomplete": 0,
+        "value": None if has_gap else cf.fmt_schema_value,
+        "gaps": [{"scope_kind": "session", "scope_id": "err-38", "reason": "runtime_exception:TimeoutError:"}]
+        if has_gap
+        else [],
+        "reason": "incomplete_scope_format_coverage: runtime_exception:TimeoutError:" if has_gap else None,
+    }
+
+    primary_metrics: dict[str, Any] = {
+        "insp-clarify": {
+            "numerator": 1 if insp_clarify_pass else 0,
+            "denominator": 1,
+            "incomplete": 0,
+            "value": 1.0 if insp_clarify_pass else 0.0,
+        },
+        "orch-clarify-A": {
+            "numerator": 1 if orch_clarify_pass else 0,
+            "denominator": 1,
+            "incomplete": 0,
+            "value": 1.0 if orch_clarify_pass else 0.0,
+        },
+        "judge-orch-question": {
+            "numerator": 1 if orch_clarify_pass else 0,
+            "denominator": 1,
+            "incomplete": 0,
+            "value": 1.0 if orch_clarify_pass else 0.0,
+        },
+        "judge-final-card": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+        "local-handle-choice": {
+            "numerator": 2 if include_extra_b_leaf_and_timeout else 1,
+            "denominator": 2 if include_extra_b_leaf_and_timeout else 1,
+            "incomplete": 0,
+            "value": 1.0,
+        },
+    }
+    e2e_metrics: dict[str, Any] = {
+        "e2e": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+        "e2e-expected-state": {
+            "numerator": 0 if include_web01_variant else 1,
+            "denominator": 1,
+            "incomplete": 0,
+            "value": 0.0 if include_web01_variant else 1.0,
+        },
+    }
+
+    manifest = {
+        "run_id": run_id,
+        "methodology_version": "0.5",
+        "dataset_version": "0.5",
+        "dataset_hash": "a" * 64,
+        "role_prompt_hashes": prompts,
+        "model": model_block,
+        "provenance_gate": {
+            "candidate_id": candidate_id,
+            "model_tag": model_tag,
+            "runtime_tag_digest": digest,
+            "gguf_sha256_observed": gguf_sha256,
+            "modelfile_sha256_observed": modelfile_sha256,
+            "ollama_version": "0.40.21",
+        },
+        "judge": judge_cfg,
+        "pricing": {"gpu_hourly_rate_usd": 0.50, "currency": "USD", "rate_source": "RD-003"},
+        "coverage_status": "partial",
+        "coverage_detail": {
+            "planned_repeats": 5,
+            "executed_repeats": [1] if include_extra_b_leaf_and_timeout else [],
+            "planned_units_total": 30,
+            "completed_units": len(observations),
+            "coverage_status": "partial",
+        },
+        "selection": {
+            "selected_leaves": [
+                {"test_id": "init/e2e/1c-site/01-no-question", "test_hash": h_e2e, "applicable_variants": ["srv-1c", "web-01"]},
+                {"test_id": "init/node-isolate/inspector/clarify/01-path-not-found", "test_hash": h_insp, "applicable_variants": ["default"]},
+                {"test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server", "test_hash": h_orch, "applicable_variants": ["default"]},
+                {"test_id": "main/node-isolate/local/handle-choice/01-disk-usage", "test_hash": h_local, "applicable_variants": ["default"]},
+            ]
+        },
+    }
+    summary = {
+        "run_id": run_id,
+        "primary_metrics": primary_metrics,
+        "e2e_metrics": e2e_metrics,
+        "diagnostic_metrics": {},
+        "format_metrics": {
+            "fmt-json": fmt_json_row,
+            "fmt-schema": fmt_schema_row,
+            "by_scope": {"session:demo": {"scope_complete": True}},
+            "duplicate_events_collapsed": 0,
+            "excluded_failed_sends": 0,
+            "excluded_preflight_refusals": 0,
+            "scripted_model_turns": 0,
+        },
+        "system": {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "incomplete": 0,
+            "release_blocked": False,
+            "release_incomplete": False,
+            "outcomes": [],
+        },
+        "chains": {
+            "total": 1 if include_extra_b_leaf_and_timeout else 0,
+            "passed": 1 if include_extra_b_leaf_and_timeout else 0,
+            "failed": 0,
+            "incomplete": 0,
+            "chains": [
+                {
+                    "chain_id": "chain/01",
+                    "variant": "default",
+                    "repeat": 1,
+                    "status": "pass",
+                    "passed_turns": 2,
+                    "total_turns": 2,
+                    "first_divergence": None,
+                    "last_proven_turn": 2,
+                }
+            ]
+            if include_extra_b_leaf_and_timeout
+            else [],
+        },
+        "first_pass_manual_verification": {
+            "total_verdicts": 2,
+            "checked_count": 0,
+            "pending_count": 2,
+            "agree_count": 0,
+            "disagree_count": 0,
+        },
+        "cost_and_latency": {
+            "pricing": {"gpu_hourly_rate_usd": 0.50, "currency": "USD", "rate_source": "RD-003"},
+            "cycle": {
+                "logical_requests": acc.logical_turns,
+                "physical_sends": acc.physical_sends,
+                "tokens": {
+                    "confirmed_input_tokens": acc.token_usage.known_prompt_eval_tokens,
+                    "confirmed_output_tokens": acc.token_usage.known_eval_tokens,
+                },
+                "gpu": {
+                    "measured_gpu_seconds": gpu_rep.known_gpu_seconds,
+                    "total_cost_usd": gpu_rep.total_cost_usd,
+                },
+                "duration": {
+                    "confirmed_client_elapsed_s": sum(lat_rep.model_attempts.values_s),
+                    "diagnostic_engine_total_duration_s": gpu_rep.engine_durations.known_engine_total_seconds,
+                },
+            },
+            "latency": {
+                "model_physical_attempts": {
+                    "sample_size": lat_rep.model_attempts.sample_size,
+                    "min_s": lat_rep.model_attempts.min_s,
+                    "p50_s": lat_rep.model_attempts.p50_s,
+                    "p95_s": lat_rep.model_attempts.p95_s,
+                    "max_s": lat_rep.model_attempts.max_s,
+                },
+                "e2e_sessions": {"sample_size": 0},
+                "minimal_work_path": {"sample_size": 0},
+            },
+        },
+    }
+
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "observations.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in observations) + "\n",
+        encoding="utf-8",
+    )
+    return run_dir
+
+
+def test_e17_native_schema_integrity_prompt_hash_and_token_parity(tmp_path: Path) -> None:
+    """Native E17 schema parsing: prompt-hash drift detection, format gap filtering & 0-diff token parity."""
+    clean_dir = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e17-clean",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest="8" * 64,
+        build_hash="9" * 64,
+        gguf_sha256="f" * 64,
+        modelfile_path="models/inference/qwen36-35b-a3b-r38.Modelfile",
+        modelfile_sha256="b" * 64,
+        include_web01_variant=True,
+        include_extra_b_leaf_and_timeout=True,
+        gpu_s_per_call=2.0,
+        elapsed_s_per_call=3.0,
+        local_valid=False,
+    )
+    cyc = load_eval_cycle(clean_dir, stand_report=STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+    integrity = validate_series_integrity(cyc)
+    assert integrity.series_valid is True
+    assert integrity.violations == ()
+
+    an = analyze_eval_cycle(cyc)
+    # Non-metric E17 format_metrics metadata keys (by_scope, duplicate_events_collapsed) must NOT leak
+    assert set(an.format_metrics.keys()) == {"fmt-json", "fmt-schema", "tool-call-validity"}
+    assert an.format_metrics["fmt-json"]["value"] is None
+    assert an.format_metrics["fmt-json"]["confirmed_numerator"] == 5
+    assert an.format_metrics["fmt-json"]["confirmed_denominator"] == 6
+    assert an.format_metrics["tool-call-validity"]["value"] is None
+    assert an.format_metrics["tool-call-validity"]["confirmed_numerator"] == 5
+    assert an.format_metrics["tool-call-validity"]["confirmed_denominator"] == 6
+    # Exact local input_tokens == server prompt_eval_count parity across all 6 attempts
+    tu = an.call_accounting.token_usage
+    assert tu.input_tokens_exact_match_count == 6
+    assert tu.input_tokens_mismatch_count == 0
+    assert tu.known_local_input_tokens == tu.known_prompt_eval_tokens
+
+    # Mutated prompt_hash on local role must fail series integrity!
+    drift_dir = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e17-drift",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest="a" * 64,
+        build_hash="b" * 64,
+        gguf_sha256="c" * 64,
+        modelfile_path="models/inference/qwen38-27b.Modelfile",
+        modelfile_sha256="d" * 64,
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=5.0,
+        elapsed_s_per_call=7.0,
+        mutate_prompt_hash=True,
+    )
+    drift_int = validate_series_integrity(load_eval_cycle(drift_dir))
+    assert drift_int.series_valid is False
+    assert any(v.field == "prompt_hash.local" for v in drift_int.violations)
+
+
+def test_e17_native_schema_partial_leaf_and_reconciliation_audit(tmp_path: Path) -> None:
+    """Self-contained synthetic E17 + I11 fixtures verify partial-leaf aggregation & 0-discrepancy audit."""
+    prov_a = load_stand_provenance(STAND_REPORTS_DIR / "qwen38-27b.json")
+    prov_b = load_stand_provenance(STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+
+    run_a = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e17-qwen38-27b",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest=prov_a.runtime_tag_digest or ("a" * 64),
+        build_hash=prov_a.build_hash or ("b" * 64),
+        gguf_sha256=prov_a.gguf_sha256 or ("c" * 64),
+        modelfile_path="models/inference/qwen38-27b.Modelfile",
+        modelfile_sha256=prov_a.modelfile_sha256 or ("d" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=10.0,
+        elapsed_s_per_call=12.0,
+        local_valid=True,
+        insp_clarify_pass=True,
+        orch_clarify_pass=True,
+    )
+    run_b = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e17-qwen36-35b-a3b-r38",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest=prov_b.runtime_tag_digest or ("e" * 64),
+        build_hash=prov_b.build_hash or ("f" * 64),
+        gguf_sha256=prov_b.gguf_sha256 or ("1" * 64),
+        modelfile_path="models/inference/qwen36-35b-a3b-r38.Modelfile",
+        modelfile_sha256=prov_b.modelfile_sha256 or ("2" * 64),
+        include_web01_variant=True,
+        include_extra_b_leaf_and_timeout=True,
+        gpu_s_per_call=2.5,
+        elapsed_s_per_call=4.0,
+        local_valid=False,
+        insp_clarify_pass=False,
+        orch_clarify_pass=False,
+    )
+
+    # Matching synthetic Group E comparison JSON (current=A, reference=B)
+    ge_cmp = {
+        "current_cycle_id": "syn-e17-qwen38-27b",
+        "run_order_sets_accepted_model": False,
+        "auto_rollback": False,
+        "candidate_comparison": {
+            "available": True,
+            "current_cycle_id": "syn-e17-qwen38-27b",
+            "reference_cycle_id": "syn-e17-qwen36-35b-a3b-r38",
+            "metrics": {
+                "e2e": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": 0.0,
+                },
+                "e2e-expected-state": {
+                    "status": "incomplete_intersection",
+                    "current_intersection_fraction": {"numerator": 0, "denominator": 1, "incomplete": 1, "value": None},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": None,
+                },
+                "fmt-json": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 3, "denominator": 3, "value": 1.0},
+                    "reference_fraction": {"numerator": 2, "denominator": 3, "value": 2.0 / 3.0},
+                    "delta_pp": round((1.0 - 2.0 / 3.0) * 100.0, 6),
+                },
+                "fmt-schema": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 3, "denominator": 3, "value": 1.0},
+                    "reference_fraction": {"numerator": 2, "denominator": 3, "value": 2.0 / 3.0},
+                    "delta_pp": round((1.0 - 2.0 / 3.0) * 100.0, 6),
+                },
+                "insp-clarify": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 1, "denominator": 1, "incomplete": 0, "value": 1.0},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": 100.0,
+                },
+                "orch-clarify-A": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 1, "denominator": 1, "incomplete": 0, "value": 1.0},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": 100.0,
+                },
+                "judge-orch-question": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 1, "denominator": 1, "incomplete": 0, "value": 1.0},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": 100.0,
+                },
+                "judge-final-card": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "reference_fraction": {"numerator": 0, "denominator": 1, "incomplete": 0, "value": 0.0},
+                    "delta_pp": 0.0,
+                },
+                "local-handle-choice": {
+                    "status": "comparable",
+                    "current_intersection_fraction": {"numerator": 1, "denominator": 1, "incomplete": 0, "value": 1.0},
+                    "reference_fraction": {"numerator": 1, "denominator": 1, "incomplete": 0, "value": 1.0},
+                    "delta_pp": 0.0,
+                },
+            },
+        },
+    }
+    ge_path = tmp_path / "syn-comparison.json"
+    ge_path.write_text(json.dumps(ge_cmp, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    analysis = build_i12_adr008_analysis(
+        run_a,
+        run_b,
+        i11_report_path=STAND_REPORTS_DIR / "i11_live_paths.json",
+        stand_reports_dir=STAND_REPORTS_DIR,
+        group_e_comparison_path=ge_path,
+    )
+    assert analysis["reconciliation_audit"]["audit_passed"] is True
+    assert analysis["reconciliation_audit"]["unexplained_discrepancy_count"] == 0
+    assert analysis["reconciliation_audit"]["matched_checks"] == analysis["reconciliation_audit"]["total_checks"]
+
+    # Partial-leaf semantics verified: e2e-expected-state is incomplete on A, fail on B
+    ees = analysis["comparable_intersection_metrics"]["metrics"]["e2e-expected-state"]
+    assert ees["numerator_a"] == 0 and ees["denominator_a"] == 1 and ees["value_a"] is None
+    assert ees["numerator_b"] == 0 and ees["denominator_b"] == 1 and ees["value_b"] == 0.0
+    # Whole-leaf (3/3 vs 2/3) vs all-matched (4/4 vs 3/4) format comparison both surfaced
+    fmt_w = analysis["comparable_intersection_metrics"]["format_comparison"]["whole_leaf_exact_variant_set"]
+    fmt_m = analysis["comparable_intersection_metrics"]["format_comparison"]["all_matched_observations"]
+    assert fmt_w["fmt_json"]["numerator_a"] == 3 and fmt_w["fmt_json"]["denominator_a"] == 3
+    assert fmt_w["fmt_json"]["numerator_b"] == 2 and fmt_w["fmt_json"]["denominator_b"] == 3
+    assert fmt_m["fmt_json"]["numerator_a"] == 4 and fmt_m["fmt_json"]["denominator_a"] == 4
+    assert fmt_m["fmt_json"]["numerator_b"] == 3 and fmt_m["fmt_json"]["denominator_b"] == 4
+    # #1 add_server_e2e speedup ratio computed dynamically (10.0 / 2.5 = 4.0x)
+    assert analysis["tokens_gpu_and_cost"]["e17_add_server_01_srv1c"]["gpu_speedup_and_cost_ratio_a_over_b"] == 4.0
+    # Clean output even when inputs live under tmp_path!
+    assert_adr008_artifact_clean(analysis)
+    md = render_i12_adr008_markdown(analysis)
+    assert_adr008_artifact_clean(md)
+    assert "ADR 008" in md and "группа I" in md and "группа E" in md and "§8.2" in md
+
+
+def test_i12_adr008_cli_and_idempotent_readme_writer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """CLI `adr008` subcommand writes JSON/Markdown and updates README.md idempotently without altering I-5/I11."""
+    prov_a = load_stand_provenance(STAND_REPORTS_DIR / "qwen38-27b.json")
+    prov_b = load_stand_provenance(STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+    run_a = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="cli-e17-a",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest=prov_a.runtime_tag_digest or ("a" * 64),
+        build_hash=prov_a.build_hash or ("b" * 64),
+        gguf_sha256=prov_a.gguf_sha256 or ("c" * 64),
+        modelfile_path="models/inference/qwen38-27b.Modelfile",
+        modelfile_sha256=prov_a.modelfile_sha256 or ("d" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=8.0,
+        elapsed_s_per_call=10.0,
+    )
+    run_b = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="cli-e17-b",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest=prov_b.runtime_tag_digest or ("e" * 64),
+        build_hash=prov_b.build_hash or ("f" * 64),
+        gguf_sha256=prov_b.gguf_sha256 or ("1" * 64),
+        modelfile_path="models/inference/qwen36-35b-a3b-r38.Modelfile",
+        modelfile_sha256=prov_b.modelfile_sha256 or ("2" * 64),
+        include_web01_variant=True,
+        include_extra_b_leaf_and_timeout=True,
+        gpu_s_per_call=2.0,
+        elapsed_s_per_call=3.0,
+        local_valid=False,
+    )
+
+    out_dir = tmp_path / "out_reports"
+    out_dir.mkdir(parents=True)
+    prior_readme = f"# Existing I-5 Header\n\n{I11_README_MARKER}\n\nKeep I11 verbatim.\n"
+    (out_dir / "README.md").write_text(prior_readme, encoding="utf-8")
+
+    rc = baseline_cli_main(
+        [
+            "adr008",
+            str(run_a),
+            str(run_b),
+            "--i11-report",
+            str(STAND_REPORTS_DIR / "i11_live_paths.json"),
+            "--stand-reports-dir",
+            str(STAND_REPORTS_DIR),
+            "--output-dir",
+            str(out_dir),
+        ]
+    )
+    assert rc == 0
+    stdout_doc = json.loads(capsys.readouterr().out)
+    assert stdout_doc["audit_passed"] is True
+    assert stdout_doc["unexplained_discrepancy_count"] == 0
+    assert (out_dir / DEFAULT_ADR008_JSON_FILENAME).is_file()
+    assert (out_dir / DEFAULT_ADR008_MD_FILENAME).is_file()
+
+    # Second write via write_i12_adr008_artifacts must be idempotent (single marker, prior text preserved!)
+    loaded = json.loads((out_dir / DEFAULT_ADR008_JSON_FILENAME).read_text(encoding="utf-8"))
+    write_i12_adr008_artifacts(loaded, out_dir, update_readme=True)
+    readme_text = (out_dir / "README.md").read_text(encoding="utf-8")
+    assert readme_text.startswith(prior_readme.rstrip())
+    assert readme_text.count(I11_README_MARKER) == 1
+    assert readme_text.count(I12_README_MARKER) == 1
+
+
+def test_adr008_artifact_sanitizer_rejects_secrets_ips_and_personal_paths() -> None:
+    """Sanitizer allows clean repo-relative refs/overlay IPs and rejects secrets, public IPs & personal paths."""
+    assert_adr008_artifact_clean(
+        {
+            "links": ["runs/e17-qwen38-27b/", "models/inference/stand_reports/i11_live_paths.json"],
+            "loopback": "http://127.0.0.1:11434",
+            "overlay": "10.0.1.11",
+            "version": "8.3.24.1548",
+        }
+    )
+    with pytest.raises((ValueError, SecretLeakageError)):
+        assert_adr008_artifact_clean({"leak": "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"})
+    with pytest.raises(ValueError, match="public IP"):
+        assert_adr008_artifact_clean({"ip": "62.169.158.50"})
+    with pytest.raises(ValueError, match="public IP"):
+        assert_adr008_artifact_clean({"ip": "203.0.113.10"}, forbidden_public_ips=("203.0.113.10",))
+    with pytest.raises(ValueError, match="personal filesystem path"):
+        assert_adr008_artifact_clean({"bad_path": "/Users/alice/worktree/runs/e17"})
+    with pytest.raises(ValueError, match="personal filesystem path"):
+        assert_adr008_artifact_clean("See /home/alice/project/runs/e17")
+
+
+def test_persisted_i12_adr008_artifacts_reconciled_and_sanitized() -> None:
+    """Validate persisted models/inference/stand_reports/adr008_baseline_analysis.{json,md} & README.md (offline)."""
+    json_path = STAND_REPORTS_DIR / DEFAULT_ADR008_JSON_FILENAME
+    md_path = STAND_REPORTS_DIR / DEFAULT_ADR008_MD_FILENAME
+    readme_path = STAND_REPORTS_DIR / "README.md"
+
+    assert json_path.is_file(), f"Missing persisted I12 JSON: {json_path}"
+    assert md_path.is_file(), f"Missing persisted I12 Markdown: {md_path}"
+    assert readme_path.is_file(), f"Missing stand_reports README: {readme_path}"
+
+    topo = load_topology_coordinates(REPO_ROOT)
+    forbidden_ips = topo["forbidden_public_ips"]
+
+    doc = json.loads(json_path.read_text(encoding="utf-8"))
+    md_text = md_path.read_text(encoding="utf-8")
+    readme_text = readme_path.read_text(encoding="utf-8")
+
+    # 1. Zero secrets, zero raw external public IPs, zero personal local paths across all 3 persisted files
+    assert_adr008_artifact_clean(doc, forbidden_public_ips=forbidden_ips, context="persisted_adr008_json")
+    assert_adr008_artifact_clean(md_text, forbidden_public_ips=forbidden_ips, context="persisted_adr008_md")
+    assert_adr008_artifact_clean(readme_text, forbidden_public_ips=forbidden_ips, context="persisted_stand_readme")
+
+    # 2. Metadata & reconciliation audit (0 unexplained discrepancies!)
+    assert doc["metadata"]["phase"] == "I-6-part-2b"
+    assert doc["metadata"]["task_id"] == "I12"
+    assert doc["metadata"]["author_interface"] == "группа I"
+    assert doc["metadata"]["coauthor_slot"] == "группа E"
+    assert doc["metadata"]["run_order_sets_accepted_model"] is False
+    assert doc["metadata"]["auto_rollback"] is False
+    assert doc["metadata"]["pricing"]["gpu_hourly_rate_usd"] == 0.50
+
+    audit = doc["reconciliation_audit"]
+    assert audit["audit_passed"] is True
+    assert audit["unexplained_discrepancy_count"] == 0
+    assert audit["unexplained_discrepancies"] == []
+    assert audit["total_checks"] >= 400
+    assert audit["matched_checks"] == audit["total_checks"]
+    assert audit["group_e_comparison_audit"]["provided"] is True
+
+    # 3. Series integrity, provenance, token parity & hardware GPU occupancy (Invariant 6 + RD-003)
+    cc = doc["series_integrity_and_provenance"]["cross_cycle_checks"]
+    assert cc["both_series_valid"] is True
+    assert cc["ollama_version_match"] is True
+    assert cc["generation_parameters_match"] is True
+    assert cc["e17_role_prompt_hashes_match"] is True
+    assert cc["gpu_source_uniform"] is True
+    assert cc["gpu_measurement_source_e17_a"] == "nvidia_smi_l40_100ms"
+    assert cc["gpu_measurement_source_e17_b"] == "nvidia_smi_l40_100ms"
+    assert cc["gpu_measurement_source_i11"] == "nvidia_smi_l40_100ms"
+    assert cc["judge_config_match"] is True
+    assert cc["common_observation_pairs"] == 60
+    assert cc["seed_and_hash_exact_matches"] == 60
+    assert cc["seed_or_hash_mismatches"] == []
+
+    tgc = doc["tokens_gpu_and_cost"]
+    assert tgc["combined_e17_token_parity"]["total_live_attempts"] == 1060
+    assert tgc["combined_e17_token_parity"]["exact_local_vs_server_matches"] == 1060
+    assert tgc["combined_e17_token_parity"]["total_mismatches"] == 0
+    assert tgc["e17_cycle_a_full"]["tokens"]["prompt_eval_count"] == 1_011_989
+    assert tgc["e17_cycle_a_full"]["tokens"]["eval_count"] == 59_140
+    assert tgc["e17_cycle_a_full"]["gpu_occupancy"]["coverage_label"] == "150/150"
+    assert tgc["e17_cycle_a_full"]["gpu_occupancy"]["gpu_seconds"] == pytest.approx(2534.093487, abs=1e-3)
+    assert tgc["e17_cycle_a_full"]["gpu_occupancy"]["cost_usd"] == pytest.approx(0.351957, abs=1e-5)
+    assert tgc["e17_cycle_a_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
+    assert tgc["e17_cycle_b_full"]["tokens"]["prompt_eval_count"] == 9_978_794
+    assert tgc["e17_cycle_b_full"]["tokens"]["eval_count"] == 617_812
+    assert tgc["e17_cycle_b_full"]["gpu_occupancy"]["coverage_label"] == "910/910"
+    assert tgc["e17_cycle_b_full"]["gpu_occupancy"]["gpu_seconds"] == pytest.approx(5609.821817, abs=1e-3)
+    assert tgc["e17_cycle_b_full"]["gpu_occupancy"]["cost_usd"] == pytest.approx(0.779142, abs=1e-5)
+    assert tgc["e17_cycle_b_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
+
+    # 4. Exact reconciled intersection metrics & #1 add_server_e2e
+    fc = doc["comparable_intersection_metrics"]["format_comparison"]
+    fw = fc["whole_leaf_exact_variant_set"]
+    assert fw["fmt_json"]["numerator_a"] == 128 and fw["fmt_json"]["denominator_a"] == 135
+    assert fw["fmt_json"]["numerator_b"] == 109 and fw["fmt_json"]["denominator_b"] == 132
+    assert fw["fmt_schema"]["numerator_a"] == 128 and fw["fmt_schema"]["denominator_a"] == 135
+    assert fw["fmt_schema"]["numerator_b"] == 108 and fw["fmt_schema"]["denominator_b"] == 132
+    fa = fc["all_matched_observations"]
+    assert fa["fmt_json"]["numerator_a"] == 141 and fa["fmt_json"]["denominator_a"] == 150
+    assert fa["fmt_json"]["numerator_b"] == 123 and fa["fmt_json"]["denominator_b"] == 147
+    assert fa["fmt_schema"]["numerator_b"] == 122 and fa["fmt_schema"]["denominator_b"] == 147
+
+    im = doc["comparable_intersection_metrics"]["metrics"]
+    assert im["insp-clarify"]["numerator_a"] == 4 and im["insp-clarify"]["numerator_b"] == 2
+    assert im["orch-clarify-A"]["numerator_a"] == 2 and im["orch-clarify-A"]["numerator_b"] == 1
+    assert im["orch-clarify-B"]["numerator_a"] == 3 and im["orch-clarify-B"]["numerator_b"] == 2
+    assert im["judge-orch-question"]["numerator_a"] == 5 and im["judge-orch-question"]["numerator_b"] == 2
+    assert im["judge-insp-question"]["numerator_a"] == 1 and im["judge-insp-question"]["numerator_b"] == 0
+    assert im["e2e-expected-state"]["value_a"] is None and im["e2e-expected-state"]["value_b"] == 0.0
+
+    add01 = tgc["e17_add_server_01_srv1c"]
+    assert add01["candidate_a"]["gpu_seconds"] == pytest.approx(398.263807, abs=1e-2)
+    assert add01["candidate_b"]["gpu_seconds"] == pytest.approx(70.302042, abs=1e-2)
+
+    # 5. ADR 008 recommendation, rollback & README section integrity
+    rec = doc["adr008_recommendation"]
+    assert rec["preliminary_decision_status"] == "recommended_with_tradeoff"
+    assert rec["strict_5_repeat_decision_status"] == "deferred"
+    assert rec["recommended_model_tag"] == "stackhand-qwen38-27b:q8"
+    assert rec["alternative_model_tag"] == "stackhand-qwen36-35b-a3b:q8-r38"
+    assert rec["excluded_incompatible_model_tag"] == "stackhand-qwen36-35b-a3b:q8"
+    assert rec["auto_rollback"] is False
+    assert rec["run_order_sets_accepted_model"] is False
+    assert rec["rollback_configuration"]["previous_accepted_build"] is None
+    assert len(rec["section_82_next_experiments"]) >= 1
+
+    assert "ADR 008" in md_text
+    assert "stackhand-qwen38-27b:q8" in md_text
+    assert "stackhand-qwen36-35b-a3b:q8-r38" in md_text
+    assert "stackhand-qwen36-35b-a3b:q8" in md_text
+    assert "94.8%" in md_text
+    assert "§8.2" in md_text
+    assert "runs/e17-qwen38-27b/" in md_text
+    assert "runs/e17-qwen36-35b-a3b-r38/" in md_text
+    assert "models/inference/stand_reports/i11_live_paths.json" in md_text
+
+    assert readme_text.count(I11_README_MARKER) == 1
+    assert readme_text.count(I12_README_MARKER) == 1
+    assert "adr008_baseline_analysis.json" in readme_text
+    assert "adr008_baseline_analysis.md" in readme_text

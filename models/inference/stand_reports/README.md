@@ -195,3 +195,15 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 | `typical` | 1 | 2001 | 10 / 10 | 2 | 3 | `True` | `False` | 92.37 | 92.38 | 28.37 | 29.23 | $0.003940 |
 | `typical` | 2 | 2002 | 9 / 9 | 2 | 2 | `True` | `False` | 85.38 | 85.38 | 17.85 | 19.88 | $0.002479 |
 | `typical` | 3 | 2003 | 12 / 12 | 3 | 4 | `True` | `False` | 114.32 | 114.32 | 27.48 | 30.17 | $0.003817 |
+
+<!-- I12_ADR008_SECTION -->
+
+---
+
+# Phase I-6 Part 2b (`I12`) Independent `E17 + I11` Reconciliation & Draft Joint ADR 008
+
+- **Artifacts:** `models/inference/stand_reports/adr008_baseline_analysis.json` & `models/inference/stand_reports/adr008_baseline_analysis.md` (verified via `assert_no_secrets`, zero raw public IPs, zero personal filesystem paths).
+- **Reconciliation audit (Group I ↔ Group E):** `audit_passed=True` (`440/440` checks matched, `0` unexplained discrepancies; `1060/1060` exact `input_tokens == prompt_eval_count` parity).
+- **Preliminary baseline recommendation (`recommended_with_tradeoff`, strict 5-repeat status `deferred`):** primary recommended build **`stackhand-qwen38-27b:q8`** (`digest=fc2c2411d9ff…`), leading on whole-leaf format validity (`94.8%` vs `82.6%` `fmt-json` / `81.8%` `fmt-schema`), clarifications & engineer questions, I10 20-handle long context, and I11 minimal `P95 <= 120 s`.
+- **Explicit trade-off (`RD-006`):** **`stackhand-qwen36-35b-a3b:q8-r38`** (`digest=80ca873daa26…`) is 2.5–5.7× faster and cheaper on measured hardware GPU-seconds (`#1 add_server_e2e`: `70.30 s` vs `398.26 s`), while stock `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) remains excluded as incompatible with §4.4 & ADR 009.
+- **§8.2 trigger & remaining work:** Both compatible builds fall below the `>= 99%` tool-call validity target on baseline prompts (empirically triggering single-variable §8.2 follow-up cycles), and finalizing 5-repeat ADR 008 requires completing remaining Repeat-1 27B units, Repeats 2–5 on both builds, manual spot-check of Repeat-1 judge verdicts, E18 blocking system tests, and author sign-off (`auto_rollback=False`, `run_order_sets_accepted_model=False`).

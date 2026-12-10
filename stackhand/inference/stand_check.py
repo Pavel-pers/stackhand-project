@@ -1077,17 +1077,20 @@ async def verify_orchestrator_thinking_retention(
         graph_marker_count = sum(
             1
             for m in wire_messages
-            if m.get("role") == "user" and m.get("content") == REJECTED_ACTION_MARKER
+            if m.get("role") == "user"
+            and isinstance(m.get("content"), str)
+            and m.get("content", "").startswith(REJECTED_ACTION_MARKER)
         )
         tool_msgs = [m for m in wire_messages if m.get("role") == "tool"]
         tool_names = [m.get("tool_name") for m in tool_msgs]
         # Verify rejected assistant turns have 0 open tool_calls.
         rejected_assistant_open_calls = 0
         for idx, m in enumerate(wire_messages):
+            next_content = wire_messages[idx + 1].get("content") if idx + 1 < len(wire_messages) else None
             if (
                 m.get("role") == "assistant"
-                and idx + 1 < len(wire_messages)
-                and wire_messages[idx + 1].get("content") == REJECTED_ACTION_MARKER
+                and isinstance(next_content, str)
+                and next_content.startswith(REJECTED_ACTION_MARKER)
                 and m.get("tool_calls")
             ):
                 rejected_assistant_open_calls += 1
