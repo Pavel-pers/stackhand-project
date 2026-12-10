@@ -85,6 +85,7 @@ class _AuditSFTPServer(asyncssh.SFTPServer):
     def __init__(self, channel: asyncssh.SSHServerChannel, host: FixtureHost) -> None:
         super().__init__(channel, chroot=os.fsencode(host.root))
         self._host = host
+        self._open_file_paths: dict[int, str] = {}
 
     async def _maybe_drop_or_delay(self, op: str, norm_path: str) -> None:
         if op in {"stat", "lstat"} and norm_path in self._host.drop_on_stat_paths:
@@ -105,7 +106,13 @@ class _AuditSFTPServer(asyncssh.SFTPServer):
         await self._maybe_drop_or_delay("stat", norm)
         if norm in self._host.denied_stat_paths:
             raise asyncssh.SFTPPermissionDenied(f"denied stat: {norm}")
-        return super().stat(path)
+        st = super().stat(path)
+        if norm in self._host.zero_size_stat_paths:
+            attrs = asyncssh.SFTPAttrs.from_local(st) if isinstance(st, os.stat_result) else st
+            assert isinstance(attrs, asyncssh.SFTPAttrs)
+            attrs.size = 0
+            return attrs
+        return st
 
     async def lstat(self, path: bytes) -> Any:
         norm = _norm_sftp_path(path)
@@ -113,7 +120,13 @@ class _AuditSFTPServer(asyncssh.SFTPServer):
         await self._maybe_drop_or_delay("lstat", norm)
         if norm in self._host.denied_stat_paths:
             raise asyncssh.SFTPPermissionDenied(f"denied lstat: {norm}")
-        return super().lstat(path)
+        st = super().lstat(path)
+        if norm in self._host.zero_size_stat_paths:
+            attrs = asyncssh.SFTPAttrs.from_local(st) if isinstance(st, os.stat_result) else st
+            assert isinstance(attrs, asyncssh.SFTPAttrs)
+            attrs.size = 0
+            return attrs
+        return st
 
     async def scandir(self, path: bytes) -> AsyncIterator[asyncssh.SFTPName]:
         norm = _norm_sftp_path(path)
@@ -140,7 +153,23 @@ class _AuditSFTPServer(asyncssh.SFTPServer):
             local_file = self._host.root / norm.lstrip("/")
             local_file.parent.mkdir(parents=True, exist_ok=True)
             local_file.write_bytes(payload)
-        return super().open(path, pflags, attrs)
+        fobj = super().open(path, pflags, attrs)
+        self._open_file_paths[id(fobj)] = norm
+        return fobj
+
+    def fstat(self, file_obj: object) -> Any:
+        st = super().fstat(file_obj)
+        norm = self._open_file_paths.get(id(file_obj))
+        if norm in self._host.zero_size_stat_paths:
+            attrs = asyncssh.SFTPAttrs.from_local(st) if isinstance(st, os.stat_result) else st
+            assert isinstance(attrs, asyncssh.SFTPAttrs)
+            attrs.size = 0
+            return attrs
+        return st
+
+    def close(self, file_obj: object) -> None:
+        self._open_file_paths.pop(id(file_obj), None)
+        super().close(file_obj)
 
     def remove(self, path: bytes) -> None:
         self._host.write_operations.append(("sftp.remove", _norm_sftp_path(path)))
@@ -200,6 +229,7 @@ class FixtureHost:
         self.denied_stat_paths: set[str] = set()
         self.denied_open_paths: set[str] = set()
         self.denied_listdir_paths: set[str] = set()
+        self.zero_size_stat_paths: set[str] = set()
         self.drop_on_stat_paths: set[str] = set()
         self.drop_on_open_paths: set[str] = set()
         self.drop_on_commands: set[str] = set()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Sequence
@@ -622,124 +623,141 @@ def _parse_systemd_timers(stdout: str) -> list[dict[str, JsonValue]]:
 
 async def collect_scheduler_jobs(session: HostSession) -> tuple[list[dict[str, JsonValue]], list[str]]:
     """Collect cron jobs and systemd timers with granular permission warnings."""
-    jobs: list[dict[str, JsonValue]] = []
-    warnings: list[str] = []
-    ok_sources = 0
-    denied_error: TransportFailure | None = None
 
-    # 1. /etc/crontab
-    try:
-        st = await session.stat_path("/etc/crontab")
-        if st.exists:
-            raw = await session.read_file("/etc/crontab")
-            jobs.extend(_parse_cron_lines(raw.decode("utf-8", errors="replace"), "/etc/crontab", has_user_field=True))
-        ok_sources += 1
-    except TransportFailure as exc:
-        if _is_fatal_transport(exc):
-            raise
-        if exc.error.subcode == "permission-denied":
-            denied_error = denied_error or exc
-            warnings.append("Нет прав на чтение /etc/crontab.")
-
-    # 2. /etc/cron.d/*
-    try:
-        st = await session.stat_path("/etc/cron.d")
-        if st.exists and st.kind == "directory":
-            entries = await session.list_dir("/etc/cron.d")
-            ok_sources += 1
-            for entry in entries:
-                if entry.kind != "file" or entry.name.startswith("."):
-                    continue
-                try:
-                    raw = await session.read_file(entry.path)
-                    jobs.extend(
-                        _parse_cron_lines(raw.decode("utf-8", errors="replace"), entry.path, has_user_field=True)
-                    )
-                except TransportFailure as exc:
-                    if _is_fatal_transport(exc):
-                        raise
-                    warnings.append(f"Нет прав на чтение файла планировщика {entry.path}.")
-        else:
-            ok_sources += 1
-    except TransportFailure as exc:
-        if _is_fatal_transport(exc):
-            raise
-        if exc.error.subcode == "permission-denied":
-            denied_error = denied_error or exc
-            warnings.append("Нет прав на просмотр каталога /etc/cron.d.")
-
-    # 3. /var/spool/cron/crontabs/* (Debian/Ubuntu)
-    try:
-        st = await session.stat_path("/var/spool/cron/crontabs")
-        if st.exists and st.kind == "directory":
-            entries = await session.list_dir("/var/spool/cron/crontabs")
-            ok_sources += 1
-            for entry in entries:
-                if entry.kind != "file" or entry.name.startswith("."):
-                    continue
-                try:
-                    raw = await session.read_file(entry.path)
-                    jobs.extend(
-                        _parse_cron_lines(
-                            raw.decode("utf-8", errors="replace"),
-                            entry.path,
-                            has_user_field=False,
-                            default_user=entry.name,
-                        )
-                    )
-                except TransportFailure as exc:
-                    if _is_fatal_transport(exc):
-                        raise
-                    warnings.append(f"Нет прав на чтение пользовательского crontab {entry.path}.")
-        else:
-            ok_sources += 1
-    except TransportFailure as exc:
-        if _is_fatal_transport(exc):
-            raise
-        if exc.error.subcode == "permission-denied":
-            denied_error = denied_error or exc
-            warnings.append("Нет прав на чтение каталога пользовательских crontabs /var/spool/cron/crontabs.")
-
-    # 4. Periodic /etc/cron.{hourly,daily,weekly,monthly}
-    for suffix, sched in (
-        ("hourly", "@hourly"),
-        ("daily", "@daily"),
-        ("weekly", "@weekly"),
-        ("monthly", "@monthly"),
-    ):
-        cdir = f"/etc/cron.{suffix}"
+    async def _read_crontab() -> tuple[list[dict[str, JsonValue]], list[str], int, TransportFailure | None]:
+        local_jobs: list[dict[str, JsonValue]] = []
+        local_warnings: list[str] = []
         try:
-            st = await session.stat_path(cdir)
-            if st.exists and st.kind == "directory":
-                entries = await session.list_dir(cdir)
-                ok_sources += 1
-                for entry in entries:
-                    if entry.kind == "file" and not entry.name.startswith("."):
-                        jobs.append(
-                            {
-                                "name": entry.name,
-                                "source": cdir,
-                                "schedule": sched,
-                                "user": "root",
-                                "command": entry.path,
-                                "kind": "cron_periodic",
-                            }
-                        )
+            raw = await session.read_file("/etc/crontab")
+            local_jobs.extend(
+                _parse_cron_lines(raw.decode("utf-8", errors="replace"), "/etc/crontab", has_user_field=True)
+            )
+            return local_jobs, local_warnings, 1, None
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            if exc.error.subcode == "source-missing":
+                return local_jobs, local_warnings, 1, None
+            if exc.error.subcode == "permission-denied":
+                local_warnings.append("Нет прав на чтение /etc/crontab.")
+                return local_jobs, local_warnings, 0, exc
+            return local_jobs, local_warnings, 0, None
+
+    async def _read_cron_dir(
+        dir_path: str,
+        *,
+        has_user_field: bool,
+        dir_denied_msg: str,
+        file_denied_fmt: str,
+    ) -> tuple[list[dict[str, JsonValue]], list[str], int, TransportFailure | None]:
+        local_jobs: list[dict[str, JsonValue]] = []
+        local_warnings: list[str] = []
+        try:
+            entries = await session.list_dir(dir_path)
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            if exc.error.subcode == "source-missing":
+                return local_jobs, local_warnings, 1, None
+            if exc.error.subcode == "permission-denied":
+                local_warnings.append(dir_denied_msg)
+                return local_jobs, local_warnings, 0, exc
+            return local_jobs, local_warnings, 0, None
+
+        file_entries = [e for e in entries if e.kind == "file" and not e.name.startswith(".")]
+
+        async def _read_one(entry: Any) -> tuple[list[dict[str, JsonValue]], str | None]:
+            try:
+                raw = await session.read_file(entry.path)
+                parsed = _parse_cron_lines(
+                    raw.decode("utf-8", errors="replace"),
+                    entry.path,
+                    has_user_field=has_user_field,
+                    default_user=None if has_user_field else entry.name,
+                )
+                return parsed, None
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc):
+                    raise
+                return [], file_denied_fmt.format(path=entry.path)
+
+        if file_entries:
+            results = await asyncio.gather(*(_read_one(e) for e in file_entries))
+            for parsed_jobs, warn in results:
+                local_jobs.extend(parsed_jobs)
+                if warn is not None:
+                    local_warnings.append(warn)
+        return local_jobs, local_warnings, 1, None
+
+    async def _read_periodic_dir(
+        suffix: str, sched: str
+    ) -> tuple[list[dict[str, JsonValue]], list[str], int, TransportFailure | None]:
+        cdir = f"/etc/cron.{suffix}"
+        local_jobs: list[dict[str, JsonValue]] = []
+        local_warnings: list[str] = []
+        try:
+            entries = await session.list_dir(cdir)
+            for entry in entries:
+                if entry.kind == "file" and not entry.name.startswith("."):
+                    local_jobs.append(
+                        {
+                            "name": entry.name,
+                            "source": cdir,
+                            "schedule": sched,
+                            "user": "root",
+                            "command": entry.path,
+                            "kind": "cron_periodic",
+                        }
+                    )
+            return local_jobs, local_warnings, 1, None
         except TransportFailure as exc:
             if _is_fatal_transport(exc):
                 raise
             if exc.error.subcode == "permission-denied":
-                warnings.append(f"Нет прав на просмотр каталога {cdir}.")
+                local_warnings.append(f"Нет прав на просмотр каталога {cdir}.")
+            return local_jobs, local_warnings, 0, None
 
-    # 5. systemd timers
-    timers = await session.run_fixed(
-        ("/usr/bin/systemctl", "list-timers", "--all", "--no-pager", "--no-legend", "--plain")
+    async def _read_timers() -> tuple[list[dict[str, JsonValue]], list[str], int, TransportFailure | None]:
+        timers = await session.run_fixed(
+            ("/usr/bin/systemctl", "list-timers", "--all", "--no-pager", "--no-legend", "--plain")
+        )
+        if timers.exit_status == 0:
+            return _parse_systemd_timers(timers.stdout), [], 1, None
+        if timers.exit_status != 127:
+            return [], [f"Не удалось получить список systemd timers (код {timers.exit_status})."], 0, None
+        return [], [], 0, None
+
+    parts = await asyncio.gather(
+        _read_crontab(),
+        _read_cron_dir(
+            "/etc/cron.d",
+            has_user_field=True,
+            dir_denied_msg="Нет прав на просмотр каталога /etc/cron.d.",
+            file_denied_fmt="Нет прав на чтение файла планировщика {path}.",
+        ),
+        _read_cron_dir(
+            "/var/spool/cron/crontabs",
+            has_user_field=False,
+            dir_denied_msg="Нет прав на чтение каталога пользовательских crontabs /var/spool/cron/crontabs.",
+            file_denied_fmt="Нет прав на чтение пользовательского crontab {path}.",
+        ),
+        _read_periodic_dir("hourly", "@hourly"),
+        _read_periodic_dir("daily", "@daily"),
+        _read_periodic_dir("weekly", "@weekly"),
+        _read_periodic_dir("monthly", "@monthly"),
+        _read_timers(),
     )
-    if timers.exit_status == 0:
-        ok_sources += 1
-        jobs.extend(_parse_systemd_timers(timers.stdout))
-    elif timers.exit_status != 127:
-        warnings.append(f"Не удалось получить список systemd timers (код {timers.exit_status}).")
+
+    jobs: list[dict[str, JsonValue]] = []
+    warnings: list[str] = []
+    ok_sources = 0
+    denied_error: TransportFailure | None = None
+    for part_jobs, part_warnings, part_ok, part_denied in parts:
+        jobs.extend(part_jobs)
+        warnings.extend(part_warnings)
+        ok_sources += part_ok
+        if denied_error is None and part_denied is not None:
+            denied_error = part_denied
 
     if ok_sources == 0 and denied_error is not None:
         raise denied_error
@@ -1441,26 +1459,48 @@ async def insp_backup_jobs(
 
     async with reader.open_session(timeout_s) as session:
         jobs, warnings = await collect_scheduler_jobs(session)
+
+        # Deduplicate and read candidate job scripts concurrently over the active SFTP session
+        script_paths_ordered: list[str] = []
+        seen_scripts: set[str] = set()
+        job_script_map: list[str | None] = []
         for job in jobs:
+            command = str(job.get("command") or "")
+            script_match = re.match(r"^(/[^\s;|&]+)", command)
+            if script_match:
+                candidate = script_match.group(1)
+                if not candidate.startswith(("/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/")):
+                    job_script_map.append(candidate)
+                    if candidate not in seen_scripts:
+                        seen_scripts.add(candidate)
+                        script_paths_ordered.append(candidate)
+                    continue
+            job_script_map.append(None)
+
+        async def _read_script(path: str) -> tuple[str, str]:
+            try:
+                raw_script = await session.read_file(path, max_bytes=32768)
+                return path, raw_script.decode("utf-8", errors="replace")
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc):
+                    raise
+            return path, ""
+
+        script_texts: dict[str, str] = {}
+        if script_paths_ordered:
+            for spath, stext in await asyncio.gather(*(_read_script(p) for p in script_paths_ordered)):
+                if stext:
+                    script_texts[spath] = stext
+
+        for job, script_path_opt in zip(jobs, job_script_map, strict=True):
             name = str(job.get("name") or "")
             command = str(job.get("command") or "")
             source = str(job.get("source") or "")
             schedule = str(job.get("schedule") or "")
 
             combined_text = f"{name} {command}"
-            # If the job invokes an absolute script path, inspect its contents read-only
-            script_match = re.match(r"^(/[^\s;|&]+)", command)
-            if script_match:
-                script_path = script_match.group(1)
-                if not script_path.startswith(("/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/")):
-                    try:
-                        st = await session.stat_path(script_path)
-                        if st.exists and st.kind == "file":
-                            raw_script = await session.read_file(script_path, max_bytes=32768)
-                            combined_text += "\n" + raw_script.decode("utf-8", errors="replace")
-                    except TransportFailure as exc:
-                        if _is_fatal_transport(exc):
-                            raise
+            if script_path_opt is not None and script_path_opt in script_texts:
+                combined_text += "\n" + script_texts[script_path_opt]
 
             tool = _detect_backup_tool(combined_text)
             if tool is None:
@@ -1866,9 +1906,11 @@ async def insp_account_rights(
     )
 
     async with reader.open_session(timeout_s) as session:
-        uid_res = await session.run_fixed(("/usr/bin/id", "-u"))
-        user_res = await session.run_fixed(("/usr/bin/id", "-un"))
-        groups_res = await session.run_fixed(("/usr/bin/id", "-Gn"))
+        uid_res, user_res, groups_res = await asyncio.gather(
+            session.run_fixed(("/usr/bin/id", "-u")),
+            session.run_fixed(("/usr/bin/id", "-un")),
+            session.run_fixed(("/usr/bin/id", "-Gn")),
+        )
 
         if uid_res.exit_status != 0 or not uid_res.stdout.strip().isdigit():
             raise TransportFailure(
@@ -1889,27 +1931,36 @@ async def insp_account_rights(
             }
         )
 
-        for op_name, path, mode in probe_paths:
+        async def _probe_one(op_name: str, path: str, mode: str) -> dict[str, JsonValue]:
             try:
                 st = await session.stat_path(path)
                 if not st.exists:
-                    rows.append({"operation": op_name, "allowed": False, "detail": f"Путь {path} отсутствует."})
-                    continue
+                    return {"operation": op_name, "allowed": False, "detail": f"Путь {path} отсутствует."}
                 if mode == "file":
                     await session.read_file(path, max_bytes=1)
-                    rows.append({"operation": op_name, "allowed": True, "detail": f"Файл {path} доступен для чтения."})
-                elif mode == "dir":
+                    return {"operation": op_name, "allowed": True, "detail": f"Файл {path} доступен для чтения."}
+                if mode == "dir":
                     await session.list_dir(path)
-                    rows.append({"operation": op_name, "allowed": True, "detail": f"Каталог {path} доступен для просмотра."})
-                else:
-                    rows.append({"operation": op_name, "allowed": True, "detail": f"Объект {path} доступен (вид: {st.kind})."})
+                    return {
+                        "operation": op_name,
+                        "allowed": True,
+                        "detail": f"Каталог {path} доступен для просмотра.",
+                    }
+                return {
+                    "operation": op_name,
+                    "allowed": True,
+                    "detail": f"Объект {path} доступен (вид: {st.kind}).",
+                }
             except TransportFailure as exc:
                 if _is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied":
-                    rows.append({"operation": op_name, "allowed": False, "detail": f"Нет прав на доступ к {path}."})
-                else:
-                    rows.append({"operation": op_name, "allowed": False, "detail": exc.error.comment})
+                    return {"operation": op_name, "allowed": False, "detail": f"Нет прав на доступ к {path}."}
+                return {"operation": op_name, "allowed": False, "detail": exc.error.comment}
+
+        rows.extend(
+            await asyncio.gather(*(_probe_one(op_name, path, mode) for op_name, path, mode in probe_paths))
+        )
 
         if ctx.install_policies is not None:
             policies_map = (
@@ -1917,7 +1968,12 @@ async def insp_account_rights(
                 if isinstance(ctx.install_policies, ProfileInstallPolicies)
                 else _normalize_policies_mapping(ctx.install_policies)
             )
-            for tag, policy in policies_map.items():
-                rows.append(await _check_install_policy_readonly(session, uid_str, tag, policy))
+            policy_rows = await asyncio.gather(
+                *(
+                    _check_install_policy_readonly(session, uid_str, tag, policy)
+                    for tag, policy in policies_map.items()
+                )
+            )
+            rows.extend(policy_rows)
 
     return Observation(data=rows, observed_at=ctx.now_iso(), warnings=warnings, truncated=False)

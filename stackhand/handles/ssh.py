@@ -364,10 +364,13 @@ class HostSession:
     def __init__(self, conn: asyncssh.SSHClientConnection) -> None:
         self._conn = conn
         self._sftp: asyncssh.SFTPClient | None = None
+        self._sftp_lock = asyncio.Lock()
 
     async def _ensure_sftp(self) -> asyncssh.SFTPClient:
         if self._sftp is None:
-            self._sftp = await self._conn.start_sftp_client()
+            async with self._sftp_lock:
+                if self._sftp is None:
+                    self._sftp = await self._conn.start_sftp_client()
         return self._sftp
 
     async def close(self) -> None:
@@ -384,12 +387,40 @@ class HostSession:
             raise ValueError("Ограничение max_bytes не может быть отрицательным.")
         try:
             sftp = await self._ensure_sftp()
-            async with sftp.open(path, "rb") as remote_file:
-                if max_bytes is None:
-                    data = await remote_file.read()
-                else:
+            async with sftp.open(path, "rb", block_size=32768, max_requests=64) as remote_file:
+                if max_bytes is not None:
+                    if max_bytes == 0:
+                        return b""
+                    # Bounded read passes explicit positive size: works for BOTH regular files and
+                    # st_size==0 procfs/sysfs virtual files without an extra fstat() round-trip.
                     data = await remote_file.read(max_bytes)
-                return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+                    return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+
+                # Unbounded read: use asyncssh's pipelined reader when fstat() reports a positive
+                # size (fast on multi-MB logs over WAN), and fall back to explicit chunked reads
+                # when st_size == 0 (Linux procfs/sysfs virtual files where unargumented read()
+                # short-circuits to b"").
+                fstat_size = 0
+                try:
+                    attrs = await remote_file.stat()
+                    if attrs.size is not None and attrs.size > 0:
+                        fstat_size = int(attrs.size)
+                except asyncssh.SFTPError:
+                    fstat_size = 0
+
+                if fstat_size > 0:
+                    data = await remote_file.read(fstat_size)
+                    return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+
+                chunk_size = 65536
+                chunks: list[bytes] = []
+                while True:
+                    chunk = await remote_file.read(chunk_size)
+                    if not chunk:
+                        break
+                    chunk_bytes = chunk.encode("utf-8") if isinstance(chunk, str) else bytes(chunk)
+                    chunks.append(chunk_bytes)
+                return b"".join(chunks)
         except asyncssh.SFTPPermissionDenied:
             raise TransportFailure(
                 "permission-denied",
@@ -610,6 +641,7 @@ class HostReader:
                     config=None,
                     agent_path=None,
                     preferred_auth="publickey",
+                    compression_algs=("zlib@openssh.com", "zlib", "none"),
                     connect_timeout=connect_timeout_s,
                 )
             except asyncssh.HostKeyNotVerifiable:
