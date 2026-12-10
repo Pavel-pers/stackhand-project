@@ -15,8 +15,8 @@
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-06 (launching) | `c033749` | **A-05 merged** (`add_graph.py` inspector+curator, `inspector.md`, `curator.md`, Window `$ref`-inline compat, 201 agents tests!) |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P4 (launching) | `77bf38b` | **H-P3 merged** (live H05 probe: 12/12 cold Telegraf 1.40.4-1 installs 26.0–28.9 s, 12/12 clean rollbacks, `T06..T08` live PASS; `RD-005` timeout set `120 s` / `60 s`) |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Standing by (post-`H-P4` `$ref` re-check & CP4 `I-6` Part 2) | `49f44e1` | **I-6 Part 1 merged** (`stackhand/inference/baseline.py`, `I11`/`I12` latency+GPU cost `$0.50/h`+ADR 008+`E05` CLI, 168 inference tests; ready for live post-`H-P4` & CP4 runs) |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P5 (launching) | `ddd71f7` | **H-P4 merged** (`H07` 17-`src` Telegraf profiles + 6 collectors + coverage engine + live 4 MiB rotation & `16/17` `src` ready + Ollama `$ref` inlining fix, 119 handles tests!) |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Post-`H-P4` live `$ref` I10 re-check (launching) | `49f44e1` | **I-6 Part 1 merged**; triggering quick live L40 `host.load_peaks` / `host.log_errors` `$ref` re-check on `stackhand-qwen38-27b:q8`! |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | Standing by for `U-P7` (once `A-06`/`H-P6` merge) | `e8e31d0` | **U-P6 merged** (`U10` deletion/re-add `ServerDeletionService` + `U11` all 12 §2.2 outcomes & SQLite outage recovery, 101 app tests, 28 Vitest; all CP2 Group U phases done!) |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F05 (launching) | `d63ed44` | **E-F04 merged** (6-VPS live stand `overall_ok: true`, `runs/e08-stand/`, synthetic history/seeds, sandbox isolation, 85 eval tests) |
 
@@ -47,3 +47,4 @@
 - `49f44e1` / `bc99b23` (2026-12-10 07:08): **I-6 Part 1** merged (`stackhand/inference/baseline.py` deterministic `I11`/`I12` latency/GPU-cost `$0.50/h`/comparability/ADR-008 analyzer + `E05` CLI integration, 14 new / 168 inference tests, ruff + mypy clean).
 - `c033749` / `693e269` (2026-12-10 07:13): **A-05** merged (`stackhand/agents/add_graph.py`, `prompts/{inspector,curator}.md`, `Window` inlining compat, 31 new / 201 agents tests, ruff + mypy clean).
 - `e8e31d0` / `372a590` (2026-12-10 07:32): **U-P6** merged (`stackhand/app/removal.py` `ServerDeletionService`, zero-restart SQLite/engine outage recovery, `U10` delete/re-add & `U11` all 12 §2.2 outcomes, 31 new / 101 app tests, 28/28 Vitest, ruff + mypy clean).
+- `ddd71f7` / `26e0b2b` (2026-12-10 07:38): **H-P4** merged (`stackhand/handles/{profiles,collectors,observations,catalog}.py` — 17-`src` Telegraf profiles, 6 stdlib collectors, coverage/volume engine, live 4 MiB rotation & `16/17` `src` ready on `clean-probe`, Ollama `v0.40.21` `$ref` inlining fix, 27 new / 119 handles tests, ruff + mypy clean).
