@@ -127,6 +127,7 @@ from stackhand.app.journal import (
     SystemErrorOutcome,
     assert_no_secrets,
     redact_secrets,
+    scrub_secret_text,
     validate_handle_error,
     validate_observation_wire,
 )
@@ -156,6 +157,7 @@ from stackhand.app.preflight import (
     DEFAULT_WEB_INSTALL_POLICY,
     H04PreflightChecker,
     ReaderFactory,
+    materialize_known_hosts,
 )
 from stackhand.app.removal import (
     UNREACHABLE_DELETE_WARNING,
@@ -530,6 +532,7 @@ __all__ = [
     "make_default_add_initial_state",
     "make_default_work_initial_state",
     "make_wait_id",
+    "materialize_known_hosts",
     "normalize_ip",
     "normalize_utc_timestamp",
     "open_independent_session",
@@ -538,6 +541,7 @@ __all__ = [
     "sanitize_span_attributes",
     "sanitize_validation_errors",
     "save_observations_bundle",
+    "scrub_secret_text",
     "session_factory",
     "utc_now_iso",
     "validate_card_draft",

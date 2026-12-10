@@ -22,12 +22,12 @@ from stackhand.app.journal import (
     JournalStorageError,
     JournalStore,
     redact_secrets,
+    scrub_secret_text,
 )
 from stackhand.app.preflight import (
     DEFAULT_MIN_INSTALL_POLICIES,
     ReaderFactory,
-    _materialize_known_hosts,
-    _scrub,
+    materialize_known_hosts,
 )
 from stackhand.app.servers import (
     CommittedServerReceipt,
@@ -592,7 +592,7 @@ class H04RightsRechecker:
     ) -> RightsRecheckResult:
         """Re-check exact passwordless install rights for ``supported_tags`` before host mutation."""
         raw_key = credentials.get_ssh_key()
-        with _materialize_known_hosts(self.known_hosts) as known_hosts_path:
+        with materialize_known_hosts(self.known_hosts) as known_hosts_path:
             if known_hosts_path is None:
                 return RightsRecheckResult(
                     ok=False,
@@ -615,7 +615,7 @@ class H04RightsRechecker:
                 return RightsRecheckResult(
                     ok=False,
                     code="invalid_connection",
-                    detail=_scrub(str(exc), raw_key=raw_key),
+                    detail=scrub_secret_text(str(exc), raw_secret=raw_key),
                 )
 
             reader = self._reader_factory(connection, self.retry_delay_s)
@@ -629,13 +629,13 @@ class H04RightsRechecker:
                 return RightsRecheckResult(
                     ok=False,
                     code=exc.error.subcode,
-                    detail=_scrub(exc.error.comment, raw_key=raw_key),
+                    detail=scrub_secret_text(exc.error.comment, raw_secret=raw_key),
                 )
             except (ValueError, TypeError) as exc:
                 return RightsRecheckResult(
                     ok=False,
                     code="recheck_failed",
-                    detail=_scrub(str(exc), raw_key=raw_key),
+                    detail=scrub_secret_text(str(exc), raw_secret=raw_key),
                 )
 
         return RightsRecheckResult(ok=True, detail="", code=None)
@@ -717,10 +717,8 @@ CommitHook = Callable[
 
 
 def _scrub_for_credentials(text: str, credentials: TransportCredentials | None) -> str:
-    raw_key = credentials.get_ssh_key() if credentials is not None else ""
-    if raw_key:
-        return _scrub(text, raw_key=raw_key)
-    return str(redact_secrets(text))
+    raw_key = credentials.get_ssh_key() if credentials is not None else None
+    return scrub_secret_text(text, raw_secret=raw_key)
 
 
 def _format_failed_clean_message(warning: str | None, *, detail: str | None = None) -> str:

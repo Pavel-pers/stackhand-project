@@ -75,17 +75,31 @@ def test_u_p2_t16_openapi_regen_typescript_compile_and_protocol_examples(tmp_pat
     assert tmp_generated_ts.read_text(encoding="utf-8") == committed_generated.read_text(encoding="utf-8")
 
     # 3. Compile frontend TypeScript test client with strict `tsc --noEmit` -> exit 0, zero errors!
+    api_typecheck_path = _FRONTEND_DIR / "src" / "__tests__" / "api_typecheck.ts"
+    assert api_typecheck_path.is_file(), "frontend/src/__tests__/api_typecheck.ts must exist"
+    assert not (_FRONTEND_DIR / "src" / "api" / "typecheck_client.ts").exists(), (
+        "Legacy frontend/src/api/typecheck_client.ts must not live under production src/api/"
+    )
+
     tsc_bin = _FRONTEND_DIR / "node_modules" / ".bin" / "tsc"
     assert tsc_bin.exists(), "tsc binary must exist in frontend/node_modules/.bin"
 
     tsc_proc = subprocess.run(
-        [str(tsc_bin), "--noEmit"],
+        [str(tsc_bin), "--noEmit", "--listFiles"],
         cwd=str(_FRONTEND_DIR),
         capture_output=True,
         text=True,
         check=False,
     )
     assert tsc_proc.returncode == 0, f"tsc --noEmit failed:\n{tsc_proc.stdout}\n{tsc_proc.stderr}"
+    checked_files = {
+        Path(line.strip()).resolve()
+        for line in tsc_proc.stdout.splitlines()
+        if line.strip()
+    }
+    assert api_typecheck_path.resolve() in checked_files, (
+        "tsc --noEmit must actively typecheck frontend/src/__tests__/api_typecheck.ts"
+    )
 
     # 4. Verify Node JS encodeURIComponent("A+б?#") matches single-segment encoding!
     node_proc = subprocess.run(

@@ -743,7 +743,7 @@ def _wait_for_http_ready(base_url: str, *, timeout_s: float = 15.0) -> None:
             resp = httpx.get(f"{base_url}/servers", timeout=1.0)
             if resp.status_code == 200:
                 return
-        except Exception as exc:  # noqa: BLE001
+        except (httpx.HTTPError, OSError) as exc:
             last_err = exc
         time.sleep(0.1)
     raise AssertionError(f"Subprocess server at {base_url} did not become ready: {last_err}")

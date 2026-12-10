@@ -67,6 +67,15 @@ export interface SessionEventHandlers {
   onError: (source: EventSource) => void;
 }
 
+interface RequestJsonOptions {
+  init: RequestInit;
+  errorMessage: string;
+  networkErrorMessage: string;
+  extractServerError?: boolean;
+  isValidSuccess?: (parsed: unknown) => boolean;
+  statusMessages?: Partial<Record<number, string>>;
+}
+
 export class StackhandApiClient {
   private readonly baseUrl: string;
 
@@ -78,19 +87,44 @@ export class StackhandApiClient {
     return `${this.baseUrl}${path}`;
   }
 
-  async listServers(signal?: AbortSignal): Promise<ApiCallResult<ServerListItem[], ServerReadErrorResponse>> {
+  private jsonPostInit(body: unknown): RequestInit {
+    return {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    };
+  }
+
+  private async requestJson<T, E>(
+    path: string,
+    options: RequestJsonOptions,
+  ): Promise<ApiCallResult<T, E>> {
+    const {
+      init,
+      errorMessage,
+      networkErrorMessage,
+      extractServerError = true,
+      isValidSuccess = (parsed: unknown) => parsed !== null,
+      statusMessages,
+    } = options;
     try {
-      const init: RequestInit = signal ? { cache: "no-store", signal } : { cache: "no-store" };
-      const res = await fetch(this.url("/servers"), init);
+      const res = await fetch(this.url(path), init);
       const parsed = await safeParseJson(res);
-      if (res.status === 200 && Array.isArray(parsed)) {
-        return { ok: true, status: 200, data: parsed as ServerListItem[] };
+      if (res.status === 200 && isValidSuccess(parsed)) {
+        return { ok: true, status: 200, data: parsed as T };
       }
+      const statusMessage = statusMessages?.[res.status];
+      const message =
+        statusMessage !== undefined
+          ? statusMessage
+          : extractServerError
+            ? extractErrorMessage(parsed, errorMessage)
+            : errorMessage;
       return {
         ok: false,
         status: res.status,
-        error: parsed as ServerReadErrorResponse | null,
-        message: "Не удалось загрузить список серверов.",
+        error: parsed as E | null,
+        message,
         networkError: false,
       };
     } catch (err) {
@@ -101,261 +135,124 @@ export class StackhandApiClient {
         ok: false,
         status: 0,
         error: null,
-        message: "Не удалось загрузить список серверов. Проверьте соединение.",
+        message: networkErrorMessage,
         networkError: true,
       };
     }
+  }
+
+  async listServers(signal?: AbortSignal): Promise<ApiCallResult<ServerListItem[], ServerReadErrorResponse>> {
+    return this.requestJson<ServerListItem[], ServerReadErrorResponse>("/servers", {
+      init: signal ? { cache: "no-store", signal } : { cache: "no-store" },
+      isValidSuccess: Array.isArray,
+      extractServerError: false,
+      errorMessage: "Не удалось загрузить список серверов.",
+      networkErrorMessage: "Не удалось загрузить список серверов. Проверьте соединение.",
+    });
   }
 
   async getServer(
     serverId: string,
     signal?: AbortSignal,
   ): Promise<ApiCallResult<ServerDetailResponse, ServerNotFoundErrorResponse | ServerReadErrorResponse>> {
-    try {
-      const init: RequestInit = signal ? { cache: "no-store", signal } : { cache: "no-store" };
-      const res = await fetch(this.url(encodeServerIdPath(serverId)), init);
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as ServerDetailResponse };
-      }
-      if (res.status === 404) {
-        return {
-          ok: false,
-          status: 404,
-          error: parsed as ServerNotFoundErrorResponse | null,
-          message: "Сервера нет в списке.",
-          networkError: false,
-        };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ServerReadErrorResponse | null,
-        message: "Не удалось загрузить сведения о сервере.",
-        networkError: false,
-      };
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        throw err;
-      }
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось загрузить сведения о сервере. Проверьте соединение.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<
+      ServerDetailResponse,
+      ServerNotFoundErrorResponse | ServerReadErrorResponse
+    >(encodeServerIdPath(serverId), {
+      init: signal ? { cache: "no-store", signal } : { cache: "no-store" },
+      extractServerError: false,
+      statusMessages: { 404: "Сервера нет в списке." },
+      errorMessage: "Не удалось загрузить сведения о сервере.",
+      networkErrorMessage: "Не удалось загрузить сведения о сервере. Проверьте соединение.",
+    });
   }
 
   async preflightServer(
     body: PreflightRequest,
   ): Promise<ApiCallResult<PreflightResponse, ErrorDetailResponse | ValidationErrorResponse>> {
-    try {
-      const res = await fetch(this.url("/servers/preflight"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as PreflightResponse };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | ValidationErrorResponse | null,
-        message: extractErrorMessage(
-          parsed,
-          "Не удалось проверить доступ по SSH и права установки.",
-        ),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось связаться с сервером для проверки доступа.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<PreflightResponse, ErrorDetailResponse | ValidationErrorResponse>(
+      "/servers/preflight",
+      {
+        init: this.jsonPostInit(body),
+        errorMessage: "Не удалось проверить доступ по SSH и права установки.",
+        networkErrorMessage: "Не удалось связаться с сервером для проверки доступа.",
+      },
+    );
   }
 
   async deleteServer(
     serverId: string,
   ): Promise<ApiCallResult<DeleteServerResponse, ServerNotFoundErrorResponse | ErrorDetailResponse>> {
-    try {
-      const res = await fetch(this.url(encodeServerIdPath(serverId)), {
-        method: "DELETE",
-      });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as DeleteServerResponse };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ServerNotFoundErrorResponse | ErrorDetailResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось удалить запись сервера."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось удалить запись сервера. Проверьте соединение.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<
+      DeleteServerResponse,
+      ServerNotFoundErrorResponse | ErrorDetailResponse
+    >(encodeServerIdPath(serverId), {
+      init: { method: "DELETE" },
+      errorMessage: "Не удалось удалить запись сервера.",
+      networkErrorMessage: "Не удалось удалить запись сервера. Проверьте соединение.",
+    });
   }
 
   async listSessions(): Promise<ApiCallResult<ChatRegistryResponse, ErrorDetailResponse>> {
-    try {
-      const res = await fetch(this.url("/sessions"), { cache: "no-store" });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as ChatRegistryResponse };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось загрузить список чатов."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось загрузить список чатов. Проверьте соединение.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<ChatRegistryResponse, ErrorDetailResponse>("/sessions", {
+      init: { cache: "no-store" },
+      errorMessage: "Не удалось загрузить список чатов.",
+      networkErrorMessage: "Не удалось загрузить список чатов. Проверьте соединение.",
+    });
   }
 
   async createSession(
     body: CreateSessionRequest,
   ): Promise<ApiCallResult<CommandReceipt, ErrorDetailResponse | ValidationErrorResponse>> {
-    try {
-      const res = await fetch(this.url("/sessions"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as CommandReceipt };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | ValidationErrorResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось создать чат."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось создать чат. Проверьте соединение.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<CommandReceipt, ErrorDetailResponse | ValidationErrorResponse>(
+      "/sessions",
+      {
+        init: this.jsonPostInit(body),
+        errorMessage: "Не удалось создать чат.",
+        networkErrorMessage: "Не удалось создать чат. Проверьте соединение.",
+      },
+    );
   }
 
   async getSession(
     sessionId: string,
   ): Promise<ApiCallResult<SessionSnapshotResponse, ErrorDetailResponse>> {
-    try {
-      const res = await fetch(this.url(encodeSessionPath(sessionId)), { cache: "no-store" });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as SessionSnapshotResponse };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось загрузить состояние чата."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось загрузить состояние чата. Проверьте соединение.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<SessionSnapshotResponse, ErrorDetailResponse>(
+      encodeSessionPath(sessionId),
+      {
+        init: { cache: "no-store" },
+        errorMessage: "Не удалось загрузить состояние чата.",
+        networkErrorMessage: "Не удалось загрузить состояние чата. Проверьте соединение.",
+      },
+    );
   }
 
   async sendSessionInput(
     sessionId: string,
     body: SessionInputRequest,
   ): Promise<ApiCallResult<CommandReceipt, ErrorDetailResponse | ValidationErrorResponse>> {
-    try {
-      const res = await fetch(this.url(encodeSessionInputPath(sessionId)), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as CommandReceipt };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | ValidationErrorResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось отправить команду в чат."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось отправить команду. Проверьте соединение и повторите.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<CommandReceipt, ErrorDetailResponse | ValidationErrorResponse>(
+      encodeSessionInputPath(sessionId),
+      {
+        init: this.jsonPostInit(body),
+        errorMessage: "Не удалось отправить команду в чат.",
+        networkErrorMessage: "Не удалось отправить команду. Проверьте соединение и повторите.",
+      },
+    );
   }
 
   async sendFeedback(
     sessionId: string,
     body: FeedbackRequest,
   ): Promise<ApiCallResult<FeedbackResponse, ErrorDetailResponse | ValidationErrorResponse>> {
-    try {
-      const res = await fetch(this.url(encodeSessionFeedbackPath(sessionId)), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const parsed = await safeParseJson(res);
-      if (res.status === 200 && parsed !== null) {
-        return { ok: true, status: 200, data: parsed as FeedbackResponse };
-      }
-      return {
-        ok: false,
-        status: res.status,
-        error: parsed as ErrorDetailResponse | ValidationErrorResponse | null,
-        message: extractErrorMessage(parsed, "Не удалось отправить отзыв."),
-        networkError: false,
-      };
-    } catch {
-      return {
-        ok: false,
-        status: 0,
-        error: null,
-        message: "Не удалось отправить отзыв. Проверьте соединение и повторите.",
-        networkError: true,
-      };
-    }
+    return this.requestJson<FeedbackResponse, ErrorDetailResponse | ValidationErrorResponse>(
+      encodeSessionFeedbackPath(sessionId),
+      {
+        init: this.jsonPostInit(body),
+        errorMessage: "Не удалось отправить отзыв.",
+        networkErrorMessage: "Не удалось отправить отзыв. Проверьте соединение и повторите.",
+      },
+    );
   }
 
   openSessionEvents(
