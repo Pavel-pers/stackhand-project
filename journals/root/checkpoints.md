@@ -124,4 +124,22 @@ Each checkpoint records high-level, user-vision-grounded verification (not merel
   - Fault modes & cleanup: `web-01` `stale` warning verified verbatim; `srv-1c` `permission_denied` returned exact `code='infra', subcode='permission-denied'`; `restore_stand_i` restored all 5 VPSes & cleared Stackhand to `0` servers in **`6.0 s`**; `wg-stand` verified intact on **5/5** VPSes (`clean-probe` untouched).
 - **`CP-S1` Status:** **PASSED (40/40)** — launching Phase `S-P3` (`frontend-sandbox/` React 19 SPA).
 
+---
+
+## Sandbox Party Checkpoint `CP-S2` — Visual & UX Browser Inspection of `frontend-sandbox/` in Real Chromium (2026-12-11 00:32 MSK)
+- **Merged Phase:** `S-P3` (`f051d7b` + `4734fcc`, `14/14` Vitest, `74/74` `pytests/sandbox`, `tsc --noEmit` + `vite build` 367ms).
+- **Real Headless Chromium Verification (`cp_s2_visual_ux_audit.py` on live `python -m stackhand.sandbox --dry-run --port 18092` serving `frontend-sandbox/dist`):**
+  - `console_errors = []`, `page_errors = []`, `failed_requests = []`, `secret_leaks = []`, `clean-probe` absent everywhere.
+  - `horizontal_overflow = false` across ALL 5 checks (`1440×900` Stand M/K/K-20/Drawer AND `1024×768` narrow viewport).
+  - Visually inspected all 8 screenshots (`01_stand_m`..`08_narrow_1024`) with a real user's eye. Strong foundation (crisp slate/indigo brand, 3-tab drawer, 6 logger mode radio cards, zero-secret `eval-seed` onboarding cheat-sheet with `pbcopy`).
+- **6 Concrete UX / Visual Findings Routed to `S-P4`:**
+  1. **`CP-S2-F1` (Critical — Layout overlap):** `.sb-action-bar` uses `position: fixed; bottom: 0`, visually slicing across cards/rows/job-log when page height exceeds 900px (`Stand K`, post-Apply). Switch to `position: sticky; bottom: 0` with proper `<main>` bottom spacing so it never overlaps content.
+  2. **`CP-S2-F2` (High — Tile clickability):** Only the small `"Настроить"` button opens the drawer; make the entire live tile & DB-only row clickable (`cursor: pointer`, hover elevation, keyboard `Enter`/`Space`, `stopPropagation` on inner button).
+  3. **`CP-S2-F3` (High — Post-Apply vertical density):** Completed Apply job log stays expanded (~300px tall) above server tiles, pushing all 4 VPS tiles below the fold. Auto-collapse completed-success job log into a crisp expandable bar (`"Журнал выполнения · Показать подробности ▾"`), keeping it expanded while running or on error.
+  4. **`CP-S2-F4` (Medium — Russian role labels):** Tile footers & drawer subtitles show truncated raw English `topology.json` strings (`"Stand M/I web host..."`). Map stand hosts to clean Russian labels (`Веб-сервер Nginx / PHP`, `Сервер 1С + PostgreSQL`, `Docker-хост сервисов`, `WireGuard-шлюз`, `Мини-сервер кафе`).
+  5. **`CP-S2-F5` (Medium — Honest live load badge):** Live tiles display `"CPU 8% · RAM 22%"` even when `load_worker_enabled == false`. Display muted `"Нагрузка: штатно"` when OFF and highlighted `"Воркер: CPU X% · RAM Y%"` when ON.
+  6. **`CP-S2-F6` (Low — Russian pluralization & header polish):** Fix `"Показать все 21 записей"` → proper Russian pluralization (`21 запись`, `5 записей`), `"изменено 1 хост"` → `"изменён 1 хост"`, and keep header refresh button width stable during loading.
+- **`CP-S2` Status:** **COMPLETED WITH 6 ACTIONABLE UX FINDINGS** — dispatching final Phase `S-P4` to `Senior S`.
+
+
 
