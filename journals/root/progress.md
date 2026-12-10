@@ -18,7 +18,7 @@
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P4 (launching) | `77bf38b` | **H-P3 merged** (live H05 probe: 12/12 cold Telegraf 1.40.4-1 installs 26.0–28.9 s, 12/12 clean rollbacks, `T06..T08` live PASS; `RD-005` timeout set `120 s` / `60 s`) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-6 Part 1 (launching) | `616f4c1` | **I-5 merged** (live L40 0-char/0-tok diff `57,344==57,344`, 12/12 Phoenix traces, `qwen38-27b` COMPATIBLE, `qwen36` stock `qwen3.5` INCOMPATIBLE, caught `$ref` parser bug -> `H-P4`; `RD-006` logged) |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P5 (in progress) | `0f49844` | **U-P4 merged** (React/Vite UI S00–S07, Vitest 13/13, H04PreflightChecker, `recursion_limit=1000`); Coder working on U-P5 (`U08` + `U09`) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 Stage 2 (in progress) | `98ba592` | All 6 stand VPSes + WireGuard `wg-stand` (8/8 IPs) LIVE & verified; Coder executing Stage 2 live capture |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F05 (launching) | `d63ed44` | **E-F04 merged** (6-VPS live stand `overall_ok: true`, `runs/e08-stand/`, synthetic history/seeds, sandbox isolation, 85 eval tests) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -42,3 +42,4 @@
 - `3accb4b` / `7956566` (2026-12-10 06:39): **A-04** merged (`stackhand/agents/{local_agent.py,prompts/local_agent.md,work_graph.py}` + 26 new tests / **499 Python tests passed**, real `H-P2` delegation + per-invocation `local_agent` subgraph + 4 escalations + CP1 date/tz prompt fix, ruff + mypy clean).
 - `77bf38b` / `f082643` (2026-12-10 06:41): **H-P3** merged (`stackhand/handles/{probe,h05_probe_script}.py` + `runs/h05-clean-probe/` 101 secret-free files, 12/12 live cold-cache Telegraf 1.40.4-1 installs 26.00–28.88 s & 12/12 clean rollbacks, live `T06..T08` PASS; `RD-005` resolved §11 timeout = `120 s` install / `60 s` rollback).
 - `616f4c1` / `18712df` (2026-12-10 06:46): **I-5** merged (`stackhand/inference/{renderer,stand_check}.py` + `models/inference/stand_reports/` + 14 offline tests; live L40 Ollama `0.40.21`: 0-char render diff & 0-token delta `57,344==57,344`, 12/12 Phoenix traces indexed, `stackhand-qwen38-27b:q8` COMPATIBLE 29.72/48 GiB, `stackhand-qwen36-35b-a3b:q8` stock `qwen3.5` INCOMPATIBLE 35.33/48 GiB; `RD-006` logged).
+- `d63ed44` / `099f65f` (2026-12-10 06:54): **E-F04** merged (`stackhand/eval/{stand_provision,history_gen,sandbox}.py` + `runs/e08-stand/` 12 secret-free files, 30 new / 85 eval tests, live 6-VPS stand verified `overall_ok: true` incl. `bad-ssh` public+WG & NFS seed/audit/restore roundtrip).
