@@ -7,7 +7,7 @@ import fnmatch
 import json
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any
@@ -31,13 +31,15 @@ from .catalog import (
 from .inspection import (
     _is_fatal_transport,
     _parse_meminfo,
+    _parse_nginx_config,
     collect_hardware,
     collect_os_info,
     collect_packages,
+    collect_web_configs,
 )
-from .results import HandleResult, Observation, excerpt_entry
-from .ssh import HostReader, TransportFailure
-from .validation import ValidationContext, validate_handle_arguments
+from .results import HandleResult, Observation, excerpt_entry, invalid_param
+from .ssh import HostReader, HostSession, TransportFailure
+from .validation import INVALID_PARAM_MESSAGES, ValidationContext, validate_handle_arguments
 
 # ---------------------------------------------------------------------------
 # Timestamp parsing for log excerpts (locale-independent)
@@ -1402,6 +1404,99 @@ def _load_leaf_certificate(raw_bytes: bytes, site_id: str) -> x509.Certificate:
         ) from exc
 
 
+_GENERIC_WEB_CONFIG_STEMS = frozenset({"default", "default-ssl", "000-default", "nginx"})
+
+
+def _is_concrete_site_name(name: str) -> bool:
+    stripped = name.strip()
+    return bool(stripped) and stripped != "_" and "*" not in stripped and not stripped.startswith("~")
+
+
+async def _discover_https_sites(
+    session: HostSession,
+) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Auto-discover active HTTPS sites and certificate paths from Nginx/Apache configs.
+
+    Reuses ``collect_web_configs`` (and ``_parse_nginx_config``) inside the already-open
+    read-only ``HostSession``. Deduplicates repeated ``(site_id, cert_path)`` entries and
+    builds an alias index mapping ``server_name`` / ``ServerAlias`` / config stems to the
+    canonical ``site_id`` so explicit ``site=`` queries match cleanly.
+    """
+    raw_sites, _, warnings = await collect_web_configs(session)
+    if not raw_sites:
+        try:
+            st = await session.stat_path("/etc/nginx/nginx.conf")
+            if st.exists and st.kind in {"file", "symlink"}:
+                raw_conf = await session.read_file("/etc/nginx/nginx.conf")
+                n_sites, _ = _parse_nginx_config(
+                    raw_conf.decode("utf-8", errors="replace"),
+                    "/etc/nginx/nginx.conf",
+                )
+                raw_sites.extend(n_sites)
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            if exc.error.subcode == "permission-denied":
+                warnings.append("Нет прав на чтение конфигурации nginx /etc/nginx/nginx.conf.")
+
+    discovered_sites: dict[str, str] = {}
+    alias_to_site: dict[str, str] = {}
+    seen_pairs: set[tuple[str, str]] = set()
+
+    for entry in raw_sites:
+        raw_cert = entry.get("ssl_certificate")
+        if not isinstance(raw_cert, str) or not raw_cert.strip():
+            continue
+        cert_path = raw_cert.strip()
+        if "\x00" in cert_path or "$" in cert_path:
+            warnings.append(
+                f"Пропущен динамический или некорректный путь сертификата в конфигурации: {cert_path}."
+            )
+            continue
+        if not cert_path.startswith("/"):
+            if entry.get("server_type") == "nginx":
+                cert_path = str(PurePosixPath("/etc/nginx") / cert_path)
+            else:
+                continue
+
+        raw_domains = entry.get("domains")
+        concrete_domains: list[str] = []
+        if isinstance(raw_domains, list):
+            for dom in raw_domains:
+                if isinstance(dom, str) and _is_concrete_site_name(dom):
+                    concrete_domains.append(dom.strip())
+
+        raw_site = entry.get("site")
+        config_source = str(entry.get("config_source") or "")
+        config_stem = PurePosixPath(config_source).stem if config_source else ""
+
+        if concrete_domains:
+            canonical_site = concrete_domains[0]
+        elif isinstance(raw_site, str) and _is_concrete_site_name(raw_site):
+            canonical_site = raw_site.strip()
+        elif config_stem:
+            canonical_site = config_stem
+        else:
+            canonical_site = "default"
+
+        pair = (canonical_site, cert_path)
+        if pair not in seen_pairs and canonical_site not in discovered_sites:
+            discovered_sites[canonical_site] = cert_path
+            seen_pairs.add(pair)
+
+        # Register canonical name + non-wildcard aliases pointing to the canonical site ID
+        if canonical_site in discovered_sites:
+            alias_to_site[canonical_site] = canonical_site
+            for dom in concrete_domains:
+                alias_to_site.setdefault(dom, canonical_site)
+            if isinstance(raw_site, str) and _is_concrete_site_name(raw_site):
+                alias_to_site.setdefault(raw_site.strip(), canonical_site)
+            if config_stem and config_stem not in _GENERIC_WEB_CONFIG_STEMS:
+                alias_to_site.setdefault(config_stem, canonical_site)
+
+    return discovered_sites, alias_to_site, warnings
+
+
 async def web_cert_expiry(
     arguments: Arguments,
     reader: HostReader,
@@ -1412,34 +1507,87 @@ async def web_cert_expiry(
         raise TypeError(f"Для web.cert_expiry ожидается WebCertExpiryArgs, получено {type(arguments).__name__}.")
 
     ctx = _ctx_or_default(context)
-    pre_err = validate_handle_arguments(
-        "web.cert_expiry",
-        arguments,
-        ValidationContext(configured_https_sites=frozenset(ctx.https_sites.keys())),
-    )
-    if pre_err is not None:
-        return pre_err
-
-    if arguments.site is None and not ctx.https_sites:
-        return Observation(data=[], observed_at=ctx.now_iso(), warnings=[], truncated=False)
-
-    target_sites = [arguments.site] if arguments.site is not None else sorted(ctx.https_sites.keys())
     warnings: list[str] = []
     first_error: TransportFailure | None = None
     loaded_certs: list[tuple[str, x509.Certificate]] = []
 
-    async with reader.open_session(timeout_s) as session:
-        for site_id in target_sites:
-            cert_path = ctx.https_sites[site_id]
-            try:
-                raw_cert = await session.read_file(cert_path)
-                cert = _load_leaf_certificate(raw_cert, site_id)
-                loaded_certs.append((site_id, cert))
-            except TransportFailure as exc:
-                if _is_fatal_transport(exc) or len(target_sites) == 1:
-                    raise
-                first_error = first_error or exc
-                warnings.append(f"Не удалось прочитать сертификат сайта {site_id} ({cert_path}): {exc.error.comment}")
+    if ctx.https_sites:
+        # Explicit backend HTTPS catalog supplied: preserve exact pre-SSH validation and reading behavior.
+        pre_err = validate_handle_arguments(
+            "web.cert_expiry",
+            arguments,
+            ValidationContext(configured_https_sites=frozenset(ctx.https_sites.keys())),
+        )
+        if pre_err is not None:
+            return pre_err
+
+        effective_sites: Mapping[str, str] = ctx.https_sites
+        target_sites = [arguments.site] if arguments.site is not None else sorted(effective_sites.keys())
+
+        async with reader.open_session(timeout_s) as session:
+            for site_id in target_sites:
+                cert_path = effective_sites[site_id]
+                try:
+                    raw_cert = await session.read_file(cert_path)
+                    cert = _load_leaf_certificate(raw_cert, site_id)
+                    loaded_certs.append((site_id, cert))
+                except TransportFailure as exc:
+                    if _is_fatal_transport(exc) or len(target_sites) == 1:
+                        raise
+                    first_error = first_error or exc
+                    warnings.append(
+                        f"Не удалось прочитать сертификат сайта {site_id} ({cert_path}): {exc.error.comment}"
+                    )
+    else:
+        # Backend ctx.https_sites is empty: auto-discover active HTTPS sites from Nginx/Apache configs
+        # within the same read-only SSH/SFTP session before validating site= and reading certificates.
+        async with reader.open_session(timeout_s) as session:
+            discovered_sites, alias_to_site, discover_warnings = await _discover_https_sites(session)
+            warnings.extend(discover_warnings)
+
+            if arguments.site is not None:
+                resolved_site = alias_to_site.get(arguments.site)
+                if resolved_site is None:
+                    if discovered_sites:
+                        first_site = min(discovered_sites.keys())
+                        return invalid_param(
+                            comment=INVALID_PARAM_MESSAGES["site_unknown"].comment,
+                            example=(
+                                f'Например, site="{first_site}". '
+                                "Для обзора всех HTTPS-сайтов опустите site."
+                            ),
+                        )
+                    unknown_err = validate_handle_arguments(
+                        "web.cert_expiry",
+                        arguments,
+                        ValidationContext(configured_https_sites=frozenset()),
+                    )
+                    assert unknown_err is not None
+                    return unknown_err
+                target_sites = [resolved_site]
+            else:
+                if not discovered_sites:
+                    return Observation(
+                        data=[],
+                        observed_at=ctx.now_iso(),
+                        warnings=warnings,
+                        truncated=False,
+                    )
+                target_sites = sorted(discovered_sites.keys())
+
+            for site_id in target_sites:
+                cert_path = discovered_sites[site_id]
+                try:
+                    raw_cert = await session.read_file(cert_path)
+                    cert = _load_leaf_certificate(raw_cert, site_id)
+                    loaded_certs.append((site_id, cert))
+                except TransportFailure as exc:
+                    if _is_fatal_transport(exc) or len(target_sites) == 1:
+                        raise
+                    first_error = first_error or exc
+                    warnings.append(
+                        f"Не удалось прочитать сертификат сайта {site_id} ({cert_path}): {exc.error.comment}"
+                    )
 
     if not loaded_certs:
         if first_error is not None:

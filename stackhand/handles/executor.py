@@ -186,10 +186,12 @@ class HandleExecutor:
 
         ctx = context if context is not None else HostRuntimeContext()
 
-        # Pre-SSH semantic checks (window order, path NUL, configured HTTPS sites, backup_paths, observed_units)
+        # Pre-SSH semantic checks (window order, path NUL, configured HTTPS sites, backup_paths, observed_units).
+        # When ctx.https_sites is empty, defer site validation to web.cert_expiry so it can auto-discover
+        # active Nginx/Apache HTTPS sites over read-only SFTP before validating explicit site=.
         pre_ctx = ValidationContext(
             backup_paths=ctx.backup_paths,
-            configured_https_sites=frozenset(ctx.https_sites.keys()),
+            configured_https_sites=frozenset(ctx.https_sites.keys()) if ctx.https_sites else None,
             observed_units=ctx.observed_units,
         )
         pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)

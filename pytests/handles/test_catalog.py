@@ -673,3 +673,83 @@ def test_ollama_v04021_no_refs_and_inlined_window_schemas() -> None:
         {"maximum": 599, "minimum": 400, "type": "integer"},
         {"type": "null"},
     ]
+
+
+# ---------------------------------------------------------------------------
+# H-P8: 4 E17-grounded handle description guards & schema token diet budget
+# ---------------------------------------------------------------------------
+
+
+def test_e17_handle_description_guards() -> None:
+    """H-P8: all 4 E17-grounded Russian clarifications appear in emitted tool_schema()."""
+    # 1. web.cert_expiry.site: forbid empty string "", instruct omit or null for all sites
+    cert_tool = get_handle("web.cert_expiry").tool_schema()
+    site_desc = cert_tool["function"]["parameters"]["properties"]["site"]["description"]
+    assert 'Не передавайте пустую строку ""' in site_desc
+    assert "опустите поле или передайте null" in site_desc
+    assert "всех сайтов" in site_desc
+    _assert_rejected_both(get_handle("web.cert_expiry").arguments, {"site": ""})
+
+    # 2. host.volumes_usage: last_snapshot is last snapshot time, NOT requested period.end
+    vol_desc = get_handle("host.volumes_usage").tool_schema()["function"]["description"]
+    assert "last_snapshot" in vol_desc
+    assert "period.end" in vol_desc
+    assert "последнего снимка" in vol_desc
+    assert "не конец" in vol_desc
+
+    # 3. host.sched_jobs: exit_code & duration apply only to last_start..last_end, not all runs
+    sched_tool = get_handle("host.sched_jobs").tool_schema()
+    sched_desc = sched_tool["function"]["description"]
+    assert "exit_code" in sched_desc
+    assert "длительность" in sched_desc
+    assert "last_start..last_end" in sched_desc
+    assert "не обобщать на все запуски" in sched_desc
+    # Canon handle-descriptions.md line 74: window description states 7-day default
+    sched_win_desc = sched_tool["function"]["parameters"]["properties"]["window"]["description"]
+    assert "7 сут" in sched_win_desc
+
+    # 4. web.errors: top_url is most frequent URL among errors, not necessarily majority or all errors
+    web_err_desc = get_handle("web.errors").tool_schema()["function"]["description"]
+    assert "top_url" in web_err_desc
+    assert "наиболее частый URL" in web_err_desc
+    assert "не обязательно большинство или все ошибки" in web_err_desc
+
+
+def test_schema_token_diet_and_concise_window_descriptions() -> None:
+    """H-P8: 24 local tool schemas stay compact under real GGUF tokenizers with 1-line Window fields."""
+    from stackhand.inference import load_text_token_counter
+
+    local_handles = available("local", ("host", "web", "docker"))
+    assert len(local_handles) == 24
+    local_schemas = [h.tool_schema() for h in local_handles.values()]
+    compact_local_json = json.dumps(local_schemas, ensure_ascii=False, separators=(",", ":"))
+
+    # Tight post-diet ceiling (pre-diet was 9,384 tokens; post-diet is ~5,039 tokens)
+    for candidate_id in ("qwen38-27b", "qwen36-35b-a3b"):
+        count_tokens = load_text_token_counter(candidate_id)
+        tokens = count_tokens(compact_local_json)
+        assert tokens <= 5500, (
+            f"24 local tool schemas regressed token budget for {candidate_id}: {tokens} > 5500"
+        )
+
+    # Every windowed handle must keep Window.start / Window.end concise 1-liners (<= 80 chars)
+    # and zero $ref / $defs anywhere in CATALOG.
+    window_checked = 0
+    for handle in CATALOG:
+        params = handle.tool_schema()["function"]["parameters"]
+        assert _find_keys_recursive(params, frozenset({"$ref", "$defs"})) == []
+        win_prop = params.get("properties", {}).get("window")
+        if win_prop is None:
+            continue
+        win_obj = win_prop if win_prop.get("type") == "object" else win_prop["anyOf"][0]
+        for bound_field in ("start", "end"):
+            desc = win_obj["properties"][bound_field]["description"]
+            assert isinstance(desc, str) and _has_cyrillic(desc)
+            assert "\n" not in desc
+            assert len(desc) <= 80, f"{handle.name}.window.{bound_field} too verbose: {len(desc)} chars"
+        if win_prop is not win_obj:
+            obj_desc = win_obj.get("description", "")
+            assert isinstance(obj_desc, str) and _has_cyrillic(obj_desc) and len(obj_desc) <= 80
+        window_checked += 1
+
+    assert window_checked == 15
