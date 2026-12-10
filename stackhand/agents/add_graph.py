@@ -1076,6 +1076,27 @@ def _scrub_for_credentials(text: str, credentials: TransportCredentials | None) 
     return _scrub_secret_text(text, raw_key=raw_key)
 
 
+def _scrub_value_for_credentials(
+    value: Any,
+    credentials: TransportCredentials | None,
+) -> Any:
+    redacted = redact_secrets(value)
+    raw_key = credentials.get_ssh_key() if credentials is not None else None
+    if not raw_key:
+        return redacted
+
+    def _walk(item: Any) -> Any:
+        if isinstance(item, str):
+            return _scrub_secret_text(item, raw_key=raw_key)
+        if isinstance(item, list):
+            return [_walk(el) for el in item]
+        if isinstance(item, dict):
+            return {k: _walk(v) for k, v in item.items()}
+        return item
+
+    return _walk(redacted)
+
+
 def _format_install_failed_clean_message(
     warning: str | None,
     *,
@@ -1115,18 +1136,14 @@ def _safe_journal_add_step(
     ts: datetime | None = None,
     env: JournalEnv = "client",
     credentials: TransportCredentials | None = None,
+    needs_reconciliation_on_failure: bool = True,
 ) -> None:
     """Record an `add.step` journal entry with strict secret scrubbing & fallback on DB outage."""
     if journal is None:
         return
     clean_details: dict[str, Any] | None = None
     if details is not None:
-        clean_details = {}
-        for key, val in details.items():
-            if isinstance(val, str):
-                clean_details[key] = _scrub_for_credentials(val, credentials)
-            else:
-                clean_details[key] = redact_secrets(val)
+        clean_details = _scrub_value_for_credentials(dict(details), credentials)
     try:
         journal.record_add_step(
             scope_kind="session",
@@ -1151,7 +1168,7 @@ def _safe_journal_add_step(
                 credentials,
             ),
             exception_type=type(exc).__name__,
-            needs_reconciliation=True,
+            needs_reconciliation=needs_reconciliation_on_failure,
             context={
                 "operation_id": operation_id,
                 "server_id": server_id,
@@ -1180,12 +1197,7 @@ def _safe_journal_system_error(
     safe_detail = _scrub_for_credentials(detail, credentials)
     safe_ctx: dict[str, Any] | None = None
     if context is not None:
-        safe_ctx = {}
-        for key, val in context.items():
-            if isinstance(val, str):
-                safe_ctx[key] = _scrub_for_credentials(val, credentials)
-            else:
-                safe_ctx[key] = redact_secrets(val)
+        safe_ctx = _scrub_value_for_credentials(dict(context), credentials)
     journal.record_system_error_safe(
         scope_kind="session",
         scope_id=session_id,
@@ -1406,36 +1418,6 @@ def _resolve_host_reader_and_context(
     return reader, host_ctx, raw_key
 
 
-def _record_add_step_safe(
-    journal: JournalStore | None,
-    *,
-    session_id: str,
-    operation_id: str | None,
-    step: str,
-    outcome: str,
-    details: Mapping[str, Any] | None = None,
-    role: str | None = None,
-    turn_id: str | None = None,
-    ts: datetime | None = None,
-    env: JournalEnv = "client",
-) -> None:
-    if journal is None:
-        return
-    safe_details = redact_secrets(dict(details)) if details is not None else None
-    journal.record_add_step(
-        scope_kind="session",
-        scope_id=session_id,
-        step=step,
-        outcome=outcome,
-        details=safe_details,
-        operation_id=operation_id,
-        role=role,
-        turn_id=turn_id,
-        ts=ts,
-        env=env,
-    )
-
-
 def _closed_add_update(
     add_state: AddGraphState,
     *,
@@ -1597,7 +1579,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 ),
             }
 
-        _record_add_step_safe(
+        credentials = _resolve_transport_credentials(deps, runtime)
+        _safe_journal_add_step(
             journal,
             session_id=session_id,
             operation_id=operation_id,
@@ -1607,6 +1590,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             role="inspector",
             ts=deps.utc_now(),
             env=deps.env,
+            credentials=credentials,
+            needs_reconciliation_on_failure=False,
         )
 
         initial_route: AddRoute = (
@@ -1740,7 +1725,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 and hres.subcode in FATAL_INSPECTION_INFRA_SUBCODES
             ):
                 add_state.closed_reason = "inspection_access_lost"
-                _record_add_step_safe(
+                credentials = _resolve_transport_credentials(deps, runtime)
+                _safe_journal_add_step(
                     journal,
                     session_id=add_state.thread_id,
                     operation_id=operation_id,
@@ -1749,12 +1735,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     details={
                         "handle": decision.action_name,
                         "subcode": hres.subcode,
-                        "reason": str(redact_secrets(hres.comment)),
+                        "reason": hres.comment,
                     },
                     role="inspector",
                     turn_id=turn_id,
                     ts=deps.utc_now(),
                     env=deps.env,
+                    credentials=credentials,
+                    needs_reconciliation_on_failure=False,
                 )
                 return {
                     **base_update,
@@ -1840,7 +1828,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         )
 
         manifest_tags = supported_manifest_tags(add_state.artifact.tags)
-        _record_add_step_safe(
+        credentials = _resolve_transport_credentials(deps, runtime)
+        _safe_journal_add_step(
             journal,
             session_id=add_state.thread_id,
             operation_id=operation_id,
@@ -1854,6 +1843,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             turn_id=state.get("last_turn_id"),
             ts=deps.utc_now(),
             env=deps.env,
+            credentials=credentials,
+            needs_reconciliation_on_failure=False,
         )
 
         return {
@@ -1979,19 +1970,22 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         if decision.kind == "close":
             reason: CloseReason = decision.close_reason or "internal_error"
+            credentials = _resolve_transport_credentials(deps, runtime)
             if reason == "deny":
                 reason_text = decision.result_content or DENY_CLOSE_MESSAGE
-                _record_add_step_safe(
+                _safe_journal_add_step(
                     journal,
                     session_id=add_state.thread_id,
                     operation_id=operation_id,
                     step="curator",
                     outcome="denied",
-                    details={"reason": str(redact_secrets(reason_text))},
+                    details={"reason": reason_text},
                     role="curator",
                     turn_id=turn_id,
                     ts=deps.utc_now(),
                     env=deps.env,
+                    credentials=credentials,
+                    needs_reconciliation_on_failure=False,
                 )
                 return {
                     **base_update,
@@ -2004,7 +1998,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     ),
                 }
             if reason == "last_card":
-                _record_add_step_safe(
+                _safe_journal_add_step(
                     journal,
                     session_id=add_state.thread_id,
                     operation_id=operation_id,
@@ -2015,6 +2009,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     turn_id=turn_id,
                     ts=deps.utc_now(),
                     env=deps.env,
+                    credentials=credentials,
+                    needs_reconciliation_on_failure=False,
                 )
                 return {
                     **base_update,
@@ -2058,10 +2054,11 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
+        credentials = _resolve_transport_credentials(deps, runtime)
         _, event_sink = _resolve_sinks_and_observer(deps, runtime)
         operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
         manifest_tags = supported_manifest_tags(add_state.artifact.tags)
-        raw_key: str | None = None
+        raw_key: str | None = credentials.get_ssh_key() if credentials is not None else None
 
         try:
             reader, _, raw_key = _resolve_host_reader_and_context(
@@ -2091,7 +2088,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             safe_comment = _scrub_secret_text(exc.error.comment, raw_key=raw_key)
             if subcode in FATAL_INSPECTION_INFRA_SUBCODES:
                 add_state.closed_reason = "inspection_access_lost"
-                _record_add_step_safe(
+                _safe_journal_add_step(
                     journal,
                     session_id=add_state.thread_id,
                     operation_id=operation_id,
@@ -2106,6 +2103,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     turn_id=state.get("last_turn_id"),
                     ts=deps.utc_now(),
                     env=deps.env,
+                    credentials=credentials,
+                    needs_reconciliation_on_failure=False,
                 )
                 return _closed_add_update(
                     add_state,
@@ -2122,7 +2121,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 f"Не подтверждены права установки для выбранных профилей ({profiles_str}): "
                 f"{safe_comment} Карточка не показана, хост и список серверов не изменены."
             )
-            _record_add_step_safe(
+            _safe_journal_add_step(
                 journal,
                 session_id=add_state.thread_id,
                 operation_id=operation_id,
@@ -2137,6 +2136,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 turn_id=state.get("last_turn_id"),
                 ts=deps.utc_now(),
                 env=deps.env,
+                credentials=credentials,
+                needs_reconciliation_on_failure=False,
             )
             return _closed_add_update(
                 add_state,
@@ -2193,7 +2194,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             card_revision=revision,
         )
 
-        _record_add_step_safe(
+        _safe_journal_add_step(
             journal,
             session_id=add_state.thread_id,
             operation_id=operation_id,
@@ -2207,6 +2208,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             turn_id=state.get("last_turn_id"),
             ts=deps.utc_now(),
             env=deps.env,
+            credentials=credentials,
+            needs_reconciliation_on_failure=False,
         )
 
         return {
@@ -2281,7 +2284,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "consent_text": consent_text,
                 "role": "curator",
             }
-            _record_add_step_safe(
+            credentials = _resolve_transport_credentials(deps, runtime)
+            _safe_journal_add_step(
                 journal,
                 session_id=add_state.thread_id,
                 operation_id=operation_id,
@@ -2298,6 +2302,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 turn_id=state.get("last_turn_id"),
                 ts=deps.utc_now(),
                 env=deps.env,
+                credentials=credentials,
+                needs_reconciliation_on_failure=False,
             )
             next_route = "wait_card"
 
@@ -2509,7 +2515,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             form=add_state.admitted_form,
         )
 
-        _record_add_step_safe(
+        credentials = _resolve_transport_credentials(deps, runtime)
+        _safe_journal_add_step(
             journal,
             session_id=add_state.thread_id,
             operation_id=operation_id or None,
@@ -2523,6 +2530,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             role="curator",
             ts=deps.utc_now(),
             env=deps.env,
+            credentials=credentials,
+            needs_reconciliation_on_failure=False,
         )
 
         handoff_result: ConsentHandoffResult | None = None

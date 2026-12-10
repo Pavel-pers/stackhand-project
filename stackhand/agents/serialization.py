@@ -54,3 +54,10 @@ def format_iso_timestamp(value: datetime | str) -> str:
 def count_words(text: str) -> int:
     """Count words as non-empty whitespace-delimited tokens per server-record.md."""
     return len(text.split())
+
+
+__all__ = [
+    "count_words",
+    "dumps_model_json",
+    "format_iso_timestamp",
+]
