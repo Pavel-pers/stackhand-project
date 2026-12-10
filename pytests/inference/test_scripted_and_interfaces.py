@@ -1062,7 +1062,8 @@ async def test_row05_a02_a05_parity_between_ollama_and_scripted(
         assert "window.start" in str(nxt.messages[0].content)
         assert not any(isinstance(m, ToolMessage) for m in nxt.messages)
         assert any(
-            isinstance(m, HumanMessage) and m.content == REJECTED_ACTION_MARKER for m in nxt.messages
+            isinstance(m, HumanMessage) and isinstance(m.content, str) and m.content.startswith(REJECTED_ACTION_MARKER)
+            for m in nxt.messages
         )
     assert next_ollama_bad is not None and next_scripted_bad is not None
     assert next_ollama_bad.messages[0].content == next_scripted_bad.messages[0].content
