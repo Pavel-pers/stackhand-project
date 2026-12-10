@@ -17,7 +17,7 @@
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-04 (in progress) | `c4a45cb` | **A-03 merged** (34 new / 466 passed, LangGraph work session + A13 prompt); Coder working on A-04 |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (starting — live L40) | `9f17496` | **I-4 merged** (19 new / 414 total passed; ALL CP1 Group I phases done!) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P4 (starting — React UI) | `e145582` | **U-P3 merged** (12 new / 395 passed + live Phoenix OTLP `phoenix_trace_verified=true`) |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P5 (starting) | `0f49844` | **U-P4 merged** (React/Vite UI S00–S07, Vitest 13/13, H04PreflightChecker, `recursion_limit=1000`, 473 pytest passed!) |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 (starting Stage 1) | `98ba592` | **E-F03 merged** (18 new / 432 total passed + live Codex judge control pair + live Ollama `node-isolate`!) |
 
 ## Merged Phase Log
@@ -37,4 +37,5 @@
 - `9f17496` (2026-12-10 05:57): **I-4** merged (`stackhand/inference/{scripted,scripted_examples}.py`, 19 new / 414 total tests passing on `main`, ruff + mypy clean).
 - `98ba592` (2026-12-10 06:07): **E-F03** merged (`stackhand/eval/{judge,scoring,runner,cli}.py` + live Codex control-pair & live Ollama `node-isolate`, 18 new / 432 total tests passing on `main`, ruff clean).
 - `c4a45cb` (2026-12-10 06:08): **A-03** merged (`stackhand/agents/{prompts/orchestrator.md,runtime.py,work_graph.py}`, 34 new / 466 total tests passing on `main`, ruff + mypy clean).
-- **CP1 PASSED (2026-12-10 06:18):** Added 5-group vertical-slice test (`pytests/integration/test_cp1_vertical_slice.py`, **467 passed**), ran live L40 `stackhand-qwen38-27b:q8` + live Codex CLI judge probe (logged in `journals/root/checkpoints.md`), pushed `main` to `origin/main`.
+- **CP1 PASSED (2026-12-10 06:18):** Added 5-group vertical-slice test (`pytests/integration/test_cp1_vertical_slice.py`, **467 passed**), ran live L40 `stackhand-qwen38-27b:q8` + live Codex CLI judge probe (logged in `journals/root/checkpoints.md`), pushed `main` to `origin/main` (`f58b031`).
+- `0f49844` (2026-12-10 06:30): **U-P4** merged (`frontend/` React 19/TS/Vite 6 UI matching S00–S07 + `stackhand/app/preflight.py` `H04PreflightChecker` + `recursion_limit=1000`, Vitest 13/13 + **473 Python tests passed**, ruff + mypy clean).
