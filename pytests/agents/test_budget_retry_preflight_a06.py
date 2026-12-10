@@ -11,6 +11,7 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ from stackhand.app.sessions import SessionManager
 from stackhand.inference import (
     DEFAULT_ATTEMPT_TIMEOUT_S,
     QWEN38_27B_PROFILE,
+    AdmissionRequest,
     FailureKind,
     JournalStoreTurnObserver,
     SessionCallBudget,
@@ -939,4 +941,194 @@ async def test_scripted_attempt_client_strict_queue_fails_on_extra_or_unused() -
     empty_client = ScriptedAttemptClient([])
     with pytest.raises(AssertionError, match="Unexpected extra physical model attempt"):
         await empty_client.attempt(ModelInput(messages=(HumanMessage(content="ping"),)))
+
+
+def test_session_budget_registry_clear_empty_and_idempotent() -> None:
+    """Wave A-11: `SessionBudgetRegistry.clear()` is safe on an empty registry and idempotent."""
+    registry = SessionBudgetRegistry()
+    assert registry.all_budgets() == {}
+
+    # Safe on empty registry and returns None
+    registry.clear()
+    assert registry.all_budgets() == {}
+
+    # Repeated clear() after populating is idempotent
+    registry.get_or_create("sess-work-idem", "work", initial_used=12)
+    registry.get_or_create("sess-add-idem", "add", initial_used=34)
+    assert set(registry.all_budgets()) == {"sess-work-idem", "sess-add-idem"}
+
+    registry.clear()
+    assert registry.all_budgets() == {}
+    assert registry.get("sess-work-idem") is None
+    assert registry.get("sess-add-idem") is None
+
+    # Second clear() on already-cleared registry is a clean no-op
+    registry.clear()
+    assert registry.all_budgets() == {}
+    assert registry.get("sess-work-idem") is None
+    assert registry.get("sess-add-idem") is None
+
+
+async def test_session_budget_registry_clear_resets_work_and_add_budgets_for_reused_session_ids() -> (
+    None
+):
+    """Wave A-11: `clear()` purges spent/exhausted/stopped `work` & `add` budgets so reused IDs start at 0."""
+    registry = SessionBudgetRegistry()
+
+    # Populate work (exhausted at 100/100 via real commit), stopped work, and add (exhausted at 400/400)
+    work_old = registry.get_or_create("sess-work-1", "work", initial_used=99)
+    work_permit = await work_old.request_attempt(
+        AdmissionRequest(
+            session_id="sess-work-1",
+            role="orchestrator",
+            turn_id="t-w1",
+            model_call_id="mc-w1",
+            attempt_no=1,
+            input_tokens=128,
+        )
+    )
+    assert work_permit is not None
+    work_permit.commit()
+    assert work_old.used == 100
+    assert work_old.remaining == 0
+    assert (
+        await work_old.request_attempt(
+            AdmissionRequest(
+                session_id="sess-work-1",
+                role="orchestrator",
+                turn_id="t-w2",
+                model_call_id="mc-w2",
+                attempt_no=1,
+                input_tokens=128,
+            )
+        )
+        is None
+    )
+
+    stopped_old = registry.get_or_create("sess-work-stopped", "work", initial_used=5)
+    registry.stop("sess-work-stopped")
+    assert stopped_old.is_stopped is True
+    with pytest.raises(asyncio.CancelledError):
+        await stopped_old.request_attempt(
+            AdmissionRequest(
+                session_id="sess-work-stopped",
+                role="orchestrator",
+                turn_id="t-ws1",
+                model_call_id="mc-ws1",
+                attempt_no=1,
+                input_tokens=64,
+            )
+        )
+
+    add_old = registry.get_or_create("sess-add-1", "add", initial_used=399)
+    add_permit = await add_old.request_attempt(
+        AdmissionRequest(
+            session_id="sess-add-1",
+            role="inspector",
+            turn_id="t-a1",
+            model_call_id="mc-a1",
+            attempt_no=1,
+            input_tokens=256,
+        )
+    )
+    assert add_permit is not None
+    add_permit.commit()
+    assert add_old.used == 400
+    assert add_old.remaining == 0
+    assert (
+        await add_old.request_attempt(
+            AdmissionRequest(
+                session_id="sess-add-1",
+                role="curator",
+                turn_id="t-a2",
+                model_call_id="mc-a2",
+                attempt_no=1,
+                input_tokens=256,
+            )
+        )
+        is None
+    )
+
+    # Snapshot taken prior to clear() remains isolated (shallow copy contract)
+    snapshot_before = registry.all_budgets()
+    assert set(snapshot_before) == {"sess-work-1", "sess-work-stopped", "sess-add-1"}
+
+    # Public reset contract for eval sandbox
+    registry.clear()
+
+    assert registry.all_budgets() == {}
+    assert registry.get("sess-work-1") is None
+    assert registry.get("sess-work-stopped") is None
+    assert registry.get("sess-add-1") is None
+    assert set(snapshot_before) == {"sess-work-1", "sess-work-stopped", "sess-add-1"}
+
+    # Re-creating the EXACT SAME session_ids yields fresh zeroed budgets with full capacity
+    work_fresh = registry.get_or_create("sess-work-1", "work")
+    assert work_fresh is not work_old
+    assert work_fresh.limit == 100
+    assert work_fresh.used == 0
+    assert work_fresh.reserved == 0
+    assert work_fresh.remaining == 100
+    assert work_fresh.is_stopped is False
+    assert work_fresh.requests == ()
+    assert work_fresh.committed_requests == ()
+
+    # Reusing a previously stopped session_id also starts clean and unstopped
+    stopped_fresh = registry.get_or_create("sess-work-stopped", "work")
+    assert stopped_fresh is not stopped_old
+    assert stopped_fresh.limit == 100
+    assert stopped_fresh.used == 0
+    assert stopped_fresh.reserved == 0
+    assert stopped_fresh.remaining == 100
+    assert stopped_fresh.is_stopped is False
+
+    # Reusing add session_id yields fresh 400-call budget with zero counters
+    add_fresh = registry.get_or_create("sess-add-1", "add")
+    assert add_fresh is not add_old
+    assert add_fresh.limit == 400
+    assert add_fresh.used == 0
+    assert add_fresh.reserved == 0
+    assert add_fresh.remaining == 400
+    assert add_fresh.is_stopped is False
+    assert add_fresh.requests == ()
+    assert add_fresh.committed_requests == ()
+
+    # Fresh budgets actually admit and commit new sends from 0 -> 1
+    fresh_work_permit = await work_fresh.request_attempt(
+        AdmissionRequest(
+            session_id="sess-work-1",
+            role="orchestrator",
+            turn_id="t-w-fresh",
+            model_call_id="mc-w-fresh",
+            attempt_no=1,
+            input_tokens=128,
+        )
+    )
+    assert fresh_work_permit is not None
+    fresh_work_permit.commit()
+    assert work_fresh.used == 1
+    assert work_fresh.remaining == 99
+
+    fresh_add_permit = await add_fresh.request_attempt(
+        AdmissionRequest(
+            session_id="sess-add-1",
+            role="inspector",
+            turn_id="t-a-fresh",
+            model_call_id="mc-a-fresh",
+            attempt_no=1,
+            input_tokens=256,
+        )
+    )
+    assert fresh_add_permit is not None
+    fresh_add_permit.commit()
+    assert add_fresh.used == 1
+    assert add_fresh.remaining == 399
+
+    # Cross-mode reuse of a cleared session_id gets the new mode's ceiling with zero spend
+    registry.clear()
+    reused_as_add = registry.get_or_create("sess-work-1", "add")
+    assert reused_as_add.limit == 400
+    assert reused_as_add.used == 0
+    assert reused_as_add.remaining == 400
+
 

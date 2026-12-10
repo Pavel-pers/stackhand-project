@@ -155,6 +155,10 @@ class SessionBudgetRegistry:
         if budget is not None:
             budget.stop()
 
+    def clear(self) -> None:
+        """Remove all registered session budgets (e.g., on eval sandbox reset)."""
+        self._budgets.clear()
+
     def all_budgets(self) -> dict[str, SessionCallBudget]:
         """Return a shallow copy of all registered session budgets."""
         return dict(self._budgets)
