@@ -249,6 +249,7 @@ class DispatchEventSink(Protocol):
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None: ...
 
@@ -427,9 +428,17 @@ class InMemoryDispatchEventSink:
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None:
         safe_detail = str(redact_secrets(detail))
+        payload: dict[str, Any] = {
+            "step": step,
+            "detail": safe_detail,
+            "exception_type": exception_type,
+        }
+        if context is not None:
+            payload["context"] = redact_secrets(dict(context))
         self.events.append(
             DispatchEventRecord(
                 kind="system.error",
@@ -441,11 +450,7 @@ class InMemoryDispatchEventSink:
                 parent_call_id=None,
                 call_id=call_id,
                 server_id=None,
-                payload={
-                    "step": step,
-                    "detail": safe_detail,
-                    "exception_type": exception_type,
-                },
+                payload=payload,
             )
         )
         if format_valid is not None and fmt_json is not None and fmt_schema is not None:
@@ -470,6 +475,10 @@ class JournalStoreDispatchSink:
     ) -> None:
         self._store = store
         self._close_session_on_system_error = close_session_on_system_error
+
+    @property
+    def store(self) -> JournalStore:
+        return self._store
 
     def on_tool_started(
         self,
@@ -620,10 +629,12 @@ class JournalStoreDispatchSink:
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None:
         ts = _resolve_ts(meta.ts if meta is not None else None)
         safe_detail = str(redact_secrets(detail))
+        safe_context = redact_secrets(dict(context)) if context is not None else None
         if self._close_session_on_system_error:
             outcome = self._store.record_system_error_safe(
                 scope_kind="session",
@@ -631,6 +642,7 @@ class JournalStoreDispatchSink:
                 step=step,
                 detail=safe_detail,
                 exception_type=exception_type,
+                context=safe_context,
                 role=_to_journal_role(role),
                 turn_id=turn_id,
                 run_id=run_id,
@@ -646,6 +658,7 @@ class JournalStoreDispatchSink:
                 step=step,
                 detail=safe_detail,
                 exception_type=exception_type,
+                context=safe_context,
                 role=_to_journal_role(role),
                 turn_id=turn_id,
                 run_id=run_id,
