@@ -63,7 +63,7 @@ from stackhand.app.config import (
     build_stand_config,
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.app.journal import JournalStore, assert_no_secrets
+from stackhand.app.journal import JournalStore
 from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles import (
     INSPECTOR_CHECKLIST,
@@ -72,13 +72,17 @@ from stackhand.handles import (
     available,
     excerpt_entry,
 )
+from stackhand.inference._artifacts import (
+    _SECTION_MARKER_LINE_RE,
+    assert_artifact_clean,
+    parse_ollama_ps_entry,
+    upsert_markdown_section,
+)
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.codec import prepare_request
 from stackhand.inference.context import (
     ContextBudgetGate,
-    ControlInputCase,
     build_calibration_cases,
-    build_exact_token_control_input,
     build_short_control_input,
 )
 from stackhand.inference.profiles import (
@@ -121,6 +125,8 @@ from stackhand.inference.types import (
 )
 
 DEFAULT_STAND_REPORTS_DIR = "models/inference/stand_reports"
+I5_STAND_CHECK_README_MARKER = "<!-- I5_STAND_CHECK_SECTION -->"
+I5_STAND_CHECK_README_END_MARKER = "<!-- I5_STAND_CHECK_SECTION_END -->"
 LOCAL_AGENT_FIRST_TURN_ORIENTATION: tuple[int, int] = (6_000, 20_000)
 LOCAL_AGENT_WORST_CASE_ORIENTATION: tuple[int, int] = (45_000, 60_000)
 
@@ -387,14 +393,14 @@ async def run_ssh_host_probe(
         )
     except Exception as exc:  # noqa: BLE001
         return HostProbeResult(
-            probe_source=f"ssh:{ssh_target}",
+            probe_source="ssh:gpu-host",
             error=f"{type(exc).__name__}: {exc}",
         )
 
     if proc.returncode != 0:
         err = stderr_b.decode("utf-8", errors="replace").strip()
         return HostProbeResult(
-            probe_source=f"ssh:{ssh_target}",
+            probe_source="ssh:gpu-host",
             error=f"ssh exited {proc.returncode}: {err}",
         )
 
@@ -441,7 +447,7 @@ async def run_ssh_host_probe(
         gpu_memory_total_mib=gpu_total,
         gguf_size_bytes=gguf_size,
         gguf_sha256=gguf_sha256,
-        probe_source=f"ssh:{ssh_target}",
+        probe_source="ssh:gpu-host",
         error=None,
     )
 
@@ -464,20 +470,19 @@ async def _fetch_ollama_ps(
     resp.raise_for_status()
     data = resp.json()
     models = data.get("models") if isinstance(data, dict) else None
-    matched: dict[str, Any] | None = None
+    loaded_models = [m.get("name") for m in (models or []) if isinstance(m, dict)]
+    parsed_match: dict[str, Any] | None = None
     if isinstance(models, list):
         for entry in models:
-            if isinstance(entry, dict) and (
-                entry.get("name") == model_tag or entry.get("model") == model_tag
-            ):
-                matched = entry
-                break
-    if matched is None:
+            if isinstance(entry, Mapping):
+                parsed = parse_ollama_ps_entry(entry, expected_tag=model_tag)
+                if parsed.get("matches_tag"):
+                    parsed_match = parsed
+                    break
+    if parsed_match is None:
         return {
             "loaded": False,
-            "loaded_models": [
-                m.get("name") for m in (models or []) if isinstance(m, dict)
-            ],
+            "loaded_models": loaded_models,
             "size_bytes": None,
             "size_vram_bytes": None,
             "cpu_offload_bytes": None,
@@ -486,31 +491,16 @@ async def _fetch_ollama_ps(
             "digest": None,
         }
 
-    size_val = matched.get("size")
-    size_vram_val = matched.get("size_vram")
-    ctx_val = matched.get("context_length")
-    size_int = size_val if type(size_val) is int else None
-    vram_int = size_vram_val if type(size_vram_val) is int else None
-    cpu_offload = (
-        max(0, size_int - vram_int)
-        if size_int is not None and vram_int is not None
-        else None
-    )
-    full_vram_fit = (
-        vram_int >= size_int > 0
-        if size_int is not None and vram_int is not None
-        else None
-    )
     return {
         "loaded": True,
-        "loaded_models": [m.get("name") for m in (models or []) if isinstance(m, dict)],
-        "size_bytes": size_int,
-        "size_vram_bytes": vram_int,
-        "cpu_offload_bytes": cpu_offload,
-        "full_vram_fit": full_vram_fit,
-        "context_length": ctx_val if type(ctx_val) is int else None,
-        "digest": matched.get("digest"),
-        "details": matched.get("details"),
+        "loaded_models": loaded_models,
+        "size_bytes": parsed_match["size_bytes"],
+        "size_vram_bytes": parsed_match["size_vram_bytes"],
+        "cpu_offload_bytes": parsed_match["cpu_offload_bytes"],
+        "full_vram_fit": parsed_match["full_vram_fit"],
+        "context_length": parsed_match["context_length"],
+        "digest": parsed_match["digest"],
+        "details": parsed_match["details"],
     }
 
 
@@ -1294,55 +1284,6 @@ def _extract_reply_metrics_dict(
 # ---------------------------------------------------------------------------
 
 
-def _build_cases_with_optional_think(
-    profile: BuildProfile,
-    *,
-    seed: int,
-    think_override: str | bool | None,
-    repo_root: Path | None,
-) -> dict[str, ControlInputCase]:
-    if think_override is None:
-        return build_calibration_cases(profile, seed=seed, repo_root=repo_root)
-    gate = ContextBudgetGate(profile, repo_root=repo_root)
-    base_cfg = profile.to_model_config(seed=seed)
-    cfg = ModelConfig(
-        model=base_cfg.model,
-        seed=base_cfg.seed,
-        think=think_override,
-        num_ctx=base_cfg.num_ctx,
-        num_predict=base_cfg.num_predict,
-        temperature=base_cfg.temperature,
-        top_p=base_cfg.top_p,
-        top_k=base_cfg.top_k,
-        truncate=base_cfg.truncate,
-    )
-    prov = profile.manifest_identity(repo_root=repo_root)
-    short_in = build_short_control_input()
-    short_res = gate.check_request(short_in, cfg)
-    ok_in, ok_res = build_exact_token_control_input(gate, cfg, profile.max_input_tokens)
-    ov_in, ov_res = build_exact_token_control_input(gate, cfg, profile.max_input_tokens + 1)
-
-    def _mk(name: str, mi: ModelInput, res: Any, allowed: bool) -> ControlInputCase:
-        return ControlInputCase(
-            name=name,
-            model_input=mi,
-            config=cfg,
-            prepared=res.prepared,
-            request_body_sha256=res.request_body_sha256,
-            rendered_prompt=res.rendered_prompt,
-            rendered_sha256=res.rendered_sha256,
-            input_tokens=res.input_tokens,
-            expected_allowed=allowed,
-            provenance=copy.deepcopy(prov),
-        )
-
-    return {
-        "short": _mk("short", short_in, short_res, True),
-        "boundary_ok_57344": _mk("boundary_ok_57344", ok_in, ok_res, True),
-        "boundary_overflow_57345": _mk("boundary_overflow_57345", ov_in, ov_res, False),
-    }
-
-
 async def verify_calibration_and_overflow(
     *,
     http_client: httpx.AsyncClient,
@@ -1363,11 +1304,15 @@ async def verify_calibration_and_overflow(
     """Run render parity (`_debug_render_only=true`) + real generation `prompt_eval_count` on
     `short` & `57344`, plus live `run_turn` local refusal on `57345`.
     """
-    cases = _build_cases_with_optional_think(
-        profile,
-        seed=seed,
-        think_override=think_override,
-        repo_root=repo_root,
+    cases = (
+        build_calibration_cases(profile, seed=seed, repo_root=repo_root)
+        if think_override is None
+        else build_calibration_cases(
+            profile,
+            seed=seed,
+            think_override=think_override,
+            repo_root=repo_root,
+        )
     )
     budget = SessionCallBudget.for_mode("work")
     observer = JournalStoreTurnObserver(journal_store)
@@ -3897,7 +3842,7 @@ async def run_stand_verification(
     }
 
     # Strict secret guard before returning or persisting.
-    assert_no_secrets(report)
+    assert_artifact_clean(report, context="stand_verification_report")
 
     if config.output_dir is not None:
         written = write_stand_reports(
@@ -4255,7 +4200,7 @@ def merge_stand_report_with_existing(
     if preserved:
         merged["preserved_candidates"] = preserved
 
-    assert_no_secrets(merged)
+    assert_artifact_clean(merged, context="stand_verification_report")
     return merged
 
 
@@ -4265,7 +4210,7 @@ def write_stand_reports(
     *,
     preserve_existing_candidates: bool = False,
 ) -> dict[str, Path]:
-    """Validate zero secrets and persist full JSON, per-candidate JSONs, and Markdown README.
+    """Validate zero secrets/public IPs and persist JSON reports + section-safe Markdown README.
 
     When `preserve_existing_candidates=True`, previously persisted candidates in `output_dir`
     not present in `report["candidates"]` are merged into `stand_verification_report.json` and
@@ -4277,7 +4222,7 @@ def write_stand_reports(
         if preserve_existing_candidates
         else report
     )
-    assert_no_secrets(effective_report)
+    assert_artifact_clean(effective_report, context="stand_verification_report")
     output_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
 
@@ -4298,7 +4243,24 @@ def write_stand_reports(
         written[f"candidate_{cid}_json"] = cpath
 
     readme_path = output_dir / "README.md"
-    readme_path.write_text(render_stand_report_markdown(effective_report), encoding="utf-8")
+    rendered_readme = render_stand_report_markdown(effective_report)
+    existing_readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+    if (
+        existing_readme
+        and I5_STAND_CHECK_README_MARKER not in existing_readme
+        and existing_readme.lstrip().startswith("# Phase I-5")
+    ):
+        downstream = _SECTION_MARKER_LINE_RE.search(existing_readme)
+        existing_readme = existing_readme[downstream.start() :] if downstream is not None else ""
+    updated_readme = upsert_markdown_section(
+        existing_readme,
+        I5_STAND_CHECK_README_MARKER,
+        rendered_readme,
+        end_marker=I5_STAND_CHECK_README_END_MARKER,
+        prepend_if_missing=True,
+    )
+    assert_artifact_clean(updated_readme, context="stand_reports.README.md")
+    readme_path.write_text(updated_readme, encoding="utf-8")
     written["readme_md"] = readme_path
     return written
 
@@ -4352,7 +4314,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ssh-target",
         default=None,
-        help="Authorized read-only SSH target for nvidia-smi / GGUF verification (e.g. ubuntu@62.169.158.50).",
+        help="Authorized read-only SSH target for nvidia-smi / GGUF verification (e.g. ubuntu@<gpu-host>).",
     )
     parser.add_argument(
         "--ssh-key",
@@ -4435,6 +4397,8 @@ if __name__ == "__main__":
 __all__ = [
     "CANON_PROMPT_RELPATHS",
     "DEFAULT_STAND_REPORTS_DIR",
+    "I5_STAND_CHECK_README_END_MARKER",
+    "I5_STAND_CHECK_README_MARKER",
     "LOCAL_AGENT_FIRST_TURN_ORIENTATION",
     "LOCAL_AGENT_WORST_CASE_ORIENTATION",
     "ORCH_DIAGNOSTIC_D1",

@@ -3087,7 +3087,7 @@ def test_adr008_artifact_sanitizer_rejects_secrets_ips_and_personal_paths() -> N
     with pytest.raises((ValueError, SecretLeakageError)):
         assert_adr008_artifact_clean({"leak": "-----BEGIN OPENSSH PRIVATE KEY-----\nabc"})
     with pytest.raises(ValueError, match="public IP"):
-        assert_adr008_artifact_clean({"ip": "62.169.158.50"})
+        assert_adr008_artifact_clean({"ip": "93.184.216.34"})
     with pytest.raises(ValueError, match="public IP"):
         assert_adr008_artifact_clean({"ip": "203.0.113.10"}, forbidden_public_ips=("203.0.113.10",))
     with pytest.raises(ValueError, match="personal filesystem path"):

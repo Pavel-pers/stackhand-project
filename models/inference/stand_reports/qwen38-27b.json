@@ -124,7 +124,7 @@
       "gpu_memory_total_mib": 49140,
       "gguf_size_bytes": 28595758336,
       "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
-      "probe_source": "ssh:ubuntu@62.169.158.50",
+      "probe_source": "ssh:gpu-host",
       "error": null
     },
     "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
@@ -513,7 +513,7 @@
           "gpu_memory_total_mib": 49140,
           "gguf_size_bytes": 28595758336,
           "gguf_sha256": null,
-          "probe_source": "ssh:ubuntu@62.169.158.50",
+          "probe_source": "ssh:gpu-host",
           "error": null
         }
       },
@@ -589,7 +589,7 @@
           "gpu_memory_total_mib": 49140,
           "gguf_size_bytes": 28595758336,
           "gguf_sha256": null,
-          "probe_source": "ssh:ubuntu@62.169.158.50",
+          "probe_source": "ssh:gpu-host",
           "error": null
         }
       },
@@ -771,7 +771,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         },
@@ -848,7 +848,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         },
@@ -913,7 +913,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         },
@@ -989,7 +989,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         },
@@ -1096,7 +1096,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         }
@@ -1200,7 +1200,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         },
@@ -1272,7 +1272,7 @@
             "gpu_memory_total_mib": 49140,
             "gguf_size_bytes": 28595758336,
             "gguf_sha256": null,
-            "probe_source": "ssh:ubuntu@62.169.158.50",
+            "probe_source": "ssh:gpu-host",
             "error": null
           }
         }

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -456,10 +456,18 @@ def build_exact_token_control_input(
     return candidate_input, candidate_result
 
 
+class _UnsetType:
+    """Sentinel distinguishing an omitted optional argument from an explicit ``None``."""
+
+
+_UNSET = _UnsetType()
+
+
 def build_calibration_cases(
     profile: str | BuildProfile,
     *,
     seed: int = 42,
+    think_override: str | bool | None | _UnsetType = _UNSET,
     repo_root: Path | None = None,
 ) -> dict[str, ControlInputCase]:
     """Build all three deterministic control cases (`short`, `boundary_ok_57344`, `boundary_overflow_57345`).
@@ -469,7 +477,12 @@ def build_calibration_cases(
     """
     resolved = get_build_profile(profile)
     gate = ContextBudgetGate(resolved, repo_root=repo_root)
-    config = resolved.to_model_config(seed=seed)
+    base_config = resolved.to_model_config(seed=seed)
+    config = (
+        base_config
+        if isinstance(think_override, _UnsetType)
+        else replace(base_config, think=think_override)
+    )
     provenance = resolved.manifest_identity(repo_root=repo_root)
     provenance["tokenizer_vocab_size"] = gate.tokenizer.vocab_size
     provenance["tokenizer_merges_count"] = gate.tokenizer.merges_count

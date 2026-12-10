@@ -40,10 +40,6 @@ def _is_letter(ch: str) -> bool:
     return unicodedata.category(ch)[0] == "L"
 
 
-def _is_mark(ch: str) -> bool:
-    return unicodedata.category(ch)[0] == "M"
-
-
 def _is_number(ch: str) -> bool:
     return unicodedata.category(ch)[0] == "N"
 

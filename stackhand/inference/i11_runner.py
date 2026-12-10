@@ -67,7 +67,7 @@ from stackhand.app.config import (
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.graph_adapter import LangGraphSessionRunner
-from stackhand.app.journal import JournalStore, assert_no_secrets
+from stackhand.app.journal import JournalStore
 from stackhand.app.metrics import (
     compute_latency_stats,
     compute_resource_stats,
@@ -84,6 +84,11 @@ from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles.executor import HandleExecutor, HostRuntimeContext
 from stackhand.handles.ssh import Connection, HostReader
+from stackhand.inference._artifacts import (
+    assert_artifact_clean,
+    parse_ollama_ps_entry,
+    upsert_markdown_section,
+)
 from stackhand.inference.baseline import (
     DEFAULT_GPU_RATE_CURRENCY,
     DEFAULT_GPU_RATE_SOURCE,
@@ -439,33 +444,26 @@ async def query_ollama_identity_and_warmup(
 
         ps_resp = await client.get("/api/ps")
         ps_resp.raise_for_status()
-        ps_models = ps_resp.json().get("models", [])
+        ps_data = ps_resp.json()
+        ps_models = ps_data.get("models", []) if isinstance(ps_data, Mapping) else []
         ps_entry: dict[str, Any] | None = None
-        for item in ps_models:
-            if isinstance(item, Mapping) and item.get("name") == profile.model_tag:
-                size_bytes = item.get("size")
-                vram_bytes = item.get("size_vram")
-                ps_entry = {
-                    "name": item.get("name"),
-                    "digest": item.get("digest"),
-                    "size_bytes": size_bytes,
-                    "size_vram_bytes": vram_bytes,
-                    "size_gib": round(float(size_bytes) / (1024**3), 2)
-                    if isinstance(size_bytes, int)
-                    else None,
-                    "size_vram_gib": round(float(vram_bytes) / (1024**3), 2)
-                    if isinstance(vram_bytes, int)
-                    else None,
-                    "full_vram_fit": (
-                        isinstance(size_bytes, int)
-                        and isinstance(vram_bytes, int)
-                        and size_bytes > 0
-                        and vram_bytes == size_bytes
-                    ),
-                    "context_length": item.get("context_length"),
-                    "expires_at": item.get("expires_at"),
-                }
-                break
+        if isinstance(ps_models, list):
+            for item in ps_models:
+                if isinstance(item, Mapping):
+                    parsed = parse_ollama_ps_entry(item, expected_tag=profile.model_tag)
+                    if parsed.get("matches_tag"):
+                        ps_entry = {
+                            "name": parsed["name"],
+                            "digest": parsed["digest"],
+                            "size_bytes": parsed["size_bytes"],
+                            "size_vram_bytes": parsed["size_vram_bytes"],
+                            "size_gib": parsed["size_gib"],
+                            "size_vram_gib": parsed["size_vram_gib"],
+                            "full_vram_fit": bool(parsed["full_vram_fit"]),
+                            "context_length": parsed["context_length"],
+                            "expires_at": parsed["expires_at"],
+                        }
+                        break
 
         load_ns = warm_data.get("load_duration")
         total_ns = warm_data.get("total_duration")
@@ -473,10 +471,10 @@ async def query_ollama_identity_and_warmup(
             "model_preloaded_in_vram": ps_entry is not None,
             "keep_alive": keep_alive,
             "unrecorded_in_journal": True,
-            "load_duration_ns": load_ns if isinstance(load_ns, int) else None,
-            "load_duration_s": round(load_ns / 1e9, 4) if isinstance(load_ns, int) else None,
-            "total_duration_ns": total_ns if isinstance(total_ns, int) else None,
-            "total_duration_s": round(total_ns / 1e9, 4) if isinstance(total_ns, int) else None,
+            "load_duration_ns": load_ns if type(load_ns) is int else None,
+            "load_duration_s": round(load_ns / 1e9, 4) if type(load_ns) is int else None,
+            "total_duration_ns": total_ns if type(total_ns) is int else None,
+            "total_duration_s": round(total_ns / 1e9, 4) if type(total_ns) is int else None,
             "ollama_ps": ps_entry,
         }
 
@@ -1227,16 +1225,11 @@ def assert_report_no_public_ips_or_secrets(
     forbidden_public_ips: Sequence[str] = (),
 ) -> None:
     """Enforce zero private keys/secrets AND zero raw external public IPs in persisted reports."""
-    assert_no_secrets(report)
-    serialized = json.dumps(report, ensure_ascii=False)
-    if "BEGIN OPENSSH PRIVATE KEY" in serialized or "BEGIN PRIVATE KEY" in serialized:
-        raise ValueError("Persisted report must not contain PEM private key markers.")
-    for ip in forbidden_public_ips:
-        if ip and ip in serialized:
-            raise ValueError(
-                f"Persisted I11 report must not contain raw external public IP {ip!r}; "
-                "use logical host names and stand overlay IPs (10.0.1.x)."
-            )
+    assert_artifact_clean(
+        report,
+        forbidden_public_ips=forbidden_public_ips,
+        context="i11_report",
+    )
 
 
 async def run_i11_live_paths(
@@ -1929,21 +1922,15 @@ def write_i11_report_artifacts(
 
     readme_path = output_dir / "README.md"
     section = render_i11_markdown_section(report)
-    if readme_path.is_file():
-        existing = readme_path.read_text(encoding="utf-8")
-        if I11_README_MARKER in existing:
-            prefix = existing.split(I11_README_MARKER, 1)[0].rstrip()
-            updated = f"{prefix}\n\n{section}"
-        else:
-            updated = f"{existing.rstrip()}\n\n{section}"
-    else:
-        updated = section
+    existing = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+    updated = upsert_markdown_section(existing, I11_README_MARKER, section)
 
-    # Verify Markdown also contains zero secret markers or forbidden public IPs.
-    assert_no_secrets({"readme": updated})
-    for ip in forbidden_public_ips:
-        if ip and ip in updated:
-            raise ValueError(f"Persisted README.md must not contain raw public IP {ip!r}.")
+    # Verify Markdown also contains zero secret markers, forbidden public IPs, or personal paths.
+    assert_artifact_clean(
+        updated,
+        forbidden_public_ips=forbidden_public_ips,
+        context="stand_reports.README.md",
+    )
     readme_path.write_text(updated, encoding="utf-8")
     return json_path, readme_path
 

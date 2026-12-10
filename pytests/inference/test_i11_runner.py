@@ -347,7 +347,7 @@ async def test_i11_runner_offline_end_to_end_cross_verification_u13_and_i11(tmp_
         host_reader_factory=_offline_host_reader_factory,
         identity_and_warmup_fn=_offline_identity_and_warmup,
         span_exporter=exporter,
-        forbidden_public_ips=("64.23.177.230", "24.199.123.192", "62.169.158.50"),
+        forbidden_public_ips=("93.184.216.34", "93.184.216.35", "93.184.216.36"),
     )
 
     assert_no_secrets(report)
@@ -396,8 +396,8 @@ async def test_i11_runner_offline_end_to_end_cross_verification_u13_and_i11(tmp_
     # Negative security checks on assert_report_no_public_ips_or_secrets.
     with pytest.raises(ValueError, match="raw external public IP"):
         assert_report_no_public_ips_or_secrets(
-            {"host": "64.23.177.230"},
-            forbidden_public_ips=("64.23.177.230",),
+            {"host": "93.184.216.34"},
+            forbidden_public_ips=("93.184.216.34",),
         )
     with pytest.raises(SecretLeakageError):
         assert_report_no_public_ips_or_secrets(

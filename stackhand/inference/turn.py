@@ -36,6 +36,7 @@ from stackhand.inference.types import (
     REASONING_CONTENT_KEY,
     AttemptClient,
     AttemptOutcome,
+    EngineMetrics,
     Failure,
     ModelInput,
     NotSent,
@@ -1019,6 +1020,110 @@ class TurnRunner:
                 status=None,
             )
 
+    def _make_preflight_record(
+        self,
+        context: TurnContext,
+        budget_result: ContextBudgetResult,
+        resolved_provenance: tuple[bool, str | None, str | None, ScriptedProvenance | None],
+        *,
+        reason: NotSentReason,
+        attempts_sent: int,
+    ) -> ModelPreflightRecord:
+        is_fixture, fixture_ref, leaf_version, provenance = resolved_provenance
+        return ModelPreflightRecord(
+            ts=self._now_iso(),
+            scope_kind=context.scope_kind,
+            scope_id=context.scope_id,
+            session_id=context.session_id,
+            env=context.env,
+            role=context.role,
+            turn_id=context.turn_id,
+            model_call_id=context.model_call_id,
+            sent=False,
+            reason=reason,
+            input_tokens=budget_result.input_tokens,
+            attempts_sent=attempts_sent,
+            reserve=budget_result.output_reserve,
+            context_limit=budget_result.num_ctx,
+            run_id=context.run_id,
+            parent_call_id=context.parent_call_id,
+            is_fixture=is_fixture,
+            fixture_ref=fixture_ref,
+            leaf_version=leaf_version,
+            provenance=provenance,
+            trace_id=context.trace_id,
+            span_id=context.span_id,
+        )
+
+    def _make_finished_record(
+        self,
+        context: TurnContext,
+        resolved_provenance: tuple[bool, str | None, str | None, ScriptedProvenance | None],
+        *,
+        attempt_no: int,
+        status: ModelFinishedStatus,
+        start_ns: int,
+        elapsed_ns: int,
+        input_tokens: int,
+        obs_model: str | None,
+        obs_model_hash: str | None,
+        output: dict[str, Any] | None = None,
+        thinking: str | None = None,
+        metrics: EngineMetrics | None = None,
+        http_status: int | None = None,
+        error_detail: str | None = None,
+    ) -> ModelFinishedRecord:
+        is_fixture, fixture_ref, leaf_version, provenance = resolved_provenance
+        gpu_ns, gpu_time_source = self._measure_gpu_interval(
+            start_ns,
+            start_ns + elapsed_ns,
+            is_fixture=is_fixture,
+        )
+        return ModelFinishedRecord(
+            ts=self._now_iso(),
+            scope_kind=context.scope_kind,
+            scope_id=context.scope_id,
+            session_id=context.session_id,
+            env=context.env,
+            role=context.role,
+            turn_id=context.turn_id,
+            model_call_id=context.model_call_id,
+            attempt_no=attempt_no,
+            status=status,
+            elapsed_ns=elapsed_ns,
+            expected_tool=context.expected_tool,
+            format_valid=None,
+            fmt_json=None,
+            fmt_schema=None,
+            executed=None,
+            output=output,
+            thinking=thinking,
+            model=obs_model,
+            model_hash=obs_model_hash,
+            prompt_hash=context.prompt_hash,
+            input_tokens=input_tokens,
+            input_length=input_tokens,
+            prompt_eval_count=None if metrics is None else metrics.prompt_eval_count,
+            eval_count=None if metrics is None else metrics.eval_count,
+            total_duration=None if metrics is None else metrics.total_duration,
+            load_duration=None if metrics is None else metrics.load_duration,
+            prompt_eval_duration=None if metrics is None else metrics.prompt_eval_duration,
+            eval_duration=None if metrics is None else metrics.eval_duration,
+            gpu_ns=gpu_ns,
+            gpu_time_source=gpu_time_source,
+            http_status=http_status,
+            error_detail=error_detail,
+            run_id=context.run_id,
+            parent_call_id=context.parent_call_id,
+            server_id=context.server_id,
+            is_fixture=is_fixture,
+            fixture_ref=fixture_ref,
+            leaf_version=leaf_version,
+            provenance=provenance,
+            trace_id=context.trace_id,
+            span_id=context.span_id,
+        )
+
     async def run_turn(
         self,
         request: ModelInput,
@@ -1041,12 +1146,8 @@ class TurnRunner:
         )
 
         # Resolve baseline fixture/provenance metadata (enforces is_fixture=True for scripted clients).
-        (
-            effective_is_fixture,
-            preflight_fixture_ref,
-            preflight_leaf_version,
-            preflight_provenance,
-        ) = self._resolve_scripted_provenance(context)
+        preflight_prov = self._resolve_scripted_provenance(context)
+        effective_is_fixture = preflight_prov[0]
 
         # Step 1: Lock canonical request bytes & verify context window BEFORE slot or admission.
         # Any local prepare/render/tokenize InferencePreflightError propagates directly with
@@ -1055,29 +1156,12 @@ class TurnRunner:
         budget_result = self._context_gate.check_prepared(prepared)
         if not budget_result.allowed:
             resolved_observer.on_preflight(
-                ModelPreflightRecord(
-                    ts=self._now_iso(),
-                    scope_kind=context.scope_kind,
-                    scope_id=context.scope_id,
-                    session_id=context.session_id,
-                    env=context.env,
-                    role=context.role,
-                    turn_id=context.turn_id,
-                    model_call_id=context.model_call_id,
-                    sent=False,
+                self._make_preflight_record(
+                    context,
+                    budget_result,
+                    preflight_prov,
                     reason="context_overflow",
-                    input_tokens=budget_result.input_tokens,
                     attempts_sent=0,
-                    reserve=budget_result.output_reserve,
-                    context_limit=budget_result.num_ctx,
-                    run_id=context.run_id,
-                    parent_call_id=context.parent_call_id,
-                    is_fixture=effective_is_fixture,
-                    fixture_ref=preflight_fixture_ref,
-                    leaf_version=preflight_leaf_version,
-                    provenance=preflight_provenance,
-                    trace_id=context.trace_id,
-                    span_id=context.span_id,
                 )
             )
             return NotSent(
@@ -1121,29 +1205,12 @@ class TurnRunner:
                 )
                 if permit is None:
                     resolved_observer.on_preflight(
-                        ModelPreflightRecord(
-                            ts=self._now_iso(),
-                            scope_kind=context.scope_kind,
-                            scope_id=context.scope_id,
-                            session_id=context.session_id,
-                            env=context.env,
-                            role=context.role,
-                            turn_id=context.turn_id,
-                            model_call_id=context.model_call_id,
-                            sent=False,
+                        self._make_preflight_record(
+                            context,
+                            budget_result,
+                            preflight_prov,
                             reason="model_call_limit",
-                            input_tokens=input_tokens,
                             attempts_sent=attempts_sent,
-                            reserve=budget_result.output_reserve,
-                            context_limit=budget_result.num_ctx,
-                            run_id=context.run_id,
-                            parent_call_id=context.parent_call_id,
-                            is_fixture=effective_is_fixture,
-                            fixture_ref=preflight_fixture_ref,
-                            leaf_version=preflight_leaf_version,
-                            provenance=preflight_provenance,
-                            trace_id=context.trace_id,
-                            span_id=context.span_id,
                         )
                     )
                     return NotSent(
@@ -1166,13 +1233,15 @@ class TurnRunner:
                     attempts_sent += 1
 
                     # Resolve per-attempt fixture provenance (supports per-step fixture_ref override).
-                    step_ref = self._peek_step_fixture_ref()
+                    attempt_prov = self._resolve_scripted_provenance(
+                        context, step_fixture_ref=self._peek_step_fixture_ref()
+                    )
                     (
                         attempt_is_fixture,
                         attempt_fixture_ref,
                         attempt_leaf_version,
                         attempt_provenance,
-                    ) = self._resolve_scripted_provenance(context, step_fixture_ref=step_ref)
+                    ) = attempt_prov
 
                     resolved_observer.on_started(
                         ModelStartedRecord(
@@ -1212,56 +1281,18 @@ class TurnRunner:
                             start_ns=start_ns,
                         )
                     except asyncio.CancelledError:
-                        cancel_elapsed_ns = max(0, self._clock_ns() - start_ns)
-                        cancel_gpu_ns, cancel_gpu_source = self._measure_gpu_interval(
-                            start_ns,
-                            start_ns + cancel_elapsed_ns,
-                            is_fixture=attempt_is_fixture,
-                        )
                         resolved_observer.on_finished(
-                            ModelFinishedRecord(
-                                ts=self._now_iso(),
-                                scope_kind=context.scope_kind,
-                                scope_id=context.scope_id,
-                                session_id=context.session_id,
-                                env=context.env,
-                                role=context.role,
-                                turn_id=context.turn_id,
-                                model_call_id=context.model_call_id,
+                            self._make_finished_record(
+                                context,
+                                attempt_prov,
                                 attempt_no=attempt_no,
                                 status="cancelled",
-                                elapsed_ns=cancel_elapsed_ns,
-                                expected_tool=context.expected_tool,
-                                format_valid=None,
-                                fmt_json=None,
-                                fmt_schema=None,
-                                executed=None,
-                                output=None,
-                                thinking=None,
-                                model=obs_model,
-                                model_hash=obs_model_hash,
-                                prompt_hash=context.prompt_hash,
+                                start_ns=start_ns,
+                                elapsed_ns=max(0, self._clock_ns() - start_ns),
                                 input_tokens=input_tokens,
-                                input_length=input_tokens,
-                                prompt_eval_count=None,
-                                eval_count=None,
-                                total_duration=None,
-                                load_duration=None,
-                                prompt_eval_duration=None,
-                                eval_duration=None,
-                                gpu_ns=cancel_gpu_ns,
-                                gpu_time_source=cancel_gpu_source,
-                                http_status=None,
+                                obs_model=obs_model,
+                                obs_model_hash=obs_model_hash,
                                 error_detail="cancelled",
-                                run_id=context.run_id,
-                                parent_call_id=context.parent_call_id,
-                                server_id=context.server_id,
-                                is_fixture=attempt_is_fixture,
-                                fixture_ref=attempt_fixture_ref,
-                                leaf_version=attempt_leaf_version,
-                                provenance=attempt_provenance,
-                                trace_id=context.trace_id,
-                                span_id=context.span_id,
                             )
                         )
                         raise
@@ -1274,110 +1305,37 @@ class TurnRunner:
                         )
                         raw_thinking = outcome.message.additional_kwargs.get(REASONING_CONTENT_KEY)
                         thinking = raw_thinking if isinstance(raw_thinking, str) else None
-                        reply_gpu_ns, reply_gpu_source = self._measure_gpu_interval(
-                            start_ns,
-                            start_ns + outcome.elapsed_ns,
-                            is_fixture=attempt_is_fixture,
-                        )
                         resolved_observer.on_finished(
-                            ModelFinishedRecord(
-                                ts=self._now_iso(),
-                                scope_kind=context.scope_kind,
-                                scope_id=context.scope_id,
-                                session_id=context.session_id,
-                                env=context.env,
-                                role=context.role,
-                                turn_id=context.turn_id,
-                                model_call_id=context.model_call_id,
+                            self._make_finished_record(
+                                context,
+                                attempt_prov,
                                 attempt_no=attempt_no,
                                 status="ok",
+                                start_ns=start_ns,
                                 elapsed_ns=outcome.elapsed_ns,
-                                expected_tool=context.expected_tool,
-                                format_valid=None,
-                                fmt_json=None,
-                                fmt_schema=None,
-                                executed=None,
+                                input_tokens=input_tokens,
+                                obs_model=obs_model,
+                                obs_model_hash=obs_model_hash,
                                 output=serialize_ai_output(outcome.message),
                                 thinking=thinking,
-                                model=obs_model,
-                                model_hash=obs_model_hash,
-                                prompt_hash=context.prompt_hash,
-                                input_tokens=input_tokens,
-                                input_length=input_tokens,
-                                prompt_eval_count=None if metrics is None else metrics.prompt_eval_count,
-                                eval_count=None if metrics is None else metrics.eval_count,
-                                total_duration=None if metrics is None else metrics.total_duration,
-                                load_duration=None if metrics is None else metrics.load_duration,
-                                prompt_eval_duration=(
-                                    None if metrics is None else metrics.prompt_eval_duration
-                                ),
-                                eval_duration=None if metrics is None else metrics.eval_duration,
-                                gpu_ns=reply_gpu_ns,
-                                gpu_time_source=reply_gpu_source,
-                                http_status=None,
-                                error_detail=None,
-                                run_id=context.run_id,
-                                parent_call_id=context.parent_call_id,
-                                server_id=context.server_id,
-                                is_fixture=attempt_is_fixture,
-                                fixture_ref=attempt_fixture_ref,
-                                leaf_version=attempt_leaf_version,
-                                provenance=attempt_provenance,
-                                trace_id=context.trace_id,
-                                span_id=context.span_id,
+                                metrics=metrics,
                             )
                         )
                         return outcome
 
-                    fail_gpu_ns, fail_gpu_source = self._measure_gpu_interval(
-                        start_ns,
-                        start_ns + outcome.elapsed_ns,
-                        is_fixture=attempt_is_fixture,
-                    )
                     resolved_observer.on_finished(
-                        ModelFinishedRecord(
-                            ts=self._now_iso(),
-                            scope_kind=context.scope_kind,
-                            scope_id=context.scope_id,
-                            session_id=context.session_id,
-                            env=context.env,
-                            role=context.role,
-                            turn_id=context.turn_id,
-                            model_call_id=context.model_call_id,
+                        self._make_finished_record(
+                            context,
+                            attempt_prov,
                             attempt_no=attempt_no,
                             status=outcome.kind,
+                            start_ns=start_ns,
                             elapsed_ns=outcome.elapsed_ns,
-                            expected_tool=context.expected_tool,
-                            format_valid=None,
-                            fmt_json=None,
-                            fmt_schema=None,
-                            executed=None,
-                            output=None,
-                            thinking=None,
-                            model=obs_model,
-                            model_hash=obs_model_hash,
-                            prompt_hash=context.prompt_hash,
                             input_tokens=input_tokens,
-                            input_length=input_tokens,
-                            prompt_eval_count=None,
-                            eval_count=None,
-                            total_duration=None,
-                            load_duration=None,
-                            prompt_eval_duration=None,
-                            eval_duration=None,
-                            gpu_ns=fail_gpu_ns,
-                            gpu_time_source=fail_gpu_source,
+                            obs_model=obs_model,
+                            obs_model_hash=obs_model_hash,
                             http_status=outcome.status,
                             error_detail=outcome.detail,
-                            run_id=context.run_id,
-                            parent_call_id=context.parent_call_id,
-                            server_id=context.server_id,
-                            is_fixture=attempt_is_fixture,
-                            fixture_ref=attempt_fixture_ref,
-                            leaf_version=attempt_leaf_version,
-                            provenance=attempt_provenance,
-                            trace_id=context.trace_id,
-                            span_id=context.span_id,
                         )
                     )
                     if outcome.kind == "network" and attempt_no == 1:
