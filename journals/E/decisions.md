@@ -30,3 +30,24 @@
   - Record actual measured `clean-probe` DigitalOcean VM resources faithfully (`2 vCPU, 3.82 GiB RAM, 28.89 GiB disk`, Ubuntu 22.04.5 LTS, kernel `5.15.0-204-generic`, `vm_id=do-628282545-ef6d38742745`, `snapshot_id=rd002-baseline-08c2889ecafe6204`) rather than hardcoding the nominal 40 GiB Multipass profile.
 - **Rationale:** Ensures zero false positives/negatives during real SSH runs by E and H while maintaining strict contract fidelity and cross-group test compatibility.
 
+## ED-004 · Canon Alignment with RD-001 (`codex exec` Stand-Side Judge)
+- **Date:** 2026-12-10
+- **Branch / Merge:** `canon-E-codex-judge` (`204eaa3`) -> merged to `main@3a059d0` (independently `APPROVED` by `canon-reviewer`)
+- **Decision:**
+  - Updated all 10 Group E owned judge/eval documents (`docs/canon/prompts/judge.md`, `docs/canon/design/scoring.md`, `docs/canon/contracts/eval-results.md`, `docs/canon/design/runner.md`, `docs/evaluation/README.md`, `docs/evaluation/eval-catalog.md`, `docs/plans/E/E-F03.md`, `E-F05.md`, `E-F06.md`, `E-F07.md`) to standardize the 5-part stand-side judge configuration: `provider="codex-cli"`, actual runtime `codex_cli_version` (baseline `0.172.0`), model `gpt-6.2-astra`, `model_reasoning_effort="low"`, and order-insensitive normalized execution flags `--ephemeral --sandbox read-only --ignore-user-config --skip-git-repo-check`.
+  - Explicitly mapped `codex exec` launch failure (non-zero exit / auth / timeout) to `недоступность судьи` and structured-output parse/schema validation failure to `непригодный ответ судьи` (both -> `незавершённая оценка`).
+  - Zero cross-group changes; preserves exact binary rubric format, first-pass manual verification, stand-data-only boundary, and autonomous client Ollama contour.
+- **Rationale:** Gives `E-F03..E-F07` an unambiguous, consistent, independently audited contract matching Root Decision `RD-001` and `infra/topology.json`.
+
+## ED-005 · Executable v0.5 Package Layout, Autonomous Chain Turns & Strict Package Loader
+- **Date:** 2026-12-10
+- **Phase:** `E-F02` (`01d6762`)
+- **Decision:**
+  - Generate the complete executable `0.5` corpus from `tests/_generator/` into fresh empty output directories with **203 active leaves / 290 variants** (188 active catalog leaves / 274 variants + 15 autonomous chain-turn leaves / 16 variants under `tests/chain/turns/01..07/`) plus explicit `tests/migration.json` tracing all 160 original `0.4.1` leaves / 232 variants (159 active + 1 retired `inspector/clarify/04` A/B with `insp-refusal` removed) and all 44 new `0.5`/chain variants (`23 + 13 + 8`).
+  - Keep `tests/_generator/common.py` baseline 21-handle `HANDLES` intact for `pytests/handles/test_catalog.py` compatibility while validating all `0.5` fixtures against the live 36-handle `stackhand.handles.CATALOG`, `stackhand.agents` projections, and `stackhand.app.journal` contracts.
+  - Implement `stackhand/eval/package.py` with a custom duplicate-key-rejecting YAML loader (`load_yaml_strict`), exact `eval-case.md` SHA-256 `compute_test_hash`, non-fabricating damaged-package diagnostics (`load_test_package` keeping missing-expected-only variants executable with `incomplete` status and original `test_hash` from `inventory.jsonl`), `resolve_chain`, `validate_package_contracts`, `compute_denominators` (with missing-handle simulation), and `trace_v041_to_v05`.
+  - Ignore macOS `.DS_Store` across all tree/hash walkers (`package.py`, `inventory.py`, `tests/_generator/`, `pytests/eval/test_inventory.py`).
+- **Rationale:** Satisfies every `E-F02` invariant (`F02-T01..T13`), preserves all E01 regression traps (`F01-T01..T04`), and gives `E-F03..E-F07` and sibling groups A/H/U a single contract-verified package loader.
+
+
+
