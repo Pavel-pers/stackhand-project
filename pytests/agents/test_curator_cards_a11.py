@@ -141,7 +141,7 @@ async def test_row08_missing_web_in_submit_blocks_curator_and_missing_web_in_con
             assert "Действие — submit" in insp_retry_sys
             assert "Поле — tags-full-desc.web" in insp_retry_sys
             assert "для тега отсутствует описание." in insp_retry_sys
-            assert "Инструкция инспектору" in insp_retry_sys
+            assert deps.resolved_inspector_instruction.text in insp_retry_sys
 
             # Turn 4 is curator retry with diagnostic for tags-short-desc.web (and confirmation remaining dropped 3->2!)
             cur_retry_sys = str(client.snapshots[3].messages[0].content)
