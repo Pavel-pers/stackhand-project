@@ -27,4 +27,4 @@ Priority order (agreed with user):
 - [x] Provision all 6 stand VPSes + WireGuard `wg-stand` overlay (8/8 IPs pingable from L40, `evalbot`/`eval-seed` verified).
 - [x] Resolve §11 install timeout right after H-P3 report (`RD-005`: **`120 s`** install / **`60 s`** rollback) and broadcast to H, U, A, E, I.
 - [ ] Verify `codex exec` judge rubric fidelity manually on first real pass (per `judge.md`).
-- [ ] Review Group I's live L40 `$ref` inlining finding on `Handle.tool_schema()` as soon as `I-5` report lands.
+- [x] Review Group I's live L40 `$ref` inlining finding on `Handle.tool_schema()` as soon as `I-5` report lands (`RD-006`; Group H inlining in `H-P4`, Group I to re-verify live I10 `first_turn` post-`H-P4`).
