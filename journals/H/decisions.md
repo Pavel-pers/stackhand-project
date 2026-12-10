@@ -76,6 +76,35 @@
   3. Always pass direct script paths in Telegraf 1.40 `inputs.exec` (avoiding `DeprecationWarning`) and always scope `systemctl reset-failed telegraf.service` strictly to our own unit.
   4. Keep lazy import of `stackhand.eval.probe_host` inside `probe.py` to avoid `handles -> eval -> agents -> handles` import cycles.
 
+## HD-008 · Ollama `v0.40.21` `$ref` Inlining in `Handle.tool_schema()` & Phase H-P4 17-`src` Telegraf Profiles
+- **Date:** 2026-12-10
+- **Phase:** H-P4
+- **Context:**
+  1. Live L40 Ollama `v0.40.21` verification in Group I (`I-5`) proved `qwen3.5` XML tool parsing reads `ToolProperty.Type` (and iterates `prop.AnyOf`) without dereferencing JSON Schema `$ref`, causing Pydantic's `"$ref": "#/$defs/Window"` to yield stringified JSON on all 17+ windowed handles (including `host.log_errors.window`).
+  2. Root locked `RD-005` (`install_timeout_s = 120.0`, `rollback_timeout_s = 60.0`, `uninstall_timeout_s = 60.0`), unblocking H-P4 (H07) for all 17 canonical Telegraf `src` sources (`13 host + 2 web + 2 docker`), production manifests, `coverage/open`/`advance`/`gap` event readers, and rotation/volume verification.
+- **Decision:**
+  1. Recursively inline all `#/$defs/...` `$ref` nodes (including inside `anyOf` branches) and strip top-level `$defs` inside `Handle.tool_schema()` (`stackhand/handles/catalog.py`), preserving Russian field descriptions, `additionalProperties: false`, `required`, and `anyOf` (100% compatible with Group A's strict dispatcher and Ollama `v0.40.21`!).
+  2. Structure H-P4 cleanly into three reusable modules under `stackhand/handles/` (directly feeding H-P5 history readers and H-P6 installer/uninstaller):
+     - `profiles.py`: `TOOLKIT_VERSION = "1"`, `PINNED_TELEGRAF_VERSION = "1.40.4-1"`, `RD-005` timeout constants (`120.0` / `60.0` / `60.0`), all 17 canonical `src` specs (`HOST` 13 + `WEB` 2 + `DOCKER` 2), `HostObservationEnvironment`, `ToolkitManifest`, `SourceManifestEntry`, `ExcludedSource`, `build_toolkit_manifest(...)`, `render_telegraf_config(manifest)`.
+     - `collectors.py`: production stdlib Python 3.10+ `exec`/`execd` collector renderers (`stackhand-dirs.py`, `stackhand-jobs.py`, `stackhand-backup-files.py`, `stackhand-journal-execd.py`, `stackhand-web-errors-execd.py`, `stackhand-docker-events-execd.py`) with real cursor/inode/offset continuity, `coverage/open`/`advance`/`gap`, non-blocking `SIGTERM` shutdown, and strict separation of empty readable backup dir vs unreadable backup dir.
+     - `observations.py`: `ParsedObservation`, `CoverageSegment`, `CoverageGap`, `CoverageEvaluation`, `VolumeProjection`, `parse_observation_line`, `evaluate_event_coverage`, `evaluate_periodic_coverage`, `verify_manifest_readiness`, `project_monthly_volume`.
+- **Rationale:** Fixes live L40 Ollama tool-calling interoperability across the entire product immediately, establishes one single source of truth for all 17 `src` schemas/manifests/collectors/coverage rules shared by H-P4, H-P5, H-P6, and Group E, and keeps all edits strictly within `stackhand/handles/` and `pytests/handles/`.
+
+## HD-009 · Telegraf `1.40.4-1` Live Profile Findings & Dual-Format Compatibility with `history_gen.py`
+- **Date:** 2026-12-10
+- **Phase:** H-P4
+- **Context:** Live verification of all 4 profile compositions (`host`, `host+web`, `host+docker`, `host+web+docker`) on `clean-probe` (`164.92.107.75`) with official `telegraf 1.40.4-1` and cross-checking against merged `stackhand/eval/history_gen.py` revealed three critical production facts:
+  1. Telegraf `1.39+/1.40.4-1` deprecates flat `commands = ["/path"]` in `[[inputs.exec]]` and requires nested `commands = [["/path"]]` (verified live: `0` warnings).
+  2. Telegraf `1.40.4-1` `outputs.file` rotation names archived files `<src>.<YYYY-MM-DD>-<unix>.jsonl` (inserting timestamp BEFORE `.jsonl`, e.g., `rot_test.2026-12-10-1796876736.jsonl`), NOT `<src>.jsonl.1`.
+  3. Live H07 collectors emit `jobs` and `backup_files` with `tags.kind="snapshot"` and batched `jobs_json`/`files_json`, whereas Group E's `history_gen.py` currently emits row-per-item `jobs`/`backup_files` with `kind in {"metric", "event"}`.
+- **Decision:**
+  1. Standardized `is_archive_filename_for_src(filename, src)` in `profiles.py` (accepting both Telegraf 1.40 `<src>.<ts>.jsonl` AND `<src>.jsonl.*` archival formats) and wired it into `probe.py` (and upcoming H-P5/H-P6).
+  2. Kept `collectors.py` aligned with `history_gen.py` field aliases (`tags.path` + `dir` in `dirs`, `fields.service` + `unit` in `log_errors`, `fields.result`/`remote_ip` in `auth`, `fields.started_at` in `job_runs`), and in **H-P5** (`host.sched_jobs`, `host.backup_files`) the history reader will accept **both** live batched `kind="snapshot"` records AND `history_gen.py` row-per-item records so the exact same Python code reads both live Telegraf logs and Group E synthetic histories seamlessly!
+  3. Documented steady-state disk footprint (`~85–107 MiB` on disk with `7`/`31` archive caps; `~40–60 MiB/month` across 15 non-`procstat` sources + `~21 MiB` 7-day retained `procstat` on ~45 processes) in `journals/H/h07-profiles-report.md`.
+- **Rationale:** Prevents silent archive misses in H-P5/H-P6, guarantees zero Telegraf deprecation warnings on Ubuntu 22.04, and ensures 100% single-code-path compatibility across live Telegraf output and Group E's synthetic history corpus.
+
+
+
 
 
 
