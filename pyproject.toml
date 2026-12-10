@@ -27,6 +27,7 @@ dependencies = [
     "opentelemetry-api>=1.29.0",
     "opentelemetry-sdk>=1.29.0",
     "opentelemetry-exporter-otlp-proto-http>=1.29.0",
+    "requests>=2.31.0",
     # Group I & E tokenization, config & eval utilities
     "tokenizers>=0.21.0",
     "huggingface-hub>=0.27.0",
@@ -46,7 +47,7 @@ dev = [
 ]
 
 [project.scripts]
-stackhand-server = "stackhand.app.cli:main"
+stackhand-server = "stackhand.app.__main__:main"
 stackhand-eval = "stackhand.eval.cli:main"
 
 [tool.hatch.build.targets.wheel]
