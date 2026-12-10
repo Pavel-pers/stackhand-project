@@ -3,10 +3,12 @@ import {
   SandboxApiError,
   applyState,
   fetchHandlesMatrix,
+  fetchPresets,
   fetchStandDefaults,
   fetchStands,
   fetchState,
   fetchStatus,
+  restoreStandI,
   subscribeJobEvents,
 } from "./api/client";
 import type {
@@ -17,7 +19,9 @@ import type {
   HandleMatrixEntry,
   SandboxDesiredState,
   SandboxStatusResponse,
+  ServerIncidentPreset,
   ServerSandboxConfig,
+  StandDemoPreset,
   StandId,
   StandSummary,
 } from "./api/types";
@@ -26,15 +30,18 @@ import {
   type ApplyPanelError,
 } from "./components/ApplyProgressPanel";
 import { DbOnlyServerList } from "./components/DbOnlyServerList";
+import { DemoScenariosStrip } from "./components/DemoScenariosStrip";
 import { LiveServerTile } from "./components/LiveServerTile";
+import { RestoreStandIDialog } from "./components/RestoreStandIDialog";
 import { SandboxHeader } from "./components/SandboxHeader";
 import { ServerConfigDrawer } from "./components/ServerConfigDrawer";
+import { applyServerIncidentPreset } from "./utils/presets";
 import {
   countModifiedServers,
   deepClone,
   formatMskTime,
+  formatModifiedHostsRu,
   isServerModified,
-  pluralizeHosts,
   validateServerLocal,
 } from "./utils/sandbox";
 
@@ -51,6 +58,13 @@ function mergeSteps(
 export function App() {
   const [stands, setStands] = useState<StandSummary[]>([]);
   const [matrixEntries, setMatrixEntries] = useState<HandleMatrixEntry[]>([]);
+  const [serverPresets, setServerPresets] = useState<ServerIncidentPreset[]>(
+    [],
+  );
+  const [standPresets, setStandPresets] = useState<StandDemoPreset[]>([]);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [presetToast, setPresetToast] = useState<string | null>(null);
+
   const [status, setStatus] = useState<SandboxStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -72,12 +86,25 @@ export function App() {
   const [usingPollingFallback, setUsingPollingFallback] = useState(false);
   const [submittingApply, setSubmittingApply] = useState(false);
 
+  const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
+  const [submittingRestore, setSubmittingRestore] = useState(false);
+
   const unsubscribeRef = useRef<(() => void) | null>(null);
 
   const stopJobSubscription = useCallback(() => {
     if (unsubscribeRef.current !== null) {
       unsubscribeRef.current();
       unsubscribeRef.current = null;
+    }
+  }, []);
+
+  const loadPresetsForMode = useCallback(async (mode: ConnectionMode) => {
+    try {
+      const catalog = await fetchPresets(mode);
+      setServerPresets(catalog.server_presets);
+      setStandPresets(catalog.stand_presets);
+    } catch {
+      // Presets are optional convenience helpers; keep workspace usable if unavailable.
     }
   }, []);
 
@@ -99,7 +126,10 @@ export function App() {
   }, []);
 
   const attachToJob = useCallback(
-    (job: ApplyJobState) => {
+    (
+      job: ApplyJobState,
+      options: { syncDraftToAppliedOnComplete?: boolean } = {},
+    ) => {
       stopJobSubscription();
       setActiveJob(job);
       setJobSteps(job.steps ?? []);
@@ -130,7 +160,39 @@ export function App() {
           unsubscribeRef.current = null;
           if (finalJob.status === "completed") {
             void fetchState()
-              .then((snap) => setAppliedSnapshot(snap))
+              .then(async (snap) => {
+                setAppliedSnapshot(snap);
+                if (options.syncDraftToAppliedOnComplete) {
+                  setSelectedHostName(null);
+                  setActivePresetId(null);
+                  setPresetToast(null);
+                  if (snap.applied_state) {
+                    setDraft(deepClone(snap.applied_state));
+                    try {
+                      const defaults = await fetchStandDefaults(
+                        snap.applied_state.stand_id,
+                        snap.applied_state.connection_mode,
+                        snap.applied_state.cafe_count ?? 20,
+                      );
+                      setStandDefaults(deepClone(defaults));
+                    } catch {
+                      setStandDefaults(deepClone(snap.applied_state));
+                    }
+                  } else {
+                    try {
+                      const defaults = await fetchStandDefaults(
+                        finalJob.stand_id,
+                        finalJob.connection_mode,
+                        20,
+                      );
+                      setStandDefaults(deepClone(defaults));
+                      setDraft(deepClone(defaults));
+                    } catch {
+                      // Ignore fallback fetch errors.
+                    }
+                  }
+                }
+              })
               .catch(() => {
                 // Keep UI responsive even if state refresh transiently fails.
               });
@@ -195,6 +257,10 @@ export function App() {
       }
 
       try {
+        const initialMode: ConnectionMode =
+          initialSnapshot?.applied_state?.connection_mode ?? "public";
+        void loadPresetsForMode(initialMode);
+
         if (initialSnapshot?.applied_state) {
           const applied = initialSnapshot.applied_state;
           setDraft(deepClone(applied));
@@ -238,7 +304,7 @@ export function App() {
       cancelled = true;
       stopJobSubscription();
     };
-  }, [attachToJob, stopJobSubscription]);
+  }, [attachToJob, loadPresetsForMode, stopJobSubscription]);
 
   const loadStandDefaults = useCallback(
     async (
@@ -248,6 +314,8 @@ export function App() {
     ) => {
       setSwitchingStand(true);
       setSelectedHostName(null);
+      setActivePresetId(null);
+      setPresetToast(null);
       try {
         const defaults = await fetchStandDefaults(
           standId,
@@ -283,6 +351,7 @@ export function App() {
       return;
     }
     const cafeCount = draft.stand_id === "K-20" ? (draft.cafe_count ?? 20) : 20;
+    void loadPresetsForMode(mode);
     void loadStandDefaults(draft.stand_id, mode, cafeCount);
   };
 
@@ -294,6 +363,7 @@ export function App() {
   };
 
   const handleUpdateServer = (updated: ServerSandboxConfig) => {
+    setActivePresetId(null);
     setDraft((prev) => {
       if (!prev) return prev;
       return {
@@ -303,6 +373,58 @@ export function App() {
         ),
       };
     });
+  };
+
+  const handleApplyServerPreset = (
+    hostName: string,
+    preset: ServerIncidentPreset,
+  ) => {
+    setActivePresetId(null);
+    const defaultSrv = standDefaults?.servers.find(
+      (s) => s.host_name === hostName,
+    );
+    setDraft((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        servers: prev.servers.map((srv) =>
+          srv.host_name === hostName
+            ? applyServerIncidentPreset(srv, preset, defaultSrv)
+            : srv,
+        ),
+      };
+    });
+  };
+
+  const handleSelectStandPreset = async (preset: StandDemoPreset) => {
+    if (isJobRunning || switchingStand) {
+      return;
+    }
+    setSelectedHostName(null);
+    setActivePresetId(preset.preset_id);
+    const targetMode = preset.desired_state.connection_mode;
+    const needsNewDefaults =
+      !standDefaults ||
+      standDefaults.stand_id !== preset.stand_id ||
+      standDefaults.connection_mode !== targetMode;
+
+    setDraft(deepClone(preset.desired_state));
+    setPresetToast(
+      `Пресет «${preset.title}» применён к черновику — нажмите «Применить состояние» для разворачивания.`,
+    );
+
+    if (needsNewDefaults) {
+      try {
+        const defaults = await fetchStandDefaults(
+          preset.stand_id,
+          targetMode,
+          preset.desired_state.cafe_count ?? 20,
+        );
+        setStandDefaults(deepClone(defaults));
+      } catch {
+        // Draft already reflects the selected demo preset.
+      }
+    }
   };
 
   const isSameStandContextAsApplied = Boolean(
@@ -351,6 +473,8 @@ export function App() {
   // «Отменить правки»: returns draft to applied_state (including its stand!) when present, else current stand defaults.
   const handleRevertDraft = async () => {
     setSelectedHostName(null);
+    setActivePresetId(null);
+    setPresetToast(null);
     if (appliedSnapshot?.applied_state) {
       const applied = appliedSnapshot.applied_state;
       setDraft(deepClone(applied));
@@ -392,8 +516,44 @@ export function App() {
 
   const isJobRunning =
     submittingApply ||
+    submittingRestore ||
     activeJob?.status === "running" ||
     activeJob?.status === "pending";
+
+  const handleConfirmRestoreStandI = async () => {
+    if (isJobRunning) {
+      return;
+    }
+    const mode: ConnectionMode = draft?.connection_mode ?? "public";
+    setSubmittingRestore(true);
+    setApplyError(null);
+    try {
+      const startedJob = await restoreStandI(mode);
+      setRestoreDialogOpen(false);
+      attachToJob(startedJob, { syncDraftToAppliedOnComplete: true });
+    } catch (err) {
+      setRestoreDialogOpen(false);
+      if (err instanceof SandboxApiError) {
+        setApplyError({
+          status: err.status,
+          code: err.code,
+          message: err.message,
+          issues: err.issues,
+        });
+      } else {
+        setApplyError({
+          code: "restore_request_error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Ошибка сети при отправке POST /api/restore-stand-i.",
+          issues: [],
+        });
+      }
+    } finally {
+      setSubmittingRestore(false);
+    }
+  };
 
   const handleApply = async () => {
     if (!draft || isJobRunning) {
@@ -483,7 +643,7 @@ export function App() {
         : null;
 
   return (
-    <div className="sb-app">
+    <div className="sb-app sb-shell">
       <SandboxHeader
         stands={stands}
         activeStandId={draft?.stand_id ?? "M"}
@@ -516,11 +676,11 @@ export function App() {
                     <strong>
                       стенд {draft?.stand_id}
                       {modifiedCount > 0
-                        ? ` (изменено ${pluralizeHosts(modifiedCount)})`
+                        ? ` (${formatModifiedHostsRu(modifiedCount)})`
                         : " (дефолты)"}
                     </strong>
                   ) : modifiedCount > 0 ? (
-                    <strong>изменено {pluralizeHosts(modifiedCount)}</strong>
+                    <strong>{formatModifiedHostsRu(modifiedCount)}</strong>
                   ) : (
                     <span>без изменений</span>
                   )}
@@ -537,7 +697,7 @@ export function App() {
                     <span>
                       В черновике: стенд <strong>{draft.stand_id}</strong> (
                       {modifiedCount > 0
-                        ? `изменено ${pluralizeHosts(modifiedCount)}`
+                        ? formatModifiedHostsRu(modifiedCount)
                         : "без изменений"}
                       )
                     </span>
@@ -603,6 +763,16 @@ export function App() {
           </div>
         ) : (
           <div className="sb-workspace">
+            {/* 1-Click Stand Demo Scenarios (draft-only) */}
+            <DemoScenariosStrip
+              presets={standPresets}
+              activePresetId={activePresetId}
+              disabled={isJobRunning || switchingStand}
+              toastMessage={presetToast}
+              onSelectPreset={(preset) => void handleSelectStandPreset(preset)}
+              onDismissToast={() => setPresetToast(null)}
+            />
+
             {/* Tier 1 — Live VPS & Virtual Targets */}
             <section
               className="sb-section"
@@ -618,9 +788,9 @@ export function App() {
                     </span>
                   </h2>
                   <p className="sb-section__subtitle">
-                    Нажмите «Настроить» на карточке хоста, чтобы изменить
-                    присутствие в Stackhand, паспорт U01, live-состояние и
-                    синтетику Type A.
+                    Нажмите на карточку хоста или кнопку «Настроить», чтобы
+                    изменить присутствие в Stackhand, паспорт U01,
+                    live-состояние и синтетику Type A.
                   </p>
                 </div>
               </div>
@@ -664,7 +834,7 @@ export function App() {
         )}
       </main>
 
-      {/* Sticky Bottom Action Bar */}
+      {/* Sticky Bottom Action Bar (CP-S2-F1: position: sticky inside flex column shell) */}
       <footer className="sb-action-bar" data-testid="sticky-action-bar">
         <div className="sb-action-bar__inner">
           <div className="sb-action-bar__info">
@@ -685,13 +855,23 @@ export function App() {
                 <code>{draft.connection_mode}</code>) · серверов:{" "}
                 {draft.servers.length}
                 {modifiedCount > 0 && (
-                  <> · изменено: {pluralizeHosts(modifiedCount)}</>
+                  <> · {formatModifiedHostsRu(modifiedCount)}</>
                 )}
               </span>
             ) : null}
           </div>
 
           <div className="sb-action-bar__buttons">
+            <button
+              type="button"
+              className="sb-btn sb-btn--warning-outline"
+              onClick={() => setRestoreDialogOpen(true)}
+              disabled={isJobRunning || switchingStand}
+              data-testid="btn-restore-stand-i"
+            >
+              Вернуть стенд в чистый Stand I
+            </button>
+
             <button
               type="button"
               className="sb-btn sb-btn--ghost"
@@ -728,9 +908,19 @@ export function App() {
       <ServerConfigDrawer
         server={selectedServer}
         matrixEntries={matrixEntries}
+        serverPresets={serverPresets}
         onChange={handleUpdateServer}
+        onApplyServerPreset={handleApplyServerPreset}
         onResetServer={handleResetSingleServer}
         onClose={() => setSelectedHostName(null)}
+      />
+
+      <RestoreStandIDialog
+        open={restoreDialogOpen}
+        connectionMode={draft?.connection_mode ?? "public"}
+        busy={submittingRestore}
+        onCancel={() => setRestoreDialogOpen(false)}
+        onConfirm={() => void handleConfirmRestoreStandI()}
       />
     </div>
   );

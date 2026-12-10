@@ -1,5 +1,10 @@
+import type { KeyboardEvent } from "react";
 import type { ServerSandboxConfig } from "../api/types";
-import { getLoggerModeLabel, validateServerLocal } from "../utils/sandbox";
+import {
+  getLoggerModeLabel,
+  getRussianHostRole,
+  validateServerLocal,
+} from "../utils/sandbox";
 
 export interface LiveServerTileProps {
   server: ServerSandboxConfig;
@@ -18,6 +23,7 @@ export function LiveServerTile({
     (c) => c.status === "running",
   ).length;
   const totalContainers = server.live_state.docker.containers.length;
+  const russianRole = getRussianHostRole(server);
 
   const displayName =
     server.passport.server_name &&
@@ -25,11 +31,26 @@ export function LiveServerTile({
       ? `${server.host_name} (${server.passport.server_name})`
       : server.host_name;
 
+  const handleTileKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onConfigure(server.host_name);
+    }
+  };
+
   return (
     <article
-      className={`sb-tile ${modified ? "sb-tile--modified" : ""} ${
+      className={`sb-tile sb-tile--interactive ${modified ? "sb-tile--modified" : ""} ${
         isVirtual ? "sb-tile--virtual" : ""
       }`}
+      role="button"
+      tabIndex={0}
+      aria-label={`Настроить сервер ${server.host_name}`}
+      onClick={() => onConfigure(server.host_name)}
+      onKeyDown={handleTileKeyDown}
       data-testid={`server-tile-${server.host_name}`}
     >
       <div className="sb-tile__header">
@@ -75,7 +96,7 @@ export function LiveServerTile({
       </div>
 
       <p className="sb-tile__desc">
-        {server.passport.short_desc || server.role_summary}
+        {server.passport.short_desc || russianRole}
       </p>
 
       <div className="sb-tile__tags" aria-label="Теги паспорта">
@@ -100,9 +121,17 @@ export function LiveServerTile({
         </span>
 
         {!isVirtual && (
-          <span className="sb-metric-chip">
-            CPU {Math.round(server.live_state.host.cpu_pct)}% · RAM{" "}
-            {Math.round(server.live_state.host.ram_pct)}%
+          <span
+            className={`sb-metric-chip ${
+              server.live_state.host.load_worker_enabled
+                ? "sb-metric-chip--active-load"
+                : "sb-metric-chip--muted"
+            }`}
+            data-testid={`load-badge-${server.host_name}`}
+          >
+            {server.live_state.host.load_worker_enabled
+              ? `Воркер: CPU ${Math.round(server.live_state.host.cpu_pct)}% · RAM ${Math.round(server.live_state.host.ram_pct)}%`
+              : "Нагрузка: штатно"}
           </span>
         )}
 
@@ -134,13 +163,25 @@ export function LiveServerTile({
       </div>
 
       <div className="sb-tile__footer">
-        <span className="sb-tile__role" title={server.role_summary}>
-          {isVirtual ? "Цель проверки ошибок SSH" : server.role_summary}
+        <span
+          className="sb-tile__role"
+          title={russianRole}
+          data-testid={`tile-role-${server.host_name}`}
+        >
+          {russianRole}
         </span>
         <button
           type="button"
           className="sb-btn sb-btn--secondary sb-btn--sm"
-          onClick={() => onConfigure(server.host_name)}
+          onClick={(e) => {
+            e.stopPropagation();
+            onConfigure(server.host_name);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.stopPropagation();
+            }
+          }}
           data-testid={`configure-${server.host_name}`}
         >
           Настроить

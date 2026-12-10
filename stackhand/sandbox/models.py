@@ -39,6 +39,7 @@ HandleUiSection = Literal["live", "history", "readonly"]
 HandleMutability = Literal["mutable", "read_only_host_fact"]
 HandleTagFamily = Literal["host", "web", "docker", "universal"]
 HandleRole = Literal["local", "inspector"]
+PresetCategory = Literal["host", "web", "docker", "1c", "reset"]
 
 VALID_CAFE_COUNTS: tuple[int, ...] = (4, 15, 16, 20)
 ALLOWED_LIVE_VPS_HOSTS: frozenset[str] = frozenset({"web-01", "srv-1c", "acc-01", "gw-01", "cafe-05"})
@@ -49,8 +50,8 @@ MAX_RAM_PCT: float = 65.0
 MIN_CERT_REMAINING_DAYS: int = -365
 MAX_PROCESS_NAME_BYTES: int = 15
 
-# Default bastion-svc IPs from infra/topology.json (extended dynamically from loaded topology).
-DEFAULT_BASTION_IPS: frozenset[str] = frozenset({"64.23.172.72", "10.124.0.7", "10.0.1.40"})
+# Static RFC1918 bastion-svc VPC/stand IPs (extended dynamically with public_ip from infra/topology.json).
+DEFAULT_BASTION_IPS: frozenset[str] = frozenset({"10.124.0.7", "10.0.1.40"})
 
 
 class SandboxError(Exception):
@@ -697,6 +698,38 @@ class StandsListResponse(SandboxModel):
     stands: list[StandSummary]
 
 
+class ServerIncidentPreset(SandboxModel):
+    """Capability-scoped 1-click incident preset for a single server in draft."""
+
+    preset_id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    category: PresetCategory
+    required_capabilities: list[str] = Field(default_factory=list)
+    reset_to_default: bool = False
+    live_patch: dict[str, Any] = Field(default_factory=dict)
+    history_patch: dict[str, Any] = Field(default_factory=dict)
+    authorized_override: bool | None = None
+
+
+class StandDemoPreset(SandboxModel):
+    """Ready-to-demo multi-server stand scenario loaded into draft via GET /api/presets."""
+
+    preset_id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    stand_id: StandId
+    highlights: list[str] = Field(default_factory=list)
+    desired_state: SandboxDesiredState
+
+
+class PresetsCatalogResponse(SandboxModel):
+    """Response from GET /api/presets (capability-scoped server presets + stand demo scenarios)."""
+
+    server_presets: list[ServerIncidentPreset] = Field(default_factory=list)
+    stand_presets: list[StandDemoPreset] = Field(default_factory=list)
+
+
 class ApplyStepEvent(SandboxModel):
     """Single step progress event emitted by an ApplyBackend and streamed via SSE."""
 
@@ -1184,6 +1217,8 @@ __all__ = [
     "OllamaRunningModel",
     "OllamaStatusInfo",
     "OnboardingHint",
+    "PresetCategory",
+    "PresetsCatalogResponse",
     "ProcessHistoryEntry",
     "ResourcePeakEvent",
     "RestoreStandIRequest",
@@ -1194,12 +1229,14 @@ __all__ = [
     "SandboxStatusResponse",
     "SchedJobHistoryEntry",
     "ServerCapabilities",
+    "ServerIncidentPreset",
     "ServerPassportConfig",
     "ServerSandboxConfig",
     "ServiceEventHistoryEntry",
     "SshAccessLiveState",
     "StackhandStateKind",
     "StackhandStatusInfo",
+    "StandDemoPreset",
     "StandId",
     "StandSummary",
     "StandsListResponse",

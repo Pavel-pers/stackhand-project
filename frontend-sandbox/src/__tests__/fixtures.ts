@@ -7,12 +7,17 @@ import type {
   HandleMatrixEntry,
   HandlesMatrixResponse,
   LoggerMode,
+  PresetsCatalogResponse,
+  RestoreStandIRequest,
   SandboxDesiredState,
   SandboxStatusResponse,
+  ServerIncidentPreset,
   ServerSandboxConfig,
+  StandDemoPreset,
   StandId,
   StandsListResponse,
 } from "../api/types";
+import { applyServerIncidentPreset } from "../utils/presets";
 import { deepClone } from "../utils/sandbox";
 
 export const STANDS_LIST_FIXTURE: StandsListResponse = {
@@ -465,12 +470,12 @@ export function buildStandFixture(
 
   if (standId === "K") {
     const cafe05 = makeLiveServer("cafe-05", {
-      publicIp: "147.182.247.53",
+      publicIp: "203.0.113.15",
       standIp: "10.0.1.31",
       connectionMode,
       authorized: false,
       loggerMode: "absent",
-      roleSummary: "Мини-сервер кафе ТЦ Авиапарк",
+      roleSummary: "Stand K cafe mini-server for add-server conflict tests (host)",
       shortDesc: "Мини-сервер кафе cafe-05 с Docker и PostgreSQL",
       fullDesc: "Живой мини-сервер cafe-05 с контейнерами menu, orders, kds.",
       tags: ["host", "unsupported:db", "docker"],
@@ -504,12 +509,12 @@ export function buildStandFixture(
 
   const core: ServerSandboxConfig[] = [
     makeLiveServer("web-01", {
-      publicIp: "64.23.177.230",
+      publicIp: "203.0.113.11",
       standIp: "10.0.1.11",
       connectionMode,
       authorized,
       loggerMode,
-      roleSummary: "Публичный веб-сервер example-trade.ru",
+      roleSummary: "Stand M/I web host (nginx, PHP, MariaDB; host + web)",
       shortDesc: "Веб-сервер example-trade.ru (Nginx, PHP-FPM, MariaDB)",
       fullDesc: "Публичный веб-сервер сайта example-trade.ru на Ubuntu 22.04.",
       tags: ["host", "web/nginx", "unsupported:db", "unsupported:provider-hv"],
@@ -524,12 +529,12 @@ export function buildStandFixture(
       },
     }),
     makeLiveServer("srv-1c", {
-      publicIp: "24.199.123.192",
+      publicIp: "203.0.113.12",
       standIp: "10.0.1.12",
       connectionMode,
       authorized,
       loggerMode,
-      roleSummary: "Сервер 1С и PostgreSQL",
+      roleSummary: "Stand M/I 1C stub + real PostgreSQL",
       shortDesc: "Сервер 1С:Предприятие 8.3 и PostgreSQL (buh, zup)",
       fullDesc: "Сервер 1С:Предприятие и PostgreSQL с ночным бэкапом в /backup/pg.",
       tags: ["host", "web/apache", "unsupported:1c", "unsupported:db"],
@@ -542,12 +547,12 @@ export function buildStandFixture(
       },
     }),
     makeLiveServer("acc-01", {
-      publicIp: "137.184.7.219",
+      publicIp: "203.0.113.13",
       standIp: "10.0.1.13",
       connectionMode,
       authorized,
       loggerMode,
-      roleSummary: "Микросервисы бухгалтерии в Docker",
+      roleSummary: "Stand M/I Docker host without GPU",
       shortDesc: "Сервер Docker-микросервисов бухгалтерии (5 контейнеров)",
       fullDesc: "Контейнеры acc-api, acc-worker, acc-ocr, redis, postgres без физического GPU.",
       tags: ["host", "docker"],
@@ -562,12 +567,12 @@ export function buildStandFixture(
       },
     }),
     makeLiveServer("gw-01", {
-      publicIp: "165.232.149.14",
+      publicIp: "203.0.113.14",
       standIp: "10.0.1.1",
       connectionMode,
       authorized,
       loggerMode,
-      roleSummary: "Шлюз офиса (WireGuard + nftables)",
+      roleSummary: "Stand M/I WireGuard gateway (host)",
       shortDesc: "Офисный шлюз WireGuard и nftables",
       fullDesc: "Шлюз офиса с туннелем wg0 и правилами межсетевого экрана nftables.",
       tags: ["host"],
@@ -895,10 +900,281 @@ export function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+export const SERVER_INCIDENT_PRESETS_FIXTURE: ServerIncidentPreset[] = [
+  {
+    preset_id: "web_expiring_tls",
+    title: "Истекающий TLS (5 дн.)",
+    description: "Уменьшает остаток срока действия TLS-сертификата до 5 дней.",
+    category: "web",
+    required_capabilities: ["supports_live_ssh", "supports_web"],
+    reset_to_default: false,
+    live_patch: {
+      web: {
+        enabled: true,
+        service_running: true,
+        tls_enabled: true,
+        cert_remaining_days: 5,
+      },
+    },
+    history_patch: {},
+    authorized_override: null,
+  },
+  {
+    preset_id: "web_5xx_spike",
+    title: "Всплеск 5xx + HTTP 503",
+    description: "Переводит ответ на HTTP 503 и добавляет ошибки 502/503 в историю.",
+    category: "web",
+    required_capabilities: ["supports_live_ssh", "supports_web"],
+    reset_to_default: false,
+    live_patch: {
+      web: { enabled: true, service_running: true, http_status_code: 503 },
+    },
+    history_patch: {
+      web: {
+        error_events: [
+          {
+            status_code: 503,
+            count: 24,
+            top_url: "/price-import",
+            first_hours_ago: 3.0,
+            last_hours_ago: 0.25,
+          },
+        ],
+        probe_success_rate_pct: 87.5,
+      },
+    },
+    authorized_override: null,
+  },
+  {
+    preset_id: "docker_container_oom",
+    title: "Упал контейнер + OOM в логах",
+    description: "Останавливает рабочий контейнер с OOMKilled (137).",
+    category: "docker",
+    required_capabilities: ["supports_live_ssh", "supports_docker"],
+    reset_to_default: false,
+    live_patch: {
+      docker: {
+        enabled: true,
+        daemon_running: true,
+        target_container_patch: {
+          preferred_names: ["acc-worker", "orders"],
+          status: "exited",
+          exit_code: 137,
+          log_lines: [
+            {
+              offset_minutes_ago: 8,
+              level: "CRIT",
+              message: "Fatal: worker terminated by OOMKiller (OOMKilled exit_code=137)",
+            },
+          ],
+        },
+      },
+    },
+    history_patch: {
+      docker: {
+        target_container_events: [
+          { action: "oom", restarts: 3, exit_code: 137, hours_ago: 1.0 },
+          { action: "die", restarts: 3, exit_code: 137, hours_ago: 0.9 },
+        ],
+      },
+    },
+    authorized_override: null,
+  },
+  {
+    preset_id: "backup_moved_1c",
+    title: "Бэкапы уехали в /mnt/nas/pg + рост диска",
+    description: "Переносит каталог бэкапов в /mnt/nas/pg и ускоряет рост тома.",
+    category: "1c",
+    required_capabilities: ["supports_live_ssh", "supports_1c"],
+    reset_to_default: false,
+    live_patch: {
+      host: {
+        backup_target_dir: "/mnt/nas/pg",
+        backup_files_present: true,
+        nfs_mounted: true,
+      },
+    },
+    history_patch: {
+      sync_backup_path_with_passport: true,
+      host: {
+        backup_dir: "/mnt/nas/pg",
+        volumes: [
+          {
+            mountpoint: "/",
+            device: "/dev/vda1",
+            capacity_gib: 40.0,
+            used_gib: 31.5,
+            growth_gib_per_day: 1.85,
+            history_days: 14,
+          },
+        ],
+      },
+    },
+    authorized_override: null,
+  },
+  {
+    preset_id: "host_cpu_peak_and_load",
+    title: "Пик CPU ночью + live-воркер",
+    description: "Включает live-воркер (CPU 78%, RAM 35%) и добавляет пик CPU.",
+    category: "host",
+    required_capabilities: ["supports_live_ssh"],
+    reset_to_default: false,
+    live_patch: {
+      host: {
+        load_worker_enabled: true,
+        cpu_pct: 78.0,
+        ram_pct: 35.0,
+        top_process_name: "batch-worker",
+      },
+    },
+    history_patch: {
+      host: {
+        cpu_peaks: [
+          {
+            hours_ago: 6.0,
+            duration_minutes: 45,
+            peak_pct: 94.0,
+            process_name: "batch-worker",
+          },
+        ],
+      },
+    },
+    authorized_override: null,
+  },
+  {
+    preset_id: "host_log_permission_denied",
+    title: "Пропал доступ к логу (permission_denied)",
+    description: "Переводит логгер в permission_denied и закрывает чтение логов.",
+    category: "host",
+    required_capabilities: ["supports_live_ssh"],
+    reset_to_default: false,
+    live_patch: { host: { log_files_unreadable: true } },
+    history_patch: {
+      logger_mode: "permission_denied",
+      permission_denied_sources: [],
+    },
+    authorized_override: null,
+  },
+  {
+    preset_id: "host_logger_stale",
+    title: "Устаревший логгер (stale)",
+    description: "Переводит логгер в режим stale (8 ч).",
+    category: "host",
+    required_capabilities: ["supports_live_ssh"],
+    reset_to_default: false,
+    live_patch: {},
+    history_patch: { logger_mode: "stale", stale_hours: 8.0 },
+    authorized_override: null,
+  },
+  {
+    preset_id: "host_reset_normal",
+    title: "Сброс хоста к норме",
+    description: "Возвращает параметры хоста к дефолтам стенда.",
+    category: "reset",
+    required_capabilities: ["supports_live_ssh"],
+    reset_to_default: true,
+    live_patch: {},
+    history_patch: {},
+    authorized_override: null,
+  },
+];
+
+export function buildPresetsCatalogFixture(
+  connectionMode: ConnectionMode = "public",
+): PresetsCatalogResponse {
+  const byId = new Map(
+    SERVER_INCIDENT_PRESETS_FIXTURE.map((p) => [p.preset_id, p]),
+  );
+
+  const buildMScenario = (
+    mutate: (servers: ServerSandboxConfig[]) => ServerSandboxConfig[],
+  ): SandboxDesiredState => {
+    const base = buildStandFixture("M", connectionMode);
+    return { ...base, servers: mutate(base.servers) };
+  };
+
+  const standPresets: StandDemoPreset[] = [
+    {
+      preset_id: "demo_morning_tls",
+      title: "Утренняя диагностика + истекающий TLS на web-01",
+      description: "web-01: TLS 5 дн., 5xx/HTTP 503 и пик CPU.",
+      stand_id: "M",
+      highlights: ["web-01: TLS 5 дн.", "web-01: HTTP 503 + 5xx"],
+      desired_state: buildMScenario((servers) =>
+        servers.map((srv) => {
+          if (srv.host_name !== "web-01") return srv;
+          let cur = applyServerIncidentPreset(srv, byId.get("web_expiring_tls")!, srv);
+          cur = applyServerIncidentPreset(cur, byId.get("web_5xx_spike")!, srv);
+          return applyServerIncidentPreset(cur, byId.get("host_cpu_peak_and_load")!, srv);
+        }),
+      ),
+    },
+    {
+      preset_id: "demo_mixed_add_gw01",
+      title: "Смешанный стенд: web-01 в Stackhand, gw-01 на ручное добавление",
+      description: "gw-01 исключён из Stackhand и переведён в absent.",
+      stand_id: "M",
+      highlights: ["3/4 VPS в Stackhand", "gw-01: Неизвестен"],
+      desired_state: buildMScenario((servers) =>
+        servers.map((srv) =>
+          srv.host_name === "gw-01"
+            ? {
+                ...deepClone(srv),
+                authorized_in_stackhand: false,
+                history_state: {
+                  ...deepClone(srv.history_state),
+                  logger_mode: "absent",
+                },
+              }
+            : srv,
+        ),
+      ),
+    },
+    {
+      preset_id: "demo_1c_backup_disk",
+      title: "Инцидент 1С: бэкапы в /mnt/nas/pg + рост диска",
+      description: "srv-1c: бэкапы в /mnt/nas/pg и рост корневого тома.",
+      stand_id: "M",
+      highlights: ["srv-1c: /mnt/nas/pg", "рост диска 1.85 GiB/сут"],
+      desired_state: buildMScenario((servers) =>
+        servers.map((srv) =>
+          srv.host_name === "srv-1c"
+            ? applyServerIncidentPreset(srv, byId.get("backup_moved_1c")!, srv)
+            : srv,
+        ),
+      ),
+    },
+    {
+      preset_id: "demo_logs_denied_docker_down",
+      title: "Отказ доступа к логам и упавший контейнер",
+      description: "acc-01: OOM контейнера; web-01: permission_denied.",
+      stand_id: "M",
+      highlights: ["acc-01: acc-worker OOM 137", "web-01: permission_denied"],
+      desired_state: buildMScenario((servers) =>
+        servers.map((srv) => {
+          if (srv.host_name === "acc-01") {
+            return applyServerIncidentPreset(srv, byId.get("docker_container_oom")!, srv);
+          }
+          if (srv.host_name === "web-01") {
+            return applyServerIncidentPreset(srv, byId.get("host_log_permission_denied")!, srv);
+          }
+          return srv;
+        }),
+      ),
+    },
+  ];
+
+  return {
+    server_presets: deepClone(SERVER_INCIDENT_PRESETS_FIXTURE),
+    stand_presets: standPresets,
+  };
+}
+
 export interface FetchMockOptions {
   initialState?: AppliedStateSnapshot;
   status?: SandboxStatusResponse | (() => Promise<Response> | Response);
   onApply?: (state: SandboxDesiredState) => Promise<Response> | Response;
+  onRestoreStandI?: (req: RestoreStandIRequest) => Promise<Response> | Response;
   onJob?: (jobId: string) => Promise<Response> | Response;
 }
 
@@ -934,6 +1210,11 @@ export function installSandboxFetchMock(options: FetchMockOptions = {}) {
         return jsonResponse(HANDLES_MATRIX_FIXTURE);
       }
 
+      if (url.pathname === "/api/presets" && method === "GET") {
+        const mode = (url.searchParams.get("connection_mode") ?? "public") as ConnectionMode;
+        return jsonResponse(buildPresetsCatalogFixture(mode));
+      }
+
       if (url.pathname === "/api/status" && method === "GET") {
         if (typeof options.status === "function") {
           return await options.status();
@@ -962,6 +1243,30 @@ export function installSandboxFetchMock(options: FetchMockOptions = {}) {
           total_vps_count: payload.servers.filter((s) => s.host_kind === "live_vps").length,
           authorized_count: payload.servers.filter((s) => s.authorized_in_stackhand).length,
           unauthorized_count: payload.servers.filter((s) => !s.authorized_in_stackhand).length,
+          steps: [],
+          errors: [],
+          summary_message: null,
+        };
+        return jsonResponse(job, 202);
+      }
+
+      if (url.pathname === "/api/restore-stand-i" && method === "POST") {
+        const payload = JSON.parse(String(init?.body ?? "{}")) as RestoreStandIRequest;
+        if (options.onRestoreStandI) {
+          return await options.onRestoreStandI(payload);
+        }
+        const job: ApplyJobState = {
+          job_id: "job-restore-stand-i",
+          stand_id: "I",
+          connection_mode: payload.connection_mode ?? "public",
+          dry_run: true,
+          status: "running",
+          started_at: "2026-12-10T11:40:00Z",
+          finished_at: null,
+          applied_vps_count: 0,
+          total_vps_count: 5,
+          authorized_count: 0,
+          unauthorized_count: 5,
           steps: [],
           errors: [],
           summary_message: null,

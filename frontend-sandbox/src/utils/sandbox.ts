@@ -426,17 +426,70 @@ export function countModifiedServers(
   return count;
 }
 
-export function pluralizeHosts(count: number): string {
-  const mod100 = count % 100;
-  const mod10 = count % 10;
+export function pluralizeRu(
+  n: number,
+  one: string,
+  few: string,
+  many: string,
+): string {
+  const abs = Math.abs(Math.trunc(n));
+  const mod100 = abs % 100;
+  const mod10 = abs % 10;
   if (mod100 >= 11 && mod100 <= 14) {
-    return `${count} хостов`;
+    return many;
   }
   if (mod10 === 1) {
-    return `${count} хост`;
+    return one;
   }
   if (mod10 >= 2 && mod10 <= 4) {
-    return `${count} хоста`;
+    return few;
   }
-  return `${count} хостов`;
+  return many;
+}
+
+export function pluralizeHosts(count: number): string {
+  return `${count} ${pluralizeRu(count, "хост", "хоста", "хостов")}`;
+}
+
+export function formatRecordsCountRu(count: number): string {
+  return `${count} ${pluralizeRu(count, "запись", "записи", "записей")}`;
+}
+
+export function formatModifiedHostsRu(count: number): string {
+  const verb = pluralizeRu(count, "изменён", "изменены", "изменено");
+  const noun = pluralizeRu(count, "хост", "хоста", "хостов");
+  return `${verb} ${count} ${noun}`;
+}
+
+const RUSSIAN_HOST_ROLE_MAP: Readonly<Record<string, string>> = {
+  "web-01": "Веб-сервер Nginx / PHP",
+  "srv-1c": "Сервер 1С + PostgreSQL",
+  "acc-01": "Docker-хост сервисов",
+  "gw-01": "WireGuard-шлюз",
+  "cafe-05": "Мини-сервер кафе",
+  "bad-ssh": "Цель проверки ошибок SSH",
+};
+
+export function getRussianHostRole(server: ServerSandboxConfig): string {
+  const key = server.host_name.trim().toLowerCase();
+  if (key in RUSSIAN_HOST_ROLE_MAP) {
+    return RUSSIAN_HOST_ROLE_MAP[key]!;
+  }
+  if (key.startsWith("bad-ssh") || server.host_kind === "virtual_target") {
+    return "Цель проверки ошибок SSH";
+  }
+  if (server.host_kind === "db_only") {
+    if (key.startsWith("office-")) {
+      return "Офисный сервер (только БД)";
+    }
+    if (key.startsWith("cafe-")) {
+      return "Сервер кафе (только БД)";
+    }
+    return "Сервер (только БД)";
+  }
+  const raw = server.role_summary.trim();
+  if (!raw || /^stand\s+[mik]/i.test(raw) || /^[a-z0-9\s/()+:,.-]+$/i.test(raw)) {
+    return "Стендовый Linux-сервер";
+  }
+  return raw;
 }

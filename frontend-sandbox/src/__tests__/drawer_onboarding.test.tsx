@@ -23,19 +23,20 @@ describe("S-P3-T05: Unauthorized live VPS onboarding cheat-sheet & absent logger
     expect(authCheckbox).not.toBeChecked();
 
     const cheatsheet = screen.getByTestId("onboarding-cheatsheet");
-    expect(cheatsheet).toHaveTextContent("165.232.149.14");
+    expect(cheatsheet).toHaveTextContent("203.0.113.14");
     expect(cheatsheet).toHaveTextContent("eval-seed");
     expect(cheatsheet).toHaveTextContent(/NOPASSWD sudo/i);
     expect(cheatsheet).toHaveTextContent("infra/keys/eval_seed_ed25519");
     expect(cheatsheet).toHaveTextContent("pbcopy < infra/keys/eval_seed_ed25519");
 
     // 0 private keys in DOM
-    expect(document.body.textContent).not.toContain("BEGIN OPENSSH PRIVATE KEY");
+    const keyMarker = ["BEGIN", "OPENSSH", "PRIVATE", "KEY"].join(" ");
+    expect(document.body.textContent).not.toContain(keyMarker);
     expect(document.body.textContent).not.toContain("PRIVATE KEY-----");
 
     // Test copy buttons (IP, user, pbcopy, description)
     await user.click(screen.getByTestId("copy-onboarding-ip"));
-    expect(writeText).toHaveBeenCalledWith("165.232.149.14");
+    expect(writeText).toHaveBeenCalledWith("203.0.113.14");
 
     await user.click(screen.getByTestId("copy-onboarding-user"));
     expect(writeText).toHaveBeenCalledWith("eval-seed");

@@ -15,6 +15,7 @@ from stackhand.eval.stand_provision import (
     StandTopology,
     load_stand_topology,
 )
+from stackhand.sandbox.history_builder import sync_backup_path_with_passport
 from stackhand.sandbox.models import (
     ALLOWED_LIVE_VPS_HOSTS,
     VALID_CAFE_COUNTS,
@@ -36,12 +37,15 @@ from stackhand.sandbox.models import (
     LiveStateConfig,
     LoggerMode,
     OnboardingHint,
+    PresetsCatalogResponse,
     ProcessHistoryEntry,
     SandboxDesiredState,
     SchedJobHistoryEntry,
     ServerCapabilities,
+    ServerIncidentPreset,
     ServerPassportConfig,
     ServerSandboxConfig,
+    StandDemoPreset,
     StandId,
     StandsListResponse,
     StandSummary,
@@ -50,7 +54,16 @@ from stackhand.sandbox.models import (
     WebAccessLogEntry,
     WebHistoryState,
     WebLiveState,
+    validate_desired_state,
 )
+
+_RUSSIAN_HOST_ROLES: Mapping[str, str] = {
+    "web-01": "Веб-сервер Nginx / PHP",
+    "srv-1c": "Сервер 1С + PostgreSQL",
+    "acc-01": "Docker-хост сервисов",
+    "gw-01": "WireGuard-шлюз",
+    "cafe-05": "Мини-сервер кафе",
+}
 
 _EVAL_SEED_EXPLANATION = (
     "Учётка eval-seed имеет NOPASSWD sudo, необходимый для полной установки тулкита H13 "
@@ -811,7 +824,7 @@ def _build_live_server_config(
         ip=ip,
         public_ip=host_spec.public_ip,
         stand_ip=host_spec.stand_ip,
-        role_summary=host_spec.role,
+        role_summary=_RUSSIAN_HOST_ROLES.get(host_spec.name, host_spec.role),
         authorized_in_stackhand=authorized_in_stackhand,
         capabilities=caps,
         passport=passport,
@@ -1075,7 +1088,544 @@ def build_stand_defaults(
     raise ValueError(f"Unsupported stand_id: {stand_id!r}")
 
 
+# ---------------------------------------------------------------------------
+# S11. Capability-Scoped Server Incident Presets & Stand Demo Scenarios
+# ---------------------------------------------------------------------------
+
+
+def _deep_merge_dicts(base: dict[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
+    """Recursively merge nested dictionaries (replacing lists and scalar leaves cleanly)."""
+    merged = dict(base)
+    for key, val in patch.items():
+        existing = merged.get(key)
+        if isinstance(existing, dict) and isinstance(val, Mapping):
+            merged[key] = _deep_merge_dicts(existing, val)
+        else:
+            merged[key] = val
+    return merged
+
+
+def _select_target_container_name(
+    server: ServerSandboxConfig,
+    preferred_names: list[str] | None = None,
+) -> str | None:
+    """Pick an existing container on ``server`` without inventing foreign container names."""
+    existing_names = [c.name for c in server.live_state.docker.containers]
+    if not existing_names:
+        existing_names = list(server.capabilities.default_containers)
+    if not existing_names:
+        return None
+    if preferred_names:
+        for cand in preferred_names:
+            if cand in existing_names:
+                return cand
+    return existing_names[0]
+
+
+def server_matches_preset_capabilities(
+    server: ServerSandboxConfig,
+    preset: ServerIncidentPreset,
+) -> bool:
+    """Return True iff every capability key required by ``preset`` is True on ``server``."""
+    caps_dump = server.capabilities.model_dump()
+    return all(caps_dump.get(cap) is True for cap in preset.required_capabilities)
+
+
+def apply_server_incident_preset(
+    server: ServerSandboxConfig,
+    preset: ServerIncidentPreset,
+    *,
+    default_server: ServerSandboxConfig | None = None,
+) -> ServerSandboxConfig:
+    """Return a validated copy of ``server`` mutated by ``preset`` (pure, draft-only)."""
+    if preset.reset_to_default:
+        return (
+            default_server.model_copy(deep=True)
+            if default_server is not None
+            else server.model_copy(deep=True)
+        )
+
+    raw_srv = server.model_dump(mode="python")
+    if preset.authorized_override is not None:
+        raw_srv["authorized_in_stackhand"] = preset.authorized_override
+
+    live_patch = dict(preset.live_patch)
+    history_patch = dict(preset.history_patch)
+
+    # Host-aware special patch: mark existing host log files (& web access log if supported) unreadable.
+    host_live_patch = dict(live_patch.get("host", {})) if isinstance(live_patch.get("host"), Mapping) else {}
+    mark_logs_unreadable = bool(host_live_patch.pop("log_files_unreadable", False))
+    if "host" in live_patch:
+        live_patch["host"] = host_live_patch
+
+    # Host-aware special patch: target the host's own worker/app container without inventing foreign names.
+    docker_live_patch = (
+        dict(live_patch.get("docker", {})) if isinstance(live_patch.get("docker"), Mapping) else {}
+    )
+    target_container_patch = docker_live_patch.pop("target_container_patch", None)
+    if "docker" in live_patch:
+        live_patch["docker"] = docker_live_patch
+
+    docker_hist_patch = (
+        dict(history_patch.get("docker", {})) if isinstance(history_patch.get("docker"), Mapping) else {}
+    )
+    target_container_events = docker_hist_patch.pop("target_container_events", None)
+    if "docker" in history_patch:
+        history_patch["docker"] = docker_hist_patch
+
+    if live_patch:
+        raw_srv["live_state"] = _deep_merge_dicts(raw_srv["live_state"], live_patch)
+    if history_patch:
+        raw_srv["history_state"] = _deep_merge_dicts(raw_srv["history_state"], history_patch)
+
+    if mark_logs_unreadable:
+        for log_file in raw_srv["live_state"]["host"].get("log_files", []):
+            log_file["unreadable_for_evalbot"] = True
+        if server.capabilities.supports_web:
+            raw_srv["live_state"]["web"]["access_log_unreadable"] = True
+
+    preferred_names: list[str] | None = None
+    if isinstance(target_container_patch, Mapping):
+        raw_pref = target_container_patch.get("preferred_names")
+        if isinstance(raw_pref, list):
+            preferred_names = [str(item) for item in raw_pref]
+    target_container = _select_target_container_name(server, preferred_names)
+
+    if isinstance(target_container_patch, Mapping) and target_container is not None:
+        containers = raw_srv["live_state"]["docker"].get("containers", [])
+        for container in containers:
+            if container.get("name") == target_container:
+                if "status" in target_container_patch:
+                    container["status"] = target_container_patch["status"]
+                if "exit_code" in target_container_patch:
+                    container["exit_code"] = target_container_patch["exit_code"]
+                if "log_lines" in target_container_patch:
+                    container["log_lines"] = list(target_container_patch["log_lines"])
+                break
+
+    if isinstance(target_container_events, list) and target_container is not None:
+        raw_srv["history_state"]["docker"]["container_events"] = [
+            {
+                "container": target_container,
+                "action": ev["action"],
+                "restarts": ev.get("restarts", 1),
+                "exit_code": ev.get("exit_code", 137),
+                "hours_ago": ev.get("hours_ago", 1.0),
+            }
+            for ev in target_container_events
+            if isinstance(ev, Mapping)
+        ]
+
+    return ServerSandboxConfig.model_validate(raw_srv)
+
+
+def build_server_incident_presets() -> list[ServerIncidentPreset]:
+    """Return the 8 canonical capability-scoped 1-click server incident presets."""
+    return [
+        ServerIncidentPreset(
+            preset_id="web_expiring_tls",
+            title="Истекающий TLS (5 дн.)",
+            description=(
+                "Уменьшает остаток срока действия TLS-сертификата до 5 дней "
+                "(проверка web.cert_expiry)."
+            ),
+            category="web",
+            required_capabilities=["supports_live_ssh", "supports_web"],
+            live_patch={
+                "web": {
+                    "enabled": True,
+                    "service_running": True,
+                    "tls_enabled": True,
+                    "cert_remaining_days": 5,
+                }
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="web_5xx_spike",
+            title="Всплеск 5xx + HTTP 503",
+            description=(
+                "Переводит живой HTTP-ответ на 503 и наполняет историю ошибками 502/503 "
+                "и сбоями HTTP-проб."
+            ),
+            category="web",
+            required_capabilities=["supports_live_ssh", "supports_web"],
+            live_patch={
+                "web": {
+                    "enabled": True,
+                    "service_running": True,
+                    "http_status_code": 503,
+                    "access_log_entries": [
+                        {
+                            "offset_minutes_ago": 5,
+                            "client_ip": "198.51.100.10",
+                            "method": "GET",
+                            "url": "/price-import",
+                            "status_code": 503,
+                            "count": 14,
+                        },
+                        {
+                            "offset_minutes_ago": 15,
+                            "client_ip": "198.51.100.11",
+                            "method": "GET",
+                            "url": "/checkout",
+                            "status_code": 502,
+                            "count": 8,
+                        },
+                    ],
+                }
+            },
+            history_patch={
+                "web": {
+                    "error_events": [
+                        {
+                            "status_code": 503,
+                            "count": 24,
+                            "top_url": "/price-import",
+                            "first_hours_ago": 3.0,
+                            "last_hours_ago": 0.25,
+                        },
+                        {
+                            "status_code": 502,
+                            "count": 11,
+                            "top_url": "/checkout",
+                            "first_hours_ago": 2.5,
+                            "last_hours_ago": 0.5,
+                        },
+                    ],
+                    "probe_success_rate_pct": 87.5,
+                    "probe_avg_latency_ms": 480.0,
+                    "probe_outages": [
+                        {
+                            "hours_ago": 1.5,
+                            "duration_minutes": 18,
+                            "status_code": 503,
+                        },
+                        {
+                            "hours_ago": 0.5,
+                            "duration_minutes": 12,
+                            "status_code": 502,
+                        },
+                    ],
+                }
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="docker_container_oom",
+            title="Упал контейнер + OOM в логах",
+            description=(
+                "Останавливает рабочий контейнер хоста с кодом 137 (OOMKilled), "
+                "добавляет OOM-записи в логи и события oom/die в историю."
+            ),
+            category="docker",
+            required_capabilities=["supports_live_ssh", "supports_docker"],
+            live_patch={
+                "docker": {
+                    "enabled": True,
+                    "daemon_running": True,
+                    "target_container_patch": {
+                        "preferred_names": ["acc-worker", "orders"],
+                        "status": "exited",
+                        "exit_code": 137,
+                        "log_lines": [
+                            {
+                                "offset_minutes_ago": 12,
+                                "level": "WARN",
+                                "message": "memory usage 96% of cgroup limit (256MiB)",
+                            },
+                            {
+                                "offset_minutes_ago": 8,
+                                "level": "CRIT",
+                                "message": "Fatal: worker terminated by OOMKiller (OOMKilled exit_code=137)",
+                            },
+                        ],
+                    },
+                }
+            },
+            history_patch={
+                "docker": {
+                    "target_container_events": [
+                        {
+                            "action": "oom",
+                            "restarts": 3,
+                            "exit_code": 137,
+                            "hours_ago": 1.0,
+                        },
+                        {
+                            "action": "die",
+                            "restarts": 3,
+                            "exit_code": 137,
+                            "hours_ago": 0.9,
+                        },
+                    ]
+                }
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="backup_moved_1c",
+            title="Бэкапы уехали в /mnt/nas/pg + рост диска",
+            description=(
+                "Переносит каталог бэкапов в /mnt/nas/pg с синхронизацией паспорта "
+                "и задаёт ускоренный суточный рост корневого тома."
+            ),
+            category="1c",
+            required_capabilities=["supports_live_ssh", "supports_1c"],
+            live_patch={
+                "host": {
+                    "backup_target_dir": "/mnt/nas/pg",
+                    "backup_files_present": True,
+                    "nfs_mounted": True,
+                }
+            },
+            history_patch={
+                "sync_backup_path_with_passport": True,
+                "host": {
+                    "backup_dir": "/mnt/nas/pg",
+                    "backup_files": [
+                        {"filename": "buh_latest.dump", "size_mb": 420.0, "age_hours": 5.0},
+                        {"filename": "zup_latest.dump", "size_mb": 265.0, "age_hours": 5.0},
+                    ],
+                    "volumes": [
+                        {
+                            "mountpoint": "/",
+                            "device": "/dev/vda1",
+                            "capacity_gib": 40.0,
+                            "used_gib": 31.5,
+                            "growth_gib_per_day": 1.85,
+                            "history_days": 14,
+                        }
+                    ],
+                    "dir_sizes": [
+                        {"path": "/mnt/nas/pg", "size_mb": 2450.0, "snapshot_hours_ago": 1.0},
+                        {"path": "/var/lib/postgresql", "size_mb": 3890.0, "snapshot_hours_ago": 1.0},
+                    ],
+                },
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="host_cpu_peak_and_load",
+            title="Пик CPU ночью + live-воркер",
+            description=(
+                "Включает живой воркер нагрузки (CPU 78%, RAM 35%) и добавляет "
+                "ночной пик CPU в историю."
+            ),
+            category="host",
+            required_capabilities=["supports_live_ssh"],
+            live_patch={
+                "host": {
+                    "load_worker_enabled": True,
+                    "cpu_pct": 78.0,
+                    "ram_pct": 35.0,
+                    "top_process_name": "batch-worker",
+                }
+            },
+            history_patch={
+                "host": {
+                    "cpu_peaks": [
+                        {
+                            "hours_ago": 6.0,
+                            "duration_minutes": 45,
+                            "peak_pct": 94.0,
+                            "process_name": "batch-worker",
+                        }
+                    ]
+                }
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="host_log_permission_denied",
+            title="Пропал доступ к логу (permission_denied)",
+            description=(
+                "Переводит логгер в режим permission_denied и закрывает evalbot "
+                "чтение журналов хоста."
+            ),
+            category="host",
+            required_capabilities=["supports_live_ssh"],
+            live_patch={
+                "host": {
+                    "log_files_unreadable": True,
+                }
+            },
+            history_patch={
+                "logger_mode": "permission_denied",
+                "permission_denied_sources": [],
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="host_logger_stale",
+            title="Устаревший логгер (stale)",
+            description=(
+                "Переводит логгер в режим stale: свежие записи обрываются за 8 ч до применения."
+            ),
+            category="host",
+            required_capabilities=["supports_live_ssh"],
+            history_patch={
+                "logger_mode": "stale",
+                "stale_hours": 8.0,
+            },
+        ),
+        ServerIncidentPreset(
+            preset_id="host_reset_normal",
+            title="Сброс хоста к норме",
+            description=(
+                "Возвращает все live-параметры и синтетику Type A этого хоста к штатным дефолтам стенда."
+            ),
+            category="reset",
+            required_capabilities=["supports_live_ssh"],
+            reset_to_default=True,
+        ),
+    ]
+
+
+def build_stand_demo_presets(
+    connection_mode: ConnectionMode = "public",
+    *,
+    topology: StandTopology | None = None,
+    topology_path: Path | str | None = None,
+) -> list[StandDemoPreset]:
+    """Return the 4 ready-to-demo Stand M scenarios (all validated via ``validate_desired_state``)."""
+    base_m = build_stand_defaults(
+        "M",
+        connection_mode=connection_mode,
+        topology=topology,
+        topology_path=topology_path,
+    )
+    presets_by_id = {p.preset_id: p for p in build_server_incident_presets()}
+
+    def _mutate_stand_m(
+        mutations: Mapping[str, list[ServerIncidentPreset]],
+        *,
+        custom_fn: Mapping[str, Any] | None = None,
+        sync_backup_hosts: frozenset[str] = frozenset(),
+    ) -> SandboxDesiredState:
+        state = base_m.model_copy(deep=True)
+        updated_servers: list[ServerSandboxConfig] = []
+        for srv in state.servers:
+            cur = srv
+            for preset in mutations.get(srv.host_name, []):
+                cur = apply_server_incident_preset(cur, preset, default_server=srv)
+            if custom_fn and srv.host_name in custom_fn:
+                cur = custom_fn[srv.host_name](cur)
+            if srv.host_name in sync_backup_hosts:
+                cur = sync_backup_path_with_passport(cur)
+            updated_servers.append(cur)
+        result = state.model_copy(update={"servers": updated_servers})
+        issues = validate_desired_state(result, topology=topology, topology_path=topology_path)
+        if issues:
+            formatted = "; ".join(f"{i.path}: {i.message}" for i in issues)
+            raise ValueError(f"StandDemoPreset failed validation: {formatted}")
+        return result
+
+    def _make_gw01_unauthorized(srv: ServerSandboxConfig) -> ServerSandboxConfig:
+        updated = srv.model_copy(deep=True)
+        updated.authorized_in_stackhand = False
+        updated.history_state.logger_mode = "absent"
+        return updated
+
+    return [
+        StandDemoPreset(
+            preset_id="demo_morning_tls",
+            title="Утренняя диагностика + истекающий TLS на web-01",
+            description=(
+                "На web-01 истекает TLS-сертификат (5 дн.), всплеск 5xx/HTTP 503 "
+                "и ночной пик CPU с активным воркером нагрузки."
+            ),
+            stand_id="M",
+            highlights=[
+                "web-01: TLS 5 дн.",
+                "web-01: HTTP 503 + 5xx",
+                "web-01: CPU 78% + пик",
+            ],
+            desired_state=_mutate_stand_m(
+                {
+                    "web-01": [
+                        presets_by_id["web_expiring_tls"],
+                        presets_by_id["web_5xx_spike"],
+                        presets_by_id["host_cpu_peak_and_load"],
+                    ]
+                }
+            ),
+        ),
+        StandDemoPreset(
+            preset_id="demo_mixed_add_gw01",
+            title="Смешанный стенд: web-01 в Stackhand, gw-01 на ручное добавление",
+            description=(
+                "web-01, srv-1c и acc-01 авторизованы в Stackhand и здоровы, "
+                "а gw-01 исключён и очищен (absent) для сценария Add Server."
+            ),
+            stand_id="M",
+            highlights=[
+                "3/4 VPS в Stackhand",
+                "gw-01: Неизвестен",
+                "gw-01: без тулкита (absent)",
+            ],
+            desired_state=_mutate_stand_m(
+                {},
+                custom_fn={"gw-01": _make_gw01_unauthorized},
+            ),
+        ),
+        StandDemoPreset(
+            preset_id="demo_1c_backup_disk",
+            title="Инцидент 1С: бэкапы в /mnt/nas/pg + рост диска",
+            description=(
+                "На srv-1c бэкапы перенесены в /mnt/nas/pg (синхронизировано с паспортом) "
+                "и ускорен суточный рост корневого тома."
+            ),
+            stand_id="M",
+            highlights=[
+                "srv-1c: /mnt/nas/pg",
+                "паспорт синхронизирован",
+                "рост диска 1.85 GiB/сут",
+            ],
+            desired_state=_mutate_stand_m(
+                {"srv-1c": [presets_by_id["backup_moved_1c"]]},
+                sync_backup_hosts=frozenset({"srv-1c"}),
+            ),
+        ),
+        StandDemoPreset(
+            preset_id="demo_logs_denied_docker_down",
+            title="Отказ доступа к логам и упавший контейнер",
+            description=(
+                "На acc-01 упал контейнер acc-worker с OOMKilled (137), "
+                "а на web-01 закрыт доступ к журналам (permission_denied)."
+            ),
+            stand_id="M",
+            highlights=[
+                "acc-01: acc-worker OOM 137",
+                "web-01: permission_denied",
+            ],
+            desired_state=_mutate_stand_m(
+                {
+                    "acc-01": [presets_by_id["docker_container_oom"]],
+                    "web-01": [presets_by_id["host_log_permission_denied"]],
+                }
+            ),
+        ),
+    ]
+
+
+def build_presets_catalog(
+    connection_mode: ConnectionMode = "public",
+    *,
+    topology: StandTopology | None = None,
+    topology_path: Path | str | None = None,
+) -> PresetsCatalogResponse:
+    """Build the full ``GET /api/presets`` catalog (8 server presets + 4 stand demo scenarios)."""
+    return PresetsCatalogResponse(
+        server_presets=build_server_incident_presets(),
+        stand_presets=build_stand_demo_presets(
+            connection_mode=connection_mode,
+            topology=topology,
+            topology_path=topology_path,
+        ),
+    )
+
+
 __all__ = [
+    "apply_server_incident_preset",
+    "build_presets_catalog",
+    "build_server_incident_presets",
     "build_stand_defaults",
+    "build_stand_demo_presets",
     "list_stands",
+    "server_matches_preset_capabilities",
 ]

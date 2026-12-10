@@ -269,13 +269,29 @@ export function SandboxHeader({
               {renderKeysBadge()}
               <button
                 type="button"
-                className="sb-icon-btn"
+                className={`sb-icon-btn ${statusLoading ? "sb-icon-btn--loading" : ""}`}
                 onClick={onRefreshStatus}
                 disabled={statusLoading}
-                aria-label="Обновить статус окружения"
-                title="Обновить /api/status"
+                aria-label="Обновить статус"
+                title="Обновить статус окружения (/api/status)"
+                data-testid="btn-refresh-status"
               >
-                {statusLoading ? "…" : "↻"}
+                <svg
+                  className="sb-icon-btn__svg"
+                  viewBox="0 0 20 20"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M16.5 10a6.5 6.5 0 1 1-1.68-4.36M16.5 4.25v3.25h-3.25"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               </button>
             </div>
 

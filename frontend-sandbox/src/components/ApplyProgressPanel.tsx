@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { ApplyJobState, ApplyStepEvent, ValidationIssue } from "../api/types";
 import { STACKHAND_UI_URL, formatMskTime } from "../utils/sandbox";
 
@@ -33,6 +34,23 @@ export function ApplyProgressPanel({
   stackhandUrl,
   onDismiss,
 }: ApplyProgressPanelProps) {
+  const [logExpanded, setLogExpanded] = useState<boolean>(
+    job?.status !== "completed",
+  );
+
+  // CP-S2-F3: Auto-collapse completed-success job log into a 1-line toggle bar;
+  // stay expanded automatically while queued/running or on failed/partial_failure.
+  useEffect(() => {
+    if (!job) {
+      return;
+    }
+    if (job.status === "completed") {
+      setLogExpanded(false);
+    } else {
+      setLogExpanded(true);
+    }
+  }, [job?.job_id, job?.status]);
+
   if (!job && !error) {
     return null;
   }
@@ -43,15 +61,23 @@ export function ApplyProgressPanel({
       ? 100
       : (effectiveSteps[effectiveSteps.length - 1]?.progress_pct ?? 5);
 
-  // Latest status per VPS target for quick host badges
+  // Latest status per unique step key (clean N/N summary without double-counting running+completed)
+  const latestByStep = new Map<string, ApplyStepEvent["status"]>();
   const hostStatuses = new Map<string, ApplyStepEvent["status"]>();
   for (const step of effectiveSteps) {
+    latestByStep.set(step.step, step.status);
     if (step.target) {
       hostStatuses.set(step.target, step.status);
     } else if (step.step.startsWith("vps:")) {
       hostStatuses.set(step.step.slice(4), step.status);
     }
   }
+  const uniqueTotalSteps =
+    latestByStep.size > 0 ? latestByStep.size : (job?.total_vps_count ?? 0);
+  const uniqueCompletedSteps =
+    latestByStep.size > 0
+      ? Array.from(latestByStep.values()).filter((s) => s === "completed").length
+      : (job?.applied_vps_count ?? 0);
 
   const isRunning = job?.status === "running" || job?.status === "pending";
   const isCompleted = job?.status === "completed";
@@ -203,73 +229,112 @@ export function ApplyProgressPanel({
         </div>
       )}
 
-      {/* Live progress + Step log */}
+      {/* Live progress + Collapsible completed step log */}
       {job && (
-        <div className="sb-progress-card">
-          <div className="sb-progress-card__top">
-            <div className="sb-progress-card__meta">
-              <span className="sb-progress-card__title">
-                {isRunning
-                  ? `Применение стенда ${job.stand_id}…`
-                  : `Журнал задачи ${job.job_id}`}
+        <div
+          className={`sb-progress-card ${
+            isCompleted && !logExpanded ? "sb-progress-card--collapsed" : ""
+          }`}
+          data-testid="apply-progress-card"
+        >
+          {isCompleted ? (
+            <button
+              type="button"
+              className="sb-progress-toggle"
+              aria-expanded={logExpanded}
+              onClick={() => setLogExpanded((prev) => !prev)}
+              data-testid="toggle-job-log"
+            >
+              <span className="sb-progress-toggle__left">
+                <span className="sb-progress-toggle__label">
+                  Журнал выполнения · готово {uniqueCompletedSteps}/
+                  {uniqueTotalSteps}
+                </span>
+                {usingPollingFallback && (
+                  <span className="sb-pill sb-pill--sm sb-pill--neutral">
+                    polling fallback
+                  </span>
+                )}
               </span>
-              {usingPollingFallback && (
-                <span className="sb-pill sb-pill--sm sb-pill--neutral">
-                  polling fallback
+              <span className="sb-progress-toggle__action">
+                {logExpanded
+                  ? "Скрыть подробности ▴"
+                  : "Показать подробности ▾"}
+              </span>
+            </button>
+          ) : (
+            <div className="sb-progress-card__top">
+              <div className="sb-progress-card__meta">
+                <span className="sb-progress-card__title">
+                  {isRunning
+                    ? `Применение стенда ${job.stand_id}…`
+                    : `Журнал задачи ${job.job_id}`}
                 </span>
-              )}
-            </div>
-            <span className="sb-progress-card__pct">{latestProgress}%</span>
-          </div>
-
-          <div
-            className="sb-progress-bar"
-            role="progressbar"
-            aria-valuenow={latestProgress}
-            aria-valuemin={0}
-            aria-valuemax={100}
-          >
-            <div
-              className={`sb-progress-bar__fill ${
-                isFailed
-                  ? "sb-progress-bar__fill--failed"
-                  : isCompleted
-                    ? "sb-progress-bar__fill--done"
-                    : ""
-              }`}
-              style={{ width: `${latestProgress}%` }}
-            />
-          </div>
-
-          {hostStatuses.size > 0 && (
-            <div className="sb-host-status-strip" data-testid="apply-host-statuses">
-              {Array.from(hostStatuses.entries()).map(([host, status]) => (
-                <span
-                  key={host}
-                  className={`sb-host-badge sb-host-badge--${status}`}
-                  data-testid={`apply-host-status-${host}`}
-                >
-                  {host}: {STEP_STATUS_LABELS[status]}
-                </span>
-              ))}
+                {usingPollingFallback && (
+                  <span className="sb-pill sb-pill--sm sb-pill--neutral">
+                    polling fallback
+                  </span>
+                )}
+              </div>
+              <span className="sb-progress-card__pct">{latestProgress}%</span>
             </div>
           )}
 
-          {effectiveSteps.length > 0 && (
-            <ol className="sb-step-log" data-testid="apply-step-log">
-              {effectiveSteps.map((ev) => (
-                <li
-                  key={`${ev.seq}-${ev.step}`}
-                  className={`sb-step-row sb-step-row--${ev.status}`}
+          {(!isCompleted || logExpanded) && (
+            <>
+              <div
+                className="sb-progress-bar"
+                role="progressbar"
+                aria-valuenow={latestProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <div
+                  className={`sb-progress-bar__fill ${
+                    isFailed
+                      ? "sb-progress-bar__fill--failed"
+                      : isCompleted
+                        ? "sb-progress-bar__fill--done"
+                        : ""
+                  }`}
+                  style={{ width: `${latestProgress}%` }}
+                />
+              </div>
+
+              {hostStatuses.size > 0 && (
+                <div
+                  className="sb-host-status-strip"
+                  data-testid="apply-host-statuses"
                 >
-                  <span className="sb-step-row__badge">
-                    {STEP_STATUS_LABELS[ev.status]}
-                  </span>
-                  <code className="sb-step-row__step">{ev.step}</code>
-                  <span className="sb-step-row__msg">{ev.message}</span>
-                </li>
-              ))}
-            </ol>
+                  {Array.from(hostStatuses.entries()).map(([host, status]) => (
+                    <span
+                      key={host}
+                      className={`sb-host-badge sb-host-badge--${status}`}
+                      data-testid={`apply-host-status-${host}`}
+                    >
+                      {host}: {STEP_STATUS_LABELS[status]}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {effectiveSteps.length > 0 && (
+                <ol className="sb-step-log" data-testid="apply-step-log">
+                  {effectiveSteps.map((ev) => (
+                    <li
+                      key={`${ev.seq}-${ev.step}`}
+                      className={`sb-step-row sb-step-row--${ev.status}`}
+                    >
+                      <span className="sb-step-row__badge">
+                        {STEP_STATUS_LABELS[ev.status]}
+                      </span>
+                      <code className="sb-step-row__step">{ev.step}</code>
+                      <span className="sb-step-row__msg">{ev.message}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
           )}
         </div>
       )}

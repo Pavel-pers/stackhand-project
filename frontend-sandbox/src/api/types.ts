@@ -21,12 +21,14 @@ export type HandleUiSection = "live" | "history" | "readonly";
 export type HandleMutability = "mutable" | "read_only_host_fact";
 export type HandleTagFamily = "host" | "web" | "docker" | "universal";
 export type HandleRole = "local" | "inspector";
+export type PresetCategory = "host" | "web" | "docker" | "1c" | "reset";
 
 export const SANDBOX_API_ROUTES = {
   stands: "/api/stands",
   standDefaults: (standId: StandId, connectionMode: ConnectionMode = "public", cafeCount = 20) =>
     `/api/stands/${encodeURIComponent(standId)}/defaults?connection_mode=${encodeURIComponent(connectionMode)}&cafe_count=${encodeURIComponent(String(cafeCount))}`,
   handlesMatrix: "/api/handles-matrix",
+  presets: "/api/presets",
   status: "/api/status",
   state: "/api/state",
   validate: "/api/validate",
@@ -305,6 +307,12 @@ export interface OnboardingHint {
   sample_description: string;
 }
 
+/** Response from GET /api/presets (capability-scoped server presets + stand demo scenarios). */
+export interface PresetsCatalogResponse {
+  server_presets: ServerIncidentPreset[];
+  stand_presets: StandDemoPreset[];
+}
+
 /** Synthetic historical top process resource consumption (process source). */
 export interface ProcessHistoryEntry {
   name: string;
@@ -375,6 +383,19 @@ export interface ServerCapabilities {
   disabled_reasons: Record<string, string>;
 }
 
+/** Capability-scoped 1-click incident preset for a single server in draft. */
+export interface ServerIncidentPreset {
+  preset_id: string;
+  title: string;
+  description: string;
+  category: "host" | "web" | "docker" | "1c" | "reset";
+  required_capabilities: string[];
+  reset_to_default: boolean;
+  live_patch: Record<string, unknown>;
+  history_patch: Record<string, unknown>;
+  authorized_override: boolean | null;
+}
+
 /** Server passport fields (strictly validated against U01 when authorized_in_stackhand=True). */
 export interface ServerPassportConfig {
   server_name: string;
@@ -428,6 +449,16 @@ export interface StackhandStatusInfo {
   server_count: number | null;
   can_reset: boolean;
   diagnostic: string;
+}
+
+/** Ready-to-demo multi-server stand scenario loaded into draft via GET /api/presets. */
+export interface StandDemoPreset {
+  preset_id: string;
+  title: string;
+  description: string;
+  stand_id: "M" | "I" | "K" | "K-20";
+  highlights: string[];
+  desired_state: SandboxDesiredState;
 }
 
 /** Summary metadata for one canonical stand in GET /api/stands. */

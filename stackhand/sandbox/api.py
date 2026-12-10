@@ -31,6 +31,7 @@ from stackhand.sandbox.models import (
     ConnectionMode,
     ForbiddenHostError,
     HandlesMatrixResponse,
+    PresetsCatalogResponse,
     RestoreStandIRequest,
     SandboxDesiredState,
     SandboxErrorResponse,
@@ -42,7 +43,11 @@ from stackhand.sandbox.models import (
     format_pydantic_loc,
     validate_desired_state,
 )
-from stackhand.sandbox.presets import build_stand_defaults, list_stands
+from stackhand.sandbox.presets import (
+    build_presets_catalog,
+    build_stand_defaults,
+    list_stands,
+)
 from stackhand.sandbox.stackhand_sync import StackhandClientModeError
 from stackhand.sandbox.status import DEFAULT_OLLAMA_URL, DEFAULT_STACKHAND_URL, StatusChecker
 
@@ -321,6 +326,19 @@ def create_sandbox_app(
     )
     async def get_handles_matrix() -> HandlesMatrixResponse:
         return build_handles_matrix()
+
+    @app.get(
+        "/api/presets",
+        response_model=PresetsCatalogResponse,
+        tags=["presets"],
+    )
+    async def get_presets(
+        connection_mode: Annotated[ConnectionMode, Query()] = "public",
+    ) -> PresetsCatalogResponse:
+        return build_presets_catalog(
+            connection_mode=connection_mode,
+            topology_path=services.topology_path,
+        )
 
     @app.get(
         "/api/status",
