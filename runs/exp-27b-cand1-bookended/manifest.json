@@ -1,0 +1,709 @@
+{
+  "run_id": "exp-27b-cand1-bookended",
+  "created_at": "2026-12-10T16:01:14.290587+00:00",
+  "label": "baseline",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "selection": {
+    "portion": "minimum",
+    "modes": [
+      "node-isolate"
+    ],
+    "mode": "node-isolate",
+    "variants": [
+      "A",
+      "B",
+      "default",
+      "empty",
+      "error",
+      "full",
+      "partial"
+    ],
+    "repeats": 5,
+    "selected_leaves": [
+      {
+        "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+        "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/consistent/02-same-tags-distinct-roles",
+        "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+        "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+        "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+        "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+        "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/04-no-data-window",
+        "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+        "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/certificate",
+        "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "empty",
+          "error",
+          "full",
+          "partial"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/error-formulation/02-log-access-lost",
+        "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+        "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+        "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c",
+        "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+        "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+        "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+        "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+        "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+        "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-db-state",
+        "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+        "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      }
+    ],
+    "exclusions": [
+      {
+        "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+        "variant": "default",
+        "portion": "minimum",
+        "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+        "missing_handles": []
+      },
+      {
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "variant": "C",
+        "portion": "minimum",
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+        "missing_handles": []
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+        "variant": "default",
+        "portion": "minimum",
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+        "missing_handles": []
+      }
+    ],
+    "slice_name": "screening-slice"
+  },
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "init/node-isolate/curator/conflict/01-cafe-same-as-n": {
+      "1": 2117890969,
+      "2": 1460308909,
+      "3": 145775875,
+      "4": 1380893008,
+      "5": 2109861390
+    },
+    "init/node-isolate/curator/consistent/02-same-tags-distinct-roles": {
+      "1": 293162313,
+      "2": 1968331717,
+      "3": 1809374809,
+      "4": 168607945,
+      "5": 211278154
+    },
+    "init/node-isolate/curator/rewrite/01-remarks-at-confirmation": {
+      "1": 868177282,
+      "2": 2034843398,
+      "3": 2061812057,
+      "4": 911685828,
+      "5": 1318708972
+    },
+    "init/node-isolate/inspector/clarify/01-path-not-found": {
+      "1": 60433379,
+      "2": 1627177,
+      "3": 691731040,
+      "4": 1781320932,
+      "5": 1154066302
+    },
+    "init/node-isolate/inspector/limits/01-handles-exhausted": {
+      "1": 745355588,
+      "2": 1657993508,
+      "3": 828220622,
+      "4": 1587018628,
+      "5": 1702909716
+    },
+    "main/node-isolate/local/answer-from-return/01-disk-usage": {
+      "1": 365288917,
+      "2": 1729706682,
+      "3": 829620078,
+      "4": 1025309090,
+      "5": 2026162433
+    },
+    "main/node-isolate/local/answer-from-return/04-no-data-window": {
+      "1": 1249051811,
+      "2": 1899749712,
+      "3": 1002284598,
+      "4": 1531521042,
+      "5": 1587549537
+    },
+    "main/node-isolate/local/answer-from-return/05-fact-check": {
+      "1": 1046991061,
+      "2": 1972256612,
+      "3": 533523532,
+      "4": 875128519,
+      "5": 229744346
+    },
+    "main/node-isolate/local/answer-from-return/certificate": {
+      "1": 1874155700,
+      "2": 913959219,
+      "3": 376941159,
+      "4": 1633138278,
+      "5": 1665990336
+    },
+    "main/node-isolate/local/error-formulation/02-log-access-lost": {
+      "1": 796981910,
+      "2": 1107844847,
+      "3": 1137070877,
+      "4": 1438997540,
+      "5": 619381698
+    },
+    "main/node-isolate/local/handle-choice/03-cpu-now": {
+      "1": 433575746,
+      "2": 1918827022,
+      "3": 412691618,
+      "4": 1371000476,
+      "5": 1139109659
+    },
+    "main/node-isolate/local/handle-choice/14-chain-after-stale-source": {
+      "1": 991433855,
+      "2": 1431298756,
+      "3": 1062464059,
+      "4": 1551436915,
+      "5": 997039656
+    },
+    "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c": {
+      "1": 196142207,
+      "2": 962598764,
+      "3": 602895611,
+      "4": 314516507,
+      "5": 699667909
+    },
+    "main/node-isolate/orchestrator/answered/01-capabilities": {
+      "1": 693459172,
+      "2": 2053857209,
+      "3": 1095875321,
+      "4": 2115399110,
+      "5": 20365943
+    },
+    "main/node-isolate/orchestrator/answered/03-server-info-1c": {
+      "1": 928101229,
+      "2": 1583692333,
+      "3": 291532991,
+      "4": 486162823,
+      "5": 275821748
+    },
+    "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates": {
+      "1": 1287282312,
+      "2": 933496209,
+      "3": 178692071,
+      "4": 387757565,
+      "5": 1017594488
+    },
+    "main/node-isolate/orchestrator/delegated/02-price-import-site": {
+      "1": 791769262,
+      "2": 349968501,
+      "3": 1412557091,
+      "4": 668437103,
+      "5": 1050294115
+    },
+    "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context": {
+      "1": 1841302551,
+      "2": 1967877252,
+      "3": 1580719622,
+      "4": 505233518,
+      "5": 300499922
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-db-state": {
+      "1": 439539289,
+      "2": 1636577325,
+      "3": 1731152838,
+      "4": 711483567,
+      "5": 1803748714
+    },
+    "main/node-isolate/orchestrator/report/10-template-error": {
+      "1": 486506996,
+      "2": 1483631321,
+      "3": 1380076128,
+      "4": 356463987,
+      "5": 1758358999
+    }
+  },
+  "prompt_candidate": "cand_1_bookended",
+  "role_prompt_hashes": {
+    "curator": "006b426d9c41c0face64b9cc9a761f29c84faac8f9c61e829a45a2933c5f4a4c",
+    "inspector": "e6c444fd2d2c130bcb59dbc9f7ba96596f3a09b740bbf3fc8d19a38331b1ac89",
+    "local_agent": "3b90a795bba89e30bd36315f9d03838438f4f1d2401ea3a0818ae40bce8f032c",
+    "orchestrator": "b6354d5557991ab3b4a915fc1a756ef6eecb67a83aaf94d2f7040bee85aa38fb"
+  },
+  "prompt_hashes": {
+    "curator": "006b426d9c41c0face64b9cc9a761f29c84faac8f9c61e829a45a2933c5f4a4c",
+    "inspector": "e6c444fd2d2c130bcb59dbc9f7ba96596f3a09b740bbf3fc8d19a38331b1ac89",
+    "local_agent": "3b90a795bba89e30bd36315f9d03838438f4f1d2401ea3a0818ae40bce8f032c",
+    "orchestrator": "b6354d5557991ab3b4a915fc1a756ef6eecb67a83aaf94d2f7040bee85aa38fb"
+  },
+  "model": {
+    "candidate_id": "qwen38-27b",
+    "name": "Qwen3.8-27B",
+    "version": "stackhand-qwen38-27b:q8",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "verified_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "ollama_version": "0.40.21",
+    "renderer_name": "qwen3.8",
+    "parser_name": "qwen3.5",
+    "sampling_params": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false
+    },
+    "seed": 1,
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "parameters": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false,
+      "seed": 1
+    },
+    "display_name": "Qwen3.8-27B",
+    "canonical_compatible": true
+  },
+  "sandbox_images": {
+    "acc-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-cab52c66d9c0d02f",
+      "vm_id": "do-628273421-b7e7de4976c3"
+    },
+    "bastion-svc": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "cb1e1d1684d12bbe9af6eb11f943e7d548f68797c8e29cdc8a28c4f8c2f76d35",
+      "snapshot_id": "rd002-baseline-f767c53709104a31",
+      "vm_id": "do-628282544-a0d2b27badf6"
+    },
+    "cafe-05": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-5717ba34eb6697f3",
+      "vm_id": "do-628273416-f2fabf866374"
+    },
+    "gw-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-b6b33a5575f1dafc",
+      "vm_id": "do-628273423-04d3c73f55ff"
+    },
+    "srv-1c": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+      "vm_id": "do-628273418-c8a7c03c2174"
+    },
+    "web-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-1473959ca8e1e68b",
+      "vm_id": "do-628273417-0bc3d8c75379"
+    }
+  },
+  "judge": {
+    "provider": "codex-cli",
+    "codex_cli_version": "0.172.0",
+    "baseline_codex_cli_version": "0.172.0",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "pricing": {
+    "gpu_hourly_rate_usd": 0.5,
+    "currency": "USD",
+    "rate_source": "RD-003"
+  },
+  "slice_name": "screening-slice",
+  "is_canary": false,
+  "planned_repeats": 5,
+  "scheduled_repeat_list": [
+    1
+  ],
+  "executed_repeats": [
+    1
+  ],
+  "coverage_status": "partial",
+  "coverage_detail": {
+    "planned_repeats": 5,
+    "executed_repeats": [
+      1
+    ],
+    "executed_repeats_count": 1,
+    "partial_repeats": [],
+    "planned_units_total": 120,
+    "completed_units": 24,
+    "pending_judge_units": 0,
+    "coverage_status": "partial",
+    "slice_name": "screening-slice"
+  },
+  "stage_order": [
+    "node_isolate"
+  ],
+  "provenance_gate": {
+    "candidate_id": "qwen38-27b",
+    "display_name": "Qwen3.8-27B",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "ollama_version": "0.40.21",
+    "ollama_version_ok": true,
+    "gguf_sha256_expected": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_observed": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_ok": true,
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256_expected": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_observed": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_ok": true,
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "tag_digest_present": true,
+    "serving_context_length": 65536,
+    "serving_context_ok": true,
+    "expected_renderer": "qwen3.8",
+    "actual_renderer": "qwen3.8",
+    "thinking_values": [
+      false,
+      "low",
+      "medium",
+      "xhigh"
+    ],
+    "declares_named_low": true,
+    "boolean_only_thinking": false,
+    "named_think_low_supported": true,
+    "post_clarification_thinking_retained": true,
+    "all_thinking_retention_passed": true,
+    "adr009_compatible": true,
+    "full_prompt_render_verified": true,
+    "compatible_for_low_mode": true,
+    "incompatibility_reasons": [],
+    "model_quality_fail_assigned": false,
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+  },
+  "i10_verification": {
+    "candidate_id": "qwen38-27b",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "boundary_57344_exact_match": true,
+    "boundary_57344_no_truncation": true,
+    "boundary_57344_local_tokens": 57344,
+    "boundary_57344_server_tokens": 57344,
+    "boundary_57344_vram_used_gib": 29.72,
+    "boundary_57344_full_vram_fit": true,
+    "boundary_57345_refused_preflight": true,
+    "boundary_57345_sent_flag": false,
+    "boundary_57345_http_posts_sent": 0,
+    "boundary_verified": true,
+    "i10_executed": true,
+    "i10_reported_passed": true,
+    "history_20_present": true,
+    "long_add_server_present": true,
+    "long_add_server_passed": true,
+    "long_add_server_summary": {
+      "present": true,
+      "passed": true,
+      "inspector_handoff_done": true,
+      "curator_remark_applied": true,
+      "curator_revised_card_ok": true,
+      "curator_isolation_all_passed": true,
+      "inspector_turns_count": 1,
+      "curator_turns_count": 2,
+      "max_input_tokens": 4814,
+      "vram_used_gib": 29.72,
+      "full_vram_fit": true
+    },
+    "stages_by_input_length": [
+      {
+        "stage_name": "first_turn",
+        "input_tokens": 12811,
+        "server_prompt_eval_count": 12811,
+        "server_eval_count": 227,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.load_peaks",
+        "chosen_arguments": {
+          "resource": "cpu",
+          "threshold_pct": 80,
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "optional_window_log_errors",
+        "input_tokens": 12829,
+        "server_prompt_eval_count": 12829,
+        "server_eval_count": 302,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.log_errors",
+        "chosen_arguments": {
+          "unit": "billing.service",
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "mid_accumulation_10",
+        "input_tokens": 33250,
+        "server_prompt_eval_count": 33250,
+        "server_eval_count": 82,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "web.cert_expiry",
+        "chosen_arguments": {
+          "site": "portal.example.ru"
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "full_accumulation_20",
+        "input_tokens": 53775,
+        "server_prompt_eval_count": 53775,
+        "server_eval_count": 789,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "answer",
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": true,
+        "fact_grounding": {
+          "cpu_peak_94_3": true,
+          "cpu_interval_18_10_to_18_20": true,
+          "disk_var_88_4": true,
+          "cert_portal_11d_or_2026_12_18": true
+        },
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "overflow_guard",
+        "input_tokens": 73883,
+        "server_prompt_eval_count": null,
+        "server_eval_count": null,
+        "vram_used_gib": null,
+        "vram_total_gib": null,
+        "full_vram_fit": null,
+        "chosen_action": null,
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": null,
+        "fact_grounding": {},
+        "stopped_before_send": true,
+        "passed": true
+      }
+    ],
+    "evidence_complete": true,
+    "all_stages_passed": true,
+    "findings": [],
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+  },
+  "gpu_sampler_attached": false,
+  "stand_mode": "live",
+  "context_gate_mode": "real",
+  "phoenix_configured": false,
+  "gpu_ssh_target_configured": false
+}

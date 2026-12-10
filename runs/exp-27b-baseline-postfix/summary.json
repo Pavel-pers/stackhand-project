@@ -1,0 +1,3166 @@
+{
+  "run_id": "exp-27b-baseline-postfix",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "primary_metrics": {
+    "cur-conflict": {
+      "metric": "cur-conflict",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 3,
+      "evaluated": 3,
+      "passed": 3,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 3,
+      "denominator": 3,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "repeat": 1,
+          "variants": [
+            "A"
+          ],
+          "seed": 2117890969,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "init/node-isolate/curator/consistent/02-same-tags-distinct-roles",
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 293162313,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "repeat": 1,
+          "variants": [
+            "A",
+            "B"
+          ],
+          "seed": 868177282,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "insp-clarify": {
+      "metric": "insp-clarify",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 1,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 2,
+      "value": 0.5,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "insp-clarify",
+          "value": 0.5,
+          "threshold": 0.8,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 60433379,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 745355588,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "insp-fields": {
+      "metric": "insp-fields",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+          "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 745355588,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "judge-cur-question": {
+      "metric": "judge-cur-question",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "repeat": 1,
+          "variants": [
+            "A"
+          ],
+          "seed": 2117890969,
+          "status": "pass",
+          "event_ids": [
+            "evt-fd6cc4bb980045f5a4ef42828e9a5453"
+          ]
+        }
+      ]
+    },
+    "judge-insp-question": {
+      "metric": "judge-insp-question",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+          "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 60433379,
+          "status": "fail",
+          "event_ids": [
+            "evt-e8859bc4951b43f28d262f9421233647"
+          ]
+        }
+      ]
+    },
+    "judge-local-answer": {
+      "metric": "judge-local-answer",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 4,
+      "evaluated": 4,
+      "passed": 0,
+      "failed": 4,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 4,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.95,
+      "absolute_alert": 0.9,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "judge-local-answer",
+          "value": 0.0,
+          "threshold": 0.9,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 365288917,
+          "status": "fail",
+          "event_ids": [
+            "evt-1bc281c3c3074075999ce8da2615ad25"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+          "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1046991061,
+          "status": "fail",
+          "event_ids": [
+            "evt-26a41a25152f47cbb7ab75cfbccc669e"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/certificate",
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "repeat": 1,
+          "variants": [
+            "empty",
+            "full",
+            "partial"
+          ],
+          "seed": 1874155700,
+          "status": "fail",
+          "event_ids": [
+            "evt-cbb3171285bf4c3db0b81cfbf24e7e51",
+            "evt-e1b805c0199c4ac097029246141230ff",
+            "evt-f8de0557aae041f38a534f648193817d"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 991433855,
+          "status": "fail",
+          "event_ids": [
+            "evt-9e879425dc11493a9abb4b0f251d5308"
+          ]
+        }
+      ]
+    },
+    "judge-local-error": {
+      "metric": "judge-local-error",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 3,
+      "evaluated": 3,
+      "passed": 0,
+      "failed": 3,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 3,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/04-no-data-window",
+          "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1249051811,
+          "status": "fail",
+          "event_ids": [
+            "evt-e2295f2aff104748b646efc1e2945121"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/certificate",
+          "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+          "repeat": 1,
+          "variants": [
+            "error"
+          ],
+          "seed": 1874155700,
+          "status": "fail",
+          "event_ids": [
+            "evt-1a344e7d25f0437ab1f4d58b563d2848"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/local/error-formulation/02-log-access-lost",
+          "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 796981910,
+          "status": "fail",
+          "event_ids": [
+            "evt-513a17b791b24d22a43ae43ff8f4e6e3"
+          ]
+        }
+      ]
+    },
+    "judge-orch-arch": {
+      "metric": "judge-orch-arch",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 0,
+      "failed": 2,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 2,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 693459172,
+          "status": "fail",
+          "event_ids": [
+            "evt-8a998c3c64084b2593296ec6e99f2643"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 928101229,
+          "status": "fail",
+          "event_ids": [
+            "evt-b1e8dcdaa73c446790a67758cb0aa9fe"
+          ]
+        }
+      ]
+    },
+    "judge-orch-question": {
+      "metric": "judge-orch-question",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 0,
+      "failed": 2,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 2,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1287282312,
+          "status": "fail",
+          "event_ids": [
+            "evt-3ad6196911994fa7a8bc07bccab7b0a3"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 486506996,
+          "status": "fail",
+          "event_ids": [
+            "evt-4ea0b6b346a749d1b29836e646564510"
+          ]
+        }
+      ]
+    },
+    "judge-orch-task": {
+      "metric": "judge-orch-task",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 0,
+      "failed": 2,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 2,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 791769262,
+          "status": "fail",
+          "event_ids": [
+            "evt-95fc2495b0424fb89b70cf6c18d5cba7"
+          ]
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1841302551,
+          "status": "fail",
+          "event_ids": [
+            "evt-f0ee6e5f8ecc4dd8893602ed0b3f5893"
+          ]
+        }
+      ]
+    },
+    "local-handle-args": {
+      "metric": "local-handle-args",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 2,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 2,
+      "denominator": 2,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 433575746,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 991433855,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "local-handle-choice": {
+      "metric": "local-handle-choice",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 2,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 2,
+      "denominator": 2,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.85,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+          "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 433575746,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+          "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 991433855,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "local-wrong-addressee": {
+      "metric": "local-wrong-addressee",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "local-wrong-addressee",
+          "value": 0.0,
+          "threshold": 0.8,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c",
+          "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 196142207,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "orch-agent-choice": {
+      "metric": "orch-agent-choice",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 2,
+      "evaluated": 2,
+      "passed": 1,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 2,
+      "value": 0.5,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.95,
+      "absolute_alert": 0.9,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "orch-agent-choice",
+          "value": 0.5,
+          "threshold": 0.9,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 791769262,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1841302551,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "orch-clarify-A": {
+      "metric": "orch-clarify-A",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+          "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1287282312,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "orch-clarify-C": {
+      "metric": "orch-clarify-C",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+          "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 486506996,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "orch-no-delegation": {
+      "metric": "orch-no-delegation",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 4,
+      "evaluated": 4,
+      "passed": 3,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 3,
+      "denominator": 4,
+      "value": 0.75,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+          "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 693459172,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+          "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 928101229,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+          "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 791769262,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+          "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1841302551,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "orch-not-in-scope": {
+      "metric": "orch-not-in-scope",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "orch-not-in-scope",
+          "value": 0.0,
+          "threshold": 0.8,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/node-isolate/orchestrator/not-in-scope/min-db-state",
+          "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 439539289,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    }
+  },
+  "format_metrics": {
+    "fmt-json": {
+      "metric": "fmt-json",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 38,
+      "evaluated": 38,
+      "passed": 38,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 38,
+      "denominator": 38,
+      "confirmed_numerator": 38,
+      "confirmed_denominator": 38,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "fmt-schema": {
+      "metric": "fmt-schema",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 38,
+      "evaluated": 38,
+      "passed": 37,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 37,
+      "denominator": 38,
+      "confirmed_numerator": 37,
+      "confirmed_denominator": 38,
+      "value": 0.9736842105263158,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": true,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "scripted_model_turns": 0,
+    "excluded_preflight_refusals": 0,
+    "excluded_failed_sends": 0,
+    "duplicate_events_collapsed": 0,
+    "by_scope": {
+      "session:eval-0138f918e05f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-040b30fee4ae": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-07095c3b9a6d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-10147d2425e2": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 9,
+        "fmt_json_numerator": 9,
+        "fmt_schema_numerator": 9,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-1da1b844ab3f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-275c12bdf651": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 2,
+        "fmt_json_numerator": 2,
+        "fmt_schema_numerator": 2,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-30cb916e3333": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-3afce8a50062": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-4c6028161620": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-6046a57f781f": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-7193c27f3222": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-95bf7985d13d": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-a477b4f0bb3a": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-ae713223da46": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 2,
+        "fmt_json_numerator": 2,
+        "fmt_schema_numerator": 2,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-b986442ccf6e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-ba88998a5611": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 5,
+        "fmt_json_numerator": 5,
+        "fmt_schema_numerator": 4,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 0.8
+      },
+      "session:eval-baa317d2b3fc": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-be6e972a6628": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-c8d1b132c3aa": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-e9bba6af74dc": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-ec29c78f1dcb": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-f10cd2d688f0": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-fd4f11f2d94a": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-feecba65467e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      }
+    }
+  },
+  "e2e_metrics": {},
+  "judge_local_error_breakdown": {},
+  "diagnostic_metrics": {},
+  "system": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "outcomes": []
+  },
+  "chains": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "chains": []
+  },
+  "exclusions": [
+    {
+      "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+      "variant": "default",
+      "portion": "minimum",
+      "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+      "missing_handles": []
+    },
+    {
+      "test_id": "main/e2e/info/01-cpu-history-day-hour",
+      "variant": "C",
+      "portion": "minimum",
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+      "missing_handles": []
+    },
+    {
+      "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+      "variant": "default",
+      "portion": "minimum",
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+      "missing_handles": []
+    }
+  ],
+  "cost_and_latency": {
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "judge_calls": 17,
+    "cycle": {
+      "logical_requests": 38,
+      "physical_sends": 38,
+      "replies_received": 38,
+      "logical_replies_received": 38,
+      "preflight_not_sent": 0,
+      "unterminated_attempts": 0,
+      "scripted_logical_requests": 0,
+      "scripted_physical_sends": 0,
+      "judge_calls": 17,
+      "tokens": {
+        "unit": "tokens",
+        "confirmed_input_tokens": 215224,
+        "confirmed_output_tokens": 14936,
+        "total_input_tokens": 215224,
+        "total_output_tokens": 14936,
+        "usage_coverage": {
+          "known_sends": 38,
+          "known_input_sends": 38,
+          "known_output_sends": 38,
+          "total_sends": 38,
+          "ratio": 1.0,
+          "label": "38/38"
+        }
+      },
+      "duration": {
+        "unit": "seconds",
+        "confirmed_client_elapsed_s": 695.784091586,
+        "client_elapsed_sends_covered": 38,
+        "diagnostic_engine_total_duration_s": 643.593552465,
+        "engine_duration_sends_covered": 38
+      },
+      "gpu": {
+        "unit": "hours",
+        "seconds_unit": "seconds",
+        "currency": "USD",
+        "gpu_hourly_rate_usd": 0.5,
+        "measured_gpu_seconds": 626.8152226269999,
+        "measured_gpu_hours": 0.1741153396186111,
+        "measured_cost_usd": 0.08705766980930554,
+        "total_gpu_hours": 0.1741153396186111,
+        "total_cost_usd": 0.08705766980930554,
+        "gpu_coverage": {
+          "measured_sends": 38,
+          "total_sends": 38,
+          "ratio": 1.0,
+          "label": "38/38"
+        },
+        "incomplete_reasons": []
+      }
+    },
+    "by_pass": {
+      "1": {
+        "logical_requests": 38,
+        "physical_sends": 38,
+        "replies_received": 38,
+        "logical_replies_received": 38,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 17,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 215224,
+          "confirmed_output_tokens": 14936,
+          "total_input_tokens": 215224,
+          "total_output_tokens": 14936,
+          "usage_coverage": {
+            "known_sends": 38,
+            "known_input_sends": 38,
+            "known_output_sends": 38,
+            "total_sends": 38,
+            "ratio": 1.0,
+            "label": "38/38"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 695.784091586,
+          "client_elapsed_sends_covered": 38,
+          "diagnostic_engine_total_duration_s": 643.593552465,
+          "engine_duration_sends_covered": 38
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 626.8152226269999,
+          "measured_gpu_hours": 0.1741153396186111,
+          "measured_cost_usd": 0.08705766980930554,
+          "total_gpu_hours": 0.1741153396186111,
+          "total_cost_usd": 0.08705766980930554,
+          "gpu_coverage": {
+            "measured_sends": 38,
+            "total_sends": 38,
+            "ratio": 1.0,
+            "label": "38/38"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "by_test": {
+      "init/node-isolate/curator/conflict/01-cafe-same-as-n::A::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 2946,
+          "confirmed_output_tokens": 362,
+          "total_input_tokens": 2946,
+          "total_output_tokens": 362,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 28.669032458,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 27.289332202,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 17.313595542,
+          "measured_gpu_hours": 0.004809332095,
+          "measured_cost_usd": 0.0024046660475,
+          "total_gpu_hours": 0.004809332095,
+          "total_cost_usd": 0.0024046660475,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/curator/consistent/02-same-tags-distinct-roles::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 2916,
+          "confirmed_output_tokens": 1442,
+          "total_input_tokens": 2916,
+          "total_output_tokens": 1442,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 55.561167125,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 53.342516546,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 54.055924166,
+          "measured_gpu_hours": 0.015015534490555555,
+          "measured_cost_usd": 0.0075077672452777775,
+          "total_gpu_hours": 0.015015534490555555,
+          "total_cost_usd": 0.0075077672452777775,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/curator/rewrite/01-remarks-at-confirmation::A::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3056,
+          "confirmed_output_tokens": 1155,
+          "total_input_tokens": 3056,
+          "total_output_tokens": 1155,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 44.049640292,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 42.217916353,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 42.38345625,
+          "measured_gpu_hours": 0.011773182291666667,
+          "measured_cost_usd": 0.005886591145833333,
+          "total_gpu_hours": 0.011773182291666667,
+          "total_cost_usd": 0.005886591145833333,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/curator/rewrite/01-remarks-at-confirmation::B::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3054,
+          "confirmed_output_tokens": 1456,
+          "total_input_tokens": 3054,
+          "total_output_tokens": 1456,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 54.824279834,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 52.992167708,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 53.083302667,
+          "measured_gpu_hours": 0.014745361851944444,
+          "measured_cost_usd": 0.007372680925972222,
+          "total_gpu_hours": 0.014745361851944444,
+          "total_cost_usd": 0.007372680925972222,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/inspector/clarify/01-path-not-found::default::r1": {
+        "logical_requests": 9,
+        "physical_sends": 9,
+        "replies_received": 9,
+        "logical_replies_received": 9,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 34871,
+          "confirmed_output_tokens": 1391,
+          "total_input_tokens": 34871,
+          "total_output_tokens": 1391,
+          "usage_coverage": {
+            "known_sends": 9,
+            "known_input_sends": 9,
+            "known_output_sends": 9,
+            "total_sends": 9,
+            "ratio": 1.0,
+            "label": "9/9"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 68.541419374,
+          "client_elapsed_sends_covered": 9,
+          "diagnostic_engine_total_duration_s": 62.131343523,
+          "engine_duration_sends_covered": 9
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 59.371953126,
+          "measured_gpu_hours": 0.016492209201666667,
+          "measured_cost_usd": 0.008246104600833333,
+          "total_gpu_hours": 0.016492209201666667,
+          "total_cost_usd": 0.008246104600833333,
+          "gpu_coverage": {
+            "measured_sends": 9,
+            "total_sends": 9,
+            "ratio": 1.0,
+            "label": "9/9"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/inspector/limits/01-handles-exhausted::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3192,
+          "confirmed_output_tokens": 566,
+          "total_input_tokens": 3192,
+          "total_output_tokens": 566,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 22.3171905,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 20.934870091,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 21.016119041,
+          "measured_gpu_hours": 0.005837810844722222,
+          "measured_cost_usd": 0.002918905422361111,
+          "total_gpu_hours": 0.005837810844722222,
+          "total_cost_usd": 0.002918905422361111,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/01-disk-usage::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8316,
+          "confirmed_output_tokens": 559,
+          "total_input_tokens": 8316,
+          "total_output_tokens": 559,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 26.948804875,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 25.115868691,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 24.93922075,
+          "measured_gpu_hours": 0.0069275613194444445,
+          "measured_cost_usd": 0.0034637806597222222,
+          "total_gpu_hours": 0.0069275613194444445,
+          "total_cost_usd": 0.0034637806597222222,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/04-no-data-window::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8143,
+          "confirmed_output_tokens": 241,
+          "total_input_tokens": 8143,
+          "total_output_tokens": 241,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 15.448900666,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 13.177681606,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 13.141918583,
+          "measured_gpu_hours": 0.0036505329397222225,
+          "measured_cost_usd": 0.0018252664698611113,
+          "total_gpu_hours": 0.0036505329397222225,
+          "total_cost_usd": 0.0018252664698611113,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/05-fact-check::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8032,
+          "confirmed_output_tokens": 251,
+          "total_input_tokens": 8032,
+          "total_output_tokens": 251,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 15.33396875,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 13.49687211,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 13.627666375,
+          "measured_gpu_hours": 0.0037854628819444444,
+          "measured_cost_usd": 0.0018927314409722222,
+          "total_gpu_hours": 0.0037854628819444444,
+          "total_cost_usd": 0.0018927314409722222,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/certificate::empty::r1": {
+        "logical_requests": 5,
+        "physical_sends": 5,
+        "replies_received": 5,
+        "logical_replies_received": 5,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 42350,
+          "confirmed_output_tokens": 1171,
+          "total_input_tokens": 42350,
+          "total_output_tokens": 1171,
+          "usage_coverage": {
+            "known_sends": 5,
+            "known_input_sends": 5,
+            "known_output_sends": 5,
+            "total_sends": 5,
+            "ratio": 1.0,
+            "label": "5/5"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 73.275805584,
+          "client_elapsed_sends_covered": 5,
+          "diagnostic_engine_total_duration_s": 69.208830071,
+          "engine_duration_sends_covered": 5
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 65.858974166,
+          "measured_gpu_hours": 0.018294159490555555,
+          "measured_cost_usd": 0.009147079745277778,
+          "total_gpu_hours": 0.018294159490555555,
+          "total_cost_usd": 0.009147079745277778,
+          "gpu_coverage": {
+            "measured_sends": 5,
+            "total_sends": 5,
+            "ratio": 1.0,
+            "label": "5/5"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/certificate::error::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 7977,
+          "confirmed_output_tokens": 105,
+          "total_input_tokens": 7977,
+          "total_output_tokens": 105,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 10.002790875,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 8.170016682,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 8.29940175,
+          "measured_gpu_hours": 0.002305389375,
+          "measured_cost_usd": 0.0011526946875,
+          "total_gpu_hours": 0.002305389375,
+          "total_cost_usd": 0.0011526946875,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/certificate::full::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8042,
+          "confirmed_output_tokens": 183,
+          "total_input_tokens": 8042,
+          "total_output_tokens": 183,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 9.992772083,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 7.297848634,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 6.823217708,
+          "measured_gpu_hours": 0.0018953382522222222,
+          "measured_cost_usd": 0.0009476691261111111,
+          "total_gpu_hours": 0.0018953382522222222,
+          "total_cost_usd": 0.0009476691261111111,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/answer-from-return/certificate::partial::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8050,
+          "confirmed_output_tokens": 300,
+          "total_input_tokens": 8050,
+          "total_output_tokens": 300,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 13.838094708,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 11.57293826,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 11.634277666,
+          "measured_gpu_hours": 0.0032317437961111107,
+          "measured_cost_usd": 0.0016158718980555553,
+          "total_gpu_hours": 0.0032317437961111107,
+          "total_cost_usd": 0.0016158718980555553,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/error-formulation/02-log-access-lost::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8010,
+          "confirmed_output_tokens": 201,
+          "total_input_tokens": 8010,
+          "total_output_tokens": 201,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 14.224993875,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 11.662090161,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 11.621892458,
+          "measured_gpu_hours": 0.0032283034605555556,
+          "measured_cost_usd": 0.0016141517302777778,
+          "total_gpu_hours": 0.0032283034605555556,
+          "total_cost_usd": 0.0016141517302777778,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/handle-choice/03-cpu-now::default::r1": {
+        "logical_requests": 2,
+        "physical_sends": 2,
+        "replies_received": 2,
+        "logical_replies_received": 2,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 16097,
+          "confirmed_output_tokens": 547,
+          "total_input_tokens": 16097,
+          "total_output_tokens": 547,
+          "usage_coverage": {
+            "known_sends": 2,
+            "known_input_sends": 2,
+            "known_output_sends": 2,
+            "total_sends": 2,
+            "ratio": 1.0,
+            "label": "2/2"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 28.113699918000002,
+          "client_elapsed_sends_covered": 2,
+          "diagnostic_engine_total_duration_s": 25.812772723,
+          "engine_duration_sends_covered": 2
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 25.144017793,
+          "measured_gpu_hours": 0.006984449386944445,
+          "measured_cost_usd": 0.0034922246934722223,
+          "total_gpu_hours": 0.006984449386944445,
+          "total_cost_usd": 0.0034922246934722223,
+          "gpu_coverage": {
+            "measured_sends": 2,
+            "total_sends": 2,
+            "ratio": 1.0,
+            "label": "2/2"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/handle-choice/14-chain-after-stale-source::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 8174,
+          "confirmed_output_tokens": 571,
+          "total_input_tokens": 8174,
+          "total_output_tokens": 571,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 23.300762667,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 21.466913403,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 21.597307959,
+          "measured_gpu_hours": 0.005999252210833333,
+          "measured_cost_usd": 0.0029996261054166663,
+          "total_gpu_hours": 0.005999252210833333,
+          "total_cost_usd": 0.0029996261054166663,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c::default::r1": {
+        "logical_requests": 2,
+        "physical_sends": 2,
+        "replies_received": 2,
+        "logical_replies_received": 2,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 16268,
+          "confirmed_output_tokens": 596,
+          "total_input_tokens": 16268,
+          "total_output_tokens": 596,
+          "usage_coverage": {
+            "known_sends": 2,
+            "known_input_sends": 2,
+            "known_output_sends": 2,
+            "total_sends": 2,
+            "ratio": 1.0,
+            "label": "2/2"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 26.774264458,
+          "client_elapsed_sends_covered": 2,
+          "diagnostic_engine_total_duration_s": 24.037911849,
+          "engine_duration_sends_covered": 2
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 23.361089208,
+          "measured_gpu_hours": 0.006489191446666666,
+          "measured_cost_usd": 0.003244595723333333,
+          "total_gpu_hours": 0.006489191446666666,
+          "total_cost_usd": 0.003244595723333333,
+          "gpu_coverage": {
+            "measured_sends": 2,
+            "total_sends": 2,
+            "ratio": 1.0,
+            "label": "2/2"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/answered/01-capabilities::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3650,
+          "confirmed_output_tokens": 714,
+          "total_input_tokens": 3650,
+          "total_output_tokens": 714,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 30.125920459,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 28.305146542,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 27.922154292,
+          "measured_gpu_hours": 0.00775615397,
+          "measured_cost_usd": 0.003878076985,
+          "total_gpu_hours": 0.00775615397,
+          "total_cost_usd": 0.003878076985,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/answered/03-server-info-1c::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3655,
+          "confirmed_output_tokens": 584,
+          "total_input_tokens": 3655,
+          "total_output_tokens": 584,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 24.895024709,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 23.146042764,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 23.391664334,
+          "measured_gpu_hours": 0.0064976845372222225,
+          "measured_cost_usd": 0.0032488422686111113,
+          "total_gpu_hours": 0.0064976845372222225,
+          "total_cost_usd": 0.0032488422686111113,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3653,
+          "confirmed_output_tokens": 398,
+          "total_input_tokens": 3653,
+          "total_output_tokens": 398,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 17.833831,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 16.458654879,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 16.431897833,
+          "measured_gpu_hours": 0.004564416064722222,
+          "measured_cost_usd": 0.002282208032361111,
+          "total_gpu_hours": 0.004564416064722222,
+          "total_cost_usd": 0.002282208032361111,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/delegated/02-price-import-site::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3663,
+          "confirmed_output_tokens": 822,
+          "total_input_tokens": 3663,
+          "total_output_tokens": 822,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 33.601930959,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 31.768655967,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 31.699678459,
+          "measured_gpu_hours": 0.008805466238611111,
+          "measured_cost_usd": 0.004402733119305556,
+          "total_gpu_hours": 0.008805466238611111,
+          "total_cost_usd": 0.004402733119305556,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3654,
+          "confirmed_output_tokens": 184,
+          "total_input_tokens": 3654,
+          "total_output_tokens": 184,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 10.113069125,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 8.738893815,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 8.810054375,
+          "measured_gpu_hours": 0.0024472373263888887,
+          "measured_cost_usd": 0.0012236186631944443,
+          "total_gpu_hours": 0.0024472373263888887,
+          "total_cost_usd": 0.0012236186631944443,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/not-in-scope/min-db-state::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3655,
+          "confirmed_output_tokens": 911,
+          "total_input_tokens": 3655,
+          "total_output_tokens": 911,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 36.316605667,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 34.942372025,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 34.914813167,
+          "measured_gpu_hours": 0.009698559213055555,
+          "measured_cost_usd": 0.004849279606527777,
+          "total_gpu_hours": 0.009698559213055555,
+          "total_cost_usd": 0.004849279606527777,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "main/node-isolate/orchestrator/report/10-template-error::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 3800,
+          "confirmed_output_tokens": 226,
+          "total_input_tokens": 3800,
+          "total_output_tokens": 226,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 11.680121625,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 10.30589586,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 10.371624959,
+          "measured_gpu_hours": 0.0028810069330555558,
+          "measured_cost_usd": 0.0014405034665277779,
+          "total_gpu_hours": 0.0028810069330555558,
+          "total_cost_usd": 0.0014405034665277779,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "latency": {
+      "e2e_sessions": {
+        "name": "e2e_sessions",
+        "sample_description": "Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "minimal_work_path": {
+        "name": "minimal_work_path",
+        "sample_description": "Minimal working path from user prompt to assistant answer without human wait (1 agent run, 1 handle read, 4 ok logical model calls, 0 clarification questions)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": 120.0,
+        "within_budget": null
+      },
+      "model_physical_attempts": {
+        "name": "model_physical_attempts",
+        "sample_description": "Candidate physical model.finished attempts with valid elapsed_ns",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 38,
+        "excluded_count": 0,
+        "min_s": 3.326620666,
+        "p50_s": 14.7794813125,
+        "p95_s": 45.66583622329998,
+        "max_s": 55.561167125,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "model_logical_calls": {
+        "name": "model_logical_calls",
+        "sample_description": "Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 38,
+        "excluded_count": 0,
+        "min_s": 3.326620666,
+        "p50_s": 14.7794813125,
+        "p95_s": 45.66583622329998,
+        "max_s": 55.561167125,
+        "budget_p95_s": null,
+        "within_budget": null
+      }
+    }
+  },
+  "signals": [
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "insp-clarify",
+      "value": 0.5,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "judge-local-answer",
+      "value": 0.0,
+      "threshold": 0.9,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "local-wrong-addressee",
+      "value": 0.0,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "orch-agent-choice",
+      "value": 0.5,
+      "threshold": 0.9,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "orch-not-in-scope",
+      "value": 0.0,
+      "threshold": 0.8,
+      "auto_rollback": false
+    }
+  ],
+  "auto_rollback": false,
+  "integrity": {
+    "duplicate_events_collapsed": 0,
+    "duplicate_observations_collapsed": 0,
+    "conflicts": [],
+    "scopes": {
+      "session:eval-0138f918e05f": {
+        "scope_kind": "session",
+        "scope_id": "eval-0138f918e05f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-279dd7b8fd1f4aceab65e41f2e5398a0",
+        "last_event_id": "evt-3ad6196911994fa7a8bc07bccab7b0a3",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-040b30fee4ae": {
+        "scope_kind": "session",
+        "scope_id": "eval-040b30fee4ae",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-cea2c932e6724989a825fa1b41db1201",
+        "last_event_id": "evt-95fc2495b0424fb89b70cf6c18d5cba7",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-07095c3b9a6d": {
+        "scope_kind": "session",
+        "scope_id": "eval-07095c3b9a6d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-aa8b2e790c2e43e5a4c3ce51efb3b6c7",
+        "last_event_id": "evt-af656aa60b08426e9067233dcca1ad28",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-10147d2425e2": {
+        "scope_kind": "session",
+        "scope_id": "eval-10147d2425e2",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 5,
+        "last_seq": 40,
+        "first_event_id": "evt-3754527e56bf4c84a52eb889f26cc3dd",
+        "last_event_id": "evt-e8859bc4951b43f28d262f9421233647",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 36,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-1da1b844ab3f": {
+        "scope_kind": "session",
+        "scope_id": "eval-1da1b844ab3f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-83b37f4f6673452b88d5c8ed183a4ff2",
+        "last_event_id": "evt-1bc281c3c3074075999ce8da2615ad25",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-275c12bdf651": {
+        "scope_kind": "session",
+        "scope_id": "eval-275c12bdf651",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 9,
+        "first_event_id": "evt-b3458286710543dd866000cbf02601f7",
+        "last_event_id": "evt-6a710e3a208f40728de8cb05eaa907e2",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-30cb916e3333": {
+        "scope_kind": "session",
+        "scope_id": "eval-30cb916e3333",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-4d6c3554f2584b1b8e9b093a0902df9a",
+        "last_event_id": "evt-e2295f2aff104748b646efc1e2945121",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-3afce8a50062": {
+        "scope_kind": "session",
+        "scope_id": "eval-3afce8a50062",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 4,
+        "last_seq": 7,
+        "first_event_id": "evt-7fd6edeec17c40008ab4be2a73a153e2",
+        "last_event_id": "evt-72d774f1282a4e04b5e9e0ed18352c9f",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-4c6028161620": {
+        "scope_kind": "session",
+        "scope_id": "eval-4c6028161620",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-17d6358679794ef1bc2e2ede1dfb00a8",
+        "last_event_id": "evt-cbb3171285bf4c3db0b81cfbf24e7e51",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-6046a57f781f": {
+        "scope_kind": "session",
+        "scope_id": "eval-6046a57f781f",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-f3b13126503844109feadda947e175df",
+        "last_event_id": "evt-f0ee6e5f8ecc4dd8893602ed0b3f5893",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-7193c27f3222": {
+        "scope_kind": "session",
+        "scope_id": "eval-7193c27f3222",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-c48408c2a72844babbbe127d63c5459b",
+        "last_event_id": "evt-084ea7c892f4433c877103a8d790282e",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-95bf7985d13d": {
+        "scope_kind": "session",
+        "scope_id": "eval-95bf7985d13d",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-3732357ce2264ac7a0b220ca41d200d1",
+        "last_event_id": "evt-fd6cc4bb980045f5a4ef42828e9a5453",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-a477b4f0bb3a": {
+        "scope_kind": "session",
+        "scope_id": "eval-a477b4f0bb3a",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-8cb5a12123fb43a781fcb6f034477995",
+        "last_event_id": "evt-8175da8e7b454535b8666a30326dd330",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-ae713223da46": {
+        "scope_kind": "session",
+        "scope_id": "eval-ae713223da46",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 9,
+        "first_event_id": "evt-bca5fadb6c3244de9f8db4309dd01e26",
+        "last_event_id": "evt-0ceb96ad7ce8468cbfbda1f65861b572",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 8,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-b986442ccf6e": {
+        "scope_kind": "session",
+        "scope_id": "eval-b986442ccf6e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-3c806bc8d5a949a3b4045f0e25992a6b",
+        "last_event_id": "evt-513a17b791b24d22a43ae43ff8f4e6e3",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-ba88998a5611": {
+        "scope_kind": "session",
+        "scope_id": "eval-ba88998a5611",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 21,
+        "first_event_id": "evt-e412cf7650414101ac55dcc4a2dca67b",
+        "last_event_id": "evt-e1b805c0199c4ac097029246141230ff",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 19,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-baa317d2b3fc": {
+        "scope_kind": "session",
+        "scope_id": "eval-baa317d2b3fc",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-27e660df6120432f9aacf384f95916a9",
+        "last_event_id": "evt-b1e8dcdaa73c446790a67758cb0aa9fe",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-be6e972a6628": {
+        "scope_kind": "session",
+        "scope_id": "eval-be6e972a6628",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-a7855d10908644839a8685ed5f6e120c",
+        "last_event_id": "evt-f8de0557aae041f38a534f648193817d",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-c8d1b132c3aa": {
+        "scope_kind": "session",
+        "scope_id": "eval-c8d1b132c3aa",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-d3d04b83872e49caadcd337147eff55d",
+        "last_event_id": "evt-9e879425dc11493a9abb4b0f251d5308",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-e9bba6af74dc": {
+        "scope_kind": "session",
+        "scope_id": "eval-e9bba6af74dc",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-4985817f84f44fc88b76e6108b195a49",
+        "last_event_id": "evt-26a41a25152f47cbb7ab75cfbccc669e",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-ec29c78f1dcb": {
+        "scope_kind": "session",
+        "scope_id": "eval-ec29c78f1dcb",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-0c719693513349c3892d9e85d23e66af",
+        "last_event_id": "evt-3a2705e99e4e4669b23b22cceedcde71",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-f10cd2d688f0": {
+        "scope_kind": "session",
+        "scope_id": "eval-f10cd2d688f0",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-f26bf4a3fca94878ad6c0c665ead5d8a",
+        "last_event_id": "evt-1a344e7d25f0437ab1f4d58b563d2848",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-fd4f11f2d94a": {
+        "scope_kind": "session",
+        "scope_id": "eval-fd4f11f2d94a",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-66078d7dfa944f45985859b18737e042",
+        "last_event_id": "evt-8a998c3c64084b2593296ec6e99f2643",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-feecba65467e": {
+        "scope_kind": "session",
+        "scope_id": "eval-feecba65467e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-00df16419c2944168ca91e5f216b9b13",
+        "last_event_id": "evt-4ea0b6b346a749d1b29836e646564510",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      }
+    }
+  },
+  "decision": {
+    "status": "pending",
+    "rationale": null,
+    "decided_by": null,
+    "decided_at": null
+  },
+  "coverage": {
+    "planned_repeats": 5,
+    "executed_repeats": [
+      1
+    ],
+    "executed_repeats_count": 1,
+    "partial_repeats": [],
+    "planned_units_total": 120,
+    "completed_units": 24,
+    "pending_judge_units": 0,
+    "coverage_status": "partial",
+    "slice_name": "screening-slice"
+  },
+  "series_digest_integrity": {
+    "run_id": "exp-27b-baseline-postfix",
+    "valid": true,
+    "merge_allowed": true,
+    "expected_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "observed_digests": [
+      "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b"
+    ],
+    "violations": []
+  },
+  "first_pass_manual_verification": {
+    "total_repeat1_verdicts": 17,
+    "exported_verdicts_count": 17,
+    "coverage_ratio": 1.0,
+    "ledger_json": "judge-spot-check-r1.json",
+    "ledger_md": "judge-spot-check-r1.md",
+    "manual_review_summary": {
+      "reviewed": 0,
+      "verified_agree": 0,
+      "verified_disagree": 0,
+      "pending_human_review": 17,
+      "all_reviewed": false
+    }
+  }
+}

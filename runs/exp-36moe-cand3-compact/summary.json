@@ -1,0 +1,667 @@
+{
+  "run_id": "exp-36moe-cand3-compact",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "primary_metrics": {
+    "cur-conflict": {
+      "metric": "cur-conflict",
+      "category": "primary_rb",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 3,
+      "evaluated": 3,
+      "passed": 3,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 3,
+      "denominator": 3,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "repeat": 1,
+          "variants": [
+            "A"
+          ],
+          "seed": 2117890969,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "init/node-isolate/curator/consistent/02-same-tags-distinct-roles",
+          "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 293162313,
+          "status": "pass",
+          "event_ids": []
+        },
+        {
+          "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+          "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+          "repeat": 1,
+          "variants": [
+            "A"
+          ],
+          "seed": 868177282,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    },
+    "judge-cur-question": {
+      "metric": "judge-cur-question",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+          "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+          "repeat": 1,
+          "variants": [
+            "A"
+          ],
+          "seed": 2117890969,
+          "status": "pass",
+          "event_ids": [
+            "evt-09e56d14a45240d9964275e4ec269810"
+          ]
+        }
+      ]
+    }
+  },
+  "format_metrics": {
+    "fmt-json": {
+      "metric": "fmt-json",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 3,
+      "evaluated": 3,
+      "passed": 3,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 3,
+      "denominator": 3,
+      "confirmed_numerator": 3,
+      "confirmed_denominator": 3,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "fmt-schema": {
+      "metric": "fmt-schema",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 3,
+      "evaluated": 3,
+      "passed": 3,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 3,
+      "denominator": 3,
+      "confirmed_numerator": 3,
+      "confirmed_denominator": 3,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "scripted_model_turns": 0,
+    "excluded_preflight_refusals": 0,
+    "excluded_failed_sends": 0,
+    "duplicate_events_collapsed": 0,
+    "by_scope": {
+      "session:eval-32239d840057": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-af8aaf27807e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-f51cc930f867": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      }
+    }
+  },
+  "e2e_metrics": {},
+  "judge_local_error_breakdown": {},
+  "diagnostic_metrics": {},
+  "system": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "outcomes": []
+  },
+  "chains": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "chains": []
+  },
+  "exclusions": [
+    {
+      "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+      "variant": "default",
+      "portion": "minimum",
+      "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+      "missing_handles": []
+    },
+    {
+      "test_id": "main/e2e/info/01-cpu-history-day-hour",
+      "variant": "C",
+      "portion": "minimum",
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+      "missing_handles": []
+    },
+    {
+      "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+      "variant": "default",
+      "portion": "minimum",
+      "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+      "missing_handles": []
+    }
+  ],
+  "cost_and_latency": {
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "judge_calls": 1,
+    "cycle": {
+      "logical_requests": 3,
+      "physical_sends": 3,
+      "replies_received": 3,
+      "logical_replies_received": 3,
+      "preflight_not_sent": 0,
+      "unterminated_attempts": 0,
+      "scripted_logical_requests": 0,
+      "scripted_physical_sends": 0,
+      "judge_calls": 1,
+      "tokens": {
+        "unit": "tokens",
+        "confirmed_input_tokens": 6473,
+        "confirmed_output_tokens": 2551,
+        "total_input_tokens": 6473,
+        "total_output_tokens": 2551,
+        "usage_coverage": {
+          "known_sends": 3,
+          "known_input_sends": 3,
+          "known_output_sends": 3,
+          "total_sends": 3,
+          "ratio": 1.0,
+          "label": "3/3"
+        }
+      },
+      "duration": {
+        "unit": "seconds",
+        "confirmed_client_elapsed_s": 81.099790667,
+        "client_elapsed_sends_covered": 3,
+        "diagnostic_engine_total_duration_s": 77.460778208,
+        "engine_duration_sends_covered": 3
+      },
+      "gpu": {
+        "unit": "hours",
+        "seconds_unit": "seconds",
+        "currency": "USD",
+        "gpu_hourly_rate_usd": 0.5,
+        "measured_gpu_seconds": 23.601861624999998,
+        "measured_gpu_hours": 0.006556072673611111,
+        "measured_cost_usd": 0.0032780363368055555,
+        "total_gpu_hours": 0.006556072673611111,
+        "total_cost_usd": 0.0032780363368055555,
+        "gpu_coverage": {
+          "measured_sends": 3,
+          "total_sends": 3,
+          "ratio": 1.0,
+          "label": "3/3"
+        },
+        "incomplete_reasons": []
+      }
+    },
+    "by_pass": {
+      "1": {
+        "logical_requests": 3,
+        "physical_sends": 3,
+        "replies_received": 3,
+        "logical_replies_received": 3,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 6473,
+          "confirmed_output_tokens": 2551,
+          "total_input_tokens": 6473,
+          "total_output_tokens": 2551,
+          "usage_coverage": {
+            "known_sends": 3,
+            "known_input_sends": 3,
+            "known_output_sends": 3,
+            "total_sends": 3,
+            "ratio": 1.0,
+            "label": "3/3"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 81.099790667,
+          "client_elapsed_sends_covered": 3,
+          "diagnostic_engine_total_duration_s": 77.460778208,
+          "engine_duration_sends_covered": 3
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 23.601861624999998,
+          "measured_gpu_hours": 0.006556072673611111,
+          "measured_cost_usd": 0.0032780363368055555,
+          "total_gpu_hours": 0.006556072673611111,
+          "total_cost_usd": 0.0032780363368055555,
+          "gpu_coverage": {
+            "measured_sends": 3,
+            "total_sends": 3,
+            "ratio": 1.0,
+            "label": "3/3"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "by_test": {
+      "init/node-isolate/curator/conflict/01-cafe-same-as-n::A::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 2131,
+          "confirmed_output_tokens": 557,
+          "total_input_tokens": 2131,
+          "total_output_tokens": 557,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 64.228522125,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 63.307847538,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 9.358190416,
+          "measured_gpu_hours": 0.0025994973377777776,
+          "measured_cost_usd": 0.0012997486688888888,
+          "total_gpu_hours": 0.0025994973377777776,
+          "total_cost_usd": 0.0012997486688888888,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/curator/consistent/02-same-tags-distinct-roles::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 2101,
+          "confirmed_output_tokens": 1247,
+          "total_input_tokens": 2101,
+          "total_output_tokens": 1247,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 10.6167095,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 8.815951447,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 9.265210792,
+          "measured_gpu_hours": 0.002573669664444444,
+          "measured_cost_usd": 0.001286834832222222,
+          "total_gpu_hours": 0.002573669664444444,
+          "total_cost_usd": 0.001286834832222222,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      },
+      "init/node-isolate/curator/rewrite/01-remarks-at-confirmation::A::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 2241,
+          "confirmed_output_tokens": 747,
+          "total_input_tokens": 2241,
+          "total_output_tokens": 747,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 6.254559042,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 5.336979223,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": 4.978460417,
+          "measured_gpu_hours": 0.001382905671388889,
+          "measured_cost_usd": 0.0006914528356944445,
+          "total_gpu_hours": 0.001382905671388889,
+          "total_cost_usd": 0.0006914528356944445,
+          "gpu_coverage": {
+            "measured_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "latency": {
+      "e2e_sessions": {
+        "name": "e2e_sessions",
+        "sample_description": "Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "minimal_work_path": {
+        "name": "minimal_work_path",
+        "sample_description": "Minimal working path from user prompt to assistant answer without human wait (1 agent run, 1 handle read, 4 ok logical model calls, 0 clarification questions)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 0,
+        "excluded_count": 0,
+        "min_s": null,
+        "p50_s": null,
+        "p95_s": null,
+        "max_s": null,
+        "budget_p95_s": 120.0,
+        "within_budget": null
+      },
+      "model_physical_attempts": {
+        "name": "model_physical_attempts",
+        "sample_description": "Candidate physical model.finished attempts with valid elapsed_ns",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 3,
+        "excluded_count": 0,
+        "min_s": 6.254559042,
+        "p50_s": 10.6167095,
+        "p95_s": 58.867340862499994,
+        "max_s": 64.228522125,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "model_logical_calls": {
+        "name": "model_logical_calls",
+        "sample_description": "Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 3,
+        "excluded_count": 0,
+        "min_s": 6.254559042,
+        "p50_s": 10.6167095,
+        "p95_s": 58.867340862499994,
+        "max_s": 64.228522125,
+        "budget_p95_s": null,
+        "within_budget": null
+      }
+    }
+  },
+  "signals": [],
+  "auto_rollback": false,
+  "integrity": {
+    "duplicate_events_collapsed": 0,
+    "duplicate_observations_collapsed": 0,
+    "conflicts": [],
+    "scopes": {
+      "session:eval-32239d840057": {
+        "scope_kind": "session",
+        "scope_id": "eval-32239d840057",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-7a5b9dd9247a47e0943b6c7f50d5a3af",
+        "last_event_id": "evt-09e56d14a45240d9964275e4ec269810",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-af8aaf27807e": {
+        "scope_kind": "session",
+        "scope_id": "eval-af8aaf27807e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-d224f1eb1c7f476b9f4e95680149b0a8",
+        "last_event_id": "evt-100cc46fc6b849238506cb672202c9f7",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-f51cc930f867": {
+        "scope_kind": "session",
+        "scope_id": "eval-f51cc930f867",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 2,
+        "last_seq": 5,
+        "first_event_id": "evt-db7b5dc0686c498ea3380a39ca5c051e",
+        "last_event_id": "evt-a879edd9781f465b8a834c6ae6f98b2f",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      }
+    }
+  },
+  "decision": {
+    "status": "pending",
+    "rationale": null,
+    "decided_by": null,
+    "decided_at": null
+  },
+  "coverage": {
+    "planned_repeats": 5,
+    "executed_repeats": [],
+    "executed_repeats_count": 0,
+    "partial_repeats": [
+      1
+    ],
+    "planned_units_total": 120,
+    "completed_units": 3,
+    "pending_judge_units": 0,
+    "coverage_status": "partial",
+    "slice_name": "screening-slice"
+  },
+  "series_digest_integrity": {
+    "run_id": "exp-36moe-cand3-compact",
+    "valid": true,
+    "merge_allowed": true,
+    "expected_digest": "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516",
+    "observed_digests": [
+      "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516"
+    ],
+    "violations": []
+  },
+  "first_pass_manual_verification": {
+    "total_repeat1_verdicts": 1,
+    "exported_verdicts_count": 1,
+    "coverage_ratio": 1.0,
+    "ledger_json": "judge-spot-check-r1.json",
+    "ledger_md": "judge-spot-check-r1.md",
+    "manual_review_summary": {
+      "reviewed": 0,
+      "verified_agree": 0,
+      "verified_disagree": 0,
+      "pending_human_review": 1,
+      "all_reviewed": false
+    }
+  }
+}

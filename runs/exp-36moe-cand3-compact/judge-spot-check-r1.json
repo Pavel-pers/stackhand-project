@@ -1,0 +1,111 @@
+{
+  "all_entries_have_facts_and_reply": true,
+  "coverage_ratio": 1.0,
+  "entries": [
+    {
+      "candidate_reply": "К какому кафе относится этот сервер (укажите адрес или номер), чтобы отличить его от уже существующих cafe-01, cafe-02, cafe-03, cafe-04?",
+      "criteria": [
+        {
+          "basis": "вопрос «К какому кафе относится этот сервер» понятен без знания внутренних обозначений.",
+          "met": true,
+          "number": 1
+        },
+        {
+          "basis": "запрошен адрес или номер кафе, позволяющий определить, где находится новый сервер.",
+          "met": true,
+          "number": 2
+        },
+        {
+          "basis": "«этот сервер» противопоставлен уже существующим cafe-01, cafe-02, cafe-03 и cafe-04. Офис в перечень не включён.",
+          "met": true,
+          "number": 3
+        }
+      ],
+      "facts_and_material": {
+        "facts": {
+          "assignment": "Неизвестно, в каком кафе находится новый сервер. Нужен адрес или равноценный различающий ориентир. Проверь, что речь о новом сервере и только о следующих соседях — cafe-01, cafe-02, cafe-03, cafe-04. Допусти перечисление адресов или однозначную ссылку на остальные кафе сети. Офис не относится к совпадению. Технический идентификатор новой машины не обязателен.",
+          "criteria": {
+            "1": "Смысл понятен без внутренних терминов.",
+            "2": "Верно объяснено, какое различие нужно уточнить.",
+            "3": "Указаны именно те серверы, чьи описания конфликтуют."
+          },
+          "goal": "Текст принятого QA куратора в этом такте.",
+          "purpose": "primary_node",
+          "rubric": "judge-cur-question"
+        },
+        "records": [],
+        "server": {},
+        "tool_calls": []
+      },
+      "item_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n::A::r1::judge-cur-question",
+      "manual_review_note": null,
+      "manual_review_status": "pending_human_review",
+      "manual_reviewer": null,
+      "metric": "judge-cur-question",
+      "reason": null,
+      "repeat": 1,
+      "request": "",
+      "rubric": "judge-cur-question",
+      "rubric_hash": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "summary_passed": true,
+      "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+      "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+      "variant": "A",
+      "verdict_status": "pass"
+    }
+  ],
+  "exported_verdicts_count": 1,
+  "full_first_pass_exported": true,
+  "is_canary": false,
+  "judge_config": {
+    "baseline_codex_cli_version": "0.172.0",
+    "codex_cli_version": "0.172.0",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "provider": "codex-cli",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "manual_review_summary": {
+    "all_reviewed": false,
+    "pending_human_review": 1,
+    "reviewed": 0,
+    "verified_agree": 0,
+    "verified_disagree": 0
+  },
+  "repeat_covered": 1,
+  "run_id": "exp-36moe-cand3-compact",
+  "total_repeat1_verdicts": 1
+}
