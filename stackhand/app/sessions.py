@@ -25,6 +25,7 @@ from stackhand.app.graph_adapter import (
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
     JournalNotFoundError,
+    JournalStorageError,
     JournalStore,
     PublicStreamEvent,
 )
@@ -49,6 +50,7 @@ from stackhand.app.schemas import (
 )
 from stackhand.app.servers import (
     ServerFormInput,
+    ServerReadError,
     ServerRepository,
     TransportCredentials,
     form_to_transport_credentials,
@@ -282,30 +284,52 @@ class SessionManager:
 
             # 4. Atomic commit of replacement + admission consumption + new session open.
             if active is not None and not active.is_closed:
-                self._close_session_immediately_locked(
-                    active,
-                    reason="new_chat",
-                    system_message=REPLACED_USER_MESSAGE,
-                    step="replace_session",
-                )
+                try:
+                    self._close_session_immediately_locked(
+                        active,
+                        reason="new_chat",
+                        system_message=REPLACED_USER_MESSAGE,
+                        step="replace_session",
+                    )
+                except JournalStorageError as exc:
+                    self._close_session_internal_error_locked(
+                        active,
+                        step="replace_session",
+                        exc=exc,
+                    )
+                    raise
 
             new_session_id = f"sess-{uuid4().hex}"
             operation_id = admission.operation_id if admission is not None else None
             transport_creds: TransportCredentials | None = None
             form_description: str | None = None
             if admission is not None:
-                admission.consumed = True
                 transport_creds = form_to_transport_credentials(
                     admission.form,
                     operation_id=admission.operation_id,
                 )
                 form_description = admission.form.description
 
-            self._journal.open_session(
-                new_session_id,
-                mode=req.mode,
-                operation_id=operation_id,
-            )
+            try:
+                self._journal.open_session(
+                    new_session_id,
+                    mode=req.mode,
+                    operation_id=operation_id,
+                )
+            except JournalStorageError as exc:
+                self._journal.record_system_error_safe(
+                    scope_kind="operation",
+                    scope_id=operation_id or f"op-create-{uuid4().hex}",
+                    step="create_session",
+                    detail=str(exc) or type(exc).__name__,
+                    exception_type=type(exc).__name__,
+                    context={"mode": req.mode},
+                    close_session=False,
+                )
+                raise
+
+            if admission is not None:
+                admission.consumed = True
 
             new_session = _LiveSession(
                 session_id=new_session_id,
@@ -399,12 +423,19 @@ class SessionManager:
 
             # 4. Handle Stop (no wait_id).
             if isinstance(input_payload, StopInput):
-                self._close_session_immediately_locked(
-                    session,
-                    reason="stopped",
-                    system_message=STOPPED_USER_MESSAGE,
-                    step="user_stop",
-                )
+                try:
+                    self._close_session_immediately_locked(
+                        session,
+                        reason="stopped",
+                        system_message=STOPPED_USER_MESSAGE,
+                        step="user_stop",
+                    )
+                except JournalStorageError as exc:
+                    self._close_session_internal_error_locked(
+                        session,
+                        step="user_stop",
+                        exc=exc,
+                    )
                 receipt = CommandReceipt(session_id=session_id, cursor=session.cursor)
                 session.input_receipts[req.command_id] = _InputReceiptEntry(
                     fingerprint=fingerprint,
@@ -427,23 +458,39 @@ class SessionManager:
                 # Atomic transition into protected install phase (can_stop=false, status emitted).
                 session.protected_install = True
                 session.can_stop = False
-                self._journal.record_add_step(
-                    scope_kind="session",
-                    scope_id=session_id,
-                    step="card_decision",
-                    outcome="confirm",
-                    details={
-                        "wait_id": consumed_wait_id,
-                        "card_revision": session.last_card_revision,
-                    },
-                    operation_id=session.operation_id,
-                )
-                pos = self._journal.record_status(
-                    session_id,
-                    text=INSTALL_STATUS_TEXT,
-                    can_stop=False,
-                    code="installing",
-                )
+                try:
+                    self._journal.record_add_step(
+                        scope_kind="session",
+                        scope_id=session_id,
+                        step="card_decision",
+                        outcome="confirm",
+                        details={
+                            "wait_id": consumed_wait_id,
+                            "card_revision": session.last_card_revision,
+                        },
+                        operation_id=session.operation_id,
+                    )
+                    pos = self._journal.record_status(
+                        session_id,
+                        text=INSTALL_STATUS_TEXT,
+                        can_stop=False,
+                        code="installing",
+                    )
+                except JournalStorageError as exc:
+                    # Storage unavailable BEFORE install started: NEVER invoke installer!
+                    session.protected_install = False
+                    self._close_session_internal_error_locked(
+                        session,
+                        step="confirm_card_storage",
+                        exc=exc,
+                    )
+                    receipt = CommandReceipt(session_id=session_id, cursor=session.cursor)
+                    session.input_receipts[req.command_id] = _InputReceiptEntry(
+                        fingerprint=fingerprint,
+                        receipt=receipt,
+                    )
+                    return receipt
+
                 assert pos.public_seq is not None
                 self._append_public_event_locked(
                     session,
@@ -475,23 +522,30 @@ class SessionManager:
 
             if isinstance(input_payload, DeclineInput):
                 # Decline closes directly by code with `deny` (zero install, zero extra model calls).
-                self._journal.record_add_step(
-                    scope_kind="session",
-                    scope_id=session_id,
-                    step="card_decision",
-                    outcome="decline",
-                    details={
-                        "wait_id": consumed_wait_id,
-                        "card_revision": session.last_card_revision,
-                    },
-                    operation_id=session.operation_id,
-                )
-                self._close_session_immediately_locked(
-                    session,
-                    reason="deny",
-                    system_message=DECLINED_USER_MESSAGE,
-                    step="user_decline",
-                )
+                try:
+                    self._journal.record_add_step(
+                        scope_kind="session",
+                        scope_id=session_id,
+                        step="card_decision",
+                        outcome="decline",
+                        details={
+                            "wait_id": consumed_wait_id,
+                            "card_revision": session.last_card_revision,
+                        },
+                        operation_id=session.operation_id,
+                    )
+                    self._close_session_immediately_locked(
+                        session,
+                        reason="deny",
+                        system_message=DECLINED_USER_MESSAGE,
+                        step="user_decline",
+                    )
+                except JournalStorageError as exc:
+                    self._close_session_internal_error_locked(
+                        session,
+                        step="user_decline",
+                        exc=exc,
+                    )
                 receipt = CommandReceipt(session_id=session_id, cursor=session.cursor)
                 session.input_receipts[req.command_id] = _InputReceiptEntry(
                     fingerprint=fingerprint,
@@ -501,37 +555,60 @@ class SessionManager:
 
             # PromptInput / ReplyInput / RemarkInput: record public user message & launch graph step.
             assert isinstance(input_payload, (PromptInput, ReplyInput, RemarkInput))
-            if isinstance(input_payload, RemarkInput):
-                self._journal.record_add_step(
-                    scope_kind="session",
-                    scope_id=session_id,
-                    step="card_decision",
-                    outcome="remark",
-                    details={
-                        "wait_id": consumed_wait_id,
-                        "card_revision": session.last_card_revision,
-                    },
-                    operation_id=session.operation_id,
+            storage_step = "record_user_input"
+            try:
+                if isinstance(input_payload, RemarkInput):
+                    storage_step = "record_remark_step"
+                    self._journal.record_add_step(
+                        scope_kind="session",
+                        scope_id=session_id,
+                        step="card_decision",
+                        outcome="remark",
+                        details={
+                            "wait_id": consumed_wait_id,
+                            "card_revision": session.last_card_revision,
+                        },
+                        operation_id=session.operation_id,
+                    )
+                storage_step = "record_user_input"
+                msg_id, pos = self._journal.record_message(
+                    session_id,
+                    speaker="user",
+                    text=input_payload.text,
                 )
-            msg_id, pos = self._journal.record_message(
-                session_id,
-                speaker="user",
-                text=input_payload.text,
-            )
-            assert pos.public_seq is not None
-            self._append_public_event_locked(
-                session,
-                PublicStreamEvent(
-                    seq=pos.public_seq,
-                    event_type="message",
-                    data={
-                        "kind": "message",
-                        "message_id": msg_id,
-                        "speaker": "user",
-                        "text": input_payload.text,
-                    },
-                ),
-            )
+                assert pos.public_seq is not None
+                self._append_public_event_locked(
+                    session,
+                    PublicStreamEvent(
+                        seq=pos.public_seq,
+                        event_type="message",
+                        data={
+                            "kind": "message",
+                            "message_id": msg_id,
+                            "speaker": "user",
+                            "text": input_payload.text,
+                        },
+                    ),
+                )
+
+                servers_snapshot: list[dict[str, Any]] | None = None
+                if isinstance(input_payload, PromptInput):
+                    storage_step = "load_server_projections"
+                    servers_snapshot = self._server_repo.list_orchestrator_projections()
+            except (JournalStorageError, ServerReadError) as exc:
+                # SQLite outage BEFORE request processing: ZERO model calls, ZERO delegations!
+                self._close_session_internal_error_locked(
+                    session,
+                    step=storage_step,
+                    exc=exc,
+                )
+                receipt = CommandReceipt(session_id=session_id, cursor=session.cursor)
+                session.input_receipts[req.command_id] = _InputReceiptEntry(
+                    fingerprint=fingerprint,
+                    receipt=receipt,
+                )
+                return receipt
+
             session.can_stop = True
             receipt = CommandReceipt(session_id=session_id, cursor=session.cursor)
             session.input_receipts[req.command_id] = _InputReceiptEntry(
@@ -541,12 +618,12 @@ class SessionManager:
 
             if isinstance(input_payload, PromptInput) and not session.graph_started:
                 # Fresh work session start: inject current committed orchestrator projections!
-                servers = self._server_repo.list_orchestrator_projections()
+                assert servers_snapshot is not None
                 session.graph_started = True
                 initial_state = make_default_work_initial_state(
                     session_id=session_id,
                     prompt_text=input_payload.text,
-                    servers=servers,
+                    servers=servers_snapshot,
                 )
                 session.task = asyncio.create_task(
                     self._run_graph_step(session, is_start=True, payload=initial_state),
@@ -562,7 +639,8 @@ class SessionManager:
                 "text": input_payload.text,
             }
             if isinstance(input_payload, PromptInput):
-                resume_payload["servers"] = self._server_repo.list_orchestrator_projections()
+                assert servers_snapshot is not None
+                resume_payload["servers"] = servers_snapshot
 
             session.task = asyncio.create_task(
                 self._run_graph_step(session, is_start=False, payload=resume_payload),
@@ -1111,6 +1189,95 @@ class SessionManager:
         except Exception as exc:  # noqa: BLE001 — top-level background task boundary maps faults to internal_error
             await self._handle_background_exception(session, step="apply_graph_result", exc=exc)
 
+    def _close_session_internal_error_locked(
+        self,
+        session: _LiveSession,
+        *,
+        step: str,
+        exc: Exception,
+    ) -> None:
+        if session.shutting_down or session.is_closed or session.cancel_reason is not None:
+            return
+
+        detail = str(exc) or type(exc).__name__
+        if session.transport_credentials is not None:
+            raw_key = session.transport_credentials.get_ssh_key()
+            if raw_key and raw_key in detail:
+                detail = detail.replace(raw_key, "[REDACTED]")
+
+        current_task = asyncio.current_task()
+        if (
+            session.task is not None
+            and not session.task.done()
+            and session.task is not current_task
+        ):
+            session.task.cancel()
+
+        was_protected = session.protected_install
+        outcome = self._journal.record_system_error_safe(
+            scope_kind="session",
+            scope_id=session.session_id,
+            step=step,
+            detail=detail,
+            exception_type=type(exc).__name__,
+            needs_reconciliation=was_protected,
+            context={
+                "mode": session.mode,
+                "protected_install": was_protected,
+            },
+        )
+
+        session.closed_reason = "internal_error"
+        session.pending = None
+        session.can_stop = False
+        session.protected_install = False
+        session.current_status = None
+        if self._active_session is session:
+            self._active_session = None
+
+        emitted_closed = False
+        if outcome.persisted:
+            try:
+                new_events = self._journal.list_public_events(
+                    session.session_id,
+                    after_seq=session.cursor,
+                    include_status=True,
+                )
+                for ev in new_events:
+                    self._append_public_event_locked(session, ev)
+                    if ev.event_type == "closed":
+                        emitted_closed = True
+            except JournalStorageError:
+                emitted_closed = False
+
+        if not emitted_closed:
+            # SQLite unavailable (or read-back failed): fallback JSON log captured step & cause;
+            # still deliver user-visible internal error + closed(reason="internal_error") via memory/SSE.
+            msg_seq = session.cursor + 1
+            close_seq = session.cursor + 2
+            msg_id = f"msg-{uuid4().hex}"
+            self._append_public_event_locked(
+                session,
+                PublicStreamEvent(
+                    seq=msg_seq,
+                    event_type="message",
+                    data={
+                        "kind": "message",
+                        "message_id": msg_id,
+                        "speaker": "system",
+                        "text": INTERNAL_ERROR_USER_MESSAGE,
+                    },
+                ),
+            )
+            self._append_public_event_locked(
+                session,
+                PublicStreamEvent(
+                    seq=close_seq,
+                    event_type="closed",
+                    data={"kind": "closed", "reason": "internal_error"},
+                ),
+            )
+
     async def _handle_background_exception(
         self,
         session: _LiveSession,
@@ -1119,71 +1286,7 @@ class SessionManager:
         exc: Exception,
     ) -> None:
         async with self._lock:
-            if session.shutting_down or session.is_closed or session.cancel_reason is not None:
-                return
-
-            detail = str(exc) or type(exc).__name__
-            if session.transport_credentials is not None:
-                raw_key = session.transport_credentials.get_ssh_key()
-                if raw_key and raw_key in detail:
-                    detail = detail.replace(raw_key, "[REDACTED]")
-
-            outcome = self._journal.record_system_error_safe(
-                scope_kind="session",
-                scope_id=session.session_id,
-                step=step,
-                detail=detail,
-                exception_type=type(exc).__name__,
-                needs_reconciliation=session.protected_install,
-                context={
-                    "mode": session.mode,
-                    "protected_install": session.protected_install,
-                },
-            )
-
-            session.closed_reason = "internal_error"
-            session.pending = None
-            session.can_stop = False
-            session.protected_install = False
-            session.current_status = None
-            if self._active_session is session:
-                self._active_session = None
-
-            if outcome.persisted:
-                new_events = self._journal.list_public_events(
-                    session.session_id,
-                    after_seq=session.cursor,
-                    include_status=True,
-                )
-                for ev in new_events:
-                    self._append_public_event_locked(session, ev)
-            else:
-                # SQLite unavailable: fallback JSON log captured step & cause; still surface
-                # user-visible internal error + closed(reason="internal_error") in memory/SSE.
-                msg_seq = session.cursor + 1
-                close_seq = session.cursor + 2
-                msg_id = f"msg-{uuid4().hex}"
-                self._append_public_event_locked(
-                    session,
-                    PublicStreamEvent(
-                        seq=msg_seq,
-                        event_type="message",
-                        data={
-                            "kind": "message",
-                            "message_id": msg_id,
-                            "speaker": "system",
-                            "text": INTERNAL_ERROR_USER_MESSAGE,
-                        },
-                    ),
-                )
-                self._append_public_event_locked(
-                    session,
-                    PublicStreamEvent(
-                        seq=close_seq,
-                        event_type="closed",
-                        data={"kind": "closed", "reason": "internal_error"},
-                    ),
-                )
+            self._close_session_internal_error_locked(session, step=step, exc=exc)
 
 
 __all__ = [
