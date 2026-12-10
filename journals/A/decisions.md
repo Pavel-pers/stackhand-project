@@ -109,3 +109,20 @@
   2. Enforce `stackhand.app.journal.assert_no_secrets(state)` at `init_session` to catch any SSH key or PEM block embedded inside form/state fields.
   3. Update `dispatch.py::_resolve_model_for_validation` to compare `parameters_schema` against `HANDLES_BY_NAME[name].tool_schema()["function"]["parameters"]` (fallback to `model_json_schema(by_alias=True)`) and make `test_handles_integration_a02.py` `$defs`-agnostic so Group H's `Window` inlining merges with zero failures in `pytests/agents/`.
 - **Rationale:** Guarantees import safety, defense-in-depth SSH secret hygiene, and zero-friction cross-group schema evolution.
+
+## AD-014 · Two Separate Protected LangGraph Nodes (`install_toolkit` → `save_server`) over `U09` Primitives (`A-06`)
+- **Date:** 2026-12-10
+- **Phase:** `A-06`
+- **Context:** `A-06.md` and `graphs.md` require `wait_card` (`interrupt()`), protected toolkit installation, and SQLite server persistence to live in **separate** `StateGraph` nodes (both with 0 model calls), while `U-P5`'s `InstallCommitCoordinator.execute_confirmed_install` combines install and commit in a single helper method.
+- **Decision:**
+  1. Keep `wait_card(confirm)` → `handle_consent` when explicit `deps.consent_receiver` is supplied (100% backwards-compatible with A-05 tests), and route the production path (`deps.consent_receiver is None`) through two distinct `StateGraph` nodes: `install_toolkit` → `save_server` → `END`.
+  2. Directly reuse all `stackhand.app.install` (`U09`) primitives via lazy/guarded imports (preserving cycle-free module loading): `InstallManifestSpec` / `build_default_manifest_spec`, `validate_install_receipt`, `RightsRechecker` / `H04RightsRechecker`, `ReconcilableToolkitInstaller`, `DEFAULT_INSTALL_TIMEOUT_S = 120.0`, `DEFAULT_ROLLBACK_TIMEOUT_S = 60.0` (`RD-005`), `ServerRepository.create_install_intent` / `commit_server_from_intent` / `reconcile_commit`, `UnsettledCommitTransactionError`, `record_system_error_safe`, and identical `add.step` names & intent payload schema verified against `InstallCommitCoordinator.reconcile_interrupted_intent`.
+  3. Pass only JSON-native `verified_install` (`operation_id`, `server_id`, `manifest_version`, `server_name`, `ip`, `ready_verified=True` — zero SSH keys!) between `install_toolkit` and `save_server`, strictly gated on a validated `ready` receipt.
+- **Rationale:** Satisfies exact LangGraph node separation and zero-duplication contract alignment with `U09` and `H13` without modifying sibling packages.
+
+## AD-015 · Explicit `type_a_handler` Precedence Guard in `LocalHandleDispatcher` (`H-P5` Readiness)
+- **Date:** 2026-12-10
+- **Phase:** `A-06`
+- **Context:** Coordinated proactively with Senior H ahead of `H-P5` registering all 14 Type-A history handles into `IMPLEMENTED_HANDLES`: previously `LocalHandleDispatcher.execute` checked `self._executor.is_implemented(handle_name)` before `self._type_a_handler`, which would have silently bypassed explicit fixture `type_a_handler` hooks in 8 Group A tests + 2 Group U (`test_outcomes_u11.py`) tests once `H-P5` lands.
+- **Decision:** Reordered `LocalHandleDispatcher.execute` to run: (1) `self._overrides.get(handle_name)` (after real `validate_handle_arguments`, `is_fixture=True`), (2) `if self._type_a_handler is not None and handle.kind == "A":` (after real `validate_handle_arguments`, `is_fixture=True`), (3) `self._executor.execute(...)` (`is_fixture=False` for all Type-B handles always, and for all 14 real Type-A handles whenever `type_a_handler is None`).
+- **Rationale:** Preserves real production execution across all 36 handles while keeping all explicit Type-A fixture tests across Group A and Group U 100% green both before and after `H-P5` merges.
