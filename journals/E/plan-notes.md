@@ -1,19 +1,16 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
-## Completed Group E Roadmap (`E-F01` .. `E-F08`)
-- **E-F01..E-F06:** Fully merged onto `main` (E01–E16 complete).
-- **E-F07 Baseline (Merged `main@18c0867` / `CP4-baseline`):** Live paired `E17` Repeat-1 (`runs/e17-*`, Root manual audits `133/133` + `33/33` PASS) + `E18` (`runs/e18-release/`, `runs/e18-canary/` `40/40` `system`) + independent Group I `I12` cross-audit (**440/440 checks matched with 0 discrepancies**, **1,060/1,060 zero token drift**).
-- **E-F08 (Stage 1 `2f21900` merged `main@70f17d8`; Stage 2 `47b20bf` Ready for merge):**
-  - Fixed `E-BUG-6` (real `stackhand/agents/prompts/` + `--prompt-candidate`/`STACKHAND_PROMPT_CANDIDATE` + manifest `prompt_hashes` + `factor_diff`) and `E-BUG-5` (`merge_node_isolate_tool_calls`).
-  - Executed 5-run live L40 screening shootout (`runs/exp-27b-{baseline-postfix,cand1-bookended,cand2-grounded,cand3-compact}` `24/24` each + `runs/exp-36moe-cand3-compact` `3/24` checkpointed strictly at `19:27:00 MSK`), `100%` HW GPU `nvidia_smi_l40_100ms`, `27/27` files 0 secrets / 0 DO-GPU public IPs, `151/151` `pytests/eval/`, `ruff` clean.
-  - Published `runs/exp-screening-comparison.{json,md}` recommending `cand_3_compact_zeroshot` base (`RB 20/21 = 95.2%`, `-13.9%` prompt tokens) + 3 surgical groundedness cherry-picks from `cand_2_grounded` (`Judge 4/17 = 23.5%`, `fmt-schema 97.4%`).
+## Completed Group E Roadmap (`E-F01` .. `E-F09` — 100% Complete!)
+- **E-F01..E-F06:** Merged onto `main` (`E01`–`E16` complete, `canon-E-codex-judge` merged `main@3a059d0`).
+- **E-F07 Baseline (Merged `main@18c0867` / `CP4-baseline`):** Live paired `E17` Repeat-1 (`runs/e17-*`, Root manual audits `133/133` + `33/33` PASS) + `E18` (`runs/e18-release/`, `runs/e18-canary/` `40/40` `system`) + independent Group I `I12` cross-audit (`440/440` checks matched with `0` discrepancies, `1,060/1,060` zero token drift).
+- **E-F08 (Merged `main@17a1452`):** Fixed `E-BUG-6`/`E-BUG-5`, added `--screening-slice` (`20` leaves / `24` variants), executed 5-run live L40 shootout (`runs/exp-screening-comparison.{json,md}`), leading directly to `A-10` promotion of `cand_3_compact_zeroshot` + 3 `cand_2_grounded` rules into `stackhand/agents/prompts/*.md`.
+- **Joint ADR 008 & `RD-005` Canon (`canon-adr008-rd005`, Co-Signed `APPROVED` & Merged `main@9f3280d`):** Recorded empirical `H05`/`RD-005` (`120 s` / `60 s`), `I10`–`I12`, `E17`–`E18`, and §8.2 screening evidence cleanly in `docs/canon/decisions.md` and `docs/canon/traceability.md`.
+- **E-F09 Hygiene Wave (`98c548c`, Ready for final merge):** 0 hardcoded `/Users/ppers` paths, 0 raw `mkdtemp()` leaks (12/12 auto-reclaimed), safe `asyncssh` `_as_text`, 3 dead symbols removed, mtime/size-cached `load_forbidden_public_ip_map`, **`159/159` `pytests/eval`**, **`799/799` non-eval (`4 skipped`)**, **`ruff` clean**.
 
-## Immediate Remaining Endgame (`19:30–20:00 MSK`)
-1. **`E-F09` Hygiene Refactoring Wave (on Root's signal):** Launch fresh `coder-agent` for the targeted ~5-min Group E hygiene cleanup (remove hardcoded `/Users/ppers/...` paths, clean up `mkdtemp()` leaks, consolidate `_as_text` & dead private helpers, full repo `pytest` + `ruff`).
-2. **Joint ADR 008 + `RD-005` Canon Co-Sign (`docs/canon/decisions.md`):** Review & co-sign `canon-I-adr008` with Senior I and Root (`canon-reviewer`).
-3. **Known Frozen v0.5 Dataset Backlog (Post-CP4):** 3 generated leaves (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) have empty `"history": []` in `tests/` `input.json`; kept frozen to preserve `test_hash` invariance.
+## Post-Release Future Work (Explicitly Scoped Outside CP4)
+- **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
+- **P-E06 (Trigger: post-ADR-008 full 5-repeat author budget):** Complete remaining `155/215` R1 leaves for `qwen38-27b`, repeats `2..5` (`1,075/1,075` per candidate), full 5-repeat verification of `A-10` promoted prompts, and post-ADR-008 full-model release canary once authors record their formal ADR 008 model choice.
+- **Frozen v0.5 Dataset Generator Backlog (Post-CP4):** Populate prior `history` on the 3 frozen generated leaves (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) in a future v0.6 dataset release (never mid-CP4 so `test_hash` stays invariant).
 
-## Active Promises / Watchpoints
-- [x] **P-E01..P-E03, P-E05:** Closed.
-- [ ] **P-E04 (Trigger: only if Root requests RD-002 canon sync alongside ADR 008):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
-- [ ] **P-E06 (Trigger: post-ADR-008 full release sign-off):** Complete remaining repeats (`r=2..5`, `coverage_status="partial" -> "full"`) & post-ADR-008 model canary when authors schedule full 5-repeat budget (and optionally resume `exp-36moe-cand3-compact` remaining 21/24 variants).
+## Closed Promises
+- [x] **P-E01..P-E03, P-E05:** Closed & verified on `main`.
