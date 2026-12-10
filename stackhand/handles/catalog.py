@@ -82,19 +82,17 @@ HttpErrorStatus = Annotated[StrictInt, Field(ge=400, le=599)]
 ThresholdPct = Annotated[float, Field(ge=0, le=100)]
 
 
+# Base strict argument model: no type coercion, no extra fields, no NaN/Inf.
+# Kept docstring-free so Pydantic does not emit developer English into tool JSON Schemas.
 class Arguments(BaseModel):
-    """Base strict argument model: no type coercion, no extra fields, no NaN/Inf."""
-
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+# Ordering (start < end) is intentionally NOT checked at schema level so that swapped
+# or equal valid timestamps pass schema validation and produce handle-level
+# invalid-param feedback per docs/canon/design/handle-argument-errors.md.
 class Window(Arguments):
-    """Half-open time interval [start, end) with verbatim ISO 8601 timezone strings.
-
-    Ordering (start < end) is intentionally NOT checked here so that swapped or
-    equal valid timestamps pass schema validation and produce handle-level
-    ``invalid-param`` feedback per ``handle-argument-errors.md``.
-    """
+    """Полуинтервал [start, end) с датами ISO 8601 и часовым поясом (start включительно, end исключительно)."""
 
     start: IsoDatetimeStr = Field(
         description=(

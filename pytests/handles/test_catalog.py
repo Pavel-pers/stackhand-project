@@ -420,10 +420,16 @@ def test_all_36_schemas_and_examples_match_catalog() -> None:
         Draft202012Validator.check_schema(params_schema)
 
         # additionalProperties: false at root and in every nested object ($defs.Window)
+        # Also ensure no internal English docstrings or .md doc names leak into emitted schema descriptions.
         for scope, obj_schema in _iter_object_schemas(params_schema):
             assert obj_schema.get("additionalProperties") is False, (
                 f"{handle.name} ({scope}) missing additionalProperties: false"
             )
+            obj_desc = obj_schema.get("description")
+            if obj_desc is not None:
+                assert isinstance(obj_desc, str) and _has_cyrillic(obj_desc) and ".md" not in obj_desc, (
+                    f"{handle.name} ({scope}) leaked non-Russian or internal description: {obj_desc!r}"
+                )
             for field_name, field_schema in obj_schema.get("properties", {}).items():
                 desc = field_schema.get("description", "")
                 assert isinstance(desc, str) and desc.strip() and _has_cyrillic(desc), (
