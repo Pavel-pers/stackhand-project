@@ -1877,6 +1877,7 @@ class BaselineCycleConfig:
     is_canary: bool = False
     include_chains: bool = True
     stratified_order: bool = False
+    option1_order: bool = False
     skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
@@ -1947,6 +1948,123 @@ def reorder_plan_items_stratified(
         ordered.extend(p4)
         if include_p5:
             ordered.extend(p5)
+    return tuple(ordered)
+
+
+def reorder_node_isolate_round_robin_by_metric(
+    items: Sequence[BaselineExecutionItem],
+) -> tuple[BaselineExecutionItem, ...]:
+    """Interleave ``node_isolate`` whole leaves round-robin across all primary §7.2 metrics & all 4 roles.
+
+    Guarantees two invariants:
+    1. Every variant of a leaf (``test_id``) stays strictly contiguous so stopping at a hard
+       deadline NEVER strands a half-completed multi-variant leaf.
+    2. All 16 §7.2 primary metrics across ``orchestrator``, ``local``, ``inspector``, and ``curator``
+       receive balanced, dense coverage in the earliest items.
+    """
+    # Group all variants of each leaf together in canonical order
+    leaf_items: dict[str, list[BaselineExecutionItem]] = {}
+    leaf_order: list[str] = []
+    for it in items:
+        if it.test_id not in leaf_items:
+            leaf_items[it.test_id] = []
+            leaf_order.append(it.test_id)
+        leaf_items[it.test_id].append(it)
+
+    # Assign each leaf to its primary metric bucket (prioritizing §3.1 target metrics first)
+    metric_priority: tuple[str, ...] = (
+        "orch-agent-choice",
+        "orch-clarify-A",
+        "orch-clarify-B",
+        "orch-clarify-C",
+        "orch-not-in-scope",
+        "orch-no-delegation",
+        "local-handle-choice",
+        "local-handle-args",
+        "local-no-template",
+        "local-wrong-addressee",
+        "insp-fields",
+        "insp-clarify",
+        "cur-conflict",
+        "judge-local-answer",
+        "judge-local-error",
+        "judge-orch-report",
+        "judge-orch-task",
+        "judge-orch-question",
+        "judge-orch-arch",
+        "judge-cur-question",
+        "judge-insp-question",
+    )
+    buckets: dict[str, list[str]] = {}
+    bucket_order: list[str] = []
+    for tid in leaf_order:
+        metrics_union: set[str] = set()
+        for it in leaf_items[tid]:
+            metrics_union.update(it.metrics)
+        chosen_bucket = next((m for m in metric_priority if m in metrics_union), None)
+        if chosen_bucket is None:
+            chosen_bucket = min(metrics_union) if metrics_union else "other"
+        if chosen_bucket not in buckets:
+            buckets[chosen_bucket] = []
+            bucket_order.append(chosen_bucket)
+        buckets[chosen_bucket].append(tid)
+
+    # Order bucket keys by canonical priority, and within each bucket prefer fewer variants first
+    ordered_buckets = [b for b in metric_priority if b in buckets] + [
+        b for b in bucket_order if b not in metric_priority
+    ]
+    for b in ordered_buckets:
+        buckets[b].sort(key=lambda tid: (len(leaf_items[tid]), tid))
+
+    out: list[BaselineExecutionItem] = []
+    seen_leaves: set[str] = set()
+    while True:
+        progressed = False
+        for b in ordered_buckets:
+            while buckets[b] and buckets[b][0] in seen_leaves:
+                buckets[b].pop(0)
+            if buckets[b]:
+                tid = buckets[b].pop(0)
+                seen_leaves.add(tid)
+                out.extend(leaf_items[tid])
+                progressed = True
+        if not progressed:
+            break
+    return tuple(out)
+
+
+def reorder_plan_items_option1(
+    items: Sequence[BaselineExecutionItem],
+    *,
+    priority_add_variants: Sequence[tuple[str, str]] = STRATIFIED_PRIORITY_ADD_VARIANTS,
+) -> tuple[BaselineExecutionItem, ...]:
+    """Reorder scheduled items per Root's approved Option 1 sequence per repeat.
+
+    Order per repeat:
+    1. Priority 1: representative ``add_server_e2e`` slice (6 variants on clean Stand I),
+    2. Priority 2: all ``working_e2e`` (26 variants on Stand M/K/K-20),
+    3. Priority 4: all ``node_isolate`` (155 variants in whole-leaf round-robin across all 4 roles & all 16 metrics),
+    4. Priority 3: all ``chains`` (8 variants, if time remains before deadline).
+    """
+    prio_rank = {pair: idx for idx, pair in enumerate(priority_add_variants)}
+    by_repeat: dict[int, list[BaselineExecutionItem]] = {}
+    for it in items:
+        by_repeat.setdefault(it.repeat, []).append(it)
+
+    ordered: list[BaselineExecutionItem] = []
+    for rep in sorted(by_repeat.keys()):
+        rep_items = by_repeat[rep]
+        p1 = sorted(
+            [it for it in rep_items if it.stage == "add_server_e2e" and (it.test_id, it.variant) in prio_rank],
+            key=lambda it: prio_rank[(it.test_id, it.variant)],
+        )
+        p2 = [it for it in rep_items if it.stage == "working_e2e"]
+        p4 = list(reorder_node_isolate_round_robin_by_metric([it for it in rep_items if it.stage == "node_isolate"]))
+        p3 = [it for it in rep_items if it.stage == "chains"]
+        ordered.extend(p1)
+        ordered.extend(p2)
+        ordered.extend(p4)
+        ordered.extend(p3)
     return tuple(ordered)
 
 
@@ -2647,12 +2765,16 @@ class BaselineCycleOrchestrator:
                 try:
                     last_stand_stage: tuple[ExecutionStage, int] | None = None
                     exec_items = (
-                        reorder_plan_items_stratified(
-                            plan_stage.items,
-                            include_p5=not self.config.skip_stratified_p5,
+                        reorder_plan_items_option1(plan_stage.items)
+                        if self.config.option1_order
+                        else (
+                            reorder_plan_items_stratified(
+                                plan_stage.items,
+                                include_p5=not self.config.skip_stratified_p5,
+                            )
+                            if self.config.stratified_order
+                            else plan_stage.items
                         )
-                        if self.config.stratified_order
-                        else plan_stage.items
                     )
                     total_items = len(exec_items)
                     live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
