@@ -1,0 +1,666 @@
+{
+  "excluded_on_vm": {
+    "gpu": "Подтверждённое отсутствие GPU на хосте."
+  },
+  "schema_version": "h07-live-samples-v1",
+  "sources": {
+    "auth": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "auth",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "advance",
+          "through": 1796876444
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "auth",
+          "v": "1"
+        },
+        "timestamp": 1796876444
+      }
+    ],
+    "backup_files": [
+      {
+        "fields": {
+          "file_count": 1,
+          "files_json": "[{\"name\": \"dump_sample.sql\", \"path\": \"/var/backups/h07-test/dump_sample.sql\", \"size_bytes\": 2048, \"mtime\": 1796876409}]",
+          "latest_mtime": 1796876409,
+          "status": "ok",
+          "total_bytes": 2048
+        },
+        "name": "backup_files",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "snapshot",
+          "path": "/var/backups/h07-test",
+          "src": "backup_files",
+          "target": "/var/backups/h07-test",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "file_count": 0,
+          "files_json": "[]",
+          "status": "ok",
+          "total_bytes": 0
+        },
+        "name": "backup_files",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "snapshot",
+          "path": "/var/backups/h07-empty",
+          "src": "backup_files",
+          "target": "/var/backups/h07-empty",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ],
+    "container_events": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "docker-events@1796876434",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "container_events",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "action": "create",
+          "container_id": "596de5872759ea63733ba0818faa41d79c2c269883226b41922e49fa927952f5",
+          "container_name": "h07-live-ctr",
+          "event_ts": 1796876491,
+          "image": "h07-noop:1",
+          "source_pos": "docker-events@1796876491958329514"
+        },
+        "name": "container_event",
+        "tags": {
+          "action": "create",
+          "container_name": "h07-live-ctr",
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "container_events",
+          "v": "1"
+        },
+        "timestamp": 1796876491
+      }
+    ],
+    "container_resources": [
+      {
+        "fields": {
+          "n_containers": 0,
+          "n_containers_paused": 0,
+          "n_containers_running": 0,
+          "n_containers_stopped": 0,
+          "n_cpus": 2,
+          "n_goroutines": 48,
+          "n_images": 0,
+          "n_listener_events": 0,
+          "n_used_file_descriptors": 23
+        },
+        "name": "docker",
+        "tags": {
+          "engine_host": "probe-host-01",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "server_version": "29.1.3",
+          "src": "container_resources",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "memory_total": 4101832704
+        },
+        "name": "docker",
+        "tags": {
+          "engine_host": "probe-host-01",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "server_version": "29.1.3",
+          "src": "container_resources",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ],
+    "cpu": [
+      {
+        "fields": {
+          "usage_active": 5.321285140585609,
+          "usage_guest": 0,
+          "usage_guest_nice": 0,
+          "usage_idle": 94.67871485941438,
+          "usage_iowait": 3.815261044175602,
+          "usage_irq": 0,
+          "usage_nice": 0,
+          "usage_softirq": 0,
+          "usage_steal": 0,
+          "usage_system": 0.6024096385540725,
+          "usage_user": 0.9036144578311087
+        },
+        "name": "cpu",
+        "tags": {
+          "cpu": "cpu-total",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "cpu",
+          "v": "1"
+        },
+        "timestamp": 1796876439
+      },
+      {
+        "fields": {
+          "usage_active": 1.898101898089118,
+          "usage_guest": 0,
+          "usage_guest_nice": 0,
+          "usage_idle": 98.10189810191088,
+          "usage_iowait": 0.599400599400718,
+          "usage_irq": 0,
+          "usage_nice": 0,
+          "usage_softirq": 0,
+          "usage_steal": 0,
+          "usage_system": 0.699300699300743,
+          "usage_user": 0.599400599400718
+        },
+        "name": "cpu",
+        "tags": {
+          "cpu": "cpu-total",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "cpu",
+          "v": "1"
+        },
+        "timestamp": 1796876444
+      }
+    ],
+    "dirs": [
+      {
+        "fields": {
+          "count": 39,
+          "inaccessible_count": 1,
+          "inaccessible_paths": "[\"/var/log/private\"]",
+          "incomplete": true,
+          "size_bytes": 36151745
+        },
+        "name": "dirs",
+        "tags": {
+          "dir": "/var/log",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "dirs",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "count": 1,
+          "inaccessible_count": 0,
+          "inaccessible_paths": "[]",
+          "incomplete": false,
+          "size_bytes": 14721
+        },
+        "name": "dirs",
+        "tags": {
+          "dir": "/etc/stackhand",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "dirs",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ],
+    "diskio": [
+      {
+        "fields": {
+          "io_time": 92,
+          "read_bytes": 454656,
+          "reads": 116,
+          "weighted_io_time": 27,
+          "write_bytes": 0,
+          "writes": 0
+        },
+        "name": "diskio",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "name": "vdb",
+          "src": "diskio",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "io_time": 236,
+          "read_bytes": 1268736,
+          "reads": 72,
+          "weighted_io_time": 242,
+          "write_bytes": 0,
+          "writes": 0
+        },
+        "name": "diskio",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "name": "loop1",
+          "src": "diskio",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ],
+    "job_runs": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "job_runs",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "advance",
+          "through": 1796876444
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "job_runs",
+          "v": "1"
+        },
+        "timestamp": 1796876444
+      }
+    ],
+    "jobs": [
+      {
+        "fields": {
+          "jobs_count": 27,
+          "jobs_json": "[{\"name\": \"crontab:19\", \"schedule\": \"17 * * * *\", \"target\": \"cd / && run-parts --report /etc/cron.hourly\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:20\", \"schedule\": \"25 6 * * *\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:21\", \"schedule\": \"47 6 * * 7\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.weekly )\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:22\", \"schedule\": \"52 6 1 * *\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.monthly )\", \"source\": \"/etc/crontab\"}, {\"name\": \"e2scrub_all:1\", \"schedule\": \"30 3 * * 0\", \"target\": \"test -e /run/systemd/system || SERVICE_MODE=1 /usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron\", \"source\": \"/etc/cron.d/e2scrub_all\"}, {\"name\": \"e2scrub_all:2\", \"schedule\": \"10 3 * * *\", \"target\": \"test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r\", \"source\": \"/etc/cron.d/e2scrub_all\"}, {\"name\": \"apport\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/apport\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"apt-compat\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/apt-compat\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"dpkg\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/dpkg\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"logrotate\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/logrotate\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"man-db\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/man-db\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"man-db\", \"schedule\": \"@weekly\", \"target\": \"/etc/cron.weekly/man-db\", \"source\": \"/etc/cron.weekly\"}, {\"name\": \"droplet-agent-update.timer\", \"schedule\": \"systemd-timer\", \"target\": \"droplet-agent-update.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apt-daily-upgrade.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apt-daily-upgrade.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apt-daily.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apt-daily.service\", \"source\": \"systemd-timer\"}, {\"name\": \"motd-news.timer\", \"schedule\": \"systemd-timer\", \"target\": \"motd-news.service\", \"source\": \"systemd-timer\"}, {\"name\": \"dpkg-db-backup.timer\", \"schedule\": \"systemd-timer\", \"target\": \"dpkg-db-backup.service\", \"source\": \"systemd-timer\"}, {\"name\": \"logrotate.timer\", \"schedule\": \"systemd-timer\", \"target\": \"logrotate.service\", \"source\": \"systemd-timer\"}, {\"name\": \"update-notifier-download.timer\", \"schedule\": \"systemd-timer\", \"target\": \"update-notifier-download.service\", \"source\": \"systemd-timer\"}, {\"name\": \"systemd-tmpfiles-clean.timer\", \"schedule\": \"systemd-timer\", \"target\": \"systemd-tmpfiles-clean.service\", \"source\": \"systemd-timer\"}, {\"name\": \"man-db.timer\", \"schedule\": \"systemd-timer\", \"target\": \"man-db.service\", \"source\": \"systemd-timer\"}, {\"name\": \"e2scrub_all.timer\", \"schedule\": \"systemd-timer\", \"target\": \"e2scrub_all.service\", \"source\": \"systemd-timer\"}, {\"name\": \"fstrim.timer\", \"schedule\": \"systemd-timer\", \"target\": \"fstrim.service\", \"source\": \"systemd-timer\"}, {\"name\": \"update-notifier-motd.timer\", \"schedule\": \"systemd-timer\", \"target\": \"update-notifier-motd.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apport-autoreport.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apport-autoreport.service\", \"source\": \"systemd-timer\"}, {\"name\": \"snapd.snap-repair.timer\", \"schedule\": \"systemd-timer\", \"target\": \"snapd.snap-repair.service\", \"source\": \"systemd-timer\"}, {\"name\": \"ua-timer.timer\", \"schedule\": \"systemd-timer\", \"target\": \"ua-timer.service\", \"source\": \"systemd-timer\"}]",
+          "snapshot_complete": true
+        },
+        "name": "jobs",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "snapshot",
+          "src": "jobs",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "jobs_count": 27,
+          "jobs_json": "[{\"name\": \"crontab:19\", \"schedule\": \"17 * * * *\", \"target\": \"cd / && run-parts --report /etc/cron.hourly\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:20\", \"schedule\": \"25 6 * * *\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:21\", \"schedule\": \"47 6 * * 7\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.weekly )\", \"source\": \"/etc/crontab\"}, {\"name\": \"crontab:22\", \"schedule\": \"52 6 1 * *\", \"target\": \"test -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.monthly )\", \"source\": \"/etc/crontab\"}, {\"name\": \"e2scrub_all:1\", \"schedule\": \"30 3 * * 0\", \"target\": \"test -e /run/systemd/system || SERVICE_MODE=1 /usr/lib/x86_64-linux-gnu/e2fsprogs/e2scrub_all_cron\", \"source\": \"/etc/cron.d/e2scrub_all\"}, {\"name\": \"e2scrub_all:2\", \"schedule\": \"10 3 * * *\", \"target\": \"test -e /run/systemd/system || SERVICE_MODE=1 /sbin/e2scrub_all -A -r\", \"source\": \"/etc/cron.d/e2scrub_all\"}, {\"name\": \"apport\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/apport\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"apt-compat\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/apt-compat\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"dpkg\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/dpkg\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"logrotate\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/logrotate\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"man-db\", \"schedule\": \"@daily\", \"target\": \"/etc/cron.daily/man-db\", \"source\": \"/etc/cron.daily\"}, {\"name\": \"man-db\", \"schedule\": \"@weekly\", \"target\": \"/etc/cron.weekly/man-db\", \"source\": \"/etc/cron.weekly\"}, {\"name\": \"droplet-agent-update.timer\", \"schedule\": \"systemd-timer\", \"target\": \"droplet-agent-update.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apt-daily-upgrade.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apt-daily-upgrade.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apt-daily.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apt-daily.service\", \"source\": \"systemd-timer\"}, {\"name\": \"motd-news.timer\", \"schedule\": \"systemd-timer\", \"target\": \"motd-news.service\", \"source\": \"systemd-timer\"}, {\"name\": \"dpkg-db-backup.timer\", \"schedule\": \"systemd-timer\", \"target\": \"dpkg-db-backup.service\", \"source\": \"systemd-timer\"}, {\"name\": \"logrotate.timer\", \"schedule\": \"systemd-timer\", \"target\": \"logrotate.service\", \"source\": \"systemd-timer\"}, {\"name\": \"update-notifier-download.timer\", \"schedule\": \"systemd-timer\", \"target\": \"update-notifier-download.service\", \"source\": \"systemd-timer\"}, {\"name\": \"systemd-tmpfiles-clean.timer\", \"schedule\": \"systemd-timer\", \"target\": \"systemd-tmpfiles-clean.service\", \"source\": \"systemd-timer\"}, {\"name\": \"man-db.timer\", \"schedule\": \"systemd-timer\", \"target\": \"man-db.service\", \"source\": \"systemd-timer\"}, {\"name\": \"e2scrub_all.timer\", \"schedule\": \"systemd-timer\", \"target\": \"e2scrub_all.service\", \"source\": \"systemd-timer\"}, {\"name\": \"fstrim.timer\", \"schedule\": \"systemd-timer\", \"target\": \"fstrim.service\", \"source\": \"systemd-timer\"}, {\"name\": \"update-notifier-motd.timer\", \"schedule\": \"systemd-timer\", \"target\": \"update-notifier-motd.service\", \"source\": \"systemd-timer\"}, {\"name\": \"apport-autoreport.timer\", \"schedule\": \"systemd-timer\", \"target\": \"apport-autoreport.service\", \"source\": \"systemd-timer\"}, {\"name\": \"snapd.snap-repair.timer\", \"schedule\": \"systemd-timer\", \"target\": \"snapd.snap-repair.service\", \"source\": \"systemd-timer\"}, {\"name\": \"ua-timer.timer\", \"schedule\": \"systemd-timer\", \"target\": \"ua-timer.service\", \"source\": \"systemd-timer\"}]",
+          "snapshot_complete": true
+        },
+        "name": "jobs",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "snapshot",
+          "src": "jobs",
+          "v": "1"
+        },
+        "timestamp": 1796876439
+      }
+    ],
+    "log_errors": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "log_errors",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "cursor": "s=dd5c6c2af4b84578a97a38b36d7caf52;i=34c5;b=1987a9cb169845d4be23034512f0ae46;m=276a8881c;t=6623fe8fce138;x=222eb77a5cefe424",
+          "event_ts": 1796876491,
+          "message": "H07 live journal error verification",
+          "priority": 3,
+          "unit": "session-448.scope"
+        },
+        "name": "log_error",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "log_errors",
+          "unit": "session-448.scope",
+          "v": "1"
+        },
+        "timestamp": 1796876491
+      }
+    ],
+    "mem": [
+      {
+        "fields": {
+          "available": 3542597632,
+          "available_percent": 86.36621451053699,
+          "free": 2114293760,
+          "total": 4101832704,
+          "used": 559235072,
+          "used_percent": 13.633785489463005
+        },
+        "name": "mem",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "mem",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "available": 3523915776,
+          "available_percent": 85.9107630733835,
+          "free": 2095493120,
+          "total": 4101832704,
+          "used": 577916928,
+          "used_percent": 14.089236926616499
+        },
+        "name": "mem",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "src": "mem",
+          "v": "1"
+        },
+        "timestamp": 1796876439
+      }
+    ],
+    "process": [
+      {
+        "fields": {
+          "cpu_usage": 0.2006081926844822,
+          "created_at": 1796865910240000000,
+          "memory_rss": 13537280,
+          "pid": 1
+        },
+        "name": "procstat",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "process_name": "systemd",
+          "src": "process",
+          "v": "1"
+        },
+        "timestamp": 1796876439
+      },
+      {
+        "fields": {
+          "cpu_usage": 0,
+          "created_at": 1796865915240000000,
+          "memory_rss": 30273536,
+          "pid": 370
+        },
+        "name": "procstat",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "process_name": "systemd-journald",
+          "src": "process",
+          "v": "1"
+        },
+        "timestamp": 1796876439
+      }
+    ],
+    "services": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "services",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "journald:s=dd5c6c2af4b84578a97a38b36d7caf52;i=3482;b=1987a9cb169845d4be23034512f0ae46;m=2733dc26f;t=6623fe5921b8b;x=3a039dbc41576279",
+          "record_class": "coverage",
+          "state": "advance",
+          "through": 1796876444
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "event",
+          "src": "services",
+          "v": "1"
+        },
+        "timestamp": 1796876444
+      }
+    ],
+    "volumes": [
+      {
+        "fields": {
+          "free": 27926515712,
+          "inodes_free": 3766059,
+          "inodes_total": 3870720,
+          "inodes_used": 104661,
+          "inodes_used_percent": 2.703915550595238,
+          "total": 31024283648,
+          "used": 3080990720,
+          "used_percent": 9.936273743123028
+        },
+        "name": "disk",
+        "tags": {
+          "device": "vda1",
+          "fstype": "ext4",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "label": "cloudimg-rootfs",
+          "mode": "rw",
+          "path": "/",
+          "src": "volumes",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "free": 103053312,
+          "inodes_free": 0,
+          "inodes_total": 0,
+          "inodes_used": 0,
+          "inodes_used_percent": 0,
+          "total": 109395456,
+          "used": 6342144,
+          "used_percent": 5.79744738209236
+        },
+        "name": "disk",
+        "tags": {
+          "device": "vda15",
+          "fstype": "vfat",
+          "host": "probe-host-01",
+          "kind": "metric",
+          "label": "UEFI",
+          "mode": "rw",
+          "path": "/boot/efi",
+          "src": "volumes",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ],
+    "web_errors": [
+      {
+        "fields": {
+          "from": 1796876434,
+          "position": "file-1032305@0",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796876434
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "input": "front",
+          "kind": "event",
+          "site": "portal",
+          "src": "web_errors",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "event_ts": 1796876491,
+          "method": "GET",
+          "source_pos": "file-1032306@0",
+          "status": 502,
+          "url": "/err502"
+        },
+        "name": "web_error",
+        "tags": {
+          "host": "probe-host-01",
+          "input": "api",
+          "kind": "event",
+          "site": "portal",
+          "src": "web_errors",
+          "v": "1"
+        },
+        "timestamp": 1796876491
+      },
+      {
+        "fields": {
+          "from": 1796876484,
+          "reason": "Позиция файла утрачена при ротации; непрерывность не подтверждена.",
+          "record_class": "coverage",
+          "state": "gap",
+          "through": 1796876492
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "probe-host-01",
+          "input": "front",
+          "kind": "event",
+          "site": "portal",
+          "src": "web_errors",
+          "v": "1"
+        },
+        "timestamp": 1796876492
+      }
+    ],
+    "web_probe": [
+      {
+        "fields": {
+          "content_length": 9,
+          "http_response_code": 200,
+          "response_time": 0.032957837,
+          "result_code": 0,
+          "result_type": "success"
+        },
+        "name": "http_response",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "method": "GET",
+          "result": "success",
+          "server": "http://127.0.0.1:18081/health",
+          "site": "portal",
+          "src": "web_probe",
+          "status_code": "200",
+          "target": "portal-front",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      },
+      {
+        "fields": {
+          "content_length": 7,
+          "http_response_code": 200,
+          "response_time": 0.029129288,
+          "result_code": 0,
+          "result_type": "success"
+        },
+        "name": "http_response",
+        "tags": {
+          "host": "probe-host-01",
+          "kind": "metric",
+          "method": "GET",
+          "result": "success",
+          "server": "http://127.0.0.1:18082/health",
+          "site": "portal",
+          "src": "web_probe",
+          "status_code": "200",
+          "target": "portal-api",
+          "v": "1"
+        },
+        "timestamp": 1796876434
+      }
+    ]
+  },
+  "telegraf_version": "1.40.4-1",
+  "toolkit_version": "1"
+}

@@ -355,11 +355,11 @@ class LocalHandleDispatcher:
     2. Strict Pydantic argument validation against `handle.arguments`.
     3. Explicit `fixture_handle_overrides` (runs real `validate_handle_arguments` + timeout +
        `TransportFailure` mapping + token trimming, and tags `is_fixture=True`).
-    4. Real H-P2 `HandleExecutor.execute(...)` for all implemented handles (all 10 Type B handles,
-       plus Type A handles once H-P5 lands), tagged `is_fixture=False`.
-    5. Extensible `type_a_handler` hook for Type A handles not yet implemented in `HandleExecutor`
-       (still runs real `validate_handle_arguments` BEFORE calling the hook, and tags results
-       produced by the hook `is_fixture=True`).
+    4. Explicit `type_a_handler` fixture hook when set and `handle.kind == "A"` (runs real
+       `validate_handle_arguments` BEFORE calling the hook, takes precedence over
+       `HandleExecutor` even after H-P5 registers Type A handles, and tags `is_fixture=True`).
+    5. Real `HandleExecutor.execute(...)` for all implemented handles (all 10 Type B handles,
+       plus H-P5 Type A handles when `type_a_handler is None`), tagged `is_fixture=False`.
     """
 
     def __init__(
@@ -440,25 +440,9 @@ class LocalHandleDispatcher:
                 fixture_ref=override.fixture_ref,
             )
 
-        # 2. Real H-P2 HandleExecutor (all 10 Type B handles, plus H-P5 Type A when available)
-        if self._executor.is_implemented(handle_name):
-            if reader is None:
-                raise InvalidStateError(
-                    f"Real HandleExecutor requires a HostReader to execute {handle_name!r}"
-                )
-            real_res = await self._executor.execute(
-                handle_name,
-                typed_args,
-                reader,
-                context,
-                role="local",
-                tags=server_tags,
-                timeout_s=effective_timeout,
-            )
-            return HandleExecutionOutput(result=real_res, is_fixture=False, fixture_ref=None)
-
-        # 3. Extensible Type A hook prior to H-P5 (still runs real validate_handle_arguments first!)
-        if self._type_a_handler is not None:
+        # 2. Explicit Type A fixture hook (only for kind == "A"; runs real validate_handle_arguments
+        # first and takes precedence over HandleExecutor even after H-P5 registers Type A handles).
+        if self._type_a_handler is not None and handle.kind == "A":
             pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
             if pre_err is not None:
                 return HandleExecutionOutput(result=pre_err, is_fixture=False, fixture_ref=None)
@@ -490,6 +474,23 @@ class LocalHandleDispatcher:
                 is_fixture=True,
                 fixture_ref=f"{self._default_fixture_ref}/{handle_name}",
             )
+
+        # 3. Real HandleExecutor (all 10 Type B handles, plus H-P5 Type A handles when type_a_handler is None)
+        if self._executor.is_implemented(handle_name):
+            if reader is None:
+                raise InvalidStateError(
+                    f"Real HandleExecutor requires a HostReader to execute {handle_name!r}"
+                )
+            real_res = await self._executor.execute(
+                handle_name,
+                typed_args,
+                reader,
+                context,
+                role="local",
+                tags=server_tags,
+                timeout_s=effective_timeout,
+            )
+            return HandleExecutionOutput(result=real_res, is_fixture=False, fixture_ref=None)
 
         raise NotImplementedError(
             f"Реализация ручки {handle_name!r} не зарегистрирована в исполнителе."

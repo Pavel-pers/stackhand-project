@@ -37,6 +37,7 @@ from stackhand.app.graph_adapter import (
     SuccessToolkitInstaller,
     ToolkitInstaller,
 )
+from stackhand.app.install import DEFAULT_UNINSTALL_TIMEOUT_S
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
     FeedbackConflictError,
@@ -47,6 +48,7 @@ from stackhand.app.journal import (
     PublicStreamEvent,
     redact_secrets,
 )
+from stackhand.app.removal import ServerDeletionService
 from stackhand.app.schemas import (
     CardEventData,
     ChatRegistryResponse,
@@ -109,6 +111,7 @@ class AppServices:
     session_manager: SessionManager
     preflight_checker: PreflightChecker
     server_remover: ServerRemover
+    deletion: ServerDeletionService
     sse_keepalive_seconds: float = 15.0
     config: AppRuntimeConfig | None = None
     telemetry: TelemetryRecorder | None = None
@@ -172,25 +175,6 @@ def _parse_effective_sse_cursor(
         return after
 
     return 0
-
-
-def _build_default_delete_warning(
-    *,
-    host_reachable: bool,
-    cleanup_outcome: str,
-    residual: tuple[str, ...],
-) -> str | None:
-    if not host_reachable:
-        return "Хост был недоступен при удалении; установленные логгеры могли остаться на сервере."
-    if residual:
-        return (
-            "Запись удалена, но не все компоненты тулкита удалось убрать с хоста: "
-            + ", ".join(residual)
-            + "."
-        )
-    if cleanup_outcome != "cleaned":
-        return "Запись удалена, но полную очистку компонентов на хосте подтвердить не удалось."
-    return None
 
 
 def _attach_custom_openapi(app: FastAPI) -> None:
@@ -288,6 +272,9 @@ def create_app(
     preflight_checker: PreflightChecker | None = None,
     installer: ToolkitInstaller | None = None,
     server_remover: ServerRemover | None = None,
+    remover: ServerRemover | None = None,
+    deletion_service: ServerDeletionService | None = None,
+    uninstall_timeout_s: float = DEFAULT_UNINSTALL_TIMEOUT_S,
     env: str | None = None,
     sse_keepalive_seconds: float = 15.0,
     config: AppRuntimeConfig | None = None,
@@ -343,7 +330,19 @@ def create_app(
     repo = server_repo or ServerRepository(engine)
     store = journal or JournalStore(engine, env=effective_env, fallback_logger=app_logger)
     checker: PreflightChecker = preflight_checker or AllowAllPreflightChecker()
-    remover: ServerRemover = server_remover or CleanServerRemover()
+    if server_remover is not None and remover is not None and server_remover is not remover:
+        raise ValueError("Pass only one of 'server_remover' or 'remover' to create_app.")
+    effective_remover: ServerRemover = (
+        deletion_service.remover
+        if deletion_service is not None
+        else (server_remover or remover or CleanServerRemover())
+    )
+    deletion = deletion_service or ServerDeletionService(
+        servers=repo,
+        journal=store,
+        remover=effective_remover,
+        uninstall_timeout_s=uninstall_timeout_s,
+    )
     mgr = session_manager or SessionManager(
         server_repo=repo,
         journal=store,
@@ -357,7 +356,8 @@ def create_app(
         journal=store,
         session_manager=mgr,
         preflight_checker=checker,
-        server_remover=remover,
+        server_remover=effective_remover,
+        deletion=deletion,
         sse_keepalive_seconds=sse_keepalive_seconds,
         config=config,
         telemetry=effective_telemetry,
@@ -427,6 +427,28 @@ def create_app(
     ) -> JSONResponse:
         body = ErrorDetailResponse(code=exc.code, message=exc.message)
         return JSONResponse(status_code=409, content=body.model_dump())
+
+    @app.exception_handler(JournalStorageError)
+    async def _handle_journal_storage_error(
+        _request: Request,
+        _exc: JournalStorageError,
+    ) -> JSONResponse:
+        body = ErrorDetailResponse(
+            code="storage_unavailable",
+            message=INTERNAL_ERROR_USER_MESSAGE,
+        )
+        return JSONResponse(status_code=500, content=body.model_dump())
+
+    @app.exception_handler(StorageUnavailableError)
+    async def _handle_storage_unavailable_error(
+        _request: Request,
+        _exc: StorageUnavailableError,
+    ) -> JSONResponse:
+        body = ErrorDetailResponse(
+            code="storage_unavailable",
+            message=INTERNAL_ERROR_USER_MESSAGE,
+        )
+        return JSONResponse(status_code=500, content=body.model_dump())
 
     # ------------------------------------------------------------------
     # Server Endpoints (independent of any chat session)
@@ -642,78 +664,31 @@ def create_app(
         server_id: Annotated[str, Path(min_length=1)],
     ) -> DeleteServerResponse | JSONResponse:
         try:
-            meta = services.server_repo.get_server_lifecycle_meta(server_id)
-            creds = services.server_repo.get_transport_credentials(server_id)
+            outcome = await services.deletion.delete_server(server_id)
         except ServerNotFoundError:
             return JSONResponse(
                 status_code=404,
                 content=ServerNotFoundErrorResponse(code="server_not_found").model_dump(),
+                headers=_NO_STORE_HEADERS,
             )
-        except ServerReadError:
+        except (ServerReadError, StorageUnavailableError):
             return JSONResponse(
                 status_code=500,
                 content=ErrorDetailResponse(
                     code="storage_unavailable",
                     message=INTERNAL_ERROR_USER_MESSAGE,
                 ).model_dump(),
+                headers=_NO_STORE_HEADERS,
             )
-
-        removal = await services.server_remover.remove(
-            server_id=meta.server_id,
-            operation_id=meta.operation_id,
-            manifest_version=meta.manifest_version,
-            credentials=creds,
-            tags=meta.tags,
-        )
-
-        warning = removal.warning
-        if warning is None:
-            warning = _build_default_delete_warning(
-                host_reachable=removal.host_reachable,
-                cleanup_outcome=removal.cleanup_outcome,
-                residual=removal.residual,
-            )
-        if warning is not None:
-            warning = _scrub_secret_text(warning, raw_secret=creds.get_ssh_key())
-
-        try:
-            deleted = services.server_repo.delete_server(server_id)
-        except ServerNotFoundError:
-            return JSONResponse(
-                status_code=404,
-                content=ServerNotFoundErrorResponse(code="server_not_found").model_dump(),
-            )
-        except StorageUnavailableError:
-            return JSONResponse(
-                status_code=500,
-                content=ErrorDetailResponse(
-                    code="storage_unavailable",
-                    message=INTERNAL_ERROR_USER_MESSAGE,
-                ).model_dump(),
-            )
-
-        delete_op_id = f"del-{uuid4().hex}"
-        try:
-            services.journal.record_server_deleted(
-                delete_op_id,
-                server_id=deleted.server_id,
-                server_name=deleted.server_name,
-                host_reachable=removal.host_reachable,
-                cleanup_outcome=removal.cleanup_outcome,
-                residual=removal.residual,
-                warning=warning,
-            )
-        except JournalStorageError:
-            pass
 
         return DeleteServerResponse(
-            server_id=deleted.server_id,
-            server_name=deleted.server_name,
-            ip=deleted.ip,
-            host_reachable=removal.host_reachable,
-            cleanup_outcome=removal.cleanup_outcome,
-            residual=list(removal.residual),
-            warning=warning,
+            server_id=outcome.server_id,
+            server_name=outcome.server_name,
+            ip=outcome.ip,
+            host_reachable=outcome.host_reachable,
+            cleanup_outcome=outcome.cleanup_outcome,
+            residual=list(outcome.residual),
+            warning=outcome.warning,
         )
 
     # ------------------------------------------------------------------

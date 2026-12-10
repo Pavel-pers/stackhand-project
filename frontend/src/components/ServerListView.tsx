@@ -25,18 +25,28 @@ export function DeleteServerModal({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onCancel();
+        if (!deleting) {
+          onCancel();
+        }
         return;
       }
       handleFocusTrapKeyDown(event, dialogRef.current);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  }, [deleting, onCancel]);
 
   return (
     <div className="sh-warningboard registry-overlay">
-      <div className="registry-shade" aria-hidden="true" onClick={onCancel} />
+      <div
+        className="registry-shade"
+        aria-hidden="true"
+        onClick={() => {
+          if (!deleting) {
+            onCancel();
+          }
+        }}
+      />
       <div
         ref={dialogRef}
         className="sh-dialog registry-confirm"
@@ -83,16 +93,56 @@ export function ServerListView(): React.ReactElement {
     openServerDetail,
     openAddServerForm,
     isProtectedInstall,
+    deleteTarget,
     requestDeleteServer,
+    pendingServerListFocus,
+    clearPendingServerListFocus,
     registryWarning,
     dismissRegistryWarning,
   } = useStackhand();
+
+  const addServerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tileBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const deleteBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (!pendingServerListFocus || deleteTarget !== null) {
+      return;
+    }
+    if (serverList.status !== "loaded") {
+      return;
+    }
+    if (pendingServerListFocus.kind === "delete-trigger") {
+      const btn = deleteBtnRefs.current[pendingServerListFocus.serverId];
+      if (btn) {
+        btn.focus({ preventScroll: true });
+      }
+      clearPendingServerListFocus();
+      return;
+    }
+    if (pendingServerListFocus.kind === "tile") {
+      const btn = tileBtnRefs.current[pendingServerListFocus.serverId];
+      if (btn) {
+        btn.focus({ preventScroll: true });
+      }
+      clearPendingServerListFocus();
+      return;
+    }
+    if (pendingServerListFocus.kind === "add-server") {
+      const addBtn = addServerBtnRef.current;
+      if (addBtn && !addBtn.disabled) {
+        addBtn.focus({ preventScroll: true });
+      }
+      clearPendingServerListFocus();
+    }
+  }, [clearPendingServerListFocus, deleteTarget, pendingServerListFocus, serverList]);
 
   return (
     <section className="sv-page sv-A">
       <div className="sv-head">
         <h1>Серверы</h1>
         <button
+          ref={addServerBtnRef}
           type="button"
           className="sh-btn sh-primary"
           disabled={isProtectedInstall}
@@ -111,7 +161,10 @@ export function ServerListView(): React.ReactElement {
           <button
             type="button"
             className="sh-btn sh-primary"
-            onClick={() => void loadServers()}
+            onClick={() => {
+              dismissRegistryWarning();
+              void loadServers();
+            }}
           >
             Повторить
           </button>
@@ -131,8 +184,15 @@ export function ServerListView(): React.ReactElement {
       {serverList.status === "loaded" && serverList.items.length > 0 && (
         <div className="sv-cards">
           {serverList.items.map((server) => (
-            <div key={server.server_id} className="sv-frame sv-tile">
+            <div key={server.server_id} className="sv-frame sv-tile" data-server-id={server.server_id}>
               <button
+                ref={(el) => {
+                  if (el) {
+                    tileBtnRefs.current[server.server_id] = el;
+                  } else {
+                    delete tileBtnRefs.current[server.server_id];
+                  }
+                }}
                 type="button"
                 className="sv-pair"
                 onClick={() => openServerDetail(server.server_id)}
@@ -145,6 +205,13 @@ export function ServerListView(): React.ReactElement {
               </button>
               <div className="sv-foot">
                 <button
+                  ref={(el) => {
+                    if (el) {
+                      deleteBtnRefs.current[server.server_id] = el;
+                    } else {
+                      delete deleteBtnRefs.current[server.server_id];
+                    }
+                  }}
                   type="button"
                   className="sv-erase"
                   aria-label={`Удалить сервер ${server.server_name} (${server.ip})`}

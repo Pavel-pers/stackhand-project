@@ -78,6 +78,11 @@ export interface RegistryWarning {
   message: string;
 }
 
+export type ServerListFocusRequest =
+  | { kind: "delete-trigger"; serverId: string }
+  | { kind: "tile"; serverId: string }
+  | { kind: "add-server" };
+
 export interface PendingAddReplace {
   admissionId: string;
   ip: string;
@@ -134,11 +139,16 @@ export interface StackhandContextValue {
   // Working/add chat drafts & commands
   replyDrafts: Record<string, string>;
   setReplyDraft: (sessionId: string, waitId: string, val: string) => void;
+  remarkDrafts: Record<string, string>;
+  setRemarkDraft: (sessionId: string, waitId: string, val: string) => void;
   continuationOpen: Record<string, boolean>;
   setContinuationOpen: (sessionId: string, open: boolean) => void;
   continuationDrafts: Record<string, string>;
   setContinuationDraft: (sessionId: string, val: string) => void;
   sendReply: (sessionId: string, waitId: string) => Promise<void>;
+  sendCardConfirm: (sessionId: string, waitId: string) => Promise<void>;
+  sendCardRemark: (sessionId: string, waitId: string, text?: string) => Promise<void>;
+  sendCardDecline: (sessionId: string, waitId: string) => Promise<void>;
   sendContinuationPrompt: (sessionId: string, waitId: string) => Promise<void>;
   sendStop: (sessionId: string) => Promise<void>;
 
@@ -159,6 +169,8 @@ export interface StackhandContextValue {
   requestDeleteServer: (server: ServerListItem) => void;
   cancelDeleteServer: () => void;
   confirmDeleteServer: () => Promise<boolean>;
+  pendingServerListFocus: ServerListFocusRequest | null;
+  clearPendingServerListFocus: () => void;
   registryWarning: RegistryWarning | null;
   dismissRegistryWarning: () => void;
 
@@ -271,6 +283,10 @@ export function StackhandProvider({
   const replyDraftsRef = useRef<Record<string, string>>({});
   replyDraftsRef.current = replyDrafts;
 
+  const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
+  const remarkDraftsRef = useRef<Record<string, string>>({});
+  remarkDraftsRef.current = remarkDrafts;
+
   const [continuationOpen, setContinuationOpenMap] = useState<Record<string, boolean>>({});
   const [continuationDrafts, setContinuationDrafts] = useState<Record<string, string>>({});
   const continuationDraftsRef = useRef<Record<string, string>>({});
@@ -289,6 +305,9 @@ export function StackhandProvider({
     items: [],
     error: null,
   });
+  const serverListRef = useRef<ServerListState>(serverList);
+  serverListRef.current = serverList;
+
   const [serverDetail, setServerDetail] = useState<ServerDetailState>({
     serverId: null,
     status: "idle",
@@ -299,7 +318,15 @@ export function StackhandProvider({
   const detailAbortRef = useRef<AbortController | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<ServerListItem | null>(null);
+  const deleteTargetRef = useRef<ServerListItem | null>(null);
+  deleteTargetRef.current = deleteTarget;
+
   const [isDeletingServer, setIsDeletingServer] = useState(false);
+  const isDeletingServerRef = useRef(false);
+
+  const [pendingServerListFocus, setPendingServerListFocus] =
+    useState<ServerListFocusRequest | null>(null);
+
   const [registryWarning, setRegistryWarning] = useState<RegistryWarning | null>(null);
   const registryWarningSeqRef = useRef(0);
   const registryWarningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -330,13 +357,16 @@ export function StackhandProvider({
   const showRegistryWarning = useCallback((serverName: string, message: string) => {
     if (registryWarningTimerRef.current) {
       clearTimeout(registryWarningTimerRef.current);
+      registryWarningTimerRef.current = null;
     }
     const nextId = registryWarningSeqRef.current + 1;
     registryWarningSeqRef.current = nextId;
     setRegistryWarning({ id: nextId, serverName, message });
     registryWarningTimerRef.current = setTimeout(() => {
       setRegistryWarning((curr) => (curr && curr.id === nextId ? null : curr));
-      registryWarningTimerRef.current = null;
+      if (registryWarningSeqRef.current === nextId) {
+        registryWarningTimerRef.current = null;
+      }
     }, 8500);
   }, []);
 
@@ -346,6 +376,10 @@ export function StackhandProvider({
       registryWarningTimerRef.current = null;
     }
     setRegistryWarning(null);
+  }, []);
+
+  const clearPendingServerListFocus = useCallback(() => {
+    setPendingServerListFocus(null);
   }, []);
 
   const closeActiveStream = useCallback(() => {
@@ -500,17 +534,22 @@ export function StackhandProvider({
         setSessionCache(nextCache);
 
         const isActive = activeSessionIdRef.current === sessionId;
+        const newlyClosed =
+          prevEntry !== undefined &&
+          prevEntry.snapshot.closed === null &&
+          nextEntry.snapshot.closed !== null;
         if (nextEntry.snapshot.closed !== null) {
           if (activeStreamRef.current?.sessionId === sessionId) {
             closeActiveStream();
           }
+          if (
+            (isActive || newlyClosed) &&
+            nextEntry.snapshot.mode === "add" &&
+            nextEntry.snapshot.closed.reason === "added"
+          ) {
+            void loadServers();
+          }
           if (isActive) {
-            if (
-              nextEntry.snapshot.mode === "add" &&
-              nextEntry.snapshot.closed.reason === "added"
-            ) {
-              void loadServers();
-            }
             void refreshRegistryRef.current();
           }
         } else if (isActive && opts.ensureStream !== false) {
@@ -619,7 +658,10 @@ export function StackhandProvider({
 
   const openSession = useCallback(
     (sessionId: string) => {
-      const isLive = sessionId === activeSessionIdRef.current;
+      const cachedSnap = sessionCacheRef.current[sessionId]?.snapshot;
+      const isLive =
+        sessionId === activeSessionIdRef.current &&
+        (cachedSnap === undefined || cachedSnap.closed === null);
       setDrawerOpen(false);
       setInlineReplaceWarning(false);
       setDeleteTarget(null);
@@ -694,12 +736,14 @@ export function StackhandProvider({
 
   const openServerDetail = useCallback(
     (serverId: string) => {
+      dismissRegistryWarning();
       setDrawerOpen(false);
       setDeleteTarget(null);
+      setPendingServerListFocus(null);
       setView({ kind: "server-detail", serverId });
       void fetchServerDetail(serverId);
     },
-    [fetchServerDetail],
+    [dismissRegistryWarning, fetchServerDetail],
   );
 
   const retryServerDetail = useCallback(async () => {
@@ -710,8 +754,10 @@ export function StackhandProvider({
   }, [fetchServerDetail]);
 
   const openAddServerForm = useCallback(() => {
+    dismissRegistryWarning();
+    setPendingServerListFocus(null);
     navigateTo({ kind: "add-server" });
-  }, [navigateTo]);
+  }, [dismissRegistryWarning, navigateTo]);
 
   const cancelAddServerForm = useCallback(() => {
     setAddFormDraft(EMPTY_ADD_DRAFT);
@@ -866,6 +912,16 @@ export function StackhandProvider({
     setSessionInputError((prev) => ({ ...prev, [sessionId]: null }));
   }, []);
 
+  const setRemarkDraft = useCallback((sessionId: string, waitId: string, val: string) => {
+    const key = makeWaitDraftKey(sessionId, waitId);
+    setRemarkDrafts((prev) => {
+      const next = { ...prev, [key]: val };
+      remarkDraftsRef.current = next;
+      return next;
+    });
+    setSessionInputError((prev) => ({ ...prev, [sessionId]: null }));
+  }, []);
+
   const setContinuationOpen = useCallback((sessionId: string, open: boolean) => {
     setContinuationOpenMap((prev) => ({ ...prev, [sessionId]: open }));
   }, []);
@@ -932,9 +988,23 @@ export function StackhandProvider({
         // Clear consumed wait locally before authoritative snapshot returns (prevents double-click).
         const latest = sessionCacheRef.current[sessionId];
         if (latest && payload.kind !== "stop") {
+          const isConfirm = payload.kind === "confirm";
+          const protectedStatus =
+            latest.snapshot.current_status !== null && !latest.snapshot.current_status.can_stop
+              ? latest.snapshot.current_status
+              : { kind: "status" as const, text: "Устанавливаю логгеры…", can_stop: false };
           const cleared: SessionCacheEntry = {
             ...latest,
-            snapshot: { ...latest.snapshot, pending: null },
+            snapshot: {
+              ...latest.snapshot,
+              pending: null,
+              ...(isConfirm
+                ? {
+                    can_stop: false,
+                    current_status: protectedStatus,
+                  }
+                : {}),
+            },
           };
           sessionCacheRef.current = { ...sessionCacheRef.current, [sessionId]: cleared };
           setSessionCache(sessionCacheRef.current);
@@ -943,7 +1013,7 @@ export function StackhandProvider({
         await refreshSessionSnapshot(sessionId, {
           ensureStream: activeSessionIdRef.current === sessionId,
         });
-        if (payload.kind === "stop") {
+        if (payload.kind === "stop" || payload.kind === "decline") {
           await refreshRegistry();
         }
       } finally {
@@ -974,6 +1044,88 @@ export function StackhandProvider({
             const next = { ...prev };
             delete next[key];
             replyDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardConfirm = useCallback(
+    async (sessionId: string, waitId: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      await dispatchAddressedInput(
+        sessionId,
+        `confirm:${sessionId}:${waitId}`,
+        { kind: "confirm", wait_id: waitId },
+        () => {
+          setRemarkDrafts((prev) => {
+            if (!(key in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardRemark = useCallback(
+    async (sessionId: string, waitId: string, text?: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      const trimmed = (text ?? remarkDraftsRef.current[key] ?? "").trim();
+      if (!trimmed) {
+        return;
+      }
+      await dispatchAddressedInput(
+        sessionId,
+        `remark:${sessionId}:${waitId}`,
+        { kind: "remark", wait_id: waitId, text: trimmed },
+        () => {
+          setRemarkDrafts((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
+            return next;
+          });
+        },
+      );
+    },
+    [dispatchAddressedInput],
+  );
+
+  const sendCardDecline = useCallback(
+    async (sessionId: string, waitId: string) => {
+      const entry = sessionCacheRef.current[sessionId];
+      if (!entry || entry.snapshot.pending?.kind !== "card" || entry.snapshot.pending.id !== waitId) {
+        return;
+      }
+      const key = makeWaitDraftKey(sessionId, waitId);
+      await dispatchAddressedInput(
+        sessionId,
+        `decline:${sessionId}:${waitId}`,
+        { kind: "decline", wait_id: waitId },
+        () => {
+          setRemarkDrafts((prev) => {
+            if (!(key in prev)) {
+              return prev;
+            }
+            const next = { ...prev };
+            delete next[key];
+            remarkDraftsRef.current = next;
             return next;
           });
         },
@@ -1174,27 +1326,58 @@ export function StackhandProvider({
   );
 
   // Server deletion
-  const requestDeleteServer = useCallback((server: ServerListItem) => {
-    setDeleteTarget(server);
-  }, []);
+  const requestDeleteServer = useCallback(
+    (server: ServerListItem) => {
+      dismissRegistryWarning();
+      setPendingServerListFocus(null);
+      deleteTargetRef.current = server;
+      setDeleteTarget(server);
+    },
+    [dismissRegistryWarning],
+  );
 
   const cancelDeleteServer = useCallback(() => {
-    if (!isDeletingServer) {
-      setDeleteTarget(null);
+    if (isDeletingServerRef.current) {
+      return;
     }
-  }, [isDeletingServer]);
+    const target = deleteTargetRef.current;
+    deleteTargetRef.current = null;
+    setDeleteTarget(null);
+    if (target) {
+      setPendingServerListFocus({ kind: "delete-trigger", serverId: target.server_id });
+    }
+  }, []);
 
   const confirmDeleteServer = useCallback(async (): Promise<boolean> => {
-    const target = deleteTarget;
-    if (!target || isDeletingServer) {
+    const target = deleteTargetRef.current;
+    if (!target || isDeletingServerRef.current) {
       return false;
     }
+    const deletedIndex = serverListRef.current.items.findIndex(
+      (item) => item.server_id === target.server_id,
+    );
+    isDeletingServerRef.current = true;
     setIsDeletingServer(true);
     try {
       const res = await api.deleteServer(target.server_id);
+      deleteTargetRef.current = null;
       setDeleteTarget(null);
       if (res.ok) {
-        await loadServers();
+        const refreshed = await loadServers();
+        if (refreshed !== null) {
+          if (refreshed.length === 0) {
+            setPendingServerListFocus({ kind: "add-server" });
+          } else {
+            const nextIdx =
+              deletedIndex >= 0 && deletedIndex < refreshed.length
+                ? deletedIndex
+                : refreshed.length - 1;
+            const nextServer = refreshed[nextIdx];
+            if (nextServer) {
+              setPendingServerListFocus({ kind: "tile", serverId: nextServer.server_id });
+            }
+          }
+        }
         if (res.data.warning) {
           showRegistryWarning(target.server_name, res.data.warning);
         } else {
@@ -1206,9 +1389,10 @@ export function StackhandProvider({
       showToast(res.message || "Не удалось удалить сервер.");
       return false;
     } finally {
+      isDeletingServerRef.current = false;
       setIsDeletingServer(false);
     }
-  }, [api, deleteTarget, isDeletingServer, loadServers, showRegistryWarning, showToast]);
+  }, [api, loadServers, showRegistryWarning, showToast]);
 
   // Add server form
   const updateAddFormField = useCallback((field: keyof AddFormDraft, value: string) => {
@@ -1440,11 +1624,16 @@ export function StackhandProvider({
     submitNewPrompt,
     replyDrafts,
     setReplyDraft,
+    remarkDrafts,
+    setRemarkDraft,
     continuationOpen,
     setContinuationOpen,
     continuationDrafts,
     setContinuationDraft,
     sendReply,
+    sendCardConfirm,
+    sendCardRemark,
+    sendCardDecline,
     sendContinuationPrompt,
     sendStop,
     feedbackState,
@@ -1461,6 +1650,8 @@ export function StackhandProvider({
     requestDeleteServer,
     cancelDeleteServer,
     confirmDeleteServer,
+    pendingServerListFocus,
+    clearPendingServerListFocus,
     registryWarning,
     dismissRegistryWarning,
     addFormDraft,

@@ -63,9 +63,12 @@ def test_a14_tracked_prompt_file_exists_and_hash_is_canonical(tmp_path: Path) ->
     assert tmpl_v2.version_hash == hash_prompt_instruction(tmpl_v2.text)
     assert tmpl_v2.version_hash != tmpl.version_hash
 
-    # Unregistered roles still raise ContextAssemblyError cleanly.
+    # All 4 canonical roles load cleanly; unknown role raises ContextAssemblyError.
+    for role in ("orchestrator", "local_agent", "inspector", "curator"):
+        loaded = load_role_prompt(role)  # type: ignore[arg-type]
+        assert loaded.role == role
     with pytest.raises(Exception, match="No tracked prompt file"):
-        load_role_prompt("curator")
+        load_role_prompt("unknown")  # type: ignore[arg-type]
 
 
 def test_a14_prompt_covers_all_canon_rules_example_counterexamples_and_date_time_rule() -> None:
