@@ -11,6 +11,7 @@ Implements the complete historical observation & summary layer from:
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import math
@@ -69,6 +70,7 @@ from .validation import ValidationContext, validate_handle_arguments
 # ---------------------------------------------------------------------------
 
 _SECONDS_PER_DAY = 86_400.0
+_MAX_CONCURRENT_SOURCE_READS = 8
 _TELEGRAF_ARCHIVE_TS_RE = re.compile(r"\.(\d{4}-\d{2}-\d{2})-(\d+)\.jsonl\Z")
 _SUFFIX_DIGITS_RE = re.compile(r"\.jsonl\.(\d+)\Z")
 
@@ -654,26 +656,37 @@ async def load_source_observations(
     first_perm_err: TransportFailure | None = None
     first_missing_err: TransportFailure | None = None
 
-    for entry, is_archive in selected:
-        try:
-            raw = await session.read_file(entry.path)
-        except TransportFailure as exc:
-            if _is_fatal_transport(exc):
-                raise
-            if exc.error.subcode == "permission-denied":
-                first_perm_err = first_perm_err or exc
+    semaphore = asyncio.Semaphore(_MAX_CONCURRENT_SOURCE_READS)
+
+    async def _read_entry(entry: DirEntry) -> bytes | TransportFailure:
+        async with semaphore:
+            try:
+                return await session.read_file(entry.path)
+            except TransportFailure as exc:
+                return exc
+
+    read_results = await asyncio.gather(*(_read_entry(entry) for entry, _is_archive in selected))
+
+    for (entry, is_archive), read_result in zip(selected, read_results, strict=True):
+        if isinstance(read_result, TransportFailure):
+            read_err = read_result
+            if _is_fatal_transport(read_err):
+                raise read_err
+            if read_err.error.subcode == "permission-denied":
+                first_perm_err = first_perm_err or read_err
                 read_warnings.append(
                     f"Источник {src}: нет прав на чтение файла {entry.name}; данные из него не учтены."
                 )
-            elif exc.error.subcode == "source-missing":
-                first_missing_err = first_missing_err or exc
+            elif read_err.error.subcode == "source-missing":
+                first_missing_err = first_missing_err or read_err
                 read_warnings.append(
                     f"Источник {src}: файл {entry.name} исчез во время чтения; часть архива не учтена."
                 )
             else:
-                read_warnings.append(f"Источник {src}: ошибка чтения {entry.name}: {exc.error.comment}")
+                read_warnings.append(f"Источник {src}: ошибка чтения {entry.name}: {read_err.error.comment}")
             continue
 
+        raw = read_result
         files_read.append(entry.name)
         effective_raw = raw
         if pre_boundary is not None:

@@ -7,6 +7,7 @@ All SSH/SFTP operations execute strictly against the in-process local ``asyncssh
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,7 @@ from stackhand.handles import (
     available,
     load_source_observations,
 )
+from stackhand.handles.ssh import DirEntry, HostSession, TransportFailure
 from stackhand.inference import load_text_token_counter
 
 from ._ssh_fixture import FixtureHost, generate_test_cert_pem
@@ -2400,4 +2402,162 @@ async def test_additional_edge_cases_peaks_without_proc_unstructured_web_and_rem
         assert len(rem_runs) == 1
         assert rem_runs[0]["job"] == "legacy-export"
         assert rem_runs[0]["exit_code"] == 1
+
+
+# ---------------------------------------------------------------------------
+# H-P11: Bounded concurrent SFTP archive reads & deterministic ordering
+# ---------------------------------------------------------------------------
+
+
+async def test_load_source_observations_bounded_concurrent_reads_and_deterministic_order() -> None:
+    """H-P11: >8 rotated archives read concurrently with semaphore cap 8; files_read, observations, and warnings preserve selected order."""
+    base_ts = _unix(2026, 10, 27, 8, 0, 0)
+    expected_names = [f"volumes.jsonl.{i}" for i in range(11, 0, -1)] + ["volumes.jsonl"]
+    entries = [
+        DirEntry(
+            name=name,
+            path=f"/var/log/stackhand/{name}",
+            kind="file",
+            size_bytes=128,
+            mtime=datetime(2026, 10, 27, 8, idx, 0, tzinfo=UTC),
+            mode=0o100644,
+        )
+        for idx, name in enumerate(expected_names)
+    ]
+    index_by_path = {entry.path: idx for idx, entry in enumerate(entries)}
+    payload_by_idx = {
+        idx: _jsonl(
+            {
+                "name": "disk",
+                "tags": {"kind": "metric", "src": "volumes", "v": "1", "path": f"/mnt/vol-{idx}"},
+                "fields": {"total": 1000, "used": 100 + idx, "used_percent": float(10 + idx)},
+                "timestamp": base_ts + idx * 60,
+            }
+        ).encode("utf-8")
+        for idx in range(len(expected_names))
+    }
+    errors_by_idx: dict[int, TransportFailure] = {
+        2: TransportFailure("permission-denied", "denied-idx-2", "ex"),
+        9: TransportFailure("source-missing", "missing-idx-9", "ex"),
+    }
+
+    # Deterministic deadlock-free schedule:
+    # - First 8 files (0..7) all enter read_file concurrently (proves max_in_flight == 8).
+    # - 7,6,5,4 complete first, freeing permits for 8..11; then 11,10,9,8 complete; then 3,2,1,0.
+    # - Thus later files (including active idx 11 and error idx 9) finish strictly BEFORE earlier files (0..3, error idx 2).
+    all_eight_in_flight = asyncio.Event()
+    done_events = [asyncio.Event() for _ in range(len(expected_names))]
+    wait_for_idx = {6: 7, 5: 6, 4: 5, 10: 11, 9: 10, 8: 9, 3: 8, 2: 3, 1: 2, 0: 1}
+
+    class _ControlledConcurrentSession(HostSession):
+        def __init__(self) -> None:
+            self.in_flight = 0
+            self.max_in_flight = 0
+            self.completion_order: list[int] = []
+
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            # Return deliberately shuffled directory listing to prove _select_files_for_src + gather ordering
+            return list(reversed(entries))
+
+        async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+            idx = index_by_path[path]
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            assert self.in_flight <= 8
+            if self.in_flight == 8:
+                all_eight_in_flight.set()
+            try:
+                if idx < 8:
+                    await asyncio.wait_for(all_eight_in_flight.wait(), timeout=2.0)
+                dep = wait_for_idx.get(idx)
+                if dep is not None:
+                    await asyncio.wait_for(done_events[dep].wait(), timeout=2.0)
+                if idx in errors_by_idx:
+                    raise errors_by_idx[idx]
+                return payload_by_idx[idx]
+            finally:
+                self.completion_order.append(idx)
+                self.in_flight -= 1
+                done_events[idx].set()
+
+    session = _ControlledConcurrentSession()
+    loaded = await load_source_observations(session, "volumes", HostRuntimeContext())
+
+    # 1. Parallel execution bounded strictly to (1, 8]
+    assert 1 < session.max_in_flight <= 8
+    assert session.max_in_flight == 8
+    assert session.completion_order == [7, 6, 5, 4, 11, 10, 9, 8, 3, 2, 1, 0]
+
+    # 2. Exact deterministic ordering of files_read, observations, record_files, and non-fatal read_warnings
+    readable_indices = [idx for idx in range(len(expected_names)) if idx not in errors_by_idx]
+    assert loaded.files_read == tuple(expected_names[idx] for idx in readable_indices)
+    assert loaded.record_files == tuple(expected_names[idx] for idx in readable_indices)
+    assert [obs.timestamp for obs in loaded.observations] == [base_ts + idx * 60 for idx in readable_indices]
+    assert [obs.tags["path"] for obs in loaded.observations] == [f"/mnt/vol-{idx}" for idx in readable_indices]
+    assert loaded.permission_denied is True
+    assert len(loaded.read_warnings) == 2
+    assert "нет прав на чтение файла volumes.jsonl.9" in loaded.read_warnings[0]
+    assert "файл volumes.jsonl.2 исчез во время чтения" in loaded.read_warnings[1]
+
+
+async def test_load_source_observations_fatal_transport_error_preserves_selected_order() -> None:
+    """H-P11: fatal TransportFailure is re-raised in original selected order even when a later file fails faster."""
+    base_ts = _unix(2026, 10, 27, 8, 0, 0)
+    expected_names = ["volumes.jsonl.3", "volumes.jsonl.2", "volumes.jsonl.1", "volumes.jsonl"]
+    entries = [
+        DirEntry(
+            name=name,
+            path=f"/var/log/stackhand/{name}",
+            kind="file",
+            size_bytes=64,
+            mtime=datetime(2026, 10, 27, 8, idx, 0, tzinfo=UTC),
+            mode=0o100644,
+        )
+        for idx, name in enumerate(expected_names)
+    ]
+    index_by_path = {entry.path: idx for idx, entry in enumerate(entries)}
+    idx3_failed = asyncio.Event()
+
+    class _FatalOrderSession(HostSession):
+        def __init__(self) -> None:
+            self.completion_order: list[int] = []
+
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            return list(entries)
+
+        async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+            idx = index_by_path[path]
+            try:
+                if idx == 0:
+                    raise TransportFailure("permission-denied", "non-fatal-idx-0", "ex")
+                if idx == 1:
+                    # Wait until later index 3 has already failed with a different fatal subcode
+                    await asyncio.wait_for(idx3_failed.wait(), timeout=2.0)
+                    raise TransportFailure("unreachable", "fatal-earlier-idx-1", "ex")
+                if idx == 3:
+                    raise TransportFailure("timeout", "fatal-later-idx-3", "ex")
+                return _jsonl(
+                    {
+                        "name": "disk",
+                        "tags": {"kind": "metric", "src": "volumes", "v": "1", "path": "/mnt/vol-2"},
+                        "fields": {"total": 1000, "used": 200, "used_percent": 20.0},
+                        "timestamp": base_ts,
+                    }
+                ).encode("utf-8")
+            finally:
+                self.completion_order.append(idx)
+                if idx == 3:
+                    idx3_failed.set()
+
+    session = _FatalOrderSession()
+    with pytest.raises(TransportFailure) as exc_info:
+        await load_source_observations(session, "volumes", HostRuntimeContext())
+
+    # Earlier fatal failure (idx 1) must win over faster fatal failure (idx 3) and not be masked by non-fatal idx 0
+    assert exc_info.value.error.subcode == "unreachable"
+    assert exc_info.value.error.comment == "fatal-earlier-idx-1"
+    assert len(session.completion_order) == 4
+    assert session.completion_order.index(3) < session.completion_order.index(1)
 
