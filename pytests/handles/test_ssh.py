@@ -1,0 +1,344 @@
+"""H04 & H-P2-T01..T03 tests: AsyncSSH/SFTP transport, known_hosts, retries, preflight, and read-only guard."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import asyncssh
+import pytest
+
+from stackhand.handles.ssh import (
+    Connection,
+    HostReader,
+    InstallPolicy,
+    ProfileInstallPolicies,
+    TransportFailure,
+)
+
+from ._ssh_fixture import FixtureHost, get_unused_localhost_port
+
+
+def test_connection_validates_known_hosts_and_hides_private_key() -> None:
+    key_bytes = asyncssh.generate_private_key("ssh-ed25519").export_private_key()
+    key_str = key_bytes.decode("utf-8")
+
+    # Accepts both bytes and str (for U-P1 TransportCredentials.get_ssh_key() integration)
+    conn_bytes = Connection("127.0.0.1", "reader", key_bytes, "/tmp/known_hosts", 2222)
+    conn_str = Connection("127.0.0.1", "reader", key_str, "/tmp/known_hosts", 2222)
+    assert conn_bytes.private_key == key_bytes
+    assert conn_str.private_key == key_bytes
+
+    for conn in (conn_bytes, conn_str):
+        assert "PRIVATE" not in repr(conn)
+        assert "PRIVATE" not in str(conn)
+        assert key_str[:24] not in repr(conn)
+        assert key_str[:24] not in str(conn)
+
+    # Disabling known_hosts is forbidden
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "reader", key_bytes, "", 22)
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "reader", key_bytes, "   ", 22)
+    with pytest.raises(ValueError):
+        Connection("", "reader", key_bytes, "/tmp/known_hosts", 22)
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "", key_bytes, "/tmp/known_hosts", 22)
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "reader", b"", "/tmp/known_hosts", 22)
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "reader", key_bytes, "/tmp/known_hosts", 0)
+    with pytest.raises(ValueError):
+        Connection("127.0.0.1", "reader", key_bytes, "/tmp/known_hosts", True)  # type: ignore[arg-type]
+
+
+async def test_h_p2_t01_closed_port_preflight_and_before_delegate_two_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P2-T01: closed port on form preflight and before_delegate -> 2 real attempts, infra/unreachable."""
+    async with FixtureHost() as host:
+        closed_port = get_unused_localhost_port()
+        conn = host.make_connection(port=closed_port)
+        reader = HostReader(conn, retry_delay_s=0.02)
+        policy = InstallPolicy((("/usr/local/libexec/stackhand-h05-probe", "apply", "host"),))
+
+        real_connect = asyncssh.connect
+        connect_calls: list[tuple[str, int]] = []
+
+        async def spy_connect(target_host: str, *args: Any, **kwargs: Any) -> Any:
+            connect_calls.append((target_host, int(kwargs.get("port", 22))))
+            return await real_connect(target_host, *args, **kwargs)
+
+        monkeypatch.setattr(asyncssh, "connect", spy_connect)
+
+        # 1. Form preflight against closed port -> exactly 2 attempts, infra/unreachable
+        with pytest.raises(TransportFailure) as preflight_exc:
+            await reader.preflight(policy)
+        assert preflight_exc.value.error.code == "infra"
+        assert preflight_exc.value.error.subcode == "unreachable"
+        assert len(connect_calls) == 2
+        assert connect_calls == [("127.0.0.1", closed_port), ("127.0.0.1", closed_port)]
+
+        # 2. Working before_delegate against closed port -> exactly 2 attempts, infra/unreachable
+        connect_calls.clear()
+        with pytest.raises(TransportFailure) as delegate_exc:
+            await reader.before_delegate()
+        assert delegate_exc.value.error.code == "infra"
+        assert delegate_exc.value.error.subcode == "unreachable"
+        assert len(connect_calls) == 2
+        # No remote commands or agent session could have started
+        assert host.commands == []
+
+
+async def test_h_p2_t02_wrong_key_auth_rejected_with_default_5s_delay() -> None:
+    """H-P2-T02 (part 1): wrong client key -> 2 attempts separated by real default 5 s delay, auth-rejected, no key leak."""
+    async with FixtureHost() as host:
+        wrong_key = asyncssh.generate_private_key("ssh-ed25519").export_private_key()
+        wrong_conn = replace(host.make_connection(), private_key=wrong_key)
+        # Use default retry_delay_s (must be 5.0 s per §4.2/§5.1)
+        reader = HostReader(wrong_conn)
+        assert reader.retry_delay_s == 5.0
+
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.before_delegate()
+
+        err = exc_info.value.error
+        assert err.code == "infra"
+        assert err.subcode == "auth-rejected"
+        assert len(host.auth_attempts) == 2
+        elapsed = host.auth_attempts[1][1] - host.auth_attempts[0][1]
+        assert elapsed >= 4.95
+        # Key material must never leak into exception text or wire payload
+        assert "PRIVATE" not in str(exc_info.value)
+        assert "PRIVATE" not in err.wire()
+        assert "OPENSSH" not in err.wire()
+
+
+async def test_h_p2_t02_corrupt_key_rejected_immediately() -> None:
+    """H-P2-T02 (malformed key): corrupt private key -> immediate auth-rejected with 0 network attempts."""
+    async with FixtureHost() as host:
+        bad_key_conn = replace(host.make_connection(), private_key=b"not-a-valid-ssh-key")
+        reader = HostReader(bad_key_conn, retry_delay_s=0.02)
+
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.before_delegate()
+        assert exc_info.value.error.subcode == "auth-rejected"
+        assert host.auth_attempts == []
+        assert "not-a-valid-ssh-key" not in exc_info.value.error.wire()
+
+
+async def test_h_p2_t02_untrusted_host_rejected_immediately() -> None:
+    """H-P2-T02 (part 2): empty, mismatched, or missing known_hosts -> immediate unreachable, 0 auth attempts."""
+    async with FixtureHost() as host:
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        # Case A: empty known_hosts file
+        host.known_hosts_path.write_text("", encoding="utf-8")
+        with pytest.raises(TransportFailure) as empty_exc:
+            await reader.before_delegate()
+        assert empty_exc.value.error.subcode == "unreachable"
+        assert host.auth_attempts == []
+
+        # Case B: known_hosts contains a different host key (MITM / spoofed host)
+        other_host_key = asyncssh.generate_private_key("ssh-ed25519")
+        host.write_known_hosts(key=other_host_key)
+        with pytest.raises(TransportFailure) as mismatch_exc:
+            await reader.before_delegate()
+        assert mismatch_exc.value.error.subcode == "unreachable"
+        assert host.auth_attempts == []
+
+        # Case C: known_hosts file path does not exist locally
+        missing_path = str(Path(host.known_hosts_path).with_name("nonexistent_known_hosts"))
+        missing_reader = host.make_reader(
+            connection=host.make_connection(known_hosts=missing_path),
+            retry_delay_s=0.02,
+        )
+        with pytest.raises(TransportFailure) as missing_exc:
+            await missing_reader.before_delegate()
+        assert missing_exc.value.error.subcode == "unreachable"
+        assert host.auth_attempts == []
+
+
+async def test_h_p2_t03_preflight_applicable_profiles_vs_before_delegate() -> None:
+    """H-P2-T03: sudoers allows only host steps -> form preflight passes without web, fails with web; before_delegate passes in both."""
+    host_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host")
+    web_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host-web")
+    policies = ProfileInstallPolicies(
+        host=InstallPolicy((host_step,)),
+        web=InstallPolicy((web_step,)),
+    )
+
+    async with FixtureHost() as host:
+        # Only host install step is permitted in sudoers; web step is NOT permitted
+        host.allow_sudo_step(host_step)
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        # 1. Server WITHOUT web -> form preflight succeeds, using sudo -k -n -l
+        await reader.preflight(policies, applicable_tags=("host",))
+        assert any(cmd.startswith("/usr/bin/sudo -k -n -l -u root -- ") for cmd in host.commands)
+
+        # Working check passes with 0 sudo commands
+        host.reset_audit()
+        await reader.before_delegate()
+        assert host.commands == []
+
+        # 2. Server WITH applicable web -> form preflight fails with infra/permission-denied
+        host.reset_audit()
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.preflight(policies, applicable_tags=("host", "web"))
+        assert exc_info.value.error.code == "infra"
+        assert exc_info.value.error.subcode == "permission-denied"
+
+        # Working check before_delegate STILL passes (SSH connectivity only, no sudo!)
+        host.reset_audit()
+        await reader.before_delegate()
+        assert host.commands == []
+
+
+async def test_h_p2_t03_preflight_auto_detects_applicable_web_profile() -> None:
+    """H-P2-T03 (auto-detection): preflight with applicable_tags=None detects serviced nginx on host."""
+    host_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host")
+    web_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host-web")
+    policies = {"host": InstallPolicy((host_step,)), "web": InstallPolicy((web_step,))}
+
+    async with FixtureHost() as host:
+        host.allow_sudo_step(host_step)
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        # No web service on host -> auto-detected applicable profiles = [host] -> passes!
+        await reader.preflight(policies)
+
+        # Now add an active nginx service on host -> auto-detected applicable profiles = [host, web] -> denied!
+        host.exact_commands["/usr/bin/systemctl is-active nginx"] = (0, "active\n", "")
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.preflight(policies)
+        assert exc_info.value.error.subcode == "permission-denied"
+
+        # Grant web step -> now preflight passes!
+        host.allow_sudo_step(web_step)
+        await reader.preflight(policies)
+        assert host.write_operations == []
+
+
+async def test_h_p2_t03_recheck_install_rights_after_inspection() -> None:
+    """Post-inspection recheck_install_rights checks selected supported tags and ignores unsupported:*."""
+    host_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host")
+    web_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host-web")
+    docker_step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host-docker")
+    policies = ProfileInstallPolicies(
+        host=InstallPolicy((host_step,)),
+        web=InstallPolicy((web_step,)),
+        docker=InstallPolicy((docker_step,)),
+    )
+
+    async with FixtureHost() as host:
+        host.allow_sudo_step(host_step)
+        host.allow_sudo_step(web_step)
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        # unsupported:1c and unsupported:db do NOT require extra install policies
+        await reader.recheck_install_rights(
+            ("host", "web/nginx", "unsupported:1c", "unsupported:db"),
+            policies,
+        )
+
+        # Adding docker when docker step is NOT allowed fails with permission-denied
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.recheck_install_rights(("host", "web", "docker"), policies)
+        assert exc_info.value.error.subcode == "permission-denied"
+
+
+async def test_h_p2_t03_sudo_passwd_trap_and_root_shortcut() -> None:
+    """Sudo list output showing PASSWD: (listpw=never / cached password trap) must be rejected; uid=0 shortcuts."""
+    step = ("/usr/local/libexec/stackhand-h05-probe", "apply", "host")
+    policy = InstallPolicy((step,))
+
+    async with FixtureHost() as host:
+        # Simulate sudo -k -n -l exiting 0 with "(root) PASSWD: <step>"
+        host.require_passwd_sudo_step(step)
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        with pytest.raises(TransportFailure) as exc_info:
+            await reader.preflight(policy)
+        assert exc_info.value.error.subcode == "permission-denied"
+
+        # Explicit NOPASSWD: output MUST pass (must not false-positive on "PASSWD:" substring!)
+        host.passwd_required_sudo_steps.clear()
+        host.exact_commands[
+            "/usr/bin/sudo -k -n -l -u root -- /usr/local/libexec/stackhand-h05-probe apply host"
+        ] = (0, "(root) NOPASSWD: /usr/local/libexec/stackhand-h05-probe apply host\n", "")
+        await reader.preflight(policy)
+        host.exact_commands.clear()
+
+        # Also verify str private_key (as returned by U-P1 TransportCredentials.get_ssh_key()) works live
+        str_conn = host.make_connection(private_key=host.user_key.export_private_key().decode("utf-8"))
+        await HostReader(str_conn, retry_delay_s=0.02).before_delegate()
+
+        # Missing sudo binary -> source-missing
+        host.sudo_missing = True
+        with pytest.raises(TransportFailure) as missing_exc:
+            await reader.preflight(policy)
+        assert missing_exc.value.error.subcode == "source-missing"
+
+        # Root account (uid=0) bypasses sudo checks completely
+        host.sudo_missing = False
+        host.uid = "0"
+        host.reset_audit()
+        await reader.preflight(policy)
+        assert host.commands == ["/usr/bin/id -u"]
+
+
+async def test_no_retry_on_post_connect_errors() -> None:
+    """Once SSH session is established, SFTP permission-denied / source-missing raise immediately without retrying."""
+    async with FixtureHost() as host:
+        host.write_fixture_file("/os-release", "NAME=TestLinux\n")
+        host.write_fixture_file("/secret", "top-secret\n")
+        host.denied_open_paths.add("/secret")
+        reader = host.make_reader(
+            sources={"os": "/os-release", "blocked": "/secret", "absent": "/missing"},
+            retry_delay_s=0.02,
+        )
+
+        assert await reader.read_source("os") == b"NAME=TestLinux\n"
+        assert len(host.auth_attempts) == 1
+
+        with pytest.raises(TransportFailure) as denied_exc:
+            await reader.read_source("blocked")
+        assert denied_exc.value.error.subcode == "permission-denied"
+        assert len(host.auth_attempts) == 2  # Exactly 1 login for this call, 0 retries
+
+        with pytest.raises(TransportFailure) as missing_exc:
+            await reader.read_source("absent")
+        assert missing_exc.value.error.subcode == "source-missing"
+        assert len(host.auth_attempts) == 3  # Exactly 1 login for this call, 0 retries
+
+        with pytest.raises(KeyError):
+            await reader.read_source("/etc/unregistered")
+
+
+async def test_fixed_readonly_allowlist_blocks_shell_and_mutations() -> None:
+    """Invariant 6: arbitrary shell and mutating commands are blocked before reaching SSH."""
+    async with FixtureHost() as host:
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        forbidden_argvs = [
+            ("/bin/sh", "-c", "id"),
+            ("/bin/bash", "-c", "echo hi"),
+            ("/usr/bin/rm", "-rf", "/tmp/x"),
+            ("/usr/bin/sudo", "/usr/bin/apt-get", "install", "-y", "telegraf"),
+            ("/usr/bin/systemctl", "restart", "nginx"),
+            ("/usr/bin/docker", "rm", "-f", "abc"),
+            ("/usr/bin/curl", "-X", "POST", "http://127.0.0.1/"),
+            ("/usr/bin/curl", "-o", "/tmp/out", "http://127.0.0.1/"),
+            ("/usr/sbin/nginx", "-s", "reload"),
+            ("/usr/bin/passwd", "root"),
+            ("id", "-u"),  # relative path forbidden
+        ]
+
+        for bad_argv in forbidden_argvs:
+            with pytest.raises(ValueError):
+                await reader.run_fixed(bad_argv)
+
+        assert host.commands == []
+        assert host.write_operations == []

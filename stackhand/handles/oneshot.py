@@ -1,0 +1,1494 @@
+"""H09 + Type B of H11/H12. All 10 one-shot and excerpt handles executed read-only over SSH/SFTP."""
+
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import json
+import math
+import re
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import PurePosixPath
+from typing import Any
+
+from cryptography import x509
+from pydantic import JsonValue
+
+from ._context import HostRuntimeContext, WebAccessLogConfig
+from .catalog import (
+    Arguments,
+    DockerLogExcerptArgs,
+    HostLogExcerptArgs,
+    NowInventoryArgs,
+    PathSizeArgs,
+    WebAccessExcerptArgs,
+    WebCertExpiryArgs,
+    Window,
+    format_iso_datetime,
+    parse_iso_datetime,
+)
+from .inspection import (
+    _is_fatal_transport,
+    _parse_meminfo,
+    collect_hardware,
+    collect_os_info,
+    collect_packages,
+)
+from .results import HandleResult, Observation, excerpt_entry
+from .ssh import HostReader, TransportFailure
+from .validation import ValidationContext, validate_handle_arguments
+
+# ---------------------------------------------------------------------------
+# Timestamp parsing for log excerpts (locale-independent)
+# ---------------------------------------------------------------------------
+
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "may": 5,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "nov": 11,
+    "dec": 12,
+}
+
+_ISO_LOG_RE = re.compile(
+    r"(\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:?\d{2})"
+)
+_CLF_LOG_RE = re.compile(
+    r"\[(\d{2})/([A-Za-z]{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2})\s+([+-]\d{4})\]"
+)
+_NGINX_ERR_RE = re.compile(r"^(\d{4})/(\d{2})/(\d{2})\s+(\d{2}):(\d{2}):(\d{2})\b")
+_SYSLOG_RFC3164_RE = re.compile(r"^([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\b")
+
+_NOLOGIN_SHELLS = frozenset(
+    {
+        "",
+        "/usr/sbin/nologin",
+        "/sbin/nologin",
+        "/bin/false",
+        "/usr/bin/false",
+        "/bin/sync",
+        "/sbin/halt",
+        "/sbin/shutdown",
+    }
+)
+_SSH_KEY_TYPES = (
+    "ssh-ed25519",
+    "ssh-rsa",
+    "ssh-dss",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "sk-ssh-ed25519@openssh.com",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+)
+_PEM_CERT_RE = re.compile(
+    rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
+    re.DOTALL,
+)
+
+
+def _ctx_or_default(ctx: HostRuntimeContext | None) -> HostRuntimeContext:
+    return ctx if ctx is not None else HostRuntimeContext()
+
+
+def _parse_tz_offset(raw: str) -> timezone:
+    if raw in {"Z", "z"}:
+        return UTC
+    sign = 1 if raw[0] == "+" else -1
+    digits = raw[1:].replace(":", "")
+    hours = int(digits[:2])
+    minutes = int(digits[2:4])
+    return timezone(timedelta(minutes=sign * (hours * 60 + minutes)))
+
+
+def _parse_log_line_timestamp(line: str, window: Window) -> datetime | None:
+    """Parse common Linux/web/Docker log line timestamps into UTC-aware ``datetime``."""
+    head = line[:96]
+
+    # 1. ISO 8601 / RFC 3339 (including Docker nanosecond timestamps)
+    m_iso = _ISO_LOG_RE.search(head)
+    if m_iso:
+        base, frac, tz_raw = m_iso.groups()
+        micro = int((frac[:6]).ljust(6, "0")) if frac else 0
+        try:
+            dt = datetime.fromisoformat(base.replace(" ", "T")).replace(
+                microsecond=micro,
+                tzinfo=_parse_tz_offset(tz_raw),
+            )
+            return dt.astimezone(UTC)
+        except ValueError:
+            pass
+
+    # 2. Nginx / Apache Common / Combined Log Format: [27/Oct/2026:06:15:00 +0000]
+    m_clf = _CLF_LOG_RE.search(line[:160])
+    if m_clf:
+        day_s, mon_s, year_s, hh_s, mm_s, ss_s, tz_raw = m_clf.groups()
+        mon = _MONTH_MAP.get(mon_s.lower())
+        if mon is not None:
+            try:
+                dt = datetime(
+                    int(year_s),
+                    mon,
+                    int(day_s),
+                    int(hh_s),
+                    int(mm_s),
+                    int(ss_s),
+                    tzinfo=_parse_tz_offset(tz_raw),
+                )
+                return dt.astimezone(UTC)
+            except ValueError:
+                pass
+
+    # 3. Nginx error log: 2026/10/27 06:15:00
+    m_nerr = _NGINX_ERR_RE.match(head)
+    if m_nerr:
+        year_s, mon_s, day_s, hh_s, mm_s, ss_s = m_nerr.groups()
+        tz = window.start_dt.tzinfo or UTC
+        try:
+            dt = datetime(int(year_s), int(mon_s), int(day_s), int(hh_s), int(mm_s), int(ss_s), tzinfo=tz)
+            return dt.astimezone(UTC)
+        except ValueError:
+            pass
+
+    # 4. RFC 3164 syslog: Oct 27 06:15:00
+    m_sys = _SYSLOG_RFC3164_RE.match(head)
+    if m_sys:
+        mon_s, day_s, hh_s, mm_s, ss_s = m_sys.groups()
+        mon = _MONTH_MAP.get(mon_s.lower())
+        if mon is not None:
+            tz = window.start_dt.tzinfo or UTC
+            candidate_years = sorted({window.start_dt.year, window.end_dt.year})
+            candidates: list[datetime] = []
+            for year in candidate_years:
+                try:
+                    dt = datetime(year, mon, int(day_s), int(hh_s), int(mm_s), int(ss_s), tzinfo=tz).astimezone(UTC)
+                    candidates.append(dt)
+                except ValueError:
+                    continue
+            for dt in candidates:
+                if window.start_utc <= dt < window.end_utc:
+                    return dt
+            if candidates:
+                return min(candidates, key=lambda dt: abs((dt - window.end_utc).total_seconds()))
+
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 1. host.now_resources
+# ---------------------------------------------------------------------------
+
+
+def _parse_proc_stat_cpu(text: str) -> tuple[int, int] | None:
+    """Return ``(idle_ticks, total_ticks)`` from aggregate ``cpu `` line in ``/proc/stat``."""
+    for line in text.splitlines():
+        if line.startswith("cpu "):
+            parts = line.split()[1:]
+            if len(parts) < 4:
+                return None
+            try:
+                nums = [int(tok) for tok in parts[:8]]
+            except ValueError:
+                return None
+            idle = nums[3] + (nums[4] if len(nums) > 4 else 0)
+            total = sum(nums)
+            return idle, total
+    return None
+
+
+async def host_now_resources(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    _ = arguments
+    ctx = _ctx_or_default(context)
+    warnings: list[str] = []
+    first_error: TransportFailure | None = None
+    any_data = False
+
+    cpu_pct: float | None = None
+    mem_total_bytes: int | None = None
+    mem_used_bytes: int | None = None
+    mem_available_bytes: int | None = None
+    mem_pct: float | None = None
+    top_processes: list[dict[str, JsonValue]] = []
+
+    async with reader.open_session(timeout_s) as session:
+        # 1. CPU delta from two /proc/stat snapshots
+        try:
+            raw_stat_1 = await session.read_file("/proc/stat")
+            sample_1 = _parse_proc_stat_cpu(raw_stat_1.decode("utf-8", errors="replace"))
+            if ctx.cpu_sample_interval_s > 0:
+                await asyncio.sleep(ctx.cpu_sample_interval_s)
+            raw_stat_2 = await session.read_file("/proc/stat")
+            sample_2 = _parse_proc_stat_cpu(raw_stat_2.decode("utf-8", errors="replace"))
+            if sample_1 is None or sample_2 is None:
+                warnings.append("Не удалось разобрать агрегированные счётчики CPU в /proc/stat.")
+            else:
+                idle_1, total_1 = sample_1
+                idle_2, total_2 = sample_2
+                total_delta = total_2 - total_1
+                idle_delta = idle_2 - idle_1
+                if total_delta > 0:
+                    busy = max(0, total_delta - idle_delta)
+                    cpu_pct = round(min(100.0, (100.0 * busy) / total_delta), 2)
+                    any_data = True
+                else:
+                    warnings.append("Счётчики CPU в /proc/stat не изменились за интервал разового замера.")
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            first_error = first_error or exc
+            warnings.append(f"Не удалось измерить загрузку CPU из /proc/stat: {exc.error.comment}")
+
+        # 2. Memory from /proc/meminfo
+        try:
+            raw_mem = await session.read_file("/proc/meminfo")
+            mem_info = _parse_meminfo(raw_mem.decode("utf-8", errors="replace"))
+            total_b = mem_info.get("MemTotal")
+            if total_b is not None and total_b > 0:
+                avail_b = mem_info.get("MemAvailable")
+                if avail_b is None:
+                    avail_b = (
+                        mem_info.get("MemFree", 0)
+                        + mem_info.get("Buffers", 0)
+                        + mem_info.get("Cached", 0)
+                    )
+                used_b = max(0, total_b - avail_b)
+                mem_total_bytes = total_b
+                mem_available_bytes = avail_b
+                mem_used_bytes = used_b
+                mem_pct = round((100.0 * used_b) / total_b, 2)
+                any_data = True
+            else:
+                warnings.append("Не удалось определить объём памяти из /proc/meminfo.")
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            first_error = first_error or exc
+            warnings.append(f"Не удалось прочитать /proc/meminfo: {exc.error.comment}")
+
+        # 3. Leading processes via ps
+        ps_res = await session.run_fixed(
+            ("/usr/bin/ps", "-eo", "pid=,comm=,%cpu=,%mem=,rss=,user=", "--sort=-%cpu", "--no-headers")
+        )
+        if ps_res.exit_status == 0:
+            for raw_line in ps_res.stdout.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                parts = line.split(None, 5)
+                if len(parts) < 6:
+                    continue
+                try:
+                    pid = int(parts[0])
+                    name = parts[1]
+                    p_cpu = float(parts[2])
+                    p_mem = float(parts[3])
+                    rss_bytes = int(parts[4]) * 1024
+                    user = parts[5]
+                except ValueError:
+                    continue
+                top_processes.append(
+                    {
+                        "pid": pid,
+                        "name": name,
+                        "cpu_pct": p_cpu,
+                        "mem_pct": p_mem,
+                        "rss_bytes": rss_bytes,
+                        "user": user,
+                    }
+                )
+                if len(top_processes) >= 10:
+                    break
+            any_data = True
+        else:
+            if first_error is None:
+                first_error = TransportFailure(
+                    "command-failed",
+                    f"Команда ps завершилась с ошибкой (код {ps_res.exit_status}).",
+                    "Не удалось получить список текущих процессов.",
+                )
+            warnings.append(f"Не удалось получить список ведущих процессов ps (код {ps_res.exit_status}).")
+
+    if not any_data:
+        if first_error is not None:
+            raise first_error
+        raise TransportFailure(
+            "command-failed",
+            "Не удалось получить текущие показатели ресурсов ОС.",
+            "Счётчики ОС и список процессов недоступны.",
+        )
+
+    top_name: str | None = str(top_processes[0]["name"]) if top_processes else None
+    row: dict[str, JsonValue] = {
+        "cpu_pct": cpu_pct,
+        "mem_pct": mem_pct,
+        "mem_total_bytes": mem_total_bytes,
+        "mem_used_bytes": mem_used_bytes,
+        "mem_available_bytes": mem_available_bytes,
+        "top_process": top_name,
+        "top_processes": list(top_processes),
+    }
+    return Observation(data=[row], observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
+
+
+# ---------------------------------------------------------------------------
+# 2. host.now_inventory
+# ---------------------------------------------------------------------------
+
+
+async def host_now_inventory(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, NowInventoryArgs):
+        raise TypeError(f"Для host.now_inventory ожидается NowInventoryArgs, получено {type(arguments).__name__}.")
+    ctx = _ctx_or_default(context)
+    section = arguments.section
+    warnings: list[str] = []
+
+    async with reader.open_session(timeout_s) as session:
+        if section == "hardware":
+            hw, hw_warn = await collect_hardware(session)
+            warnings.extend(hw_warn)
+            payload: dict[str, JsonValue] = {"section": "hardware", **hw}
+        elif section == "os":
+            os_info, os_warn = await collect_os_info(session)
+            warnings.extend(os_warn)
+            payload = {"section": "os", **os_info}
+        elif section == "packages":
+            pkg_info, pkg_warn = await collect_packages(session)
+            warnings.extend(pkg_warn)
+            payload = {"section": "packages", **pkg_info}
+        else:
+            hw, hw_warn = await collect_hardware(session)
+            os_info, os_warn = await collect_os_info(session)
+            pkg_info, pkg_warn = await collect_packages(session)
+            warnings.extend(hw_warn + os_warn + pkg_warn)
+            payload = {
+                "section": "all",
+                "hardware": hw,
+                "os": os_info,
+                "packages": pkg_info,
+            }
+
+    return Observation(data=[payload], observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
+
+
+# ---------------------------------------------------------------------------
+# 3. host.path_size
+# ---------------------------------------------------------------------------
+
+
+async def host_path_size(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, PathSizeArgs):
+        raise TypeError(f"Для host.path_size ожидается PathSizeArgs, получено {type(arguments).__name__}.")
+    pre_err = validate_handle_arguments("host.path_size", arguments)
+    if pre_err is not None:
+        return pre_err
+
+    ctx = _ctx_or_default(context)
+    root_path = arguments.path
+    warnings: list[str] = []
+    partial = False
+    total_bytes = 0
+    file_count = 0
+    files: list[tuple[int, str, str | None]] = []
+
+    async with reader.open_session(timeout_s) as session:
+        st = await session.stat_path(root_path, follow_symlinks=True)
+        if not st.exists:
+            raise TransportFailure(
+                "source-missing",
+                f"Указанный каталог {root_path} отсутствует на выбранном сервере.",
+                "Проверьте путь к каталогу на сервере.",
+            )
+        type_err = validate_handle_arguments("host.path_size", arguments, ValidationContext(path_kind=st.kind))
+        if type_err is not None:
+            return type_err
+
+        # Iterative SFTP traversal without following symlinks to avoid cycles
+        stack: list[str] = [root_path]
+        visited: set[str] = set()
+        while stack:
+            current = stack.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            try:
+                entries = await session.list_dir(current)
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc):
+                    raise
+                if current == root_path:
+                    raise
+                partial = True
+                warnings.append(f"Подкаталог {current} недоступен ({exc.error.subcode}): размер подсчитан частично.")
+                continue
+
+            for entry in entries:
+                if entry.kind == "directory":
+                    stack.append(entry.path)
+                elif entry.kind == "file":
+                    fsize = entry.size_bytes if entry.size_bytes is not None else 0
+                    total_bytes += fsize
+                    file_count += 1
+                    mtime_str = format_iso_datetime(entry.mtime) if entry.mtime is not None else None
+                    files.append((fsize, entry.path, mtime_str))
+
+    files.sort(key=lambda item: (-item[0], item[1]))
+    largest_files: list[JsonValue] = [
+        {"path": fpath, "size_bytes": fsize, "mtime": fmtime}
+        for fsize, fpath, fmtime in files[:20]
+    ]
+
+    return Observation(
+        data=[
+            {
+                "path": root_path,
+                "size_bytes": total_bytes,
+                "file_count": file_count,
+                "partial": partial,
+                "largest_files": largest_files,
+            }
+        ],
+        observed_at=ctx.now_iso(),
+        warnings=warnings,
+        truncated=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. host.log_excerpt
+# ---------------------------------------------------------------------------
+
+
+def _filter_log_lines(
+    raw_lines: Sequence[str],
+    window: Window,
+    literal_filter: str,
+) -> tuple[list[tuple[datetime, int, str]], int]:
+    """Filter lines strictly into ``[window.start_utc, window.end_utc)`` matching ``literal_filter``."""
+    matched: list[tuple[datetime, int, str]] = []
+    unparsed_count = 0
+    start_utc = window.start_utc
+    end_utc = window.end_utc
+
+    for idx, line in enumerate(raw_lines):
+        if not line:
+            continue
+        ts = _parse_log_line_timestamp(line, window)
+        if ts is None:
+            unparsed_count += 1
+            continue
+        if start_utc <= ts < end_utc and literal_filter in line:
+            matched.append((ts, idx, line))
+
+    matched.sort(key=lambda item: (item[0], item[1]))
+    return matched, unparsed_count
+
+
+async def host_log_excerpt(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, HostLogExcerptArgs):
+        raise TypeError(f"Для host.log_excerpt ожидается HostLogExcerptArgs, получено {type(arguments).__name__}.")
+    pre_err = validate_handle_arguments("host.log_excerpt", arguments)
+    if pre_err is not None:
+        return pre_err
+
+    ctx = _ctx_or_default(context)
+    target_path = arguments.path
+    warnings: list[str] = []
+
+    async with reader.open_session(timeout_s) as session:
+        st = await session.stat_path(target_path, follow_symlinks=True)
+        if not st.exists:
+            raise TransportFailure(
+                "source-missing",
+                f"Файл журнала {target_path} отсутствует на выбранном сервере.",
+                "Проверьте путь к файлу журнала.",
+            )
+        type_err = validate_handle_arguments(
+            "host.log_excerpt", arguments, ValidationContext(path_kind=st.kind)
+        )
+        if type_err is not None:
+            return type_err
+
+        raw_bytes = await session.read_file(target_path)
+
+    text = raw_bytes.decode("utf-8", errors="replace")
+    matched, unparsed = _filter_log_lines(text.splitlines(), arguments.window, arguments.filter)
+    if unparsed > 0:
+        warnings.append(f"В журнале {target_path} пропущено строк без распознаваемой метки времени: {unparsed}.")
+
+    truncated = len(matched) > arguments.max_lines
+    kept_lines = [line for _, _, line in matched[: arguments.max_lines]]
+    entry = excerpt_entry(source=target_path, window=arguments.window, lines=kept_lines)
+
+    return Observation(
+        data=[entry],
+        observed_at=ctx.now_iso(),
+        warnings=warnings,
+        truncated=truncated,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 5. web.now_probe
+# ---------------------------------------------------------------------------
+
+
+def _parse_curl_probe_metrics(stdout: str) -> tuple[int | None, float | None]:
+    line = stdout.strip().splitlines()[-1] if stdout.strip() else ""
+    parts = line.split("\t")
+    http_status: int | None = None
+    latency_ms: float | None = None
+    if parts and parts[0].strip().isdigit():
+        code = int(parts[0].strip())
+        if code > 0:
+            http_status = code
+    if len(parts) >= 2:
+        try:
+            latency_ms = round(float(parts[1].strip()) * 1000.0, 2)
+        except ValueError:
+            pass
+    return http_status, latency_ms
+
+
+async def web_now_probe(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    _ = arguments
+    ctx = _ctx_or_default(context)
+    if not ctx.web_targets:
+        raise TransportFailure(
+            "source-missing",
+            "Для выбранного сервера не настроены цели HTTP-пробы.",
+            "Настройте цели веб-сайтов в конфигурации сервера.",
+        )
+
+    probe_timeout = max(1, math.ceil(min(ctx.web_probe_timeout_s, timeout_s)))
+    results: list[dict[str, JsonValue]] = []
+
+    async with reader.open_session(timeout_s) as session:
+        for target in ctx.web_targets:
+            res = await session.run_fixed(
+                (
+                    "/usr/bin/curl",
+                    "-sS",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code}\t%{time_total}\n",
+                    "--max-time",
+                    str(probe_timeout),
+                    "--",
+                    target.url,
+                )
+            )
+            if res.exit_status == 127:
+                raise TransportFailure(
+                    "source-missing",
+                    "Утилита curl для выполнения HTTP-пробы отсутствует на сервере.",
+                    "Установите curl или проверьте его доступность.",
+                )
+            if res.exit_status == 126:
+                raise TransportFailure(
+                    "permission-denied",
+                    "Учётка не имеет прав на запуск утилиты curl для HTTP-пробы.",
+                    "Проверьте права на выполнение /usr/bin/curl.",
+                )
+
+            http_status, latency_ms = _parse_curl_probe_metrics(res.stdout)
+            if res.exit_status == 0 and http_status is not None:
+                ok = 200 <= http_status < 400
+                err_msg: str | None = None if ok else f"HTTP {http_status}"
+            else:
+                ok = False
+                err_msg = res.stderr.strip() or f"curl exit {res.exit_status}"
+
+            results.append(
+                {
+                    "target": target.target_id,
+                    "site": target.site,
+                    "url": target.url,
+                    "ok": ok,
+                    "http_status": http_status,
+                    "latency_ms": latency_ms,
+                    "error": err_msg,
+                }
+            )
+
+    return Observation(data=results, observed_at=ctx.now_iso(), warnings=[], truncated=False)
+
+
+# ---------------------------------------------------------------------------
+# 6. web.access_excerpt
+# ---------------------------------------------------------------------------
+
+
+async def web_access_excerpt(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, WebAccessExcerptArgs):
+        raise TypeError(
+            f"Для web.access_excerpt ожидается WebAccessExcerptArgs, получено {type(arguments).__name__}."
+        )
+    pre_err = validate_handle_arguments("web.access_excerpt", arguments)
+    if pre_err is not None:
+        return pre_err
+
+    ctx = _ctx_or_default(context)
+    if not ctx.web_access_logs:
+        raise TransportFailure(
+            "source-missing",
+            "Для выбранного сервера не настроены журналы обращений веб-сайтов.",
+            "Настройте пути журналов обращений сайтов в конфигурации сервера.",
+        )
+
+    warnings: list[str] = []
+    first_error: TransportFailure | None = None
+    readable_logs: list[WebAccessLogConfig] = []
+    global_matches: list[tuple[datetime, int, int, str]] = []
+
+    async with reader.open_session(timeout_s) as session:
+        for log_cfg in ctx.web_access_logs:
+            site_label = f"сайт {log_cfg.site}" if log_cfg.site else "без привязки к сайту"
+            try:
+                st = await session.stat_path(log_cfg.path, follow_symlinks=True)
+                if not st.exists:
+                    raise TransportFailure(
+                        "source-missing",
+                        f"Журнал обращений {log_cfg.path} ({site_label}) отсутствует.",
+                        "Проверьте наличие файла журнала на сервере.",
+                    )
+                if st.kind not in {"file", "regular", "log"}:
+                    raise TransportFailure(
+                        "command-failed",
+                        f"Путь журнала {log_cfg.path} ({site_label}) не является обычным файлом (вид: {st.kind}).",
+                        "Проверьте настройку пути к журналу обращений.",
+                    )
+                raw_bytes = await session.read_file(log_cfg.path)
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc):
+                    raise
+                first_error = first_error or exc
+                warnings.append(
+                    f"Не удалось прочитать журнал обращений {log_cfg.path} ({site_label}): {exc.error.comment}"
+                )
+                continue
+
+            read_idx = len(readable_logs)
+            readable_logs.append(log_cfg)
+            if log_cfg.site is None:
+                warnings.append(
+                    f"Журнал обращений {log_cfg.path} не привязан к конкретному сайту: атрибуция ограничена файлом."
+                )
+
+            text = raw_bytes.decode("utf-8", errors="replace")
+            matched, unparsed = _filter_log_lines(text.splitlines(), arguments.window, arguments.filter)
+            if unparsed > 0:
+                warnings.append(
+                    f"В журнале {log_cfg.path} ({site_label}) пропущено строк без метки времени: {unparsed}."
+                )
+            for ts, line_idx, line in matched:
+                global_matches.append((ts, read_idx, line_idx, line))
+
+    if not readable_logs:
+        if first_error is not None:
+            raise first_error
+        raise TransportFailure(
+            "source-missing",
+            "Ни один из журналов обращений сайтов не удалось прочитать.",
+            "Проверьте пути и права чтения журналов веб-сервера.",
+        )
+
+    global_matches.sort(key=lambda item: (item[0], item[1], item[2]))
+    truncated = len(global_matches) > arguments.max_lines
+    kept = global_matches[: arguments.max_lines]
+
+    lines_by_log: list[list[str]] = [[] for _ in readable_logs]
+    for _ts, read_idx, _line_idx, line in kept:
+        lines_by_log[read_idx].append(line)
+
+    entries: list[dict[str, JsonValue]] = [
+        excerpt_entry(
+            source=log_cfg.path,
+            window=arguments.window,
+            lines=lines_by_log[idx],
+            site=log_cfg.site,
+        )
+        for idx, log_cfg in enumerate(readable_logs)
+    ]
+
+    return Observation(
+        data=entries,
+        observed_at=ctx.now_iso(),
+        warnings=warnings,
+        truncated=truncated,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 7. docker.now_containers
+# ---------------------------------------------------------------------------
+
+
+async def docker_now_containers(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    _ = arguments
+    ctx = _ctx_or_default(context)
+    warnings: list[str] = []
+
+    async with reader.open_session(timeout_s) as session:
+        res = await session.run_fixed(("/usr/bin/docker", "ps", "-a", "--no-trunc", "--format", "{{json .}}"))
+
+    if res.exit_status != 0:
+        low = res.stderr.lower()
+        if res.exit_status == 127:
+            raise TransportFailure(
+                "source-missing",
+                "Интерфейс Docker CLI отсутствует на выбранном сервере.",
+                "Проверьте наличие Docker на сервере.",
+            )
+        if "permission denied" in low:
+            raise TransportFailure(
+                "permission-denied",
+                "Учётка не имеет прав доступа к сокету Docker.",
+                "Проверьте членство учётки в группе docker или права на /var/run/docker.sock.",
+            )
+        if "cannot connect to the docker daemon" in low or "is the docker daemon running" in low:
+            raise TransportFailure(
+                "source-missing",
+                "Источник состояния Docker Engine недоступен (демон не запущен или сокет отсутствует).",
+                "Проверьте состояние службы docker на сервере.",
+            )
+        raise TransportFailure(
+            "command-failed",
+            f"Опрос контейнеров Docker завершился с ошибкой (код {res.exit_status}).",
+            "Не удалось получить текущее состояние контейнеров.",
+        )
+
+    rows: list[dict[str, JsonValue]] = []
+    for raw_line in res.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            warnings.append("Пропущена некорректная JSON-строка из docker ps.")
+            continue
+        rows.append(
+            {
+                "id": str(obj.get("ID") or ""),
+                "name": str(obj.get("Names") or "").lstrip("/"),
+                "image": str(obj.get("Image") or ""),
+                "status": str(obj.get("Status") or ""),
+                "state": str(obj.get("State") or ""),
+            }
+        )
+
+    return Observation(data=rows, observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
+
+
+# ---------------------------------------------------------------------------
+# 8. docker.log_excerpt
+# ---------------------------------------------------------------------------
+
+
+def _is_docker_ambiguous_error(stderr: str) -> bool:
+    low = stderr.lower()
+    return (
+        "multiple ids found" in low
+        or "multiple containers" in low
+        or "ambiguous" in low
+        or "multiple matches" in low
+    )
+
+
+async def docker_log_excerpt(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, DockerLogExcerptArgs):
+        raise TypeError(
+            f"Для docker.log_excerpt ожидается DockerLogExcerptArgs, получено {type(arguments).__name__}."
+        )
+    pre_err = validate_handle_arguments("docker.log_excerpt", arguments)
+    if pre_err is not None:
+        return pre_err
+
+    ctx = _ctx_or_default(context)
+    warnings: list[str] = []
+
+    async with reader.open_session(timeout_s) as session:
+        # Resolve container via standard Docker Engine interface (never calling docker.now_containers)
+        insp = await session.run_fixed(
+            ("/usr/bin/docker", "inspect", "--format", "{{.Id}}\t{{.Name}}", "--", arguments.container)
+        )
+        if insp.exit_status == 127:
+            raise TransportFailure(
+                "source-missing",
+                "Интерфейс Docker CLI отсутствует на выбранном сервере.",
+                "Проверьте наличие Docker на сервере.",
+            )
+        if insp.exit_status != 0:
+            if _is_docker_ambiguous_error(insp.stderr):
+                amb_err = validate_handle_arguments(
+                    "docker.log_excerpt",
+                    arguments,
+                    ValidationContext(container_ambiguous=True),
+                )
+                assert amb_err is not None
+                return amb_err
+            low_err = insp.stderr.lower()
+            if "permission denied" in low_err:
+                raise TransportFailure(
+                    "permission-denied",
+                    "Учётка не имеет прав доступа к Docker для чтения журнала контейнера.",
+                    "Проверьте права доступа учётки к сокету Docker.",
+                )
+            if "no such" in low_err or "not found" in low_err:
+                raise TransportFailure(
+                    "source-missing",
+                    f"Контейнер {arguments.container} не найден в Docker Engine.",
+                    "Проверьте имя или идентификатор контейнера.",
+                )
+            raise TransportFailure(
+                "command-failed",
+                f"Не удалось проверить контейнер {arguments.container} через Docker Engine (код {insp.exit_status}).",
+                "Операция чтения состояния контейнера завершилась ошибкой.",
+            )
+
+        resolved_lines = [line.strip() for line in insp.stdout.splitlines() if line.strip()]
+        if len(resolved_lines) > 1:
+            amb_err = validate_handle_arguments(
+                "docker.log_excerpt",
+                arguments,
+                ValidationContext(container_matches=resolved_lines),
+            )
+            assert amb_err is not None
+            return amb_err
+        if not resolved_lines:
+            raise TransportFailure(
+                "source-missing",
+                f"Контейнер {arguments.container} не найден в Docker Engine.",
+                "Проверьте имя или идентификатор контейнера.",
+            )
+
+        parts = resolved_lines[0].split("\t", 1)
+        container_id = parts[0].strip()
+        container_name = parts[1].strip().lstrip("/") if len(parts) > 1 else ""
+        source_label = container_name or container_id
+
+        since_iso = format_iso_datetime(arguments.window.start_utc)
+        until_iso = format_iso_datetime(arguments.window.end_utc)
+        logs_res = await session.run_fixed(
+            (
+                "/usr/bin/docker",
+                "logs",
+                "--timestamps",
+                "--since",
+                since_iso,
+                "--until",
+                until_iso,
+                "--",
+                container_id,
+            )
+        )
+        if logs_res.exit_status != 0:
+            low_log_err = logs_res.stderr.lower()
+            if "permission denied" in low_log_err:
+                raise TransportFailure(
+                    "permission-denied",
+                    f"Нет прав на чтение журнала контейнера {source_label}.",
+                    "Проверьте права доступа учётки к Docker Engine.",
+                )
+            if (
+                "does not support reading" in low_log_err
+                or "no such" in low_log_err
+                or "not found" in low_log_err
+            ):
+                raise TransportFailure(
+                    "source-missing",
+                    f"Журнал контейнера {source_label} недоступен для чтения.",
+                    "Проверьте драйвер логирования и наличие контейнера.",
+                )
+            raise TransportFailure(
+                "command-failed",
+                f"Чтение журнала контейнера {source_label} завершилось ошибкой (код {logs_res.exit_status}).",
+                "Не удалось получить строки журнала из Docker Engine.",
+            )
+
+    # Docker logs emits container stdout to stdout and container stderr to stderr
+    combined_lines = logs_res.stdout.splitlines() + logs_res.stderr.splitlines()
+    matched, unparsed = _filter_log_lines(combined_lines, arguments.window, arguments.filter)
+    if unparsed > 0:
+        warnings.append(f"В журнале контейнера {source_label} пропущено строк без метки времени: {unparsed}.")
+
+    truncated = len(matched) > arguments.max_lines
+    kept_lines = [line for _, _, line in matched[: arguments.max_lines]]
+    entry = excerpt_entry(source=source_label, window=arguments.window, lines=kept_lines)
+
+    return Observation(
+        data=[entry],
+        observed_at=ctx.now_iso(),
+        warnings=warnings,
+        truncated=truncated,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 9. host.ssh_access
+# ---------------------------------------------------------------------------
+
+
+def _parse_sshd_directives(text: str) -> tuple[dict[str, list[str]], bool]:
+    """Parse ``sshd -T`` or ``sshd_config`` directives (first-match-wins per OpenSSH)."""
+    directives: dict[str, list[str]] = {}
+    has_match_blocks = False
+    in_match = False
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        # Strip inline comment unless inside quotes
+        if "#" in line:
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+        parts = line.replace("=", " ", 1).split()
+        if not parts:
+            continue
+        key = parts[0].lower()
+        values = parts[1:]
+        if key == "match":
+            has_match_blocks = True
+            in_match = True
+            continue
+        if in_match:
+            continue
+        # OpenSSH uses first obtained value for scalar options; Allow*/Deny* lists accumulate
+        if key in {"allowusers", "denyusers", "allowgroups", "denygroups"}:
+            directives.setdefault(key, []).extend(values)
+        elif key not in directives:
+            directives[key] = values
+    return directives, has_match_blocks
+
+
+def _parse_passwd(text: str) -> list[dict[str, Any]]:
+    accounts: list[dict[str, Any]] = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 7:
+            continue
+        try:
+            uid = int(parts[2])
+            gid = int(parts[3])
+        except ValueError:
+            continue
+        accounts.append(
+            {
+                "name": parts[0],
+                "uid": uid,
+                "gid": gid,
+                "home": parts[5],
+                "shell": parts[6],
+            }
+        )
+    return accounts
+
+
+def _parse_groups(text: str) -> tuple[dict[int, str], dict[str, set[str]]]:
+    gid_to_name: dict[int, str] = {}
+    user_groups: dict[str, set[str]] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 4:
+            continue
+        gname = parts[0]
+        try:
+            gid = int(parts[2])
+        except ValueError:
+            continue
+        gid_to_name[gid] = gname
+        members = [m.strip() for m in parts[3].split(",") if m.strip()]
+        for member in members:
+            user_groups.setdefault(member, set()).add(gname)
+    return gid_to_name, user_groups
+
+
+def _parse_shadow(text: str, today_epoch_days: int) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(":")
+        if len(parts) < 2:
+            continue
+        user = parts[0]
+        pw_field = parts[1]
+        expire_raw = parts[7] if len(parts) > 7 else ""
+        expired = False
+        if expire_raw.isdigit():
+            expire_days = int(expire_raw)
+            if expire_days > 0 and expire_days <= today_epoch_days:
+                expired = True
+        locked = pw_field.startswith("!")
+        has_password = bool(pw_field) and not pw_field.startswith(("!", "*"))
+        result[user] = {
+            "locked": locked,
+            "expired": expired,
+            "has_password": has_password,
+        }
+    return result
+
+
+def _match_ssh_user_patterns(username: str, patterns: Sequence[str]) -> tuple[bool, bool]:
+    """Return ``(matched, host_conditional)`` for OpenSSH AllowUsers/DenyUsers patterns."""
+    matched = False
+    host_conditional = False
+    for pat in patterns:
+        if "@" in pat:
+            user_pat, _host_pat = pat.split("@", 1)
+            if fnmatch.fnmatchcase(username, user_pat):
+                host_conditional = True
+        else:
+            if fnmatch.fnmatchcase(username, pat):
+                matched = True
+    return matched, host_conditional
+
+
+def _expand_authorized_keys_paths(patterns: Sequence[str], home: str, username: str) -> list[str]:
+    paths: list[str] = []
+    for raw_pat in patterns:
+        if raw_pat.lower() == "none":
+            continue
+        expanded = raw_pat.replace("%%", "\x01").replace("%h", home).replace("%u", username).replace("\x01", "%")
+        if not expanded.startswith("/"):
+            expanded = str(PurePosixPath(home) / expanded)
+        if expanded not in paths:
+            paths.append(expanded)
+    return paths
+
+
+def _count_valid_ssh_keys(text: str) -> int:
+    count = 0
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if any(key_type in line for key_type in _SSH_KEY_TYPES):
+            count += 1
+    return count
+
+
+async def host_ssh_access(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    _ = arguments
+    ctx = _ctx_or_default(context)
+    now_dt = ctx.now()
+    today_epoch_days = int((now_dt - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds() // 86400)
+    warnings: list[str] = []
+
+    async with reader.open_session(timeout_s) as session:
+        # 1. Mandatory SSH policy: prefer sshd -T, fallback to /etc/ssh/sshd_config (+ .d/*.conf)
+        directives: dict[str, list[str]] | None = None
+        has_match_blocks = False
+        policy_source = ""
+        sshd_denied = False
+
+        sshd_res = await session.run_fixed(("/usr/sbin/sshd", "-T"))
+        if sshd_res.exit_status == 0 and sshd_res.stdout.strip():
+            directives, has_match_blocks = _parse_sshd_directives(sshd_res.stdout)
+            policy_source = "sshd -T"
+        else:
+            if "permission denied" in sshd_res.stderr.lower():
+                sshd_denied = True
+            config_chunks: list[str] = []
+            try:
+                # OpenSSH loads drop-in Include files in lexical order (typically before main defaults)
+                dropin_st = await session.stat_path("/etc/ssh/sshd_config.d")
+                if dropin_st.exists and dropin_st.kind == "directory":
+                    for entry in await session.list_dir("/etc/ssh/sshd_config.d"):
+                        if entry.kind == "file" and entry.name.endswith(".conf"):
+                            try:
+                                raw_drop = await session.read_file(entry.path)
+                                config_chunks.append(raw_drop.decode("utf-8", errors="replace"))
+                            except TransportFailure as exc:
+                                if _is_fatal_transport(exc):
+                                    raise
+                                if exc.error.subcode == "permission-denied":
+                                    raise
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc) or exc.error.subcode == "permission-denied":
+                    raise
+
+            try:
+                raw_cfg = await session.read_file("/etc/ssh/sshd_config")
+                config_chunks.append(raw_cfg.decode("utf-8", errors="replace"))
+                directives, has_match_blocks = _parse_sshd_directives("\n".join(config_chunks))
+                policy_source = "/etc/ssh/sshd_config"
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc):
+                    raise
+                if exc.error.subcode == "permission-denied" or sshd_denied:
+                    raise TransportFailure(
+                        "permission-denied",
+                        "Учётка не имеет прав на чтение конфигурации политики SSH.",
+                        "Для оценки доступа по SSH требуется чтение sshd -T или /etc/ssh/sshd_config.",
+                    ) from None
+                raise TransportFailure(
+                    "source-missing",
+                    "Конфигурация политики OpenSSH (/etc/ssh/sshd_config) не найдена.",
+                    "Проверьте наличие конфигурации OpenSSH на сервере.",
+                ) from None
+
+        assert directives is not None
+        permit_root = (directives.get("permitrootlogin", ["prohibit-password"])[0]).lower()
+        pubkey_auth = (directives.get("pubkeyauthentication", ["yes"])[0]).lower() == "yes"
+        password_auth = (directives.get("passwordauthentication", ["yes"])[0]).lower() == "yes"
+        allow_users = directives.get("allowusers", [])
+        deny_users = directives.get("denyusers", [])
+        allow_groups = directives.get("allowgroups", [])
+        deny_groups = directives.get("denygroups", [])
+        auth_keys_patterns = directives.get("authorizedkeysfile", [".ssh/authorized_keys", ".ssh/authorized_keys2"])
+        auth_keys_cmd = (directives.get("authorizedkeyscommand", ["none"])[0]).lower()
+        has_external_key_cmd = auth_keys_cmd not in {"", "none"}
+
+        # 2. Local accounts (/etc/passwd) and groups (/etc/group)
+        raw_passwd = await session.read_file("/etc/passwd")
+        accounts = _parse_passwd(raw_passwd.decode("utf-8", errors="replace"))
+
+        groups_readable = True
+        gid_to_name: dict[int, str] = {}
+        user_groups: dict[str, set[str]] = {}
+        try:
+            raw_group = await session.read_file("/etc/group")
+            gid_to_name, user_groups = _parse_groups(raw_group.decode("utf-8", errors="replace"))
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            groups_readable = False
+            warnings.append("Файл /etc/group недоступен для чтения: групповые правила SSH могут быть неполными.")
+
+        # 3. Account lock/password status (/etc/shadow or fallback passwd -S)
+        shadow_map: dict[str, dict[str, Any]] | None = None
+        try:
+            raw_shadow = await session.read_file("/etc/shadow")
+            shadow_map = _parse_shadow(raw_shadow.decode("utf-8", errors="replace"), today_epoch_days)
+        except TransportFailure as exc:
+            if _is_fatal_transport(exc):
+                raise
+            shadow_map = None
+
+        # 4. Evaluate each local account with a valid login shell
+        rows: list[dict[str, JsonValue]] = []
+        for acc in accounts:
+            uname = str(acc["name"])
+            uid = int(acc["uid"])
+            gid = int(acc["gid"])
+            home = str(acc["home"])
+            shell = str(acc["shell"])
+
+            # Condition 1a: login shell
+            if shell in _NOLOGIN_SHELLS or shell.endswith(("/nologin", "/false")):
+                continue
+
+            # Condition 2a: PermitRootLogin for uid 0 / root
+            root_pubkey_allowed = pubkey_auth
+            root_password_allowed = password_auth
+            if uid == 0 or uname == "root":
+                if permit_root == "no":
+                    continue
+                if permit_root in {"prohibit-password", "without-password", "forced-commands-only"}:
+                    root_password_allowed = False
+            eff_pubkey = root_pubkey_allowed
+            eff_password = root_password_allowed
+
+            # Condition 2b: DenyUsers / AllowUsers / DenyGroups / AllowGroups
+            uncertain_reasons: list[str] = []
+
+            denied_u, denied_u_host = _match_ssh_user_patterns(uname, deny_users)
+            if denied_u:
+                continue
+            if denied_u_host:
+                uncertain_reasons.append("правило DenyUsers содержит ограничение по адресу клиента")
+
+            if allow_users:
+                allowed_u, allowed_u_host = _match_ssh_user_patterns(uname, allow_users)
+                if not allowed_u and not allowed_u_host:
+                    continue
+                if not allowed_u and allowed_u_host:
+                    uncertain_reasons.append("правило AllowUsers ограничивает вход по адресу клиента")
+
+            acc_groups: set[str] = set(user_groups.get(uname, set()))
+            if gid in gid_to_name:
+                acc_groups.add(gid_to_name[gid])
+
+            if deny_groups:
+                if not groups_readable:
+                    uncertain_reasons.append("действует DenyGroups, но /etc/group недоступен для чтения")
+                elif any(fnmatch.fnmatchcase(g, pat) for g in acc_groups for pat in deny_groups):
+                    continue
+
+            if allow_groups:
+                if not groups_readable:
+                    uncertain_reasons.append("действует AllowGroups, но /etc/group недоступен для чтения")
+                elif not any(fnmatch.fnmatchcase(g, pat) for g in acc_groups for pat in allow_groups):
+                    continue
+
+            if has_match_blocks:
+                uncertain_reasons.append("в конфигурации SSH присутствуют блоки Match, зависящие от условий подключения")
+
+            # Condition 1b: account lock/expiry & password status
+            acc_shadow: dict[str, Any] | None = None
+            if shadow_map is not None:
+                acc_shadow = shadow_map.get(uname)
+            else:
+                ps_status = await session.run_fixed(("/usr/bin/passwd", "-S", uname))
+                if ps_status.exit_status == 0 and ps_status.stdout.strip():
+                    sparts = ps_status.stdout.strip().split()
+                    if len(sparts) >= 2:
+                        code = sparts[1]
+                        acc_shadow = {
+                            "locked": code == "L",
+                            "expired": False,
+                            "has_password": code == "P",
+                        }
+
+            if acc_shadow is not None:
+                if acc_shadow["locked"] or acc_shadow["expired"]:
+                    continue
+                has_active_password = bool(acc_shadow["has_password"])
+            else:
+                has_active_password = False
+                uncertain_reasons.append("не удалось проверить блокировку и пароль учётки (/etc/shadow недоступен)")
+
+            # Condition 3: observable allowed authentication methods
+            confirmed_methods: list[str] = []
+            auth_uncertain_reasons: list[str] = []
+            if eff_password and has_active_password:
+                confirmed_methods.append("password")
+
+            if eff_pubkey:
+                key_paths = _expand_authorized_keys_paths(auth_keys_patterns, home, uname)
+                total_keys = 0
+                for kpath in key_paths:
+                    try:
+                        st = await session.stat_path(kpath, follow_symlinks=True)
+                        if not st.exists:
+                            continue
+                        raw_keys = await session.read_file(kpath)
+                        total_keys += _count_valid_ssh_keys(raw_keys.decode("utf-8", errors="replace"))
+                    except TransportFailure as exc:
+                        if _is_fatal_transport(exc):
+                            raise
+                        if exc.error.subcode == "permission-denied":
+                            auth_uncertain_reasons.append(f"нет прав на чтение файла ключей {kpath}")
+                        else:
+                            auth_uncertain_reasons.append(f"ошибка чтения {kpath}: {exc.error.comment}")
+                if total_keys > 0:
+                    confirmed_methods.append(f"publickey ({total_keys} ключ.)")
+                elif has_external_key_cmd:
+                    auth_uncertain_reasons.append(
+                        f"настроен внешний источник ключей AuthorizedKeysCommand={auth_keys_cmd}"
+                    )
+
+            if confirmed_methods and not uncertain_reasons:
+                rows.append(
+                    {
+                        "account": uname,
+                        "status": "permitted",
+                        "basis": (
+                            f"Локальная учётка активна (shell={shell}), политика SSH ({policy_source}) "
+                            f"допускает вход, подтверждён способ аутентификации: {', '.join(confirmed_methods)}."
+                        ),
+                    }
+                )
+            elif uncertain_reasons or (not confirmed_methods and auth_uncertain_reasons):
+                all_reasons = list(uncertain_reasons)
+                if not confirmed_methods:
+                    all_reasons.extend(auth_uncertain_reasons)
+                detail = "; ".join(all_reasons)
+                if confirmed_methods:
+                    detail += f"; наблюдаемые способы: {', '.join(confirmed_methods)}"
+                rows.append(
+                    {
+                        "account": uname,
+                        "status": "undetermined",
+                        "basis": f"Недостаточно данных для окончательной оценки допуска: {detail}.",
+                    }
+                )
+            # Else: account is active and policy checked completely, but has zero permitted auth methods -> excluded
+
+    warnings.append(
+        "Граница проверки: локальные учётные записи ОС в доступном контексте OpenSSH; "
+        "внешние провайдеры (PAM/LDAP/AD) и права внутри приложений не проверялись."
+    )
+
+    return Observation(
+        data=rows,
+        observed_at=format_iso_datetime(now_dt),
+        warnings=warnings,
+        truncated=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 10. web.cert_expiry
+# ---------------------------------------------------------------------------
+
+
+def _load_leaf_certificate(raw_bytes: bytes, site_id: str) -> x509.Certificate:
+    """Parse ONLY the first (leaf) X.509 certificate from PEM chain (or DER fallback)."""
+    pem_match = _PEM_CERT_RE.search(raw_bytes)
+    try:
+        if pem_match is not None:
+            return x509.load_pem_x509_certificate(pem_match.group(0))
+        return x509.load_der_x509_certificate(raw_bytes)
+    except ValueError as exc:
+        raise TransportFailure(
+            "command-failed",
+            f"Не удалось разобрать листовой X.509 сертификат сайта {site_id}.",
+            "Проверьте формат файла сертификата (PEM/DER).",
+        ) from exc
+
+
+async def web_cert_expiry(
+    arguments: Arguments,
+    reader: HostReader,
+    context: HostRuntimeContext | None = None,
+    timeout_s: float = 30.0,
+) -> HandleResult:
+    if not isinstance(arguments, WebCertExpiryArgs):
+        raise TypeError(f"Для web.cert_expiry ожидается WebCertExpiryArgs, получено {type(arguments).__name__}.")
+
+    ctx = _ctx_or_default(context)
+    pre_err = validate_handle_arguments(
+        "web.cert_expiry",
+        arguments,
+        ValidationContext(configured_https_sites=frozenset(ctx.https_sites.keys())),
+    )
+    if pre_err is not None:
+        return pre_err
+
+    if arguments.site is None and not ctx.https_sites:
+        return Observation(data=[], observed_at=ctx.now_iso(), warnings=[], truncated=False)
+
+    target_sites = [arguments.site] if arguments.site is not None else sorted(ctx.https_sites.keys())
+    warnings: list[str] = []
+    first_error: TransportFailure | None = None
+    loaded_certs: list[tuple[str, x509.Certificate]] = []
+
+    async with reader.open_session(timeout_s) as session:
+        for site_id in target_sites:
+            cert_path = ctx.https_sites[site_id]
+            try:
+                raw_cert = await session.read_file(cert_path)
+                cert = _load_leaf_certificate(raw_cert, site_id)
+                loaded_certs.append((site_id, cert))
+            except TransportFailure as exc:
+                if _is_fatal_transport(exc) or len(target_sites) == 1:
+                    raise
+                first_error = first_error or exc
+                warnings.append(f"Не удалось прочитать сертификат сайта {site_id} ({cert_path}): {exc.error.comment}")
+
+    if not loaded_certs:
+        if first_error is not None:
+            raise first_error
+        raise TransportFailure(
+            "source-missing",
+            "Ни один сертификат настроенных HTTPS-сайтов не удалось прочитать.",
+            "Проверьте пути и права чтения сертификатов.",
+        )
+
+    observed_dt = ctx.now()
+    observed_str = format_iso_datetime(observed_dt)
+    if arguments.as_of is not None:
+        calc_as_of_utc = parse_iso_datetime(arguments.as_of).astimezone(UTC)
+        as_of_str = arguments.as_of
+    else:
+        calc_as_of_utc = observed_dt.astimezone(UTC)
+        as_of_str = observed_str
+
+    rows: list[dict[str, JsonValue]] = []
+    for site_id, cert in loaded_certs:
+        not_before_utc = cert.not_valid_before_utc.astimezone(UTC)
+        not_after_utc = cert.not_valid_after_utc.astimezone(UTC)
+
+        remaining_seconds = math.floor((not_after_utc - calc_as_of_utc).total_seconds())
+        remaining_days = remaining_seconds // 86400
+
+        if calc_as_of_utc < not_before_utc:
+            validity = "not_yet_valid"
+        elif calc_as_of_utc > not_after_utc:
+            validity = "expired"
+        else:
+            validity = "valid"
+
+        rows.append(
+            {
+                "site": site_id,
+                "not_before": format_iso_datetime(not_before_utc),
+                "not_after": format_iso_datetime(not_after_utc),
+                "as_of": as_of_str,
+                "remaining_seconds": remaining_seconds,
+                "remaining_days": remaining_days,
+                "validity": validity,
+            }
+        )
+
+    return Observation(
+        data=rows,
+        observed_at=observed_str,
+        warnings=warnings,
+        truncated=False,
+    )

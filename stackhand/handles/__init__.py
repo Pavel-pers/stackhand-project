@@ -1,4 +1,4 @@
-"""Group H: Handle catalog, strict argument validation, result envelopes, and inspection checklist."""
+"""Group H: Handle catalog, strict argument validation, results, checklist, SSH transport, and executor."""
 
 from .catalog import (
     CATALOG,
@@ -27,6 +27,14 @@ from .checklist import (
     expected_checks,
     unsupported_tags_for_components,
 )
+from .executor import (
+    IMPLEMENTED_HANDLES,
+    HandleExecutor,
+    HandleImpl,
+    HostRuntimeContext,
+    WebAccessLogConfig,
+    WebTargetConfig,
+)
 from .results import (
     ErrorCode,
     HandleError,
@@ -38,6 +46,17 @@ from .results import (
     infra_error,
     invalid_param,
     no_data,
+)
+from .ssh import (
+    CommandResult,
+    Connection,
+    DirEntry,
+    HostReader,
+    HostSession,
+    InstallPolicy,
+    PathStat,
+    ProfileInstallPolicies,
+    TransportFailure,
 )
 from .validation import (
     HANDLE_SEMANTIC_CHECKS,
@@ -61,27 +80,42 @@ __all__ = [
     "CATALOG",
     "HANDLES_BY_NAME",
     "HANDLE_SEMANTIC_CHECKS",
+    "IMPLEMENTED_HANDLES",
     "INSPECTOR_CHECKLIST",
     "INVALID_PARAM_MESSAGES",
     "Arguments",
     "ChecklistEvaluation",
     "ChecklistItem",
+    "CommandResult",
+    "Connection",
+    "DirEntry",
     "ErrorCode",
     "ExpectedCall",
     "Handle",
     "HandleError",
+    "HandleExecutor",
+    "HandleImpl",
     "HandleKind",
     "HandleResult",
+    "HostReader",
+    "HostRuntimeContext",
+    "HostSession",
     "InfraSubcode",
+    "InstallPolicy",
     "InvalidParamMessage",
     "IsoDatetimeStr",
     "LocalTagFamily",
     "Observation",
     "PathKind",
+    "PathStat",
+    "ProfileInstallPolicies",
     "RoleName",
     "SemanticCheckKind",
     "TagFamily",
+    "TransportFailure",
     "ValidationContext",
+    "WebAccessLogConfig",
+    "WebTargetConfig",
     "Window",
     "WireModel",
     "available",
