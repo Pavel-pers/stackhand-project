@@ -22,7 +22,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast, runtime_checkable
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -30,9 +30,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
-from stackhand.app.graph_adapter import SessionRuntimeContext
 from stackhand.app.journal import JournalStorageError, redact_secrets
 from stackhand.handles import HandleError
+
+if TYPE_CHECKING:
+    from stackhand.app.graph_adapter import SessionRuntimeContext
 from stackhand.inference import (
     AttemptAdmission,
     JournalEnv,
@@ -587,6 +589,19 @@ class WorkLangGraphState(TypedDict, total=False):
     needs_reconciliation: bool
 
 
+@runtime_checkable
+class _WorkRuntimeProtocol(Protocol):
+    """Structural protocol matching `stackhand.app.graph_adapter.SessionRuntimeContext` without circular import."""
+
+    session_id: str
+    server_repo: Any
+    journal: Any
+
+    async def emit_status(self, *args: Any, **kwargs: Any) -> int: ...
+
+    async def emit_message(self, *args: Any, **kwargs: Any) -> tuple[str, int]: ...
+
+
 def _extract_runtime(config: RunnableConfig | None) -> SessionRuntimeContext | None:
     if not isinstance(config, Mapping):
         return None
@@ -594,7 +609,9 @@ def _extract_runtime(config: RunnableConfig | None) -> SessionRuntimeContext | N
     if not isinstance(configurable, Mapping):
         return None
     runtime = configurable.get("runtime")
-    return runtime if isinstance(runtime, SessionRuntimeContext) else None
+    if isinstance(runtime, _WorkRuntimeProtocol):
+        return cast("SessionRuntimeContext", runtime)
+    return None
 
 
 def _extract_thread_id(state: Mapping[str, Any], config: RunnableConfig | None) -> str:
