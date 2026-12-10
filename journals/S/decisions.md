@@ -8,18 +8,21 @@
 
 ## Phase `S-P1` Decisions
 - **SD-005 (`U-P10` Internal Sandbox API Contract — Agreed with Senior U):**
-  - `GET /internal/sandbox/status` (registered strictly when `env == "eval"`, `include_in_schema=False`, `404` in `--env client`) returns:
-    `{"env": "eval", "active_session_id": str | null, "protected_install": bool, "server_count": int}`.
-  - `POST /internal/sandbox/reset` accepts:
-    `{"ssh_key": SecretStr | null, "servers": [{"server_id"?, "server_name", "ip", "ssh_user" (default "evalbot"), "ssh_key"?, "short_desc", "full_desc", "tags", "tags_short_desc", "tags_full_desc", "manifest_version" (default "1"), "operation_id"?, "inspected_at"?: datetime | null}]}`.
-  - Status codes: `404` in `--env client`, `409` (`{"code": "protected_phase", "message": "..."}`) on `protected_install=True`, `422` on U01/IP/missing-key errors, `200` `{"ok": true, "env": "eval", "cleared_tables": 6, "server_count": int, "server_ids": [str, ...]}`.
-  - Rationale: aligns `S-P1` (`status.py`) and `S-P2` (`stackhand_sync.py`) 1-to-1 with `U-P10` without private attribute coupling.
-- **SD-006 (`ApplyBackend` Precheck + Streaming Interface for `S-P2`):**
-  - `stackhand.sandbox.jobs.ApplyBackend` exposes `is_dry_run`, `async def precheck(state)` (raises `ApplyConflictError` -> HTTP `409` before job creation for Step-0 `protected_install` guards), and `async def apply(state, *, job_id, emit) -> ApplyResult`.
-  - Rationale: lets `S-P2` plug `LiveApplyBackend` cleanly into `JobManager` and `/api/apply` without changing `S-P1` job/SSE machinery.
+  - `GET /internal/sandbox/status` -> `{"env": "eval", "active_session_id": str | null, "protected_install": bool, "server_count": int}`.
+  - `POST /internal/sandbox/reset` accepts `{"ssh_key": SecretStr | null, "servers": [{"server_id"?, "server_name", "ip", "ssh_user" (default "evalbot"), "ssh_key"?, "short_desc", "full_desc", "tags", "tags_short_desc", "tags_full_desc", "manifest_version" (default "1"), "operation_id"?, "inspected_at"?: datetime | null}]}`.
+  - Verified live in `S-P2` against real `stackhand.app.api.create_app(env="eval"|"client")`.
+- **SD-006 (`ApplyBackend` Precheck + Streaming Interface):**
+  - `stackhand.sandbox.jobs.ApplyBackend` exposes `is_dry_run`, `async def precheck(state)`, `async def apply(state, *, job_id, emit)`, and (added in `S-P2`) `async def restore_stand_i(connection_mode, *, job_id, emit)`.
 - **SD-007 (Pure-Python Deterministic TypeScript Contract Generation):**
-  - `stackhand/sandbox/openapi_export.py` generates both `frontend-sandbox/src/api/openapi.json` and strict-TS `frontend-sandbox/src/api/types.ts` directly from the FastAPI OpenAPI schema in pure Python (zero extra npm dependencies required in `S-P1`, verified via `tsc --noEmit --strict`).
-  - Rationale: enables `S-P1` to deliver a verified TS contract ahead of `frontend-sandbox/` initialization in `S-P3`, and keeps re-export in `S-P2`/`S-P4` instant and deterministic.
+  - `stackhand/sandbox/openapi_export.py` deterministically regenerates `frontend-sandbox/src/api/{openapi.json,types.ts}`, validated via `tsc --noEmit --strict`.
 - **SD-008 (`Stand I` `bad-ssh` Targets Strictly in `stand_wg` Mode):**
-  - `build_stand_defaults("I", connection_mode="public")` returns only the 4 live VPS (`web-01`, `srv-1c`, `acc-01`, `gw-01`); `connection_mode="stand_wg"` adds the 2 `bad-ssh` virtual targets (`10.0.1.20`, `10.0.1.21`, `host_kind="virtual_target"`, `capabilities.stand_wg_only=True`).
-  - Rationale: `10.0.1.20`/`10.0.1.21` exist only on the WireGuard stand network (`README.md` §1, `S-P1-T04`) and should not confuse users in `public` mode.
+  - `bad-ssh` (`10.0.1.20`/`10.0.1.21`) included only when `connection_mode == "stand_wg"`.
+
+## Phase `S-P2` Decisions
+- **SD-009 (HTTP `409` Code for Live `--env client` Refusal):**
+  - `StackhandClientModeError` maps to HTTP `409` with `code="stackhand_client_mode"` and clear Russian diagnostic (`CLIENT_MODE_DIAGNOSTIC`) during Step-0 precheck, blocking both SSH mutations and silent SQLite fallback.
+  - Rationale: distinguishes `client_mode` refusal cleanly from `protected_install` (`protected_phase`) and active-job conflict (`apply_in_progress`) for `S-P3` UI messaging.
+- **SD-010 (Zero Private Sibling Attribute Access):**
+  - Verified by AST audit across all of `stackhand/sandbox/` and `pytests/sandbox/`: `extract_backup_dirs_from_passport` imported from public `stackhand.app.production`; `TransportCredentials.get_ssh_key()` used publicly; 0 `_`-prefixed imports/attributes from sibling packages.
+- **SD-011 (`CP-S1` Live Smoke Isolation):**
+  - `stackhand/sandbox/smoke_cp_s1.py` encapsulates safe live 5-VPS `CP-S1` execution (`assert_smoke_targets_safe`, `check_wg_stand_intact`, `build_cp_s1_verification_plan`, `run_cp_s1_smoke`) so automated `pytest pytests/sandbox` never mutates live VPSes while giving Root an immediately runnable `CP-S1` harness.
