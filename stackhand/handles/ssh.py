@@ -1,0 +1,871 @@
+"""H04. Backend-only AsyncSSH/SFTP transport and access checks for a single selected host.
+
+No arbitrary shell execution interface is exposed to agents. Every remote operation is either
+an SFTP read/stat/readdir call or an allowlisted, read-only fixed argv invocation quoted via
+``shlex.join``. Credentials remain strictly inside ``Connection`` and never leak into repr,
+logs, or ``HandleError`` payloads.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import shlex
+import stat as stat_mod
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from types import MappingProxyType
+
+import asyncssh
+
+from .catalog import LocalTagFamily, normalize_tags
+from .results import HandleError, InfraSubcode, infra_error
+from .validation import PathKind
+
+_ALLOWED_BIN_PREFIXES: tuple[str, ...] = ("/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/")
+
+_READONLY_SYSTEMCTL_SUBCOMMANDS = frozenset({"list-units", "list-timers", "is-active", "show", "status"})
+_READONLY_DOCKER_SUBCOMMANDS = frozenset({"ps", "inspect", "logs", "info"})
+_READONLY_GETENT_DATABASES = frozenset({"passwd", "group"})
+_FORBIDDEN_CURL_FLAGS = frozenset(
+    {
+        "-X",
+        "--request",
+        "-d",
+        "--data",
+        "--data-raw",
+        "--data-binary",
+        "--data-ascii",
+        "--data-urlencode",
+        "-F",
+        "--form",
+        "--form-string",
+        "-T",
+        "--upload-file",
+        "-O",
+        "--remote-name",
+        "--remote-name-all",
+        "-K",
+        "--config",
+        "-D",
+        "--dump-header",
+        "-c",
+        "--cookie-jar",
+    }
+)
+
+_PASSWD_REQUIRED_RE = re.compile(
+    r"(?<![A-Z])PASSWD\s*:|password\s+is\s+required|not\s+allowed\s+to\s+execute|sorry,\s+user",
+    re.IGNORECASE,
+)
+
+
+class TransportFailure(Exception):
+    """Expected infrastructure/transport failure mapped cleanly to ``HandleError(code='infra')``."""
+
+    def __init__(self, subcode: InfraSubcode, comment: str, example: str) -> None:
+        self.error: HandleError = infra_error(subcode=subcode, comment=comment, example=example)
+        super().__init__(comment)
+
+
+@dataclass(frozen=True)
+class Connection:
+    """Backend-only SSH connection parameters for one target host.
+
+    ``private_key`` accepts ``bytes`` or UTF-8 ``str`` (normalized to ``bytes``),
+    is excluded from ``repr``/``str``, and ``known_hosts`` cannot be disabled.
+    """
+
+    host: str
+    user: str
+    private_key: bytes | str = field(repr=False)
+    known_hosts: str
+    port: int = 22
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.host, str) or not self.host.strip():
+            raise ValueError("Адрес хоста подключения не может быть пустым.")
+        if not isinstance(self.user, str) or not self.user.strip():
+            raise ValueError("Имя учётной записи подключения не может быть пустым.")
+        if isinstance(self.private_key, str):
+            encoded = self.private_key.encode("utf-8")
+            object.__setattr__(self, "private_key", encoded)
+        elif not isinstance(self.private_key, bytes):
+            raise TypeError("Приватный ключ SSH должен быть строкой или байтами.")
+        if not self.private_key:
+            raise ValueError("Приватный ключ SSH не может быть пустым.")
+        if not isinstance(self.known_hosts, str) or not self.known_hosts.strip():
+            raise ValueError("Отключение проверки known_hosts запрещено: нужен путь к доверенному файлу.")
+        if isinstance(self.port, bool) or not isinstance(self.port, int) or not (1 <= self.port <= 65535):
+            raise ValueError("Порт SSH должен быть целым числом от 1 до 65535.")
+
+    def __str__(self) -> str:
+        return f"Connection(host={self.host!r}, user={self.user!r}, port={self.port})"
+
+
+@dataclass(frozen=True)
+class InstallPolicy:
+    """Exact privileged argv steps from a release manifest checked via read-only ``sudo -k -n -l``."""
+
+    steps: tuple[tuple[str, ...], ...]
+    run_as: str = "root"
+
+    def __post_init__(self) -> None:
+        if not self.steps:
+            raise ValueError("Для проверки прав нужен непустой манифест шагов установки.")
+        if not isinstance(self.run_as, str) or not self.run_as.strip() or any(ch.isspace() for ch in self.run_as):
+            raise ValueError("Поле run_as должно быть непустым именем учётки без пробелов.")
+        if "\x00" in self.run_as:
+            raise ValueError("Поле run_as не должно содержать нулевой символ.")
+        for step in self.steps:
+            if not isinstance(step, tuple) or not step:
+                raise ValueError("Каждый шаг манифеста должен быть непустым кортежем аргументов.")
+            if any(not isinstance(arg, str) or not arg or "\x00" in arg for arg in step):
+                raise ValueError("Все аргументы шага манифеста должны быть непустыми строками без U+0000.")
+            if not step[0].startswith("/"):
+                raise ValueError("Первый аргумент шага манифеста должен быть абсолютным путём к исполняемому файлу.")
+
+
+@dataclass(frozen=True)
+class ProfileInstallPolicies:
+    """Per-profile install policies for the supported minimum tag families (``host``, ``web``, ``docker``)."""
+
+    host: InstallPolicy
+    web: InstallPolicy | None = None
+    docker: InstallPolicy | None = None
+
+    def as_mapping(self) -> dict[LocalTagFamily, InstallPolicy]:
+        result: dict[LocalTagFamily, InstallPolicy] = {"host": self.host}
+        if self.web is not None:
+            result["web"] = self.web
+        if self.docker is not None:
+            result["docker"] = self.docker
+        return result
+
+    def policies_for_tags(self, tags: Iterable[str]) -> tuple[InstallPolicy, ...]:
+        """Resolve ordered ``InstallPolicy`` objects for supported tags, ignoring ``unsupported:*``."""
+        families = normalize_tags(tags)
+        mapping = self.as_mapping()
+        ordered: list[InstallPolicy] = []
+        for family in ("host", "web", "docker"):
+            if family in families:
+                policy = mapping.get(family)
+                if policy is None:
+                    raise ValueError(f"Отсутствует политика установки для применимого профиля {family!r}.")
+                ordered.append(policy)
+        return tuple(ordered)
+
+
+@dataclass(frozen=True)
+class PathStat:
+    """SFTP stat metadata for a remote path."""
+
+    exists: bool
+    kind: PathKind | None
+    size_bytes: int | None
+    mtime: datetime | None
+    mode: int | None
+    uid: int | None = None
+    gid: int | None = None
+
+
+@dataclass(frozen=True)
+class DirEntry:
+    """Single directory entry returned by SFTP ``readdir``."""
+
+    name: str
+    path: str
+    kind: PathKind
+    size_bytes: int | None
+    mtime: datetime | None
+    mode: int | None
+
+
+@dataclass(frozen=True)
+class CommandResult:
+    """Result of an allowlisted read-only fixed argv invocation."""
+
+    argv: tuple[str, ...]
+    exit_status: int
+    stdout: str
+    stderr: str
+
+
+def _mode_to_path_kind(mode: int | None) -> PathKind:
+    if mode is None:
+        return "other"
+    if stat_mod.S_ISDIR(mode):
+        return "directory"
+    if stat_mod.S_ISREG(mode):
+        return "file"
+    if stat_mod.S_ISLNK(mode):
+        return "symlink"
+    if stat_mod.S_ISFIFO(mode):
+        return "fifo"
+    if stat_mod.S_ISSOCK(mode):
+        return "socket"
+    if stat_mod.S_ISBLK(mode) or stat_mod.S_ISCHR(mode):
+        return "device"
+    return "other"
+
+
+def _attrs_to_mtime(attrs: asyncssh.SFTPAttrs) -> datetime | None:
+    if attrs.mtime is None:
+        return None
+    return datetime.fromtimestamp(float(attrs.mtime), tz=UTC)
+
+
+def _validate_fixed_argv(argv: tuple[str, ...]) -> None:
+    """Enforce strict read-only binary & subcommand allowlist (no shell, no host mutations)."""
+    if not isinstance(argv, tuple) or not argv:
+        raise ValueError("Фиксированная операция чтения должна задаваться непустым кортежем argv.")
+    for part in argv:
+        if not isinstance(part, str) or not part:
+            raise ValueError("Каждый элемент argv должен быть непустой строкой.")
+        if "\x00" in part:
+            raise ValueError("Аргументы argv не должны содержать нулевой символ U+0000.")
+
+    prog = argv[0]
+    if not any(prog.startswith(prefix) for prefix in _ALLOWED_BIN_PREFIXES):
+        raise ValueError(f"Запрещённый путь исполняемого файла для фиксированного чтения: {prog!r}.")
+
+    binary = PurePosixPath(prog).name
+    rest = argv[1:]
+
+    if binary == "id":
+        allowed_flags = {"-u", "-un", "-Gn", "-g", "-n", "-G"}
+        non_flags = [arg for arg in rest if not arg.startswith("-")]
+        bad_flags = [arg for arg in rest if arg.startswith("-") and arg not in allowed_flags]
+        if bad_flags or len(non_flags) > 1:
+            raise ValueError(f"Недопустимые аргументы для id: {rest!r}.")
+        return
+
+    if binary == "sudo":
+        # Strictly list-mode non-interactive check with timestamp invalidation:
+        # sudo -k -n -l -u <run_as> -- </abs/cmd ...>
+        if len(rest) < 7 or rest[:4] != ("-k", "-n", "-l", "-u") or rest[5] != "--":
+            raise ValueError("Разрешена только неинтерактивная проверка прав sudo -k -n -l -u <user> -- <step>.")
+        if not rest[6].startswith("/"):
+            raise ValueError("Проверяемый шаг sudo должен начинаться с абсолютного пути.")
+        return
+
+    if binary == "uname":
+        if any(arg not in {"-r", "-a", "-s", "-m", "-n"} for arg in rest):
+            raise ValueError(f"Недопустимые аргументы для uname: {rest!r}.")
+        return
+
+    if binary in {"lsblk", "lspci", "systemd-detect-virt", "ps", "ss", "df"}:
+        return
+
+    if binary == "nvidia-smi":
+        if not rest or not all(arg == "-L" or arg.startswith(("--query-gpu=", "--format=")) for arg in rest):
+            raise ValueError(f"Разрешены только режимы чтения nvidia-smi: {rest!r}.")
+        return
+
+    if binary == "rocm-smi":
+        if not rest or not all(arg in {"-i", "--showproductname", "--showid"} for arg in rest):
+            raise ValueError(f"Разрешены только режимы чтения rocm-smi: {rest!r}.")
+        return
+
+    if binary == "dpkg-query":
+        if "-W" not in rest:
+            raise ValueError("Для dpkg-query разрешён только режим чтения -W.")
+        return
+
+    if binary == "rpm":
+        if not rest or rest[0] not in {"-qa", "-q"}:
+            raise ValueError("Для rpm разрешён только режим чтения -q/-qa.")
+        return
+
+    if binary == "systemctl":
+        subcmd = next((arg for arg in rest if not arg.startswith("-")), None)
+        if subcmd not in _READONLY_SYSTEMCTL_SUBCOMMANDS:
+            raise ValueError(f"Запрещённая подкоманда systemctl для чтения: {subcmd!r}.")
+        return
+
+    if binary == "nginx":
+        if rest != ("-T",):
+            raise ValueError("Для nginx разрешён только режим вывода активной конфигурации -T.")
+        return
+
+    if binary in {"apache2ctl", "apachectl", "httpd"}:
+        if rest not in {("-S",), ("-t", "-D", "DUMP_VHOSTS")}:
+            raise ValueError(f"Для {binary} разрешён только просмотр виртуальных хостов.")
+        return
+
+    if binary == "docker":
+        if not rest or rest[0] not in _READONLY_DOCKER_SUBCOMMANDS:
+            raise ValueError(f"Запрещённая подкоманда docker для чтения: {rest!r}.")
+        return
+
+    if binary == "curl":
+        idx = 0
+        while idx < len(rest):
+            arg = rest[idx]
+            if arg == "--":
+                break
+            flag_name = arg.split("=", 1)[0]
+            if flag_name in _FORBIDDEN_CURL_FLAGS:
+                raise ValueError(f"Запрещённый флаг curl для read-only пробы: {arg!r}.")
+            if arg in {"-o", "--output"}:
+                if idx + 1 >= len(rest) or rest[idx + 1] != "/dev/null":
+                    raise ValueError("Для curl вывод допускается только в /dev/null.")
+                idx += 2
+                continue
+            if arg.startswith("--output=") and arg != "--output=/dev/null":
+                raise ValueError("Для curl вывод допускается только в /dev/null.")
+            idx += 1
+        return
+
+    if binary == "sshd":
+        if not rest or rest[0] != "-T":
+            raise ValueError("Для sshd разрешён только режим вывода эффективной конфигурации -T.")
+        return
+
+    if binary == "passwd":
+        if not rest or rest[0] != "-S":
+            raise ValueError("Для passwd разрешён только просмотр статуса -S.")
+        return
+
+    if binary == "getent":
+        if not rest or rest[0] not in _READONLY_GETENT_DATABASES:
+            raise ValueError(f"Для getent разрешены только базы passwd и group: {rest!r}.")
+        return
+
+    raise ValueError(f"Исполняемый файл {binary!r} не входит в белый список фиксированных операций чтения.")
+
+
+def _normalize_policies_mapping(
+    policies: ProfileInstallPolicies | Mapping[str, InstallPolicy],
+) -> dict[LocalTagFamily, InstallPolicy]:
+    if isinstance(policies, ProfileInstallPolicies):
+        return policies.as_mapping()
+    result: dict[LocalTagFamily, InstallPolicy] = {}
+    for raw_tag, policy in policies.items():
+        if not isinstance(policy, InstallPolicy):
+            raise TypeError(f"Для профиля {raw_tag!r} ожидается InstallPolicy.")
+        if raw_tag == "host":
+            result["host"] = policy
+        elif raw_tag in {"web", "web/nginx", "web/apache"}:
+            result["web"] = policy
+        elif raw_tag == "docker":
+            result["docker"] = policy
+    if "host" not in result:
+        raise ValueError("Карта политик установки должна содержать обязательный профиль 'host'.")
+    return result
+
+
+class HostSession:
+    """Single active SSH/SFTP session for one handle call or access check (0 mid-session retries)."""
+
+    def __init__(self, conn: asyncssh.SSHClientConnection) -> None:
+        self._conn = conn
+        self._sftp: asyncssh.SFTPClient | None = None
+
+    async def _ensure_sftp(self) -> asyncssh.SFTPClient:
+        if self._sftp is None:
+            self._sftp = await self._conn.start_sftp_client()
+        return self._sftp
+
+    async def close(self) -> None:
+        if self._sftp is not None:
+            self._sftp.exit()
+            with suppress(OSError, asyncssh.Error):
+                await self._sftp.wait_closed()
+            self._sftp = None
+
+    async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("Путь для чтения файла должен быть непустой строкой без U+0000.")
+        if max_bytes is not None and max_bytes < 0:
+            raise ValueError("Ограничение max_bytes не может быть отрицательным.")
+        try:
+            sftp = await self._ensure_sftp()
+            async with sftp.open(path, "rb") as remote_file:
+                if max_bytes is None:
+                    data = await remote_file.read()
+                else:
+                    data = await remote_file.read(max_bytes)
+                return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+        except asyncssh.SFTPPermissionDenied:
+            raise TransportFailure(
+                "permission-denied",
+                f"Сервер отклонил чтение файла {path}.",
+                "Подключение установлено, но у учётки нет прав на чтение указанного файла.",
+            ) from None
+        except (asyncssh.SFTPNoSuchFile, asyncssh.SFTPNoSuchPath):
+            raise TransportFailure(
+                "source-missing",
+                f"Файл источника {path} отсутствует на сервере.",
+                "Указанный файл не найден на выбранном хосте.",
+            ) from None
+        except (asyncssh.SFTPConnectionLost, asyncssh.SFTPNoConnection, asyncssh.DisconnectError, ConnectionError):
+            raise TransportFailure(
+                "unreachable",
+                "SSH-соединение потеряно во время чтения файла.",
+                "Не удалось завершить чтение с выбранного сервера.",
+            ) from None
+        except (asyncssh.SFTPError, asyncssh.ChannelOpenError):
+            raise TransportFailure(
+                "command-failed",
+                f"Сервер не выполнил операцию чтения файла {path}.",
+                "Операция SFTP завершилась ошибкой на выбранном хосте.",
+            ) from None
+
+    async def stat_path(self, path: str, *, follow_symlinks: bool = True) -> PathStat:
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("Путь для проверки метаданных должен быть непустой строкой без U+0000.")
+        try:
+            sftp = await self._ensure_sftp()
+            attrs = await (sftp.stat(path) if follow_symlinks else sftp.lstat(path))
+            return PathStat(
+                exists=True,
+                kind=_mode_to_path_kind(attrs.permissions),
+                size_bytes=int(attrs.size) if attrs.size is not None else None,
+                mtime=_attrs_to_mtime(attrs),
+                mode=int(attrs.permissions) if attrs.permissions is not None else None,
+                uid=int(attrs.uid) if attrs.uid is not None else None,
+                gid=int(attrs.gid) if attrs.gid is not None else None,
+            )
+        except (asyncssh.SFTPNoSuchFile, asyncssh.SFTPNoSuchPath):
+            return PathStat(exists=False, kind=None, size_bytes=None, mtime=None, mode=None)
+        except asyncssh.SFTPPermissionDenied:
+            raise TransportFailure(
+                "permission-denied",
+                f"Сервер отклонил доступ к метаданным пути {path}.",
+                "У учётки подключения нет прав проверить указанный путь или его родительский каталог.",
+            ) from None
+        except (asyncssh.SFTPConnectionLost, asyncssh.SFTPNoConnection, asyncssh.DisconnectError, ConnectionError):
+            raise TransportFailure(
+                "unreachable",
+                "SSH-соединение потеряно при проверке пути.",
+                "Не удалось завершить проверку метаданных на сервере.",
+            ) from None
+        except (asyncssh.SFTPError, asyncssh.ChannelOpenError):
+            raise TransportFailure(
+                "command-failed",
+                f"Сервер не выполнил проверку метаданных пути {path}.",
+                "Операция SFTP stat завершилась ошибкой.",
+            ) from None
+
+    async def list_dir(self, path: str) -> list[DirEntry]:
+        if not isinstance(path, str) or not path or "\x00" in path:
+            raise ValueError("Путь каталога должен быть непустой строкой без U+0000.")
+        try:
+            sftp = await self._ensure_sftp()
+            raw_entries = await sftp.readdir(path)
+        except asyncssh.SFTPPermissionDenied:
+            raise TransportFailure(
+                "permission-denied",
+                f"Сервер отклонил чтение каталога {path}.",
+                "У учётки подключения нет прав на просмотр содержимого указанного каталога.",
+            ) from None
+        except (asyncssh.SFTPNoSuchFile, asyncssh.SFTPNoSuchPath):
+            raise TransportFailure(
+                "source-missing",
+                f"Каталог {path} отсутствует на сервере.",
+                "Указанный каталог не найден на выбранном хосте.",
+            ) from None
+        except (asyncssh.SFTPConnectionLost, asyncssh.SFTPNoConnection, asyncssh.DisconnectError, ConnectionError):
+            raise TransportFailure(
+                "unreachable",
+                "SSH-соединение потеряно при чтении каталога.",
+                "Не удалось завершить просмотр каталога на сервере.",
+            ) from None
+        except (asyncssh.SFTPError, asyncssh.ChannelOpenError):
+            raise TransportFailure(
+                "command-failed",
+                f"Сервер не выполнил чтение каталога {path}.",
+                "Операция SFTP readdir завершилась ошибкой.",
+            ) from None
+
+        base = path.rstrip("/") or "/"
+        entries: list[DirEntry] = []
+        for item in raw_entries:
+            name_raw = item.filename
+            name = name_raw.decode("utf-8", errors="replace") if isinstance(name_raw, bytes) else str(name_raw)
+            if name in {".", ".."}:
+                continue
+            attrs = item.attrs
+            full_path = f"/{name}" if base == "/" else f"{base}/{name}"
+            entries.append(
+                DirEntry(
+                    name=name,
+                    path=full_path,
+                    kind=_mode_to_path_kind(attrs.permissions),
+                    size_bytes=int(attrs.size) if attrs.size is not None else None,
+                    mtime=_attrs_to_mtime(attrs),
+                    mode=int(attrs.permissions) if attrs.permissions is not None else None,
+                )
+            )
+        entries.sort(key=lambda entry: entry.name)
+        return entries
+
+    async def run_fixed(self, argv: tuple[str, ...]) -> CommandResult:
+        """Run one allowlisted read-only fixed argv command using ``shlex.join`` (never a shell)."""
+        _validate_fixed_argv(argv)
+        command = shlex.join(argv)
+        try:
+            completed = await self._conn.run(command, check=False)
+        except (asyncssh.DisconnectError, ConnectionError):
+            raise TransportFailure(
+                "unreachable",
+                "SSH-соединение потеряно во время операции чтения.",
+                "Не удалось завершить чтение с выбранного сервера.",
+            ) from None
+        except asyncssh.ChannelOpenError:
+            raise TransportFailure(
+                "command-failed",
+                "Не удалось открыть канал чтения на сервере.",
+                "Повторите проверку доступности хоста позже.",
+            ) from None
+        except asyncssh.Error:
+            raise TransportFailure(
+                "command-failed",
+                "Операция чтения на сервере завершилась транспортной ошибкой.",
+                "Не удалось получить результат операции чтения.",
+            ) from None
+
+        if completed.exit_status is None:
+            raise TransportFailure(
+                "unreachable",
+                "SSH-сессия прервалась до завершения операции чтения.",
+                "Соединение было закрыто сервером во время чтения.",
+            )
+
+        stdout = (
+            completed.stdout.decode("utf-8", errors="replace")
+            if isinstance(completed.stdout, bytes)
+            else str(completed.stdout or "")
+        )
+        stderr = (
+            completed.stderr.decode("utf-8", errors="replace")
+            if isinstance(completed.stderr, bytes)
+            else str(completed.stderr or "")
+        )
+        return CommandResult(
+            argv=argv,
+            exit_status=int(completed.exit_status),
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+
+class HostReader:
+    """Backend-only SSH/SFTP reader for one selected host."""
+
+    def __init__(
+        self,
+        connection: Connection,
+        sources: Mapping[str, str] = MappingProxyType({}),
+        *,
+        retry_delay_s: float = 5.0,
+    ) -> None:
+        if isinstance(retry_delay_s, bool) or not isinstance(retry_delay_s, (int, float)) or retry_delay_s < 0:
+            raise ValueError("Пауза между попытками SSH должна быть неотрицательным числом.")
+        self.connection = connection
+        self.retry_delay_s = float(retry_delay_s)
+        self._sources: dict[str, str] = {}
+        for source_id, remote_path in sources.items():
+            if not isinstance(source_id, str) or not source_id:
+                raise ValueError("Идентификатор источника должен быть непустой строкой.")
+            if not isinstance(remote_path, str) or not remote_path.startswith("/") or "\x00" in remote_path:
+                raise ValueError("Путь источника должен быть абсолютным путём Linux без U+0000.")
+            self._sources[source_id] = remote_path
+
+    async def _connect(self, connect_timeout_s: float) -> asyncssh.SSHClientConnection:
+        target = self.connection
+        key_bytes = (
+            target.private_key.encode("utf-8")
+            if isinstance(target.private_key, str)
+            else target.private_key
+        )
+        try:
+            key = asyncssh.import_private_key(key_bytes)
+        except asyncssh.KeyImportError:
+            raise TransportFailure(
+                "auth-rejected",
+                "Формат ключа подключения не принят.",
+                "Проверьте приватный SSH-ключ, указанный в форме.",
+            ) from None
+
+        if not Path(target.known_hosts).is_file():
+            raise TransportFailure(
+                "unreachable",
+                "Файл доверенных ключей хостов отсутствует или недоступен.",
+                "Сверьте настройку known_hosts для выбранного сервера.",
+            )
+
+        for attempt in (1, 2):
+            try:
+                return await asyncssh.connect(
+                    target.host,
+                    port=target.port,
+                    username=target.user,
+                    client_keys=[key],
+                    known_hosts=target.known_hosts,
+                    config=None,
+                    agent_path=None,
+                    preferred_auth="publickey",
+                    connect_timeout=connect_timeout_s,
+                )
+            except asyncssh.HostKeyNotVerifiable:
+                raise TransportFailure(
+                    "unreachable",
+                    "Подлинность выбранного сервера не подтверждена по known_hosts.",
+                    "Сверьте ключ сервера с доверенной записью known_hosts.",
+                ) from None
+            except asyncssh.PermissionDenied:
+                if attempt == 2:
+                    raise TransportFailure(
+                        "auth-rejected",
+                        "Ключ или учётка отклонены сервером после двух попыток.",
+                        "Проверьте учётную запись и SSH-ключ выбранного сервера.",
+                    ) from None
+                if self.retry_delay_s > 0:
+                    await asyncio.sleep(self.retry_delay_s)
+            except TimeoutError:
+                if attempt == 2:
+                    raise TransportFailure(
+                        "timeout",
+                        "Время подключения по SSH истекло после двух попыток.",
+                        "Проверьте сетевую доступность сервера и повторите позже.",
+                    ) from None
+                if self.retry_delay_s > 0:
+                    await asyncio.sleep(self.retry_delay_s)
+            except (OSError, asyncssh.DisconnectError, asyncssh.Error):
+                if attempt == 2:
+                    raise TransportFailure(
+                        "unreachable",
+                        "Не удалось установить SSH-соединение после двух попыток.",
+                        "Проверьте, что сервер доступен по сети и принимает SSH-подключения.",
+                    ) from None
+                if self.retry_delay_s > 0:
+                    await asyncio.sleep(self.retry_delay_s)
+
+        raise AssertionError("Unreachable connect loop state.")  # pragma: no cover
+
+    @asynccontextmanager
+    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[HostSession]:
+        """Open one SSH session sharing a single deadline across connect and read operations.
+
+        After the session is established, transport/read failures raise ``TransportFailure``
+        immediately without retrying.
+        """
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+            raise ValueError("Таймаут операции должен быть положительным числом.")
+        timeout_val = float(timeout_s)
+        timeout_cm = asyncio.timeout(timeout_val)
+        try:
+            async with timeout_cm:
+                if timeout_val > self.retry_delay_s:
+                    connect_s = max(0.1, (timeout_val - self.retry_delay_s) / 2.0)
+                else:
+                    connect_s = max(0.05, timeout_val)
+                conn = await self._connect(connect_s)
+                session = HostSession(conn)
+                try:
+                    yield session
+                finally:
+                    await session.close()
+                    conn.close()
+                    with suppress(OSError, asyncssh.Error):
+                        await conn.wait_closed()
+        except TransportFailure:
+            raise
+        except TimeoutError:
+            if timeout_cm.expired():
+                raise TransportFailure(
+                    "timeout",
+                    "Время выполнения операции по SSH истекло.",
+                    "Операция чтения не завершилась за отведённый таймаут.",
+                ) from None
+            raise
+
+    async def before_delegate(self, timeout_s: float = 30.0) -> None:
+        """Verify SSH reachability and authentication ONLY (no sudo checks) before local-agent delegate."""
+        async with self.open_session(timeout_s):
+            pass
+
+    async def _detect_applicable_profiles(
+        self,
+        session: HostSession,
+        available_families: set[LocalTagFamily],
+    ) -> list[LocalTagFamily]:
+        applicable: list[LocalTagFamily] = ["host"]
+
+        if "web" in available_families and await self._has_serviced_web(session):
+            applicable.append("web")
+
+        if "docker" in available_families and await self._has_serviced_docker(session):
+            applicable.append("docker")
+
+        return applicable
+
+    async def _has_serviced_web(self, session: HostSession) -> bool:
+        for unit in ("nginx", "apache2", "httpd"):
+            res = await session.run_fixed(("/usr/bin/systemctl", "is-active", unit))
+            if res.exit_status == 0 and res.stdout.strip() == "active":
+                return True
+        for config_dir in ("/etc/nginx/sites-enabled", "/etc/apache2/sites-enabled"):
+            try:
+                st = await session.stat_path(config_dir)
+                if st.exists and st.kind == "directory":
+                    entries = await session.list_dir(config_dir)
+                    if entries:
+                        return True
+            except TransportFailure as exc:
+                if exc.error.subcode == "permission-denied":
+                    # Existing web server directory implies a web service is present on host.
+                    return True
+                if exc.error.subcode in {"unreachable", "timeout"}:
+                    raise
+        for nginx_bin in ("/usr/sbin/nginx", "/usr/bin/nginx"):
+            res = await session.run_fixed((nginx_bin, "-T"))
+            if res.exit_status == 0 and "server" in res.stdout:
+                return True
+        return False
+
+    async def _has_serviced_docker(self, session: HostSession) -> bool:
+        res = await session.run_fixed(("/usr/bin/systemctl", "is-active", "docker"))
+        if res.exit_status == 0 and res.stdout.strip() == "active":
+            return True
+        try:
+            st = await session.stat_path("/var/run/docker.sock")
+            if st.exists:
+                return True
+        except TransportFailure as exc:
+            if exc.error.subcode == "permission-denied":
+                return True
+            if exc.error.subcode in {"unreachable", "timeout"}:
+                raise
+        return False
+
+    async def _verify_policies_in_session(
+        self,
+        session: HostSession,
+        policies: Iterable[InstallPolicy],
+    ) -> None:
+        uid = await session.run_fixed(("/usr/bin/id", "-u"))
+        if uid.exit_status != 0 or not uid.stdout.strip().isdigit():
+            raise TransportFailure(
+                "command-failed",
+                "Не удалось определить идентификатор учётки подключения.",
+                "Проверка прав формы добавления не завершилась успешно.",
+            )
+        if uid.stdout.strip() == "0":
+            return
+
+        seen: set[tuple[str, tuple[str, ...]]] = set()
+        for policy in policies:
+            for step in policy.steps:
+                key = (policy.run_as, step)
+                if key in seen:
+                    continue
+                seen.add(key)
+                argv = ("/usr/bin/sudo", "-k", "-n", "-l", "-u", policy.run_as, "--", *step)
+                check = await session.run_fixed(argv)
+                if check.exit_status in (126, 127):
+                    raise TransportFailure(
+                        "source-missing",
+                        "Проверка прав sudo недоступна на сервере.",
+                        "Убедитесь, что sudo установлен и доступен учётке подключения.",
+                    )
+                combined = f"{check.stdout}\n{check.stderr}"
+                if check.exit_status != 0 or _PASSWD_REQUIRED_RE.search(combined):
+                    raise TransportFailure(
+                        "permission-denied",
+                        f"Не подтверждено беспарольное право на шаг установки: {step[0]}.",
+                        "Настройте беспарольное правило NOPASSWD для всех шагов применимых профилей.",
+                    )
+
+    async def preflight(
+        self,
+        policies: InstallPolicy | ProfileInstallPolicies | Mapping[str, InstallPolicy],
+        *,
+        applicable_tags: Iterable[str] | None = None,
+        timeout_s: float = 30.0,
+    ) -> None:
+        """Verify SSH access and non-interactive install rights for all applicable profiles.
+
+        Does NOT execute installation commands and leaves no changes on the host.
+        """
+        async with self.open_session(timeout_s) as session:
+            if isinstance(policies, InstallPolicy):
+                selected_policies: list[InstallPolicy] = [policies]
+            else:
+                policies_map = _normalize_policies_mapping(policies)
+                if applicable_tags is not None:
+                    families = normalize_tags(applicable_tags)
+                    selected_families = [fam for fam in ("host", "web", "docker") if fam in families]
+                else:
+                    selected_families = await self._detect_applicable_profiles(
+                        session, set(policies_map.keys())
+                    )
+                selected_policies = []
+                for fam in selected_families:
+                    policy = policies_map.get(fam)
+                    if policy is None:
+                        raise ValueError(f"Отсутствует политика установки для применимого профиля {fam!r}.")
+                    selected_policies.append(policy)
+            await self._verify_policies_in_session(session, selected_policies)
+
+    async def recheck_install_rights(
+        self,
+        selected_tags: Iterable[str],
+        policies_by_tag: ProfileInstallPolicies | Mapping[str, InstallPolicy],
+        *,
+        timeout_s: float = 30.0,
+    ) -> None:
+        """Re-verify exact passwordless install rights after inspection for selected supported tags.
+
+        Unsupported tags (e.g. ``unsupported:1c``, ``unsupported:db``) require no extra loggers and
+        are ignored.
+        """
+        policies_map = _normalize_policies_mapping(policies_by_tag)
+        families = normalize_tags(selected_tags)
+        selected_policies: list[InstallPolicy] = []
+        for fam in ("host", "web", "docker"):
+            if fam in families:
+                policy = policies_map.get(fam)
+                if policy is None:
+                    raise ValueError(f"Отсутствует политика установки для выбранного тега {fam!r}.")
+                selected_policies.append(policy)
+        async with self.open_session(timeout_s) as session:
+            await self._verify_policies_in_session(session, selected_policies)
+
+    async def read_source(self, source_id: str, *, timeout_s: float = 30.0) -> bytes:
+        path = self._sources[source_id]
+        async with self.open_session(timeout_s) as session:
+            return await session.read_file(path)
+
+    async def read_file(
+        self,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        timeout_s: float = 30.0,
+    ) -> bytes:
+        async with self.open_session(timeout_s) as session:
+            return await session.read_file(path, max_bytes=max_bytes)
+
+    async def stat_path(
+        self,
+        path: str,
+        *,
+        follow_symlinks: bool = True,
+        timeout_s: float = 30.0,
+    ) -> PathStat:
+        async with self.open_session(timeout_s) as session:
+            return await session.stat_path(path, follow_symlinks=follow_symlinks)
+
+    async def list_dir(self, path: str, *, timeout_s: float = 30.0) -> list[DirEntry]:
+        async with self.open_session(timeout_s) as session:
+            return await session.list_dir(path)
+
+    async def run_fixed(self, argv: tuple[str, ...], *, timeout_s: float = 30.0) -> CommandResult:
+        async with self.open_session(timeout_s) as session:
+            return await session.run_fixed(argv)

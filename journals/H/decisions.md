@@ -43,3 +43,15 @@
   2. All model/nested schema descriptions emitted by `Handle.tool_schema()` (`Arguments`, `Window`, and all 36 parameter models) are strictly Russian (enforced by an automated test in `pytests/handles/test_catalog.py`).
 - **Rationale:** Preserves exact wire semantics for downstream consumers (`web.now_probe`, `host.volumes_usage`, Group A/E replay) and keeps the LLM tool schema context cleanly localized in Russian per `docs/canon/prompts/handle-descriptions.md`.
 
+## HD-005 · Phase H-P2 Architecture: AsyncSSH Transport, Read-Only Operations & Execution Registry
+- **Date:** 2026-12-10
+- **Phase:** H-P2
+- **Context:** Phase H-P2 delivers H04 (SSH/SFTP transport + form preflight + `before_delegate`), H10 (all 12 `insp.*`), and H09 + type B part of H11/H12 (all 10 type B handles including `host.ssh_access` and `web.cert_expiry`), while preserving clean extensibility for H-P5 (14 type A handles) and H-P6 (installer/uninstall).
+- **Decision:** Structure H-P2 cleanly across four new modules under `stackhand/handles/`:
+  - `ssh.py`: `Connection` (`repr=False` on `private_key`, mandatory `known_hosts`), `InstallPolicy`, `CommandResult`, `PathStat`, `TransportFailure`, `HostReader` (AsyncSSH with 2-attempt 5s connect retry, no retry after mid-session `infra`, `before_delegate`, profile-aware `preflight` + post-inspection `recheck_install_rights` verifying passwordless root execution without trusting cached credentials or list-only sudo, fixed read-only SFTP/argv operations with zero remote writes and zero shell injection).
+  - `inspection.py`: All 12 read-only `insp.*` handle implementations returning `Observation(observed_at=...)` or `HandleError`.
+  - `oneshot.py`: All 10 type B handle implementations (`host.now_resources` with two `/proc/stat` snapshots, `host.now_inventory`, `host.path_size`, `host.log_excerpt`, `web.now_probe`, `web.access_excerpt`, `docker.now_containers`, `docker.log_excerpt`, `host.ssh_access`, `web.cert_expiry` via `cryptography.x509` leaf cert parsing).
+  - `executor.py`: `HostRuntimeContext` (backend-supplied target sites/logs/certs/backup paths outside model args), `HandleExecutor` & `execute_handle` registry binding all 22 implemented H-P2 handles (extensible in H-P5 for 14 type A handles) to the single `CATALOG`, enforcing per-handle timeout (default 30s, overridable), post-admission semantic validation, `Observation.bounded(count_tokens, limit=2000)`, `TransportFailure` → `HandleError(code="infra")`, and unfiltered propagation of unexpected Python exceptions as system errors.
+- **Rationale:** Separates transport, inspection reads, one-shot working reads, and catalog-bound execution cleanly for Group U (`preflight`), Group A (`before_delegate` + `execute_handle`), and future phases H-P3..H-P7 without exposing any arbitrary command execution primitive.
+
+

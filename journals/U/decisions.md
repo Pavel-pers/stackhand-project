@@ -3,35 +3,46 @@
 ## UD-001 · Package Layout & Export Boundary for `stackhand.app` (U-P1)
 - **Date:** 2026-12-10
 - **Phase:** U-P1
-- **Decision:** Organize `stackhand/app/` into clean cohesive submodules with stable public exports re-exported from `stackhand/app/__init__.py`:
-  - `stackhand/app/db.py` — SQLAlchemy 2.x engine/session factory (`hide_parameters=True`, `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout`, WAL mode on file-backed SQLite checked prior to toggling for read-only DB safety, `BEGIN IMMEDIATE` write-transaction helper, independent `NullPool` connection helper for reconciliation).
-  - `stackhand/app/servers.py` — ORM models (`ServerRow`, `InstallIntentRow`, `AllocatedServerIdRow`), canonical IP normalizer (rejecting IPv6 zone/interface IDs `%...`), U01 field/word-count validators (enforced both on write and on read), install-intent storage, atomic `ready`-gated commit, independent-connection commit reconciliation, deletion by exact `server_id` with permanent ID retirement, strict column-level projections (orchestrator, local agent, inspector, curator, confirmation card, public list/detail, transport-only credential query), and distinct error hierarchy (`ServerNotFoundError`, `DuplicateServerIPError`, `RetiredServerIdError`, `ServerValidationError`, `ServerDataCorruptionError`, `StorageUnavailableError`, `IntentMismatchError`).
-  - `stackhand/app/journal.py` — ORM models (`JournalEventRow`, `ModelDispatchValidationRow`, `FeedbackRecordRow`), SQLite `ev` logical SLI view, and `JournalStore` covering all 16 U02 event kinds across `session` and `operation` scopes, transactional per-scope `seq`, independent per-session `public_seq`, `event_id` idempotency with canonical payload conflict detection, DB-level uniqueness constraints, fixed-width UTC timestamps, replay extraction (`extract_replay_tool_record`), public chat registry & read-only archive chronology, idempotent feedback by `(session_id, command_id)`, pre-serialization secret guard, and DB-unavailable graceful JSON fallback logging (`"Внутренняя ошибка, попробуйте снова"`).
-  - `stackhand/app/examples.py` — Executable U-P1 contract examples (`python -m stackhand.app.examples`) for A-01, A-02, H-P2, I-3, E-F02/E-F03.
-- **Rationale:** Keeps every contract boundary explicit, ensures `ssh_key` is physically excluded from all non-transport SQL queries (verified via `sqlalchemy.engine` SQL capture + `deferred_raiseload=True`), aligns `ts` and `ev` with `operations.md` SQL from Day 1, and lets U-P2 wire FastAPI routes directly onto `ServerRepository` and `JournalStore`.
+- **Decision:** Organize `stackhand/app/` into clean cohesive submodules with stable public exports re-exported from `stackhand/app/__init__.py`: `db.py`, `servers.py`, `journal.py`, `examples.py`.
+- **Rationale:** Keeps every contract boundary explicit, enforces `ssh_key` physical exclusion from non-transport SQL queries, aligns `ts` and `ev` with `operations.md` SQL from Day 1, and lets U-P2 wire FastAPI routes directly onto `ServerRepository` and `JournalStore`.
 
 ## UD-002 · Public Cursor (`public_seq`) vs Technical Journal Sequence (`seq`)
 - **Date:** 2026-12-10
 - **Phase:** U-P1
-- **Decision:** Every journal event receives a contiguous per-`(scope_kind, scope_id)` technical `seq` (1, 2, ...). Public events within a session (`status`, `question`, `card`, `message`, `closed`) additionally receive a contiguous per-session `public_seq` (1, 2, ...), assigned atomically in the same write transaction. Archive chronology (`events`) projects non-status public events (`question`, `card`, `message`) ordered by `public_seq` (preserving cursor gaps left by excluded transient `status` events), while `closed` is exposed both as snapshot `closed={"kind":"closed","reason":...}` and as the terminal SSE event at its `public_seq`.
-- **Rationale:** Satisfies `docs/canon/contracts/session-api.md` and `docs/canon/contracts/journal.md` simultaneously and makes U-P2 SSE `after=N` / `Last-Event-ID` exact.
+- **Decision:** Every journal event receives a contiguous per-`(scope_kind, scope_id)` technical `seq`; public session events (`status`, `question`, `card`, `message`, `closed`) additionally receive a contiguous per-session `public_seq`. Archive `events` excludes transient `status` (preserving cursor gaps) while `closed` is exposed both as snapshot `closed` and terminal SSE event at its `public_seq`.
+- **Rationale:** Satisfies `session-api.md` and `journal.md` simultaneously and makes SSE `after` / `Last-Event-ID` exact.
 
 ## UD-003 · Fixed-Width UTC Timestamps, Immutable Journal Events & SQLite `ev` View
 - **Date:** 2026-12-10
 - **Phase:** U-P1
-- **Decision:** All journal `ts` values must be timezone-aware on input and are stored normalized to UTC fixed-width `YYYY-MM-DDTHH:MM:SS.ffffffZ`. Dispatcher parse verdicts recorded after `model.finished` are stored in an append-only linkage table `model_dispatch_validations` keyed by `(scope_kind, scope_id, model_call_id)` so `journal_events` stays strictly immutable. A SQLite `VIEW ev` merges `journal_events` with `model_dispatch_validations`, excludes `is_fixture = 1` instructional fixtures, and normalizes unknown attempt status to `NULL`, making the exact normative SQL in `docs/canon/design/operations.md` executable directly over `ev`.
-- **Rationale:** Preserves append-only immutability for `event_id` idempotency while supporting both inline and post-reply dispatcher `format_valid` attachment and exact `operations.md` SLI SQL execution without migration in U-P3.
+- **Decision:** Normalize all timezone-aware `ts` values to UTC fixed-width `YYYY-MM-DDTHH:MM:SS.ffffffZ`; record post-reply dispatcher parse verdicts in append-only `model_dispatch_validations` and expose SQLite `VIEW ev` merging linked `format_valid`, excluding `is_fixture = 1`, and normalizing unknown status to `NULL`.
+- **Rationale:** Preserves append-only journal immutability while executing verbatim `operations.md` SLI SQL without U-P3 schema migration.
 
 ## UD-004 · Single Terminal Tool Outcome & Permanent `server_id` Retirement
 - **Date:** 2026-12-10
 - **Phase:** U-P1
-- **Decision:**
-  1. Enforce single terminal tool outcome in SQLite via a partial UNIQUE index on `(scope_kind, scope_id, COALESCE(run_id, ''), call_id) WHERE kind IN ('tool.finished', 'tool.rejected') AND call_id IS NOT NULL`.
-  2. Keep `servers` table strictly for active committed records (`UNIQUE(conn_ip)`), and track every ever-allocated `server_id` in `allocated_server_ids` (append-only, never deleted on server removal) so deleted `server_id`s can never be reused while canonical IPs become free for fresh inspection/re-add after deletion.
-- **Rationale:** Enforces both U-P1 invariants at the database constraint level.
+- **Decision:** Enforce single terminal tool outcome via partial UNIQUE index on `(scope_kind, scope_id, COALESCE(run_id, ''), call_id) WHERE kind IN ('tool.finished', 'tool.rejected') AND call_id IS NOT NULL`; keep `servers` for active rows (`UNIQUE(conn_ip)`) and track all ever-allocated `server_id`s permanently in `allocated_server_ids`.
+- **Rationale:** Database-level enforcement of both U01/U02 invariants.
 
 ## UD-005 · Dual Card Key Format Alignment with Group A (`CardFields`) & U03 Public API
 - **Date:** 2026-12-10
-- **Phase:** U-P1 (aligned directly with Senior A during `A-01`)
-- **Decision:** `CardDraft` / `build_confirmation_card` accepts either hyphenated keys (`server-name`, `short-desc`, `tags`, `tags-short-desc` per `roles-context.md` / Group A `CardFields`) or snake_case keys (`server_name`, `short_desc`, `tags`, `tags_short_desc` per `session-api.md`), enforces all U01 bounds and tag coverage, and exposes explicit `.to_graph_dict()` (hyphenated) and `.to_public_dict()` (snake_case).
-- **Rationale:** Eliminates adapter friction at the A↔U confirmation card boundary while preserving strict canonical naming on both sides.
+- **Phase:** U-P1
+- **Decision:** `CardDraft` / `build_confirmation_card` accepts either hyphenated (`roles-context.md` / Group A `CardFields`) or snake_case (`session-api.md`) keys, enforces all U01 bounds, and exposes `.to_graph_dict()` and `.to_public_dict()`.
+- **Rationale:** Zero friction at the A↔U confirmation card boundary.
+
+## UD-006 · Public API Single-Sourcing with Group A (`A-01`), Real LangGraph `InMemorySaver`, & Lock-Scoped Atomic Transitions (U-P2)
+- **Date:** 2026-12-10
+- **Phase:** U-P2
+- **Decision:**
+  1. Single-source `CloseReason`, `GraphMode`, `WaitKind`, and wait-to-input validation directly from merged `stackhand.agents.types` and `stackhand.agents.roles.allowed_inputs_for_wait(...)` inside `stackhand/app/schemas.py` and `stackhand/app/sessions.py`.
+  2. Run background sessions on real `langgraph` (`StateGraph` + `InMemorySaver` + `interrupt()`/`Command(resume=...)`), isolating installation into a dedicated post-confirm graph node (never inside the `interrupt()` node) and passing non-serializable services via `config["configurable"]["runtime"]` (`SessionRuntimeContext`).
+  3. Hold the in-process `asyncio.Lock` strictly around fast state transitions (`command_id` lookup FIRST -> admission/active/replacement or `wait_id` check -> atomic wait consumption, protected install flag + `status(can_stop=false)`, receipt capture) and run all slow graph/host I/O and SSE streaming outside the lock.
+- **Rationale:** Guarantees single-delivery idempotency even under concurrent `confirm` requests or post-close retries (`U-P2-T08`, `U-P2-T15`), prevents re-triggering install on LangGraph wait-node replay (`operations.md`), and prevents lock starvation during slow reads/installs.
+
+## UD-007 · FastAPI `StreamingResponse` SSE & OpenAPI-Driven TypeScript Client Generation (U-P2)
+- **Date:** 2026-12-10
+- **Phase:** U-P2
+- **Decision:**
+  1. Implement `GET /sessions/{sid}/events` via FastAPI `StreamingResponse(..., media_type="text/event-stream")` (avoiding `sse-starlette`'s global `AppStatus.should_exit_event` multi-event-loop shutdown hazard), subscribing the per-connection `asyncio.Queue` BEFORE snapshotting missed public events (`seq > effective_after`) and honoring `Last-Event-ID` priority over `after`, while returning 409 before opening the stream for invalid cursors.
+  2. Export all REST, error, snapshot, and all 5 SSE event data schemas into `frontend/openapi.json` via `python -m stackhand.app.openapi_export`, generate `frontend/src/api/generated.ts` via `openapi-typescript`, and provide ergonomic typed wrappers + `encodeServerIdPath` (`encodeURIComponent`) in `frontend/src/api/types.ts` compiled cleanly with strict `tsc --noEmit` (without modifying Root-locked `frontend/package.json` or `package-lock.json`).
+- **Rationale:** Guarantees gap-free/duplicate-free SSE reconnection over real TCP/uvicorn streams (`U-P2-T10`) and end-to-end compile-time type safety across backend OpenAPI and frontend TypeScript (`U-P2-T16`), ready for `U-P4..U-P6`.
