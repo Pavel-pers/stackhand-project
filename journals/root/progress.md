@@ -16,8 +16,8 @@
 |---|---|---|---|---|
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-03 (starting) | `1a0ee20` | **A-02 merged** (63 new / 383 total passed, closed `DC-A01-02b` against `U-P1`, ruff/mypy clean) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-4 (starting) | `88a38c4` | **I-3 merged** (20 new / 383 total passed, `TurnRunner` + A06 admission + `JournalStoreTurnObserver`) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P3 (in progress) | `0fec233` | **U-P2 merged** (18 new); Coder working on U12-U14 |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (starting — live L40) | `9f17496` | **I-4 merged** (19 new / 414 total passed; ALL CP1 Group I phases done!) |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P4 (starting — React UI) | `e145582` | **U-P3 merged** (12 new / 395 passed + live Phoenix OTLP `phoenix_trace_verified=true`) |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F03 (starting) | `db1588d` | **E-F02 merged** (203 executable v0.5 leaves / 290 variants, 13 new tests) |
 
 ## Merged Phase Log
@@ -33,3 +33,5 @@
 - `db1588d` (2026-12-10 05:33): **E-F02** merged (executable v0.5 dataset: 203 leaves / 290 variants + `stackhand/eval/package.py`, 13 new / 300 total tests passing on `main`, ruff clean).
 - `1a0ee20` (2026-12-10 05:34): **A-02** merged (`stackhand/agents/{schema_validation,feedback,dispatch,executor}.py`, 63 new / 363 total tests passing on `main`, closed `DC-A01-02b`, ruff + mypy clean).
 - `88a38c4` (2026-12-10 05:34): **I-3** merged (`stackhand/inference/turn.py` + `RunBuildIdentity`, 20 new / 383 total tests passing on `main`, ruff + mypy clean).
+- `e145582` (2026-12-10 05:56): **U-P3** merged (`stackhand/app/{config,telemetry,metrics,replay}.py`, 12 new / 395 total tests passing on `main` + live L40 Phoenix OTLP verified, ruff + mypy clean).
+- `9f17496` (2026-12-10 05:57): **I-4** merged (`stackhand/inference/{scripted,scripted_examples}.py`, 19 new / 414 total tests passing on `main`, ruff + mypy clean).

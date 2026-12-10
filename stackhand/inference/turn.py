@@ -41,6 +41,7 @@ from stackhand.inference.types import (
     NotSentReason,
     PreparedRequest,
     Reply,
+    ScriptedProvenance,
     TurnOutcome,
     extract_engine_metrics,
     local_tool_call_ids,
@@ -265,6 +266,7 @@ class TurnContext:
     env: JournalEnv = "client"
     is_fixture: bool = False
     fixture_ref: str | None = None
+    provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
 
@@ -287,6 +289,60 @@ class TurnContext:
             raise ValueError(f"Unsupported env {self.env!r}")
         if type(self.is_fixture) is not bool:
             raise TypeError("TurnContext.is_fixture must be a bool")
+        if self.provenance is not None:
+            if not isinstance(self.provenance, ScriptedProvenance):
+                raise TypeError(
+                    f"TurnContext.provenance must be ScriptedProvenance or None, "
+                    f"got {type(self.provenance).__name__}"
+                )
+            object.__setattr__(self, "is_fixture", True)
+            if self.fixture_ref is None:
+                object.__setattr__(self, "fixture_ref", self.provenance.to_fixture_ref())
+
+    @classmethod
+    def for_scripted(
+        cls,
+        *,
+        session_id: str,
+        role: TurnRole,
+        turn_id: str,
+        provenance: ScriptedProvenance,
+        model_call_id: str | None = None,
+        prompt_hash: str | None = None,
+        expected_tool: bool = True,
+        scope_kind: ScopeKind = "session",
+        run_id: str | None = None,
+        parent_call_id: str | None = None,
+        server_id: str | None = None,
+        env: JournalEnv = "eval",
+        trace_id: str | None = None,
+        span_id: str | None = None,
+    ) -> TurnContext:
+        """Build a `TurnContext` bound to scripted fixture provenance (`is_fixture=True`)."""
+        if not isinstance(provenance, ScriptedProvenance):
+            raise TypeError(f"Expected ScriptedProvenance, got {type(provenance).__name__}")
+        return cls(
+            session_id=session_id,
+            role=role,
+            turn_id=turn_id,
+            model_call_id=model_call_id if model_call_id is not None else f"mc-{uuid4().hex}",
+            prompt_hash=prompt_hash,
+            expected_tool=expected_tool,
+            scope_kind=scope_kind,
+            run_id=run_id,
+            parent_call_id=parent_call_id,
+            server_id=server_id,
+            env=env,
+            is_fixture=True,
+            fixture_ref=provenance.to_fixture_ref(),
+            provenance=provenance,
+            trace_id=trace_id,
+            span_id=span_id,
+        )
+
+    @property
+    def leaf_version(self) -> str | None:
+        return self.provenance.leaf_version if self.provenance is not None else None
 
     @property
     def scope_id(self) -> str:
@@ -380,6 +436,8 @@ class ModelPreflightRecord:
     parent_call_id: str | None = None
     is_fixture: bool = False
     fixture_ref: str | None = None
+    leaf_version: str | None = None
+    provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
 
@@ -414,6 +472,8 @@ class ModelStartedRecord:
     server_id: str | None = None
     is_fixture: bool = False
     fixture_ref: str | None = None
+    leaf_version: str | None = None
+    provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
 
@@ -467,6 +527,8 @@ class ModelFinishedRecord:
     server_id: str | None = None
     is_fixture: bool = False
     fixture_ref: str | None = None
+    leaf_version: str | None = None
+    provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
 
@@ -820,7 +882,8 @@ class TurnRunner:
         elif isinstance(attempt_client, OllamaAttempt):
             self._slot = attempt_client.slot
         else:
-            self._slot = asyncio.Lock()
+            client_slot = getattr(attempt_client, "slot", None)
+            self._slot = client_slot if isinstance(client_slot, asyncio.Lock) else asyncio.Lock()
 
         self._before_post = before_post
 
@@ -848,6 +911,55 @@ class TurnRunner:
     def _now_iso(self) -> str:
         return _format_utc_timestamp(self._utc_now())
 
+    def _resolve_scripted_provenance(
+        self,
+        context: TurnContext,
+        *,
+        step_fixture_ref: str | None = None,
+    ) -> tuple[bool, str | None, str | None, ScriptedProvenance | None]:
+        """Resolve `(is_fixture, fixture_ref, leaf_version, provenance)` for one event/attempt."""
+        is_scripted = bool(getattr(self._attempt_client, "is_scripted", False))
+        effective_is_fixture = True if is_scripted else context.is_fixture
+
+        client_prov_raw = getattr(self._attempt_client, "provenance", None)
+        client_prov = client_prov_raw if isinstance(client_prov_raw, ScriptedProvenance) else None
+        base_prov = context.provenance if context.provenance is not None else client_prov
+
+        if base_prov is not None:
+            if step_fixture_ref is not None:
+                resolved_prov = base_prov.with_fixture_ref(step_fixture_ref)
+            elif context.provenance is None and context.fixture_ref is not None:
+                parsed_ctx = ScriptedProvenance.from_fixture_ref(context.fixture_ref)
+                resolved_prov = (
+                    parsed_ctx
+                    if parsed_ctx is not None
+                    else base_prov.with_fixture_ref(context.fixture_ref)
+                )
+            else:
+                resolved_prov = base_prov
+            return (
+                effective_is_fixture,
+                resolved_prov.to_fixture_ref(),
+                resolved_prov.leaf_version,
+                resolved_prov,
+            )
+
+        raw_ref = step_fixture_ref if step_fixture_ref is not None else context.fixture_ref
+        parsed = ScriptedProvenance.from_fixture_ref(raw_ref) if raw_ref is not None else None
+        return (
+            effective_is_fixture,
+            raw_ref,
+            parsed.leaf_version if parsed is not None else None,
+            parsed,
+        )
+
+    def _peek_step_fixture_ref(self) -> str | None:
+        peek_fn = getattr(self._attempt_client, "peek_next_fixture_ref", None)
+        if callable(peek_fn):
+            raw = peek_fn()
+            return raw if isinstance(raw, str) else None
+        return None
+
     async def _execute_single_attempt(
         self,
         prepared: PreparedRequest,
@@ -865,8 +977,12 @@ class TurnRunner:
                 clock_ns=self._clock_ns,
             )
 
+        unlocked = getattr(self._attempt_client, "_attempt_prepared_unlocked", None)
+        client_slot = getattr(self._attempt_client, "slot", None)
         try:
             async with asyncio.timeout(self._timeout_s):
+                if callable(unlocked) and self._slot is client_slot:
+                    return await unlocked(prepared)
                 return await self._attempt_client.attempt_prepared(prepared)
         except TimeoutError as exc:
             detail = str(exc).strip() or f"Attempt timed out after {self._timeout_s:g}s"
@@ -898,6 +1014,14 @@ class TurnRunner:
             else (self._default_observer if self._default_observer is not None else NullTurnObserver())
         )
 
+        # Resolve baseline fixture/provenance metadata (enforces is_fixture=True for scripted clients).
+        (
+            effective_is_fixture,
+            preflight_fixture_ref,
+            preflight_leaf_version,
+            preflight_provenance,
+        ) = self._resolve_scripted_provenance(context)
+
         # Step 1: Lock canonical request bytes & verify context window BEFORE slot or admission.
         # Any local prepare/render/tokenize InferencePreflightError propagates directly with
         # `.step` and `.input_tokens = None` (0 admissions, 0 POSTs, 0 model events).
@@ -922,8 +1046,10 @@ class TurnRunner:
                     context_limit=budget_result.num_ctx,
                     run_id=context.run_id,
                     parent_call_id=context.parent_call_id,
-                    is_fixture=context.is_fixture,
-                    fixture_ref=context.fixture_ref,
+                    is_fixture=effective_is_fixture,
+                    fixture_ref=preflight_fixture_ref,
+                    leaf_version=preflight_leaf_version,
+                    provenance=preflight_provenance,
                     trace_id=context.trace_id,
                     span_id=context.span_id,
                 )
@@ -941,7 +1067,7 @@ class TurnRunner:
         request_body_sha256 = budget_result.request_body_sha256
 
         # Fixture observations omit real generation build fields per inference-client.md & I-4.
-        if context.is_fixture:
+        if effective_is_fixture:
             obs_model: str | None = None
             obs_model_hash: str | None = None
         elif self._build_identity is not None:
@@ -986,8 +1112,10 @@ class TurnRunner:
                             context_limit=budget_result.num_ctx,
                             run_id=context.run_id,
                             parent_call_id=context.parent_call_id,
-                            is_fixture=context.is_fixture,
-                            fixture_ref=context.fixture_ref,
+                            is_fixture=effective_is_fixture,
+                            fixture_ref=preflight_fixture_ref,
+                            leaf_version=preflight_leaf_version,
+                            provenance=preflight_provenance,
                             trace_id=context.trace_id,
                             span_id=context.span_id,
                         )
@@ -1011,6 +1139,15 @@ class TurnRunner:
                     committed = True
                     attempts_sent += 1
 
+                    # Resolve per-attempt fixture provenance (supports per-step fixture_ref override).
+                    step_ref = self._peek_step_fixture_ref()
+                    (
+                        attempt_is_fixture,
+                        attempt_fixture_ref,
+                        attempt_leaf_version,
+                        attempt_provenance,
+                    ) = self._resolve_scripted_provenance(context, step_fixture_ref=step_ref)
+
                     resolved_observer.on_started(
                         ModelStartedRecord(
                             ts=self._now_iso(),
@@ -1033,8 +1170,10 @@ class TurnRunner:
                             run_id=context.run_id,
                             parent_call_id=context.parent_call_id,
                             server_id=context.server_id,
-                            is_fixture=context.is_fixture,
-                            fixture_ref=context.fixture_ref,
+                            is_fixture=attempt_is_fixture,
+                            fixture_ref=attempt_fixture_ref,
+                            leaf_version=attempt_leaf_version,
+                            provenance=attempt_provenance,
                             trace_id=context.trace_id,
                             span_id=context.span_id,
                         )
@@ -1085,8 +1224,10 @@ class TurnRunner:
                                 run_id=context.run_id,
                                 parent_call_id=context.parent_call_id,
                                 server_id=context.server_id,
-                                is_fixture=context.is_fixture,
-                                fixture_ref=context.fixture_ref,
+                                is_fixture=attempt_is_fixture,
+                                fixture_ref=attempt_fixture_ref,
+                                leaf_version=attempt_leaf_version,
+                                provenance=attempt_provenance,
                                 trace_id=context.trace_id,
                                 span_id=context.span_id,
                             )
@@ -1094,7 +1235,11 @@ class TurnRunner:
                         raise
 
                     if isinstance(outcome, Reply):
-                        metrics = extract_engine_metrics(outcome.message)
+                        metrics = (
+                            None
+                            if attempt_is_fixture
+                            else extract_engine_metrics(outcome.message)
+                        )
                         raw_thinking = outcome.message.additional_kwargs.get(REASONING_CONTENT_KEY)
                         thinking = raw_thinking if isinstance(raw_thinking, str) else None
                         resolved_observer.on_finished(
@@ -1122,20 +1267,24 @@ class TurnRunner:
                                 prompt_hash=context.prompt_hash,
                                 input_tokens=input_tokens,
                                 input_length=input_tokens,
-                                prompt_eval_count=metrics.prompt_eval_count,
-                                eval_count=metrics.eval_count,
-                                total_duration=metrics.total_duration,
-                                load_duration=metrics.load_duration,
-                                prompt_eval_duration=metrics.prompt_eval_duration,
-                                eval_duration=metrics.eval_duration,
+                                prompt_eval_count=None if metrics is None else metrics.prompt_eval_count,
+                                eval_count=None if metrics is None else metrics.eval_count,
+                                total_duration=None if metrics is None else metrics.total_duration,
+                                load_duration=None if metrics is None else metrics.load_duration,
+                                prompt_eval_duration=(
+                                    None if metrics is None else metrics.prompt_eval_duration
+                                ),
+                                eval_duration=None if metrics is None else metrics.eval_duration,
                                 gpu_ns=None,
                                 http_status=None,
                                 error_detail=None,
                                 run_id=context.run_id,
                                 parent_call_id=context.parent_call_id,
                                 server_id=context.server_id,
-                                is_fixture=context.is_fixture,
-                                fixture_ref=context.fixture_ref,
+                                is_fixture=attempt_is_fixture,
+                                fixture_ref=attempt_fixture_ref,
+                                leaf_version=attempt_leaf_version,
+                                provenance=attempt_provenance,
                                 trace_id=context.trace_id,
                                 span_id=context.span_id,
                             )
@@ -1179,8 +1328,10 @@ class TurnRunner:
                             run_id=context.run_id,
                             parent_call_id=context.parent_call_id,
                             server_id=context.server_id,
-                            is_fixture=context.is_fixture,
-                            fixture_ref=context.fixture_ref,
+                            is_fixture=attempt_is_fixture,
+                            fixture_ref=attempt_fixture_ref,
+                            leaf_version=attempt_leaf_version,
+                            provenance=attempt_provenance,
                             trace_id=context.trace_id,
                             span_id=context.span_id,
                         )
