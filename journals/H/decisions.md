@@ -206,6 +206,13 @@
   3. In `stackhand/handles/lifecycle.py`, add `SystemToolkitInstaller.clear_runtime_state(self) -> None` clearing all 5 mutable runtime dicts (`_op_locks`, `_confirmed_receipts`, `_metadata_by_server`, `_metadata_by_op`, `_install_start_counts`).
 - **Rationale:** Completes out-of-the-box zero-mock web handle operation across all 3 Type-B web handles (`web.cert_expiry`, `web.now_probe`, `web.access_excerpt`) and exposes a clean public lifecycle reset API for `U-P10` & `S-P2` with zero schema changes and 183/183 passing handle tests.
 
+## HD-019 · Phase H-P11 Bounded Concurrent SFTP Archive Reads in `load_source_observations` (`history.py`)
+- **Date:** 2026-12-10
+- **Phase:** H-P11
+- **Context:** Live `CP-S1` testing on DigitalOcean WAN (`srv-1c` & `web-01`, ~375 ms RTT) showed sequential `session.read_file(entry.path)` across 15 rotated archives (`volumes.jsonl` + `.1..14`) took ~29–32 s and hit the 30 s per-handle timeout, whereas `asyncio.gather` over the same SFTP session read all 14 files in `1.95 s` (11× speedup).
+- **Decision:** In `stackhand/handles/history.py::load_source_observations`, read all files in `selected` concurrently using `asyncio.gather` bounded by `asyncio.Semaphore(_MAX_CONCURRENT_SOURCE_READS)` (`8`), capturing per-file `TransportFailure` inside the worker, and then process `zip(selected, read_results, strict=True)` strictly sequentially in original `selected` order so fatal `_is_fatal_transport` re-raises, warnings, `files_read`, `all_obs`, `all_record_files`, and `all_issues` remain 100% deterministically identical.
+- **Rationale:** Eliminates WAN multi-archive handle timeouts (~11× speedup) without sacrificing deterministic ordering, error semantics, or SFTP channel fairness (protected by `asyncio.Semaphore(8)` + `HostSession._ensure_sftp`'s `asyncio.Lock`).
+
 
 
 
