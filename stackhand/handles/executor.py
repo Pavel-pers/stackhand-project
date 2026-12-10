@@ -9,6 +9,22 @@ from typing import Any
 
 from ._context import HostRuntimeContext, WebAccessLogConfig, WebTargetConfig
 from .catalog import HANDLES_BY_NAME, Arguments, RoleName, available, get_handle
+from .history import (
+    docker_container_events,
+    docker_container_resources,
+    host_auth_events,
+    host_backup_files,
+    host_dir_sizes,
+    host_load_peaks,
+    host_load_profile,
+    host_log_errors,
+    host_process_top,
+    host_sched_jobs,
+    host_service_events,
+    host_volumes_usage,
+    web_errors,
+    web_probes,
+)
 from .inspection import (
     insp_account_rights,
     insp_backup_jobs,
@@ -43,6 +59,32 @@ HandleImpl = Callable[[Arguments, HostReader, HostRuntimeContext, float], Awaita
 
 IMPLEMENTED_HANDLES: Mapping[str, HandleImpl] = MappingProxyType(
     {
+        # Working Type A historical handles (14)
+        "host.load_peaks": host_load_peaks,
+        "host.load_profile": host_load_profile,
+        "host.volumes_usage": host_volumes_usage,
+        "host.dir_sizes": host_dir_sizes,
+        "host.process_top": host_process_top,
+        "host.service_events": host_service_events,
+        "host.auth_events": host_auth_events,
+        "host.sched_jobs": host_sched_jobs,
+        "host.backup_files": host_backup_files,
+        "host.log_errors": host_log_errors,
+        "web.errors": web_errors,
+        "web.probes": web_probes,
+        "docker.container_events": docker_container_events,
+        "docker.container_resources": docker_container_resources,
+        # Working Type B handles (10)
+        "host.now_resources": host_now_resources,
+        "host.now_inventory": host_now_inventory,
+        "host.path_size": host_path_size,
+        "host.log_excerpt": host_log_excerpt,
+        "host.ssh_access": host_ssh_access,
+        "web.now_probe": web_now_probe,
+        "web.access_excerpt": web_access_excerpt,
+        "web.cert_expiry": web_cert_expiry,
+        "docker.now_containers": docker_now_containers,
+        "docker.log_excerpt": docker_log_excerpt,
         # Inspection handles (12)
         "insp.hardware": insp_hardware,
         "insp.os_packages": insp_os_packages,
@@ -56,24 +98,16 @@ IMPLEMENTED_HANDLES: Mapping[str, HandleImpl] = MappingProxyType(
         "insp.docker_containers": insp_docker_containers,
         "insp.path_check": insp_path_check,
         "insp.account_rights": insp_account_rights,
-        # Working Type B handles (10)
-        "host.now_resources": host_now_resources,
-        "host.now_inventory": host_now_inventory,
-        "host.path_size": host_path_size,
-        "host.log_excerpt": host_log_excerpt,
-        "host.ssh_access": host_ssh_access,
-        "web.now_probe": web_now_probe,
-        "web.access_excerpt": web_access_excerpt,
-        "web.cert_expiry": web_cert_expiry,
-        "docker.now_containers": docker_now_containers,
-        "docker.log_excerpt": docker_log_excerpt,
     }
 )
 
-# Verify at import time that every registered handler corresponds to a canonical CATALOG entry.
+# Verify at import time that IMPLEMENTED_HANDLES matches the full 36-handle CATALOG 1-to-1.
 _UNKNOWN_IMPL_NAMES = set(IMPLEMENTED_HANDLES) - set(HANDLES_BY_NAME)
 if _UNKNOWN_IMPL_NAMES:  # pragma: no cover
     raise RuntimeError(f"Зарегистрированы неизвестные ручки вне каталога: {sorted(_UNKNOWN_IMPL_NAMES)}")
+_MISSING_IMPL_NAMES = set(HANDLES_BY_NAME) - set(IMPLEMENTED_HANDLES)
+if _MISSING_IMPL_NAMES:  # pragma: no cover
+    raise RuntimeError(f"В IMPLEMENTED_HANDLES отсутствуют ручки каталога: {sorted(_MISSING_IMPL_NAMES)}")
 
 
 class HandleExecutor:
@@ -152,10 +186,11 @@ class HandleExecutor:
 
         ctx = context if context is not None else HostRuntimeContext()
 
-        # Pre-SSH semantic checks (window order, path NUL, configured HTTPS sites, backup_paths)
+        # Pre-SSH semantic checks (window order, path NUL, configured HTTPS sites, backup_paths, observed_units)
         pre_ctx = ValidationContext(
             backup_paths=ctx.backup_paths,
             configured_https_sites=frozenset(ctx.https_sites.keys()),
+            observed_units=ctx.observed_units,
         )
         pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
         if pre_err is not None:
