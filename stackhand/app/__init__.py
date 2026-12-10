@@ -1,5 +1,7 @@
 """Group U: SQLite storage, journal, public history, FastAPI REST/SSE, observability."""
 
+from typing import TYPE_CHECKING, Any
+
 from stackhand.app.api import (
     AppServices,
     create_app,
@@ -272,6 +274,7 @@ from stackhand.app.sessions import (
     SessionNotFoundError,
 )
 from stackhand.app.telemetry import (
+    ActiveTelemetrySpan,
     PhoenixSmokeResult,
     SpanAttributePrimitive,
     SpanAttributeValue,
@@ -295,6 +298,10 @@ __all__ = [
     "DEFAULT_OLLAMA_BASE_URL",
     "DEFAULT_PHOENIX_OTLP_ENDPOINT",
     "DEFAULT_PORT",
+    "DEFAULT_PRODUCTION_MANIFEST_VERSION",
+    "DEFAULT_PRODUCTION_MODEL_NAME",
+    "DEFAULT_PRODUCTION_RECURSION_LIMIT",
+    "DEFAULT_PRODUCTION_SEED",
     "DEFAULT_ROLLBACK_TIMEOUT_S",
     "DEFAULT_UNINSTALL_TIMEOUT_S",
     "DEFAULT_WEB_INSTALL_POLICY",
@@ -325,6 +332,7 @@ __all__ = [
     "VALID_SESSION_MODES",
     "VALID_SPEAKERS",
     "WORK_DEFAULT_TITLE",
+    "ActiveTelemetrySpan",
     "AddScriptConfig",
     "AdmissionRecord",
     "AllocatedServerIdRow",
@@ -412,6 +420,7 @@ __all__ = [
     "PreflightChecker",
     "PreflightRequest",
     "PreflightResponse",
+    "ProductionServicesBundle",
     "PromptInput",
     "PublicEventData",
     "PublicEventEnvelope",
@@ -493,6 +502,8 @@ __all__ = [
     "build_default_manifest_spec",
     "build_delete_warning",
     "build_inspector_projection",
+    "build_observation_profile",
+    "build_production_services",
     "build_scripted_add_graph",
     "build_scripted_work_graph",
     "build_stand_config",
@@ -505,10 +516,12 @@ __all__ = [
     "compute_sli_report",
     "configure_json_file_logger",
     "create_app",
+    "create_production_app",
     "create_schema",
     "create_sqlite_engine",
     "diagnose_turn_divergence",
     "export_observations_bundle",
+    "extract_backup_dirs_from_passport",
     "extract_replay_from_bundle",
     "form_to_transport_credentials",
     "format_sse_event",
@@ -521,6 +534,7 @@ __all__ = [
     "normalize_utc_timestamp",
     "open_independent_session",
     "redact_secrets",
+    "resolve_default_static_dir",
     "sanitize_span_attributes",
     "sanitize_validation_errors",
     "save_observations_bundle",
@@ -535,3 +549,40 @@ __all__ = [
     "validate_server_id",
     "validate_tags",
 ]
+
+_PRODUCTION_EXPORTS: frozenset[str] = frozenset(
+    {
+        "DEFAULT_PRODUCTION_MANIFEST_VERSION",
+        "DEFAULT_PRODUCTION_MODEL_NAME",
+        "DEFAULT_PRODUCTION_RECURSION_LIMIT",
+        "DEFAULT_PRODUCTION_SEED",
+        "ProductionServicesBundle",
+        "build_observation_profile",
+        "build_production_services",
+        "create_production_app",
+        "extract_backup_dirs_from_passport",
+        "resolve_default_static_dir",
+    }
+)
+
+if TYPE_CHECKING:
+    from stackhand.app.production import (
+        DEFAULT_PRODUCTION_MANIFEST_VERSION,
+        DEFAULT_PRODUCTION_MODEL_NAME,
+        DEFAULT_PRODUCTION_RECURSION_LIMIT,
+        DEFAULT_PRODUCTION_SEED,
+        ProductionServicesBundle,
+        build_observation_profile,
+        build_production_services,
+        create_production_app,
+        extract_backup_dirs_from_passport,
+        resolve_default_static_dir,
+    )
+
+
+def __getattr__(name: str) -> Any:
+    if name in _PRODUCTION_EXPORTS:
+        from stackhand.app import production as _prod
+
+        return getattr(_prod, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
