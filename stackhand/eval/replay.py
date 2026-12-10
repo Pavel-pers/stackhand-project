@@ -110,6 +110,10 @@ from stackhand.eval.scoring import (
     evaluate_e2e_state,
     normalize_journal_events,
 )
+from stackhand.eval.stand_provision import (
+    DEFAULT_EVALBOT_KEY_PATH,
+    DEFAULT_KNOWN_HOSTS_PATH,
+)
 from stackhand.handles import (
     Arguments,
     Connection,
@@ -1727,8 +1731,8 @@ async def run_live_e2e_disk_usage_and_replay(
     stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
     srv_1c_host: str = "24.199.123.192",
     srv_1c_user: str = "evalbot",
-    evalbot_key_path: Path | str = Path("/Users/ppers/self-projects/stackhand-project/infra/keys/evalbot_ed25519"),
-    known_hosts_path: Path | str = Path("/Users/ppers/self-projects/stackhand-project/infra/keys/stand_known_hosts"),
+    evalbot_key_path: Path | str = DEFAULT_EVALBOT_KEY_PATH,
+    known_hosts_path: Path | str = DEFAULT_KNOWN_HOSTS_PATH,
     ollama_url: str = "http://127.0.0.1:11434",
     phoenix_otlp_endpoint: str = "http://127.0.0.1:6006/v1/traces",
     codex_bin: str = "codex",
@@ -1869,202 +1873,205 @@ async def run_live_e2e_disk_usage_and_replay(
     )
 
     # Prepare temp SQLite DB (will be DELETED right after pre-cleanup export!)
-    tmp_dir = Path(tempfile.mkdtemp(prefix="stackhand-ef05-live-"))
-    sqlite_path = tmp_dir / "stand-m-live.sqlite3"
-    engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
-    create_schema(engine)
-    raw_journal = JournalStore(engine, env="eval")
-    tracing_journal = _TracingJournalProxy(raw_journal)
-    server_repo = ServerRepository(engine)
+    with tempfile.TemporaryDirectory(prefix="stackhand-ef05-live-") as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        sqlite_path = tmp_dir / "stand-m-live.sqlite3"
+        engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
+        try:
+            create_schema(engine)
+            raw_journal = JournalStore(engine, env="eval")
+            tracing_journal = _TracingJournalProxy(raw_journal)
+            server_repo = ServerRepository(engine)
 
-    # Seed Stand M servers into temp SQLite with live srv-1c metadata
-    stand_records = default_stand_records("M")
-    srv_1c_server_id: str | None = None
-    for idx, rec in enumerate(stand_records, start=1):
-        op_id = f"ef05-seed-op-{idx:03d}"
-        sess_id = f"ef05-seed-sess-{idx:03d}"
-        srv_id = f"srv-m-{rec['server-name']}"
-        server_repo.create_install_intent(
-            operation_id=op_id,
-            session_id=sess_id,
-            card_revision=1,
-            manifest_version="1",
-            conn_ip=rec["ip"],
-            conn_user=rec["user"],
-            ssh_key="EVAL-STAND-KEY-REF:evalbot_ed25519",
-            server_name=rec["server-name"],
-            short_desc=rec["short-desc"],
-            full_desc=rec["full-desc"],
-            tags=rec["tags"],
-            tags_short_desc=rec["tags-short-desc"],
-            tags_full_desc=rec["tags-full-desc"],
-            inspected_on=datetime(2026, 10, 8, tzinfo=UTC).date(),
-            server_id=srv_id,
-        )
-        receipt = server_repo.commit_server_from_intent(op_id, srv_id, ready_verified=True)
-        if rec["server-name"] == "srv-1c":
-            srv_1c_server_id = receipt.server_id
+            # Seed Stand M servers into temp SQLite with live srv-1c metadata
+            stand_records = default_stand_records("M")
+            srv_1c_server_id: str | None = None
+            for idx, rec in enumerate(stand_records, start=1):
+                op_id = f"ef05-seed-op-{idx:03d}"
+                sess_id = f"ef05-seed-sess-{idx:03d}"
+                srv_id = f"srv-m-{rec['server-name']}"
+                server_repo.create_install_intent(
+                    operation_id=op_id,
+                    session_id=sess_id,
+                    card_revision=1,
+                    manifest_version="1",
+                    conn_ip=rec["ip"],
+                    conn_user=rec["user"],
+                    ssh_key="EVAL-STAND-KEY-REF:evalbot_ed25519",
+                    server_name=rec["server-name"],
+                    short_desc=rec["short-desc"],
+                    full_desc=rec["full-desc"],
+                    tags=rec["tags"],
+                    tags_short_desc=rec["tags-short-desc"],
+                    tags_full_desc=rec["tags-full-desc"],
+                    inspected_on=datetime(2026, 10, 8, tzinfo=UTC).date(),
+                    server_id=srv_id,
+                )
+                receipt = server_repo.commit_server_from_intent(op_id, srv_id, ready_verified=True)
+                if rec["server-name"] == "srv-1c":
+                    srv_1c_server_id = receipt.server_id
 
-    live_session_id = f"ef05-live-e2e-{uuid4().hex[:8]}"
-    raw_journal.open_session(live_session_id, mode="work", env="eval")
-    user_prompt = str(e2e_pkg.variants["default"].input_data["user_prompt"])
-    raw_journal.record_message(
-        live_session_id,
-        speaker="user",
-        text=user_prompt,
-        env="eval",
-    )
-
-    # Real L40 OllamaAttempt + ContextBudgetGate wrapped in Phoenix TelemetryRecorder!
-    e2e_model_cfg = profile.to_model_config(seed=e2e_seed)
-    base_ollama = OllamaAttempt(e2e_model_cfg, base_url=ollama_url, timeout_s=180.0)
-    traced_client = _TracingAttemptClient(
-        base_ollama,
-        telemetry,
-        session_id=live_session_id,
-        model_tag=profile.model_tag,
-        journal_proxy=tracing_journal,
-    )
-    try:
-        gate: ContextGateProtocol = ContextBudgetGate(profile)
-    except (OSError, ValueError):
-        gate = PermissiveContextGate(num_ctx=profile.num_ctx, num_predict=profile.num_predict, profile=profile)
-    turn_runner = TurnRunner(
-        traced_client,
-        gate,
-        build_identity=run_identity,
-        timeout_s=180.0,
-    )
-
-    tool_spans: list[dict[str, Any]] = []
-    live_executor = HandleExecutor()
-    live_executor.register(
-        "host.volumes_usage",
-        _make_live_ssh_volumes_usage_bridge(
-            telemetry,
-            session_id=live_session_id,
-            recorded_spans=tool_spans,
-            journal_proxy=tracing_journal,
-        ),
-    )
-
-    def _live_host_reader_factory(target: Any, creds: Any) -> HostReader:
-        _ = creds
-        conn = Connection(
-            host=srv_1c_host,
-            user=srv_1c_user,
-            private_key=ssh_key_bytes,
-            known_hosts=known_hosts_str,
-            port=22,
-        )
-        return HostReader(conn, retry_delay_s=2.0)
-
-    work_deps = WorkGraphDeps(
-        turn_runner=turn_runner,
-        instruction=orch_prompt,
-        local_agent_instruction=local_prompt,
-        server_repo=server_repo,
-        journal=tracing_journal,  # type: ignore[arg-type]
-        handle_catalog=available,
-        handle_executor=live_executor,
-        host_reader_factory=_live_host_reader_factory,
-        ssh_retry_delay_s=2.0,
-        ssh_check_timeout_s=20.0,
-        env="eval",
-    )
-    compiled_work = compile_work_graph(work_deps)
-
-    # Execute live e2e work_graph under root trace span!
-    e2e_graph_output: dict[str, Any] = {}
-    e2e_assistant_reply: str | None = None
-    e2e_close_reason: str = "stopped"
-    with telemetry.trace_model_call(
-        session_id=live_session_id,
-        role="e2e_session",
-        turn_id="e2e-root",
-        model_call_id=f"root-{live_session_id}",
-        attempt_no=1,
-        model=profile.model_tag,
-        attributes={"stackhand.test_id": e2e_test_id, "stackhand.scenario_code": "MR-1e"},
-    ) as root_span_ctx:
-        root_trace_id = root_span_ctx.trace_id
-        root_span_id = root_span_ctx.span_id
-        raw_out = await compiled_work.ainvoke(
-            {
-                "session_id": live_session_id,
-                "initial_prompt": user_prompt,
-            },
-            config={"configurable": {"thread_id": live_session_id}},
-        )
-        e2e_graph_output = dict(raw_out) if isinstance(raw_out, Mapping) else {}
-        prep_wait = e2e_graph_output.get("prepared_wait")
-        if isinstance(prep_wait, Mapping):
-            wp = prep_wait.get("wait_payload")
-            if isinstance(wp, Mapping) and wp.get("reply_text"):
-                e2e_assistant_reply = str(wp["reply_text"])
-        if e2e_assistant_reply is None and isinstance(e2e_graph_output.get("__interrupt__"), Sequence):
-            for intr in e2e_graph_output["__interrupt__"]:
-                val = getattr(intr, "value", intr)
-                if isinstance(val, Mapping) and val.get("reply_text"):
-                    e2e_assistant_reply = str(val["reply_text"])
-                    break
-        if e2e_assistant_reply:
+            live_session_id = f"ef05-live-e2e-{uuid4().hex[:8]}"
+            raw_journal.open_session(live_session_id, mode="work", env="eval")
+            user_prompt = str(e2e_pkg.variants["default"].input_data["user_prompt"])
             raw_journal.record_message(
                 live_session_id,
-                speaker="assistant",
-                text=e2e_assistant_reply,
-                env="eval",
-            )
-        if e2e_graph_output.get("close_reason"):
-            e2e_close_reason = str(e2e_graph_output["close_reason"])
-        else:
-            e2e_close_reason = "answer_limit" if e2e_assistant_reply else "stopped"
-        existing_e2e_events = raw_journal.list_events(scope_kind="session", scope_id=live_session_id)
-        if not any(ev.kind == "session.closed" for ev in existing_e2e_events):
-            raw_journal.close_session(
-                live_session_id,
-                reason=e2e_close_reason,
+                speaker="user",
+                text=user_prompt,
                 env="eval",
             )
 
-    # Flush telemetry & verify real Phoenix indexing!
-    telemetry.force_flush(timeout_millis=10_000)
-    phoenix_base = phoenix_otlp_endpoint.split("/v1/traces")[0]
-    phoenix_verified = False
-    if root_trace_id is not None:
-        for delay_s in (0.5, 1.0, 2.0):
-            await asyncio.sleep(delay_s)
-            if _query_phoenix_for_trace(phoenix_base, root_trace_id, timeout_s=5.0):
-                phoenix_verified = True
-                break
+            # Real L40 OllamaAttempt + ContextBudgetGate wrapped in Phoenix TelemetryRecorder!
+            e2e_model_cfg = profile.to_model_config(seed=e2e_seed)
+            base_ollama = OllamaAttempt(e2e_model_cfg, base_url=ollama_url, timeout_s=180.0)
+            traced_client = _TracingAttemptClient(
+                base_ollama,
+                telemetry,
+                session_id=live_session_id,
+                model_tag=profile.model_tag,
+                journal_proxy=tracing_journal,
+            )
+            try:
+                gate: ContextGateProtocol = ContextBudgetGate(profile)
+            except (OSError, ValueError):
+                gate = PermissiveContextGate(num_ctx=profile.num_ctx, num_predict=profile.num_predict, profile=profile)
+            turn_runner = TurnRunner(
+                traced_client,
+                gate,
+                build_identity=run_identity,
+                timeout_s=180.0,
+            )
 
-    # Export pre-cleanup U-P3 ObservationsBundle BEFORE deleting SQLite DB!
-    e2e_u_p3_manifest = manifest_to_u_p3_identity(
-        manifest,
-        test_id=e2e_test_id,
-        test_hash=e2e_hash,
-        variant="default",
-        repeat=1,
-        seed=e2e_seed,
-        scenario_code="MR-1e",
-        mode="e2e",
-    )
-    bundle_dir = out_root / "observations"
-    if bundle_dir.exists():
-        for stale in bundle_dir.iterdir():
-            if stale.is_file():
-                stale.unlink()
-    e2e_bundle = export_observations_bundle(
-        raw_journal,
-        scope_keys=[("session", live_session_id)],
-        manifest=e2e_u_p3_manifest,
-        expected_terminal_kinds={("session", live_session_id): "session.closed"},
-        output_dir=bundle_dir,
-    )
+            tool_spans: list[dict[str, Any]] = []
+            live_executor = HandleExecutor()
+            live_executor.register(
+                "host.volumes_usage",
+                _make_live_ssh_volumes_usage_bridge(
+                    telemetry,
+                    session_id=live_session_id,
+                    recorded_spans=tool_spans,
+                    journal_proxy=tracing_journal,
+                ),
+            )
 
-    # DELETE temporary SQLite DB before stand-free replay (proving zero DB dependency)!
-    engine.dispose()
-    sqlite_path.unlink()
+            def _live_host_reader_factory(target: Any, creds: Any) -> HostReader:
+                _ = creds
+                conn = Connection(
+                    host=srv_1c_host,
+                    user=srv_1c_user,
+                    private_key=ssh_key_bytes,
+                    known_hosts=known_hosts_str,
+                    port=22,
+                )
+                return HostReader(conn, retry_delay_s=2.0)
+
+            work_deps = WorkGraphDeps(
+                turn_runner=turn_runner,
+                instruction=orch_prompt,
+                local_agent_instruction=local_prompt,
+                server_repo=server_repo,
+                journal=tracing_journal,  # type: ignore[arg-type]
+                handle_catalog=available,
+                handle_executor=live_executor,
+                host_reader_factory=_live_host_reader_factory,
+                ssh_retry_delay_s=2.0,
+                ssh_check_timeout_s=20.0,
+                env="eval",
+            )
+            compiled_work = compile_work_graph(work_deps)
+
+            # Execute live e2e work_graph under root trace span!
+            e2e_graph_output: dict[str, Any] = {}
+            e2e_assistant_reply: str | None = None
+            e2e_close_reason: str = "stopped"
+            with telemetry.trace_model_call(
+                session_id=live_session_id,
+                role="e2e_session",
+                turn_id="e2e-root",
+                model_call_id=f"root-{live_session_id}",
+                attempt_no=1,
+                model=profile.model_tag,
+                attributes={"stackhand.test_id": e2e_test_id, "stackhand.scenario_code": "MR-1e"},
+            ) as root_span_ctx:
+                root_trace_id = root_span_ctx.trace_id
+                root_span_id = root_span_ctx.span_id
+                raw_out = await compiled_work.ainvoke(
+                    {
+                        "session_id": live_session_id,
+                        "initial_prompt": user_prompt,
+                    },
+                    config={"configurable": {"thread_id": live_session_id}},
+                )
+                e2e_graph_output = dict(raw_out) if isinstance(raw_out, Mapping) else {}
+                prep_wait = e2e_graph_output.get("prepared_wait")
+                if isinstance(prep_wait, Mapping):
+                    wp = prep_wait.get("wait_payload")
+                    if isinstance(wp, Mapping) and wp.get("reply_text"):
+                        e2e_assistant_reply = str(wp["reply_text"])
+                if e2e_assistant_reply is None and isinstance(e2e_graph_output.get("__interrupt__"), Sequence):
+                    for intr in e2e_graph_output["__interrupt__"]:
+                        val = getattr(intr, "value", intr)
+                        if isinstance(val, Mapping) and val.get("reply_text"):
+                            e2e_assistant_reply = str(val["reply_text"])
+                            break
+                if e2e_assistant_reply:
+                    raw_journal.record_message(
+                        live_session_id,
+                        speaker="assistant",
+                        text=e2e_assistant_reply,
+                        env="eval",
+                    )
+                if e2e_graph_output.get("close_reason"):
+                    e2e_close_reason = str(e2e_graph_output["close_reason"])
+                else:
+                    e2e_close_reason = "answer_limit" if e2e_assistant_reply else "stopped"
+                existing_e2e_events = raw_journal.list_events(scope_kind="session", scope_id=live_session_id)
+                if not any(ev.kind == "session.closed" for ev in existing_e2e_events):
+                    raw_journal.close_session(
+                        live_session_id,
+                        reason=e2e_close_reason,
+                        env="eval",
+                    )
+
+            # Flush telemetry & verify real Phoenix indexing!
+            telemetry.force_flush(timeout_millis=10_000)
+            phoenix_base = phoenix_otlp_endpoint.split("/v1/traces")[0]
+            phoenix_verified = False
+            if root_trace_id is not None:
+                for delay_s in (0.5, 1.0, 2.0):
+                    await asyncio.sleep(delay_s)
+                    if _query_phoenix_for_trace(phoenix_base, root_trace_id, timeout_s=5.0):
+                        phoenix_verified = True
+                        break
+
+            # Export pre-cleanup U-P3 ObservationsBundle BEFORE deleting SQLite DB!
+            e2e_u_p3_manifest = manifest_to_u_p3_identity(
+                manifest,
+                test_id=e2e_test_id,
+                test_hash=e2e_hash,
+                variant="default",
+                repeat=1,
+                seed=e2e_seed,
+                scenario_code="MR-1e",
+                mode="e2e",
+            )
+            bundle_dir = out_root / "observations"
+            if bundle_dir.exists():
+                for stale in bundle_dir.iterdir():
+                    if stale.is_file():
+                        stale.unlink()
+            e2e_bundle = export_observations_bundle(
+                raw_journal,
+                scope_keys=[("session", live_session_id)],
+                manifest=e2e_u_p3_manifest,
+                expected_terminal_kinds={("session", live_session_id): "session.closed"},
+                output_dir=bundle_dir,
+            )
+        finally:
+            engine.dispose()
+
+        # DELETE temporary SQLite DB before stand-free replay (proving zero DB dependency)!
+        sqlite_path.unlink(missing_ok=True)
     sqlite_deleted = not sqlite_path.exists()
 
     # Localize handoffs & any divergence on the live e2e session

@@ -516,9 +516,9 @@ def render_handoff_markdown(
     access_report: dict[str, Any],
     post_restore_access_report: dict[str, Any] | None = None,
     host_key_fingerprint: str | None = None,
-    evalbot_key_relpath: str = "/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_evalbot_ed25519",
-    eval_seed_key_relpath: str = "/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_eval_seed_ed25519",
-    known_hosts_relpath: str = "/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_known_hosts",
+    evalbot_key_relpath: str = "infra/keys/clean_probe_evalbot_ed25519",
+    eval_seed_key_relpath: str = "infra/keys/clean_probe_eval_seed_ed25519",
+    known_hosts_relpath: str = "infra/keys/clean_probe_known_hosts",
 ) -> str:
     """Render ``runs/e07-clean-probe/handoff.md`` for Group H (H05/H07) without any private keys."""
     assert_no_secrets(manifest, context="manifest")

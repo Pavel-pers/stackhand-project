@@ -36,7 +36,6 @@ VALID_PRELIMINARY_PORTIONS = frozenset(
     {"minimum", "1c-db", "system", "deferred", "removed", "extension-2"}
 )
 VALID_PORTIONS = frozenset({"minimum", "1c-db", "system"})
-VALID_CODE_PREFIXES = ("MR-", "IN-", "X-", "SYS")
 
 
 @dataclass(frozen=True)
