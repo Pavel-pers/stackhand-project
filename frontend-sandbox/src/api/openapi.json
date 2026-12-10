@@ -1396,6 +1396,23 @@
         "title": "ResourcePeakEvent",
         "type": "object"
       },
+      "RestoreStandIRequest": {
+        "additionalProperties": false,
+        "description": "Optional request body for POST /api/restore-stand-i.",
+        "properties": {
+          "connection_mode": {
+            "default": "public",
+            "enum": [
+              "public",
+              "stand_wg"
+            ],
+            "title": "Connection Mode",
+            "type": "string"
+          }
+        },
+        "title": "RestoreStandIRequest",
+        "type": "object"
+      },
       "SandboxDesiredState": {
         "additionalProperties": false,
         "description": "Top-level declarative state of a sandbox stand sent to /api/validate and /api/apply.",
@@ -2652,6 +2669,56 @@
         "summary": "Stream Job Events",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/api/restore-stand-i": {
+      "post": {
+        "operationId": "restore_stand_i_api_restore_stand_i_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreStandIRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyJobState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Restore Stand I",
+        "tags": [
+          "apply"
         ]
       }
     },

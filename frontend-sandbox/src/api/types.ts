@@ -31,6 +31,7 @@ export const SANDBOX_API_ROUTES = {
   state: "/api/state",
   validate: "/api/validate",
   apply: "/api/apply",
+  restoreStandI: "/api/restore-stand-i",
   job: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}`,
   jobEvents: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/events`,
 } as const;
@@ -318,6 +319,11 @@ export interface ResourcePeakEvent {
   duration_minutes: number;
   peak_pct: number;
   process_name: string;
+}
+
+/** Optional request body for POST /api/restore-stand-i. */
+export interface RestoreStandIRequest {
+  connection_mode: "public" | "stand_wg";
 }
 
 /** Top-level declarative state of a sandbox stand sent to /api/validate and /api/apply. */

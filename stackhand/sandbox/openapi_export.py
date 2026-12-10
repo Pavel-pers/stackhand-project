@@ -175,6 +175,7 @@ def generate_typescript_types(schema: Mapping[str, Any]) -> str:
         '  state: "/api/state",',
         '  validate: "/api/validate",',
         '  apply: "/api/apply",',
+        '  restoreStandI: "/api/restore-stand-i",',
         "  job: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}`,",
         "  jobEvents: (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/events`,",
         "} as const;",
