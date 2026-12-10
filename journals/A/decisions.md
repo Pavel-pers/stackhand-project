@@ -90,3 +90,22 @@
 - **Context:** Root Agent's live CP1 probe on L40 `stackhand-qwen38-27b:q8` + Codex CLI judge (`judge-orch-report`) scored 5/6 on `orchestrator.md` — the single UX catch was summarizing `2026-12-10T06:15:00Z` as «в 06:15 UTC» without the date, hurting readability of archived chats.
 - **Decision:** Explicitly instruct both `stackhand/agents/prompts/local_agent.md` (`A14`) and `stackhand/agents/prompts/orchestrator.md` (`A13`) to always report **both date and time with timezone/offset** (never time-only) for observation moments and period boundaries, locked in with automated prompt assertions.
 - **Rationale:** Directly improves end-user clarity in both live responses and read-only chat archives without changing any contract or schema.
+
+## AD-012 · `add` Graph Post-Inspection Rights Refusal & A-05 → A-06 Consent Handoff Seam (`A-05`)
+- **Date:** 2026-12-10
+- **Phase:** `A-05`
+- **Context:** Needed exact `CloseReason` semantics when `HostReader.recheck_install_rights` fails before card publication, and a clean A-05 → A-06 handoff boundary at `confirm` compatible with `U-P2` `SessionManager` (`VALID_CLOSE_REASONS`).
+- **Decision:**
+  1. Execute `HostReader.recheck_install_rights(supported_manifest_tags, ...)` **before** incrementing `cards_shown` or generating `wait_id`, recording `add.step(step="recheck_install_rights", ...)`. Map profile-rights refusal (`permission-denied`/`source-missing`/`command-failed`) to `close_reason="deny"` with an explicit Russian reason (install never started, not an SLO crash), and SSH connectivity loss (`unreachable`/`auth-rejected`/`timeout`) to `close_reason="inspection_access_lost"`.
+  2. Separate `handle_consent` from the pure `wait_card` (`interrupt()`) node. On `confirm`, `handle_consent` passes `AddConsentPayload` (validated `CardFields`, `revision`, `wait_id`, `operation_id`, `session_id`, `command_id`, `artifact`, `supported_manifest_tags`, `consent_text`, `form_projection` without SSH key) to an injectable `ConsentReceiver` returning `ConsentHandoffResult(close_reason, final_message, ...)`. In `A-05`, direct runs keep `close_reason=None` and `SessionManager` tests verify the live protected snapshot (`pending=None, can_stop=False, closed=None`) before releasing with non-`added` `"stopped"`; in `A-06`, the same seam executes `H13` + `U09` and returns `added` / `install_failed` / `internal_error`.
+- **Rationale:** Strictly preserves canon guarantees (no card on unconfirmed rights, no host mutation or `added` in A-05) while giving A-06 a zero-churn drop-in hook.
+
+## AD-013 · `add_graph.py` Cycle-Free Imports, Secret Guard & `$defs`-Agnostic `Window` Validation (`A-05`)
+- **Date:** 2026-12-10
+- **Phase:** `A-05`
+- **Context:** (1) `stackhand.app.preflight` → `graph_adapter` → `stackhand.agents` would form an import cycle if `add_graph.py` imported `stackhand.app.preflight` or `graph_adapter` at runtime. (2) LangGraph `StateGraph(AddLangGraphState)` silently drops undeclared top-level fields before `init_session`. (3) Group H plans to inline `#/$defs/Window` in `Arguments.model_json_schema()` / `Handle.tool_schema()` for Ollama `v0.40.21` `qwen3.5` parser compatibility.
+- **Decision:**
+  1. Keep `add_graph.py` free of runtime imports from `stackhand.app.preflight` / `stackhand.app.graph_adapter` (using `TYPE_CHECKING` + structural `_AddRuntimeProtocol` + local `DEFAULT_ADD_INSTALL_POLICIES`), enforced by a 4-order subprocess import test.
+  2. Enforce `stackhand.app.journal.assert_no_secrets(state)` at `init_session` to catch any SSH key or PEM block embedded inside form/state fields.
+  3. Update `dispatch.py::_resolve_model_for_validation` to compare `parameters_schema` against `HANDLES_BY_NAME[name].tool_schema()["function"]["parameters"]` (fallback to `model_json_schema(by_alias=True)`) and make `test_handles_integration_a02.py` `$defs`-agnostic so Group H's `Window` inlining merges with zero failures in `pytests/agents/`.
+- **Rationale:** Guarantees import safety, defense-in-depth SSH secret hygiene, and zero-friction cross-group schema evolution.
