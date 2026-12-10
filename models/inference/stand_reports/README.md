@@ -1,6 +1,6 @@
 # Phase I-5 Live L40 Ollama `0.40.21` Stand Verification Protocol (I04/I05, I09, I10)
 
-- **Executed (UTC):** `2026-12-10T03:18:37.556165Z` → `2026-12-10T03:33:01.548783Z`
+- **Executed (UTC):** `2026-12-10T04:45:35.404499Z` → `2026-12-10T04:57:46.909456Z`
 - **Stand config (`U12`):** `env=eval`, `ollama_base_url=http://127.0.0.1:11434`, `tracing_enabled=True`, `phoenix_otlp_endpoint=http://127.0.0.1:6006/v1/traces`, `batch=1`, `seed=42`
 - **Client versions:** `httpx=0.28.1`, `langchain-core=1.9.2`, `langchain-ollama=1.2.0`, `ollama=0.6.5`, `pydantic=2.14.4`, `python=3.12.3`, `sqlalchemy=2.1.10`, `tokenizers=0.23.3`
 - **Compatible candidates:** `['qwen38-27b']`
@@ -10,13 +10,13 @@
 
 | Candidate | Tag | Digest (prefix) | Renderer | `thinking.values` | `think="low"` | Orch 4-case | Calib (`short`/`57344`/`57345`) | VRAM Fit @ 64k | I10 | Verdict |
 |---|---|---|---|---|---|---|---|---|---|---|
-| `qwen38-27b` | `stackhand-qwen38-27b:q8` | `fc2c2411d9ff…` | `qwen3.8` | `[false, "low", "medium", "xhigh"]` | PASS | PASS | CLOSED | 100% VRAM (29.72/29.72 GiB, ctx=65536) | FAIL | **COMPATIBLE** |
+| `qwen38-27b` | `stackhand-qwen38-27b:q8` | `fc2c2411d9ff…` | `qwen3.8` | `[false, "low", "medium", "xhigh"]` | PASS | PASS | CLOSED | 100% VRAM (29.72/29.72 GiB, ctx=65536) | PASS | **COMPATIBLE** |
 | `qwen36-35b-a3b` | `stackhand-qwen36-35b-a3b:q8` | `1f00a0f1fdfe…` | `qwen3.5` | `[false, true]` | FAIL | FAIL | DIAG-ONLY (MATCH) | 100% VRAM (35.33/35.33 GiB, ctx=65536) | SKIPPED (incompatible) | **INCOMPATIBLE** |
 
 ## Candidate: `qwen38-27b` (`stackhand-qwen38-27b:q8`)
 
 - **Verdict:** `COMPATIBLE`
-- **Run ID:** `i5-qwen38-27b-eb1f7449`
+- **Run ID:** `i5-qwen38-27b-435564ef`
 - **Ollama Version:** `0.40.21` (expected `0.40.21`)
 - **Runtime Tag Digest:** `fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b`
 - **Build Hash (`model_hash`):** `9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e`
@@ -28,28 +28,28 @@
 
 | Case | Render Exact Match | Local `input_tokens` | Server `prompt_eval_count` | `eval_count` | Client `elapsed_s` | Engine `total_s` | `/api/ps` VRAM / Total (GiB) |
 |---|---|---:|---:|---:|---:|---:|---|
-| `short` | `True` | 1026 | 1026 | 345 | 13.87 | 13.21 | 29.72 / 29.72 (ctx=65536) |
-| `boundary_ok_57344` | `True` | 57344 | 57344 | 659 | 65.14 | 63.75 | 29.72 / 29.72 (ctx=65536) |
+| `short` | `True` | 1026 | 1026 | 345 | 31.08 | 29.09 | 29.72 / 29.72 (ctx=65536) |
+| `boundary_ok_57344` | `True` | 57344 | 57344 | 659 | 77.95 | 73.08 | 29.72 / 29.72 (ctx=65536) |
 - **Overflow `57345`:** `passed=True`, `outcome={'type': 'NotSent', 'reason': 'context_overflow', 'input_tokens': 57345, 'attempts_sent': 0}`, `admission_requests=0`, `http_posts_sent=0`, `journal_preflight=True`, `graph_close_reason=internal_error`
 
 ### I10 Long-Context Verification
 
-- **Catalog parity:** `passed=True` (`host`-only=17 tools, `host`+`web`=22 tools, `web.cert_expiry` web-only=`True`, `additionalProperties: false` preserved=`True`)
+- **Catalog parity:** `passed=True` (`host`-only=17 tools, `host`+`web`=22 tools, `web.cert_expiry` web-only=`True`, `additionalProperties: false` preserved=`True`, zero `$ref`/`$defs`=`True`)
 
 | Local Agent Stage (26 tools) | Local `input_tokens` | Server `prompt_eval_count` | `eval_count` | Client `elapsed_s` | Action | Valid |
 |---|---:|---:|---:|---:|---|---|
-| `first_turn` | 13575 | 13575 | 226 | 20.47 | `host.load_peaks` | `False` |
-| `mid_accumulation_10` | 34014 | 34014 | 54 | 17.77 | `web.cert_expiry` | `True` |
-| `full_accumulation_20` | 54539 | 54539 | 742 | 62.59 | `answer` | `True` |
-| `overflow_guard` | 74647 | None | None | NULL | `context_overflow` | `True` |
-- **I10 format/selection finding (`first_turn`):** action=`host.load_peaks`, raw `chosen_arguments={"resource": "cpu", "threshold_pct": 80, "window": "{\"start\": \"2026-12-06T00:00:00+03:00\", \"end\": \"2026-12-07T00:00:00+03:00\"}"}`
+| `first_turn` | 12811 | 12811 | 227 | 26.68 | `host.load_peaks` | `True` |
+| `optional_window_log_errors` | 12829 | 12829 | 302 | 19.92 | `host.log_errors` | `True` |
+| `mid_accumulation_10` | 33250 | 33250 | 82 | 29.91 | `web.cert_expiry` | `True` |
+| `full_accumulation_20` | 53775 | 53775 | 789 | 80.19 | `answer` | `True` |
+| `overflow_guard` | 73883 | None | None | NULL | `context_overflow` | `True` |
 
 - **Long add-server:** `passed=True`, `inspector_handoff_done=True`, `accepted_tags=['host', 'web', 'docker']`, `curator_remark_applied=True`, `curator_revised_card_ok=True`, curator isolation all passed=`True`
 
 ### Journal & OTel Trace Linkage
 
-- **SQLite event counts:** `{"model.finished": 10, "model.preflight": 2, "model.started": 10, "session.closed": 2, "session.opened": 2, "tool.finished": 7, "tool.rejected": 1, "tool.started": 7}`
-- **Recorded live attempts:** `10`, with non-null `trace_id`: `10`
+- **SQLite event counts:** `{"model.finished": 11, "model.preflight": 2, "model.started": 11, "session.closed": 2, "session.opened": 2, "tool.finished": 9, "tool.started": 9}`
+- **Recorded live attempts:** `11`, with non-null `trace_id`: `11`
 
 ## Candidate: `qwen36-35b-a3b` (`stackhand-qwen36-35b-a3b:q8`)
 
