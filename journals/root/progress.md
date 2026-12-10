@@ -14,11 +14,11 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | Standing by for `A-07` (once `H-P5`/`H-P6` merge) | `c60678f` | **A-06 merged** (`A12` protected install/save boundary over `U-P5`, live uvicorn SSE disconnect, `RD-005` `120 s`/`60 s`, `H-P5` `type_a_handler` guard, 236 agents tests!) |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P6 (launching) | `6e3111f` | **H-P5 merged** (ALL **36/36 handles** executable incl. 14 Type-A history handles, dual Telegraf+`history_gen` loader, real Group I GGUF tokenizers, 141 handles tests!) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-07 (launching) | `c60678f` | **A-06 merged**; launching final acceptance `A-07` (`A17`/`A18` with real `H-P5`/`H-P6` & `U-P6`) |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P7 (launching — `clean-probe` lock) | `d314df9` | **H-P6 merged** (`H13`/`H14` `SystemToolkitInstaller` + `SystemServerRemover` + live `clean-probe` install/fault-rollback/reconcile/uninstall/re-add 0-diff, 157 handles tests!) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Standing by for CP4 `I-6` Part 2 / ADR 008 | `84c47cf` | **Post-`H-P4` live L40 re-check merged** (`I09 + I10 = 100% PASS`, 9/9 tool calls accepted, 13/13 Phoenix traces, -764 tok/turn saved, 171 inference tests!) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | Standing by for `U-P7` (once `A-06`/`H-P6` merge) | `e8e31d0` | **U-P6 merged** (`U10` deletion/re-add `ServerDeletionService` + `U11` all 12 §2.2 outcomes & SQLite outage recovery, 101 app tests, 28 Vitest; all CP2 Group U phases done!) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F06 (launching) | `70ad65f` | **E-F05 merged** (`E16` results/recompute/compare + `E14` stand-free replay + live `srv-1c`/L40/Phoenix/Codex verification `runs/e-f05-live-replay/`, 99 eval tests!) |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P7 (launching) | `e8e31d0` | **U-P6 merged**; launching final acceptance `U-P7` (`U15` full assembly + operator runbook/pilot guide) |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F06 (in progress — 6 stand VPSes) | `70ad65f` | **E-F05 merged**; running `E-F06` (full system suite + 7 chains + baseline admission; `H-P6` now live on `main`!) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -52,3 +52,4 @@
 - `84c47cf` / `e3e0c24` (2026-12-10 08:03): **I-5 post-`H-P4` live `$ref` re-check** merged (`stackhand/inference/stand_check.py`, `models/inference/stand_reports/` — `stackhand-qwen38-27b:q8` **I09+I10 100% PASS** on L40: `host.load_peaks` & `host.log_errors` `window` parsed natively as `dict`, 0-char/0-tok diff, 13/13 Phoenix traces, -764 tok/turn saved, 171 inference tests, ruff + mypy clean).
 - `6e3111f` / `27df0be` (2026-12-10 08:06): **H-P5** merged (`stackhand/handles/{history,executor,_context}.py` — ALL 14 Type-A history handles -> **36/36 handles executable**, dual Telegraf 1.40 + `history_gen` reader, real Group I GGUF tokenizers <=2000 tok, 22 new / 141 handles tests, ruff + mypy clean).
 - `70ad65f` / `35c2cae` (2026-12-10 08:07): **E-F05** merged (`stackhand/eval/{results,replay,cli,runner,judge}.py` + `runs/e-f05-live-replay/` 8 secret-free files, `E16` recompute/compare + `E14` stand-free replay + live `srv-1c`/L40 Qwen3.8/Phoenix `07b3f515...`/Codex verification, 14 new / 99 eval tests, ruff clean).
+- `d314df9` / `46e186d` (2026-12-10 08:47): **H-P6** merged (`stackhand/handles/{installer_script,lifecycle}.py` — production `H13` `SystemToolkitInstaller` + `H14` `SystemServerRemover` + `ToolkitInstanceMetadata` + live `clean-probe` install/fault-rollback/reconcile/uninstall/re-add 0-diff WITHOUT restore script, 16 new / 157 handles tests, ruff + mypy clean). ALL CP2 PHASES MERGED!
