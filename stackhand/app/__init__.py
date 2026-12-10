@@ -155,6 +155,12 @@ from stackhand.app.preflight import (
     H04PreflightChecker,
     ReaderFactory,
 )
+from stackhand.app.removal import (
+    UNREACHABLE_DELETE_WARNING,
+    DeleteServerOutcome,
+    ServerDeletionService,
+    build_delete_warning,
+)
 from stackhand.app.replay import (
     BuildIdentity,
     ClientDataExportForbiddenError,
@@ -301,6 +307,7 @@ __all__ = [
     "SLI_SERIES_SQL_QUERY",
     "SLI_SQL_QUERY",
     "STOPPED_USER_MESSAGE",
+    "UNREACHABLE_DELETE_WARNING",
     "UTC_FIXED_FORMAT",
     "VALID_CLOSE_REASONS",
     "VALID_ENVS",
@@ -346,6 +353,7 @@ __all__ = [
     "ConfirmInput",
     "CreateSessionRequest",
     "DeclineInput",
+    "DeleteServerOutcome",
     "DeleteServerResponse",
     "DeletedServerSnapshot",
     "DivergenceReport",
@@ -434,6 +442,7 @@ __all__ = [
     "SecretScrubbingJsonFormatter",
     "ServerCleanupOutcome",
     "ServerDataCorruptionError",
+    "ServerDeletionService",
     "ServerDetailResponse",
     "ServerError",
     "ServerFormInput",
@@ -482,6 +491,7 @@ __all__ = [
     "build_client_config",
     "build_confirmation_card",
     "build_default_manifest_spec",
+    "build_delete_warning",
     "build_inspector_projection",
     "build_scripted_add_graph",
     "build_scripted_work_graph",

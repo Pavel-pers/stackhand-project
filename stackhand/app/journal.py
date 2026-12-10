@@ -1253,6 +1253,10 @@ class JournalStore:
     def series_id(self) -> str | None:
         return self._series_id
 
+    @property
+    def fallback_logger(self) -> logging.Logger:
+        return self._fallback_logger
+
     # ------------------------------------------------------------------
     # Core Transactional Append
     # ------------------------------------------------------------------
@@ -2399,25 +2403,35 @@ class JournalStore:
         cleanup_outcome: str,
         residual: Sequence[str] = (),
         warning: str | None = None,
+        ip: str | None = None,
+        install_operation_id: str | None = None,
+        manifest_version: str | None = None,
         event_id: str | None = None,
         ts: datetime | str | None = None,
         env: str | None = None,
         series_id: str | None = None,
     ) -> JournalPosition:
+        payload: dict[str, Any] = {
+            "server_id": server_id,
+            "server_name": server_name,
+            "host_reachable": host_reachable,
+            "cleanup_outcome": cleanup_outcome,
+            "residual": list(residual),
+            "warning": warning,
+        }
+        if ip is not None:
+            payload["ip"] = ip
+        if install_operation_id is not None:
+            payload["install_operation_id"] = install_operation_id
+        if manifest_version is not None:
+            payload["manifest_version"] = manifest_version
         return self.append(
             JournalEventInput(
                 event_id=event_id or f"evt-{uuid4().hex}",
                 scope_kind="operation",
                 scope_id=operation_id,
                 kind="server.deleted",
-                payload={
-                    "server_id": server_id,
-                    "server_name": server_name,
-                    "host_reachable": host_reachable,
-                    "cleanup_outcome": cleanup_outcome,
-                    "residual": list(residual),
-                    "warning": warning,
-                },
+                payload=payload,
                 operation_id=operation_id,
                 server_id=server_id,
                 ts=ts,

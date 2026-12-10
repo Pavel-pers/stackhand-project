@@ -1821,6 +1821,82 @@ class InstallCommitCoordinator:
             install_started=False,
         )
 
+    async def compensate_install(
+        self,
+        *,
+        operation_id: str,
+        server_id: str,
+    ) -> CompensationReceipt | None:
+        """Guarded compensation for a specific ``(operation_id, server_id)`` intent.
+
+        Refuses (returns ``None``, ZERO installer calls) whenever:
+        - the intent does not match ``server_id``,
+        - the intent was already committed or ``server_id`` has been permanently retired, or
+        - independent ``reconcile_commit`` observes ``owned_committed``, ``foreign_conflict``
+          (e.g. a re-added server now owns the same canonical IP), or ``storage_unavailable``.
+        """
+        intent = self._servers.get_install_intent(operation_id)
+        if intent.server_id != server_id:
+            self._safe_add_step(
+                scope_kind="operation",
+                scope_id=operation_id,
+                step="compensate",
+                outcome="skipped_intent_mismatch",
+                details={"expected_server_id": intent.server_id, "requested_server_id": server_id},
+                operation_id=operation_id,
+                server_id=server_id,
+            )
+            return None
+
+        if intent.status == "committed" or self._servers.is_server_id_retired(server_id):
+            self._safe_add_step(
+                scope_kind="operation",
+                scope_id=operation_id,
+                step="compensate",
+                outcome="skipped_retired_or_committed",
+                details={"intent_status": intent.status},
+                operation_id=operation_id,
+                server_id=server_id,
+            )
+            return None
+
+        db_res = self._servers.reconcile_commit(
+            intent.operation_id,
+            intent.server_id,
+            conn_ip=intent.ip,
+        )
+        if db_res.status != "absent" or not db_res.can_compensate:
+            self._safe_add_step(
+                scope_kind="operation",
+                scope_id=operation_id,
+                step="compensate",
+                outcome=f"skipped_{db_res.status}",
+                details={
+                    "observed_server_id": db_res.observed_server_id,
+                    "observed_operation_id": db_res.observed_operation_id,
+                },
+                operation_id=operation_id,
+                server_id=server_id,
+            )
+            return None
+
+        credentials = self._servers.get_intent_transport_credentials(intent.operation_id)
+        receipt = await self._compensate_host_install(intent=intent, credentials=credentials)
+        self._safe_add_step(
+            scope_kind="operation",
+            scope_id=operation_id,
+            step="compensate",
+            outcome=receipt.outcome,
+            details={
+                "residual": list(receipt.residual),
+                "detail": receipt.detail,
+            },
+            operation_id=operation_id,
+            server_id=server_id,
+            credentials=credentials,
+        )
+        return receipt
+
 
 __all__ = [
     "DEFAULT_INSTALL_TIMEOUT_S",

@@ -1339,6 +1339,19 @@ class ServerRepository:
         except (SQLAlchemyError, OSError) as exc:
             raise StorageUnavailableError() from exc
 
+    def is_server_id_retired(self, server_id: str) -> bool:
+        """Return True iff ``server_id`` was allocated and permanently retired by deletion."""
+        try:
+            with Session(self._engine, expire_on_commit=False) as session:
+                row = session.execute(
+                    select(AllocatedServerIdRow.retired_at).where(
+                        AllocatedServerIdRow.server_id == server_id
+                    )
+                ).first()
+                return row is not None and row.retired_at is not None
+        except (SQLAlchemyError, OSError) as exc:
+            raise StorageUnavailableError() from exc
+
     def get_server_lifecycle_meta(self, server_id: str) -> ServerLifecycleMeta:
         """Read non-secret installation/lifecycle metadata by exact ``server_id``."""
         try:

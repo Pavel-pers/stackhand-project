@@ -243,14 +243,16 @@ function WorkSessionBody({
           </div>
         ))}
 
-        {/* Any non-closing system messages while session is still open */}
-        {snapshot.closed === null &&
-          timeline.systemMessages.map((msg) => (
-            <div key={msg.messageId} className="sr-system sr-neutral">
-              <Icon name="info" size={20} />
-              <div>{msg.text}</div>
-            </div>
-          ))}
+        {/* Any non-closing system messages (final closing message renders once in .sr-end / .an-closed) */}
+        {(snapshot.closed === null
+          ? timeline.systemMessages
+          : timeline.systemMessages.slice(0, -1)
+        ).map((msg) => (
+          <div key={msg.messageId} className="sr-system sr-neutral">
+            <Icon name="info" size={20} />
+            <div>{msg.text}</div>
+          </div>
+        ))}
 
         {inputError && (
           <div className="ob-alert" role="alert">
