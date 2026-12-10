@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-02 (starting) | `ba45d5c` | **A-01 merged** (47 new / 151 total passed, live H-P1 + I-1 verified, ruff/mypy clean) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P2 (in progress) | `f63bf72` | **H-P1 merged** (40 tests); Coder running H-P2 |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-2 (in progress) | `d665a72` | **I-1 merged** (45 tests); Coder running I-2 with verified GGUF metadata |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-3 (starting) | `e736aa1` | **I-2 merged** (56 new / 231 total passed, Modelfiles + renderer + GGUF tokenizer; `ollama create` running on L40) |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P2 (starting) | `e954a4b` | **U-P1 merged** (19 tests); `frontend/` npm deps ready (`95e82f0`) |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F02 (starting) | `6a09a72` | **E-F01 merged** (24 new / 175 total passed, live `clean-probe` E07 handoff complete!) |
 
@@ -23,3 +23,5 @@
 - `e954a4b` (2026-12-10 05:00): **U-P1** merged (`stackhand/app/{db,servers,journal,examples}.py`, 19 new / 104 total tests passing on `main`, ruff + mypy clean).
 - `ba45d5c` (2026-12-10 05:02): **A-01** merged (`stackhand/agents/{types,roles,actions,projections,state,context,serialization}.py`, 47 new / 151 total tests passing on `main`, ruff + mypy clean).
 - `6a09a72` (2026-12-10 05:04): **E-F01** merged (`tests/_generator/` + `stackhand/eval/{inventory,probe_host,probe_provisioning}.py` + live `runs/e07-clean-probe/`, 24 new / 175 total tests passing on `main`, ruff clean).
+- `e736aa1` (2026-12-10 05:13): **I-2** merged (`models/inference/` Modelfiles + `stackhand/inference/{profiles,renderer,tokenizer,context}.py`, 56 new / 231 total tests passing on `main`, ruff + mypy clean; `ollama create` for both tags running on L40).
+- `canon-E-codex-judge` (2026-12-10 05:14): Merged Group E RD-001 canon update (10 Group E docs, audited & approved by `canon-reviewer`).
