@@ -182,6 +182,17 @@
   3. If 0 HTTPS sites exist on the host, still return `Observation(data=[])`; if `site=` does not match any discovered site/alias, return canonical `HandleError(code="invalid-param")` citing a real discovered site in `example` (when available).
 - **Rationale:** Makes `web.cert_expiry` work out-of-the-box on any real SMB Nginx/Apache server even without persisted `https_sites` metadata, with zero shell execution, zero writes, and zero regressions on fixture/eval suites.
 
+## HD-017 · Phase H-P9 Audit-Driven Refactoring: Single Source of Toolkit Paths, Public `build_manifest_for_intent`, Collector FD Safety & Typing Cleanliness
+- **Date:** 2026-12-10
+- **Phase:** H-P9
+- **Context:** An independent audit of `stackhand/handles/` identified four concrete maintainability/correctness issues: (1) path-constant drift between `profiles.py` (`toolkit-manifest.json`, `stackhand-v1.conf`) and canonical `installer_script.py` (`manifest.json`, `stackhand.conf`); (2) Group A reaching into private `_manifest_builder`/`_build_manifest_for_intent` on `SystemToolkitInstaller`; (3) two unclosed `open(path, ...).read()` calls and 6× duplicated Influx escaping in `collectors.py`; and (4) minor duplication/typing clutter across `inspection.py`, `h05_probe_script.py`, `history.py`, and `test_lifecycle.py`.
+- **Decision:**
+  1. Keep `installer_script.py` 100% untouched & standalone pure-stdlib (verified via `PYTHONPATH="" python -S -I` AST + execution) and make `profiles.py` import and alias all 9 canonical `TOOLKIT_*` constants as `DEFAULT_*` (and `h05_probe_script.py` import the 5 `INFLUXDATA_*` constants, substituted as `repr(...)` literals when rendering the standalone remote script).
+  2. Expose public `SystemToolkitInstaller.build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest` in `lifecycle.py` for Group A (`add_graph.py`).
+  3. Fix both FD leaks in `collectors.py` with `with open(...) as fh:` and extract `_INFLUX_ESCAPE_SNIPPET`.
+  4. Extract `_scan_web_config_dirs` (`inspection.py`), remove dead `WebSiteSpec`/`Literal` (`h05_probe_script.py`), eliminate 2 `PLW2901` shadows + all 7 `# type: ignore` annotations (`history.py`), and extract `LifecycleFixtureHost` to `pytests/handles/_lifecycle_fixture.py` with 4-name backwards-compatible re-exports in `test_lifecycle.py`. Do NOT split monoliths `history.py` or `installer_script.py`.
+- **Rationale:** Eliminates real path drift and collector FD leaks, exposes a clean public cross-group boundary for Group A, keeps `installer_script.py` self-contained for remote Linux hosts, and passes all 926 repo tests (`179/179` handles, `17/17` U15) with zero lint/mypy warnings.
+
 
 
 
