@@ -1,35 +1,37 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Phase:** `A-02` — **Completed & Ready for Merge into `main`** (awaiting Root Agent merge & go-ahead for `A-03`)
-- **Code Branch:** `group-A-code` @ `0682512` (cleanly fast-forward on `main@dc498df`)
-- **Docs Branch:** `group-A-docs` (journals committed for `A-02`)
+- **Active Phase:** `A-03` — **Completed & Ready for Merge into `main`** (awaiting Root Agent merge & go-ahead for `A-04`)
+- **Code Branch:** `group-A-code` @ `03d1c13` (cleanly fast-forward on `main@de44c12`)
+- **Docs Branch:** `group-A-docs` (journals committed for `A-03`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History
 
 | Phase | Tasks | Status | Code Commit | Base `main` | Notes |
 |---|---|---|---|---|---|
-| `A-01` | A01, A02 | **Merged** (`4fdf7d4`) | `5fdf256` | `eb2e0c4` | 47/47 Group A, 151/151 repo at merge (`4f3fd0e`), `ruff` & `mypy` clean; real `I-1` & `H-P1` verified |
-| `A-02` | A03–A05 | **Completed (awaiting merge)** | `0682512` | `dc498df` | 110/110 Group A (47 A-01 + 63 A-02), `ruff` & `mypy` clean across 23 files; closed `DC-A01-02b` on real `U-P1` `ServerRepository` + real `JournalStore`, `H-P1`, `I-1` |
-| `A-03` | A06, A09, A13 | Next | — | — | LangGraph session (`StateGraph` + `U-P2` `LangGraphSessionRunner`), POST budget (100/400), `interrupt()`/Stop, orchestrator prompt |
-| `A-04` | A07, A08, A14 | Planned | — | — | `delegate` SSH preflight (`H-P2`), per-invocation local agent subgraph, 4 escalations, local-agent prompt |
+| `A-01` | A01, A02 | **Merged** (`4fdf7d4`) | `5fdf256` | `eb2e0c4` | 47/47 Group A, 151/151 repo at merge, `ruff` & `mypy` clean; real `I-1` & `H-P1` verified |
+| `A-02` | A03–A05 | **Merged** (`fdc647a`) | `0682512` | `dc498df` | 110/110 Group A, 383/383 repo at merge (`e710eb4`), `ruff` & `mypy` clean; closed `DC-A01-02b` on real `U-P1` `ServerRepository` + `JournalStore` |
+| `A-03` | A06, A09, A13 | **Completed (awaiting merge)** | `03d1c13` | `de44c12` | 144/144 Group A (34 new A-03 tests), **448/448 full repo** (incl. `test_openapi_ts.py`, `U-P3`, `I-4`), `ruff` & `mypy` clean across 32 files; closed `DC-A02-01` |
+| `A-04` | A07, A08, A14 | Next | — | — | `delegate` SSH preflight (`H-P2`), per-invocation local agent subgraph, 4 escalations, versioned `local-agent.md` prompt |
 | `A-05` | A10, A11, A15, A16 | Planned | — | — | Inspector & curator cycles, card approval handoff, inspector & curator prompts |
 | `A-06` | A12 | Planned | — | — | Protected install boundary, single-start consent, commit verification |
 | `A-07` | A17, A18 | Planned | — | — | End-to-end acceptance of work & add graphs |
 
-## Verified vs Deferred Checks (Cumulative through Phase A-02)
+## Verified vs Deferred Checks (Cumulative through Phase A-03)
 - **Verified (Real Components):**
-  - **A-01 (47 tests):** All A-01 invariants & check rows 1–9, real `InMemorySaver`, real `I-1` `prepare_request`, real `H-P1` `available` + `Observation.wire()` + `HandleError.wire()`.
-  - **A-02 (63 new tests; total 110/110 in `pytests/agents/`, `ruff` & `mypy` clean across 23 files):**
-    - All 14 rows of `docs/plans/A/A-02.md` check table + full 10-case `(fmt_json, fmt_schema, format_valid, executed)` matrix (including `status=1e2`, `502.0`, `true`, `"502"`, `200`, `502`, `null`).
-    - All 5 verbatim canon diagnostic examples verified directly against fenced blocks in `docs/canon/design/validation-feedback.md` and `docs/canon/design/context-assembly.md`.
-    - Real `I-1` (`decode_ollama_reply`, `Reply`/`Failure`/`NotSent`, `prepare_request`, local IDs), real `H-P1` (`available`, `validate_handle_arguments`, `Observation`, `HandleError`), and real `U-P1` (`ServerRepository`, raw `ServerRow` with `deferred_raiseload=True` closing **`DC-A01-02b`**, and SQLite `JournalStore` including `tool.started`, `tool.rejected`, `tool.finished`, `system.error`, `ModelDispatchValidationRow`, `extract_replay_tool_record`, `redact_secrets`).
-  - **Full Repo Suite (`coder-A` @ `dc498df`):** 349 Python-only tests across all 5 groups pass (110 A + 78 H + 101 I + 36 U Python + 24 E); 1 frontend Node/TS test (`pytests/app/test_openapi_ts.py`) fails in `coder-A` solely because `frontend/node_modules` is absent in `coder-A` worktree.
-- **Test Doubles Used in A-02:**
-  - Synthetic Ollama HTTP envelopes fed through real `decode_ollama_reply` (no live Ollama).
-  - Test handler/delegate callbacks invoking real `validate_handle_arguments` + `Observation`/`HandleError` (no real SSH or LangGraph session execution yet).
+  - **A-01 (47 tests)** & **A-02 (63 tests):** 100% untouched & passing.
+  - **A-03 (34 new tests; total 144/144 in `pytests/agents/`, 448/448 full repo, `ruff` & `mypy` clean across 32 files):**
+    - All A-03 check table rows **1–13 and 15–16** + orientation scenario ("Что грузит сайт сейчас?" with 2 same-name servers, IP disambiguation, CPU 24% / `worker`).
+    - Real `langgraph.graph.StateGraph` + `InMemorySaver` + `interrupt()`/`Command(resume=...)` verified under `LANGGRAPH_STRICT_MSGPACK=true` with 0 warnings.
+    - Real Group I (`I-1..I-4`): `prepare_request`, GGUF `ContextBudgetGate(QWEN38_27B_PROFILE)` at exact `57,344` / `57,345` boundaries, `TurnRunner`, `SessionCallBudget` (100 `work` & 400 `add` ceilings + priority of `model_limit` over 3rd invalid streak), `JournalStoreTurnObserver`, `hash_prompt_instruction`, AND real `I-4` `ScriptedAttemptClient` (`ScriptedProvenance`, `assert_complete()`, exhaustion & leftover enforcement).
+    - Real Group U (`U-P1..U-P3`): SQLite `ServerRepository`, `JournalStore` + `ModelDispatchValidationRow` + `ev` / `SLI_SQL_QUERY`, `LangGraphSessionRunner`, `SessionManager`, FastAPI `create_app` + real TCP `uvicorn` REST/SSE disconnect resilience, idempotent `reply`, and stale `wait_id` 409.
+    - Tracked Russian orchestrator prompt `stackhand/agents/prompts/orchestrator.md` (`A13`) with 0 internal handle names (`\b(?:host|web|docker|insp)\.[a-z_]+`), SHA-256 hash stored in journal, and pure Russian status events.
+- **Test Doubles Used in A-03:**
+  - Finite-queue scripted model (`stackhand.inference.ScriptedAttemptClient` and `helpers_a03.ScriptedAttemptClient`) marked `is_fixture=True` over real `prepare_request` (0 HTTP calls; strict exhaustion & leftover checks).
+  - Injectable `DelegateHandler` stubbing delegation results (24% CPU / `worker`, `HandleError(infra/unreachable)`) after real A-02 addressee & IP-disambiguation validation (real SSH preflight & local agent subgraph arrive in `A-04`).
 - **Deferred Checks (with Triggers):**
-  - `DC-A01-01`: A-01 Check row 10 — live Ollama render check on L40 stand (`thinking.values`, `think="low"`). **Trigger:** Group I `I-5`.
-  - `DC-A02-01`: Wire A-02 dispatcher into LangGraph `StateGraph` (`run_turn`, 100/400 POST budget, `interrupt()`/Stop). **Trigger:** Phase `A-03`.
-  - `DC-A02-02`: Wire real SSH preflight (`H-P2` `HostReader.before_delegate`) & real handle executors (`HandleExecutor`) into `delegate`/A05 executor. **Trigger:** Phases `A-04` and `A-05`.
+  - `DC-A01-01` & `DC-A03-01`: Live L40 Ollama verification (A-01 row 10: `thinking.values`/`low` render parity; A-03 row 14: live I05 calibration matching local count vs `prompt_eval_count` at 57,344). **Trigger:** Group I `I-5` on L40 stand.
+  - `DC-A03-02`: Live model quality evaluation of `A13` orchestrator prompt. **Trigger:** Group I `I-5` / Group E live model eval runs.
+  - `DC-A02-02`: Real SSH preflight (`H-P2` `before_delegate`), per-invocation local agent subgraph, 4 escalations, and real handle execution (`HandleExecutor`). **Trigger:** Phases `A-04` and `A-05`.
+  - `DC-A03-03`: Raise `LangGraphSessionRunner` default `recursion_limit` from 25 to `>= 250` (1000 confirmed with Senior U in `U-P4`) before 15-delegate / 40-read chains. **Trigger:** `U-P4` merge / `A-04` & `A-07` integration.
