@@ -267,6 +267,11 @@ async def test_row01_sole_site_a13_system_message_four_schemas_and_journal_promp
 
 
 def test_a13_load_role_prompt_rejects_unregistered_role() -> None:
-    """`load_role_prompt` raises `ContextAssemblyError` for roles without a tracked prompt file yet."""
+    """`load_role_prompt` loads all 4 canonical roles and raises `ContextAssemblyError` for unknown roles."""
+    for role in ("orchestrator", "local_agent", "inspector", "curator"):
+        loaded = load_role_prompt(role)  # type: ignore[arg-type]
+        assert loaded.role == role
+        assert len(loaded.version_hash) == 64
+
     with pytest.raises(Exception, match="No tracked prompt file"):
-        load_role_prompt("inspector")
+        load_role_prompt("unknown")  # type: ignore[arg-type]

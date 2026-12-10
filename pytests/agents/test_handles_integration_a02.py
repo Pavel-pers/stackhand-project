@@ -314,8 +314,16 @@ def test_real_h02_envelopes_and_h01_schemas_through_real_i01_prepare_request() -
     for name in ("host.load_profile", "web.errors", "host.log_errors"):
         params = by_name[name]["function"]["parameters"]
         assert params["additionalProperties"] is False
-        assert params["$defs"]["Window"]["additionalProperties"] is False
-        assert params["$defs"]["Window"]["required"] == ["start", "end"]
+        win_prop = params["properties"]["window"]
+        if "$ref" in win_prop:
+            win_schema = params["$defs"]["Window"]
+        elif "anyOf" in win_prop:
+            branch = next(b for b in win_prop["anyOf"] if b.get("type") != "null")
+            win_schema = params["$defs"]["Window"] if "$ref" in branch else branch
+        else:
+            win_schema = win_prop
+        assert win_schema["additionalProperties"] is False
+        assert win_schema["required"] == ["start", "end"]
 
     # Every ToolMessage in prepared HTTP JSON preserves wire payload, tool_name, and tool_call_id.
     wire_msgs = prepared_1.payload["messages"]
