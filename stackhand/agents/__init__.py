@@ -36,6 +36,13 @@ Phase A-05 (`A10`, `A11`, `A15`, `A16`) exports:
   `inspection_access_lost`, isolated curator handoff, real `H-P2` `HostReader.recheck_install_rights`
   gate before card publication, 1..3 card revisions & `last_card`/`deny`/`decline`/`Stop`, and
   injectable `AddConsentPayload` -> `ConsentReceiver` seam for A-06
+
+Phase A-06 (`A12`) exports:
+- Protected post-confirm onboarding nodes (`install_toolkit` -> `save_server`) in `add_graph.py`
+  with zero model calls after `confirm`, RD-005 timeouts (`DEFAULT_ADD_INSTALL_TIMEOUT_S = 120.0`,
+  `DEFAULT_ADD_ROLLBACK_TIMEOUT_S = 60.0`), manifest spec hook (`ManifestSpecFactory`), strict
+  U09 receipt validation (`validate_install_receipt`) & host/commit reconciliation, and JSON-safe
+  `VerifiedInstallHandoff` serialization
 """
 
 from .actions import (
@@ -59,7 +66,10 @@ from .add_graph import (
     CARD_DECLINED_USER_MESSAGE,
     CONSENT_HANDOFF_A05_MESSAGE,
     DEFAULT_ADD_INSTALL_POLICIES,
+    DEFAULT_ADD_INSTALL_TIMEOUT_S,
+    DEFAULT_ADD_MANIFEST_VERSION,
     DEFAULT_ADD_RECURSION_LIMIT,
+    DEFAULT_ADD_ROLLBACK_TIMEOUT_S,
     FATAL_INSPECTION_INFRA_SUBCODES,
     AddConsentPayload,
     AddGraphDeps,
@@ -68,7 +78,9 @@ from .add_graph import (
     ConsentHandoffResult,
     ConsentReceiver,
     InspectorHandleDispatcher,
+    ManifestSpecFactory,
     RecheckInstallRightsHandler,
+    VerifiedInstallHandoff,
     add_state_from_dict,
     add_state_to_dict,
     build_add_graph,
@@ -82,6 +94,8 @@ from .add_graph import (
     inspector_artifact_from_dict,
     inspector_artifact_to_dict,
     supported_manifest_tags,
+    verified_install_from_dict,
+    verified_install_to_dict,
 )
 from .context import (
     CURATOR_AFTER_THIRD_CARD_NOTE,
@@ -357,7 +371,10 @@ __all__ = [
     "CURATOR_AFTER_THIRD_CARD_NOTE",
     "CURATOR_PROMPT_PATH",
     "DEFAULT_ADD_INSTALL_POLICIES",
+    "DEFAULT_ADD_INSTALL_TIMEOUT_S",
+    "DEFAULT_ADD_MANIFEST_VERSION",
     "DEFAULT_ADD_RECURSION_LIMIT",
+    "DEFAULT_ADD_ROLLBACK_TIMEOUT_S",
     "DEFAULT_LOCAL_AGENT_RECURSION_LIMIT",
     "DEFAULT_WORK_RECURSION_LIMIT",
     "DENY_CLOSE_MESSAGE",
@@ -478,6 +495,7 @@ __all__ = [
     "LocalAgentServerProjection",
     "LocalAgentSubgraphDeps",
     "LocalHandleDispatcher",
+    "ManifestSpecFactory",
     "ModelInput",
     "NonJsonValueError",
     "NonReplyInspection",
@@ -516,6 +534,7 @@ __all__ = [
     "TypeAHandleHook",
     "UserInputKind",
     "ValidationProblem",
+    "VerifiedInstallHandoff",
     "WaitKind",
     "WaitResolutionEvent",
     "WaitState",
@@ -626,6 +645,8 @@ __all__ = [
     "validate_confirmation_state",
     "validate_state_conditions",
     "validate_submit_state",
+    "verified_install_from_dict",
+    "verified_install_to_dict",
     "wait_state_from_dict",
     "wait_state_to_dict",
     "work_state_from_dict",
