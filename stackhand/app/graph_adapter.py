@@ -324,7 +324,11 @@ class LangGraphSessionRunner:
         work_graph: StateGraph[Any, Any, Any, Any] | None = None,
         add_graph: StateGraph[Any, Any, Any, Any] | None = None,
         checkpointer: InMemorySaver | None = None,
+        recursion_limit: int = 1000,
     ) -> None:
+        if isinstance(recursion_limit, bool) or not isinstance(recursion_limit, int) or recursion_limit < 1:
+            raise ValueError("recursion_limit must be an integer >= 1.")
+        self._recursion_limit = recursion_limit
         self._checkpointer = checkpointer or InMemorySaver()
         work_builder = work_graph if work_graph is not None else build_scripted_work_graph()
         add_builder = add_graph if add_graph is not None else build_scripted_add_graph()
@@ -335,6 +339,10 @@ class LangGraphSessionRunner:
     @property
     def checkpointer(self) -> InMemorySaver:
         return self._checkpointer
+
+    @property
+    def recursion_limit(self) -> int:
+        return self._recursion_limit
 
     def _graph_for_mode(self, mode: GraphMode) -> Any:
         return self._work_app if mode == "work" else self._add_app
@@ -358,10 +366,11 @@ class LangGraphSessionRunner:
 
         graph = self._graph_for_mode(mode)
         config: dict[str, Any] = {
+            "recursion_limit": self._recursion_limit,
             "configurable": {
                 "thread_id": session_id,
                 "runtime": runtime,
-            }
+            },
         }
         raw_output = await graph.ainvoke(dict(initial_state), config=config)
         return _parse_graph_output(raw_output)
@@ -380,10 +389,11 @@ class LangGraphSessionRunner:
 
         graph = self._graph_for_mode(mode)
         config: dict[str, Any] = {
+            "recursion_limit": self._recursion_limit,
             "configurable": {
                 "thread_id": session_id,
                 "runtime": runtime,
-            }
+            },
         }
         raw_output = await graph.ainvoke(Command(resume=dict(graph_input)), config=config)
         return _parse_graph_output(raw_output)
