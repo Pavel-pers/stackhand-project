@@ -2,12 +2,12 @@
 
 **Owner:** Senior Agent U (`848e266a-f518-46d9-a396-1b56b8155b2b`)
 **Scope:** Interface, Storage, Session API & Observability (`stackhand/app/`, `frontend/`, `pytests/app/`)
-**Latest `main` synced:** `b350e02` (includes `U-P1..U-P8`, `A-01..A-07+`, `H-P1..H-P9`, `I-1..I-6 Part 2b`, `E-F01..E-F08 Stage 1`)
+**Latest `main` synced:** `da768d0` (includes `U-P1..U-P9`, `A-01..A-11`, `H-P1..H-P10`, `I-1..I-6 Part 2b`, `E-F01..E-F09`, `S-P1`)
 
 ## Current Status
-- **ALL GROUP U PHASES (`U-P1` .. `U-P9`) COMPLETE!**
-- **Follow-up Phase `U-P9` (Audit-Driven Refactoring & Code Cleanliness):** **Complete (awaiting Root merge into `main`)**
-- **`group-U-code` HEAD:** `4639f06a9787bea6773222504418e6dce6e4ed9b` (`4639f06`, synced on `main@8478929`, conflict-free with `main@b350e02`)
+- **ALL GROUP U PHASES (`U-P1` .. `U-P10`) COMPLETE!**
+- **Wave `U-P10` (Eval-Only Internal Sandbox Status & Atomic Reset for Group S `S-P2`):** **Complete (awaiting Root merge into `main`)**
+- **`group-U-code` HEAD:** `f37ac889d62c6d055464b30779acdac0e516ba87` (`f37ac88`, direct fast-forward on `main@da768d0`)
 
 ## Completed Phases
 
@@ -36,15 +36,21 @@
 - **Merged on `main`:** code `5b01f77`, docs `ddd9ea4` (`AssistantText.tsx` safe pure-React `**bold**` renderer, `replay.py` `_strip_transport_ids_for_search`, 45/45 Vitest, 50/50 stress check on `test_u_p7_t16`).
 
 ### Phase `U-P9` — Audit-Driven Surgical Refactoring & Code Cleanliness
-- **Code commit (`group-U-code`):** `4639f06` (synced on `main@8478929`, conflict-free with `main@b350e02`)
-- **Delivered (`-425` net LOC across production files; `-132` excluding 293-line test relocation):**
-  - **Unified secret scrubbing & public `materialize_known_hosts`:** Promoted hardened `scrub_secret_text` (with PEM + line-by-line >=8-char SSH key body scrubbing) in `stackhand/app/journal.py` and public `materialize_known_hosts` in `stackhand/app/preflight.py` (both re-exported in `stackhand/app/__init__.py`); replaced all 3 weaker/duplicate scrubbers (`preflight.py`, `api.py`, `removal.py`) and private imports (`install.py`); added 4 regression tests in `pytests/app/test_secret_scrubbing.py`.
-  - **Clean `frontend/src/` tree:** Moved `frontend/src/api/typecheck_client.ts` -> `frontend/src/__tests__/api_typecheck.ts` (`"../api/types"`), updated `pytests/app/test_openapi_ts.py` to assert `tsc --noEmit --listFiles` actively compiles `api_typecheck.ts`, and confirmed zero test code bundled in freshly rebuilt `frontend/dist/` (`index-C9HcJNxf.js`, 302.37 kB).
-  - **Deduplication & dead-code cleanup:** Fixed `HEXTEST_RE` -> `HEXTET_RE` in `frontend/src/utils/ip.ts`; extracted `StackhandApiClient.requestJson<T, E>` + `jsonPostInit` in `frontend/src/api/client.ts` (`-103` LOC) with 3 new Vitest suites (`frontend/src/__tests__/api_client.test.ts`); merged `_work_reader_from_hooks`/`_add_reader_from_hooks` -> `_open_reader_from_hooks` in `stackhand/app/production.py`; wired `TypeGuard[int]` `_is_non_neg_int` in `stackhand/app/metrics.py`; removed unused `PublicEventData` from `stackhand/app/api.py` (kept in `schemas.py` & `stackhand.app`); removed unused `refresh` icon from `frontend/src/components/Icons.tsx`; narrowed `test_production_acceptance_u15.py:746` to `(httpx.HTTPError, OSError)` and documented why the 11 remaining `# noqa: BLE001` tags are required under `.venv/bin/ruff 0.17.6`.
+- **Merged on `main`:** code `4639f06`, docs `a2cc660` (`-425` net production LOC, unified `scrub_secret_text` + `materialize_known_hosts`, `api_typecheck.ts` relocation, `requestJson<T, E>`, 48/48 Vitest, 123/123 `pytests/app`).
+
+### Wave `U-P10` — Eval-Only Internal Sandbox Status & Atomic Reset Endpoints (Prerequisite for Group S `S-P2`)
+- **Code commit (`group-U-code`):** `f37ac88` (direct fast-forward on `main@da768d0`, includes `A-11`, `H-P10`, `S-P1`)
+- **Delivered:**
+  - `stackhand/app/api.py` & `stackhand/app/schemas.py` — Registered strictly when `effective_env == "eval"` (both `include_in_schema=False`, before `StaticFiles` mount; `404` in `--env client`, zero drift in `frontend/openapi.json`):
+    - `GET /internal/sandbox/status` -> `SandboxStatusResponse` (`env`, `active_session_id`, `protected_install`, `server_count`).
+    - `POST /internal/sandbox/reset` -> `SandboxResetResponse` (`ok`, `env`, `cleared_tables=6`, `server_count`, `server_ids`) accepting `SandboxResetRequest` (`ssh_key: SecretStr | None`, `servers: list[SandboxResetServerInput]` with optional `server_id`, per-server `ssh_key`, `manifest_version`, `operation_id`, `inspected_at` UTC normalization). Pre-validates all U01 rules (`422`) before mutating anything; rejects `409 protected_phase` when `protected_install=True`; cancels active background task & closes SSE queues cleanly before wiping; wipes all 6 SQLite tables in FK-safe order (`feedback_records`, `model_dispatch_validations`, `journal_events`, `servers`, `install_intents`, `allocated_server_ids`) + re-seeds servers atomically in one `immediate_transaction` via `ServerRepository` (preserving WAL file inode). Hardened `_sanitize_request_validation_errors` recursively scrubs raw secret strings across top-level & nested `servers[*].ssh_key`.
+  - `stackhand/app/{sessions,graph_adapter,servers,production,__init__}.py` — Added public `SessionManager.get_sandbox_status_state()`, `reset_guard()`, `reset_runtime_state()`, `LangGraphSessionRunner.reset_runtime_state()`, `ServerRepository.count_servers()` & same-transaction `create_install_intent_in_session` / `inspected_at` support, `ResettableBudgetRegistry` protocol, and end-to-end wiring of all 4 public cache-reset hooks (`SessionManager`, `LangGraphSessionRunner`, `SystemToolkitInstaller.clear_runtime_state()`, `SessionBudgetRegistry.clear()`) in `create_production_app(...)` with zero private `_` access on Groups H or A.
+  - `pytests/app/test_sandbox_internal_u10.py` *(new, 30 tests)* — Full coverage of client `404`/OpenAPI invariance, status states, 6-table atomic wipe+seed & rollback, all 4 public cache resets, `409 protected_phase`, SSE/task cancellation, 17-case `422` pre-validation, secret hygiene across `200/409/422/500`/journal/logs, and `create_production_app` eval/client wiring.
 - **Verified checks (ALL PASS):**
-  - Frontend: `tsc --noEmit` 0 errors, `npm run build` 0 errors, `vitest run` **7 files / 48 passed (48)**.
-  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: 0 issues across 37 source files.
-  - `pytest pytests/app -v`: **123 passed**; full repo `pytest pytests/`: **927 passed, 4 skipped** (exit 0).
+  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: 0 issues across 38 source files.
+  - `pytest pytests/app/test_sandbox_internal_u10.py pytests/app/test_openapi_ts.py`: **32 passed**.
+  - `pytest pytests/app`: **153 passed** (0 failed).
+  - Full repo `pytest -q pytests/`: exit `0` (**100% pass**, 0 failed, 4 pre-existing non-U skips).
 
 ## Complete Phase Roadmap
 | Phase | Tasks | Status | Code Commit | Docs Commit | Notes |
@@ -57,4 +63,5 @@
 | U-P6 | U10, U11 | **Merged** | `e8e31d0` | `372a590` | All T01–T18 PASS |
 | U-P7 | U15 | **Merged** | `1105682` | `afdce1b` | All T01–T18 PASS; zero-mock production app + runbook |
 | U-P8 | UX `**bold**` & `replay.py` flake | **Merged** | `5b01f77` | `ddd9ea4` | 45/45 Vitest, 50/50 stress, 905 passed full pytest |
-| U-P9 | Audit refactor & cleanliness | **Complete (pending Root merge)** | `4639f06` | *(this commit)* | 48/48 Vitest, 123/123 `pytests/app`, 927 passed full pytest, ruff+mypy clean |
+| U-P9 | Audit refactor & cleanliness | **Merged** | `4639f06` | `a2cc660` | 48/48 Vitest, 123/123 `pytests/app`, 927 passed full pytest |
+| U-P10 | Eval-only sandbox status & reset | **Complete (pending Root merge)** | `f37ac88` | *(this commit)* | 30 new tests, 153/153 `pytests/app`, full `pytests/` 100% green, OpenAPI byte-identical |
