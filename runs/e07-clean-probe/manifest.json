@@ -1,0 +1,116 @@
+{
+  "access_verification": {
+    "eval_seed_key_fingerprint": "SHA256:PoHTZig4CWXzo8ii+4NZoxGN6qx5tZFHUozDihRweQA",
+    "evalbot_key_fingerprint": "SHA256:0xvkSe74B4+d2k5/sj+teCZrvGJRAdKidtmF9n6PrIc",
+    "keys_distinct": true,
+    "negative_checks_passed": 3,
+    "ok": true,
+    "probe_binary_mode": "755",
+    "probe_binary_owner": "root:root",
+    "sudo_exec_passed": 12,
+    "sudo_list_passed": 12
+  },
+  "baseline_prerequisites": {
+    "docker": {
+      "package_installed": false,
+      "package_version": null,
+      "service_state": null
+    },
+    "nginx": {
+      "package_installed": false,
+      "package_version": null,
+      "service_state": null
+    },
+    "telegraf": {
+      "package_installed": false,
+      "service_present": false,
+      "unit_present": false
+    }
+  },
+  "evalbot_groups": [
+    "adm",
+    "evalbot",
+    "systemd-journal"
+  ],
+  "generated_at": "2026-12-10T01:58:05.895837+00:00",
+  "hardware": {
+    "disk_bytes": 31024283648,
+    "disk_gib": 28.89,
+    "memory_bytes": 4101832704,
+    "memory_gib": 3.82,
+    "vcpu": 2
+  },
+  "host_address": "164.92.107.75",
+  "host_name": "clean-probe",
+  "image_id": "ubuntu-22.04-5.15.0-204-generic",
+  "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+  "kernel": "5.15.0-204-generic",
+  "os_release": "Ubuntu 22.04.5 LTS",
+  "restore_mechanism": "deterministic-baseline-script-rd002",
+  "schema_version": "e07-manifest-v1",
+  "scope": {
+    "categories": [
+      "paths",
+      "packages",
+      "unit_files",
+      "services",
+      "users",
+      "groups"
+    ],
+    "exclude_transient_unit_scopes": true,
+    "globs": [
+      "/etc/apt/keyrings/influx*",
+      "/etc/apt/sources.list.d/influx*",
+      "/etc/systemd/system/stackhand*",
+      "/etc/systemd/system/telegraf*",
+      "/lib/systemd/system/telegraf*",
+      "/usr/local/libexec/stackhand*",
+      "/usr/share/keyrings/influx*"
+    ],
+    "paths": [
+      "/etc/default/telegraf",
+      "/etc/stackhand",
+      "/etc/sudoers.d/stackhand-evalbot",
+      "/etc/telegraf",
+      "/usr/local/libexec/stackhand-h05-probe",
+      "/var/lib/stackhand",
+      "/var/log/stackhand",
+      "/var/log/telegraf"
+    ],
+    "toolkit_absent_checks": {
+      "globs": [
+        "/etc/apt/keyrings/influx*",
+        "/etc/apt/sources.list.d/influx*",
+        "/etc/systemd/system/stackhand*",
+        "/etc/systemd/system/telegraf*",
+        "/lib/systemd/system/telegraf*",
+        "/usr/share/keyrings/influx*"
+      ],
+      "packages": [
+        "telegraf"
+      ],
+      "paths": [
+        "/etc/default/telegraf",
+        "/etc/stackhand",
+        "/etc/telegraf",
+        "/var/lib/stackhand",
+        "/var/log/stackhand",
+        "/var/log/telegraf"
+      ],
+      "unit_prefixes": [
+        "telegraf",
+        "stackhand"
+      ],
+      "users": [
+        "telegraf"
+      ]
+    },
+    "version": "e07-h05-v1"
+  },
+  "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+  "snapshot_id": "rd002-baseline-08c2889ecafe6204",
+  "stand_ip": "10.0.1.50",
+  "toolkit_absent": true,
+  "vm_id": "do-628282545-ef6d38742745",
+  "vpc_ip": "10.124.0.8"
+}

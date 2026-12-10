@@ -1,0 +1,30 @@
+{
+  "artifacts": {
+    "cleanup_diff": "runs/e07-clean-probe/cleanup-diff.json",
+    "restore_diff": "runs/e07-clean-probe/restore-diff.json",
+    "restored": "runs/e07-clean-probe/restored.json"
+  },
+  "cleanup_clean": false,
+  "cleanup_valid": true,
+  "cleanup_verdict": "dirty",
+  "control_check": true,
+  "restore_actions": {
+    "purged_packages": [],
+    "removed_groups": [],
+    "removed_paths": [
+      "/var/log/stackhand/e07-control-check.log",
+      "/etc/stackhand/e07-control-check.marker",
+      "/var/log/stackhand",
+      "/etc/stackhand"
+    ],
+    "removed_users": [],
+    "restored_paths": [
+      "/etc/sudoers.d/stackhand-evalbot",
+      "/usr/local/libexec/stackhand-h05-probe"
+    ],
+    "stopped_units": []
+  },
+  "restore_clean": true,
+  "restore_valid": true,
+  "restore_verdict": "clean"
+}

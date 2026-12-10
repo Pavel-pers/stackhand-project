@@ -1,12 +1,25 @@
 # -*- coding: utf-8 -*-
 """Общие блоки golden-набора v0.4.1: стенды, записи о серверах (поля AR-29), каталог ручек (AR-24, [предл.]),
 ручки и чек-лист инспектора (AR-30, [предл.]), коды сценариев плана, запись дерева тестов."""
+import importlib.util
 import json
 import os
 import re
 
-OUT = os.environ.get("EVAL_OUT", "out")  # папка сборки; должна быть пустой: реестр дописывается
+
+def _load_inventory_meta():
+    meta_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inventory_meta.py")
+    spec = importlib.util.spec_from_file_location("_generator_inventory_meta", meta_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.SLICE_VERSION, mod.VARIANTS_BY_PATH
+
+
+SLICE_VERSION, VARIANTS_BY_PATH = _load_inventory_meta()
+
+OUT = os.environ.get("EVAL_OUT", "out")  # папка сборки; должна быть пустой: реестр и опись дописываются
 REGISTRY = os.path.join(OUT, "_registry.jsonl")
+INVENTORY = os.path.join(OUT, "inventory.jsonl")
 
 # --------------------------------------------------------------------------
 # Коды сценариев плана (транскрипт автора плана 2026-10-27)
@@ -412,10 +425,78 @@ def register(code, path, title, kind, step):
         f.write(json.dumps({"code": code, "path": path, "title": title, "kind": kind, "step": step}, ensure_ascii=False) + "\n")
 
 
+def _extract_role(path, kind):
+    if kind != "node-isolate":
+        return None
+    parts = path.split("/")
+    if len(parts) < 3:
+        raise ValueError("Cannot derive node-isolate role from path: %s" % path)
+    role = parts[2]
+    if role not in ("inspector", "curator", "orchestrator", "local"):
+        raise ValueError("Unexpected node-isolate role %r in path: %s" % (role, path))
+    return role
+
+
+def record_inventory(path, title, kind, codes, step, sections):
+    if path not in VARIANTS_BY_PATH:
+        raise KeyError("Missing variant annotations in inventory_meta.VARIANTS_BY_PATH for path: %s" % path)
+    variants = VARIANTS_BY_PATH[path]
+    if not variants:
+        raise ValueError("Empty variant list in inventory_meta for path: %s" % path)
+    seen_keys = set()
+    clean_variants = []
+    for v in variants:
+        key = v["key"]
+        if key in seen_keys:
+            raise ValueError("Duplicate variant key %r for path: %s" % (key, path))
+        seen_keys.add(key)
+        clean_variants.append({
+            "key": key,
+            "design_section": v["design_section"],
+            "preliminary_portion": v["preliminary_portion"],
+            "included": bool(v["included"]),
+            "reason": v["reason"],
+        })
+
+    sec_map = {h: b.strip("\n") for h, b in sections if b is not None}
+    expected_parts = []
+    if "Ожидаемое поведение" in sec_map:
+        expected_parts.append("Ожидаемое поведение:\n" + sec_map["Ожидаемое поведение"])
+    if "Эталон" in sec_map:
+        expected_parts.append("Эталон:\n" + sec_map["Эталон"])
+    expected = "\n\n".join(expected_parts).strip()
+    rationale = sec_map.get("Основания", "").strip()
+    if not expected:
+        raise ValueError("Missing expected behavior/baseline for path: %s" % path)
+    if not rationale:
+        raise ValueError("Missing rationale ('Основания') for path: %s" % path)
+
+    rec = {
+        "slice": SLICE_VERSION,
+        "path": path,
+        "kind": kind,
+    }
+    role = _extract_role(path, kind)
+    if role is not None:
+        rec["role"] = role
+    rec["title"] = title
+    rec["codes"] = list(codes)
+    if step is not None:
+        rec["step"] = step
+    rec["expected"] = expected
+    rec["rationale"] = rationale
+    rec["variants"] = clean_variants
+
+    os.makedirs(OUT, exist_ok=True)
+    with open(INVENTORY, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
 def test(path, title, sections, scenario=None, step=None):
     """sections: список (заголовок, текст). scenario — код(ы) сценария плана через запятую; step — порядок узла в цепочке e2e."""
     kind = "e2e" if "/e2e/" in path else ("system" if path.startswith("system/") else "node-isolate")
     parts = ["# " + title, ""]
+    codes = []
     if scenario:
         codes = [c.strip() for c in scenario.split(",")]
         labels = ["**%s** — %s" % (c, SCENARIOS[c][1]) for c in codes]
@@ -423,6 +504,7 @@ def test(path, title, sections, scenario=None, step=None):
         parts.append("")
         for c in codes:
             register(c, path, title, kind, step)
+    record_inventory(path, title, kind, codes, step, sections)
     for head, body in sections:
         if body is None:
             continue
