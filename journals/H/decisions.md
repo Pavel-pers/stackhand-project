@@ -137,6 +137,33 @@
   2. Tightened `extract_new_bytes_beyond_boundary` line 528 to `if pre.path == current.boundary.path and pre.content_sha256 is None:`, ensuring SFTP-only history readers (`H-P5`) accurately read byte 0 of fresh post-rotation files while still excluding pre-boundary archives by `(dev, inode)` and `content_sha256`.
 - **Rationale:** Verified live on `clean-probe` (`live-srv-1` → `live-srv-2` re-add with seeded 99% CPU archive + `OLD_SRV1_LIVE_SENTINEL` strictly excluded while fresh `live-srv-2` metrics & errors surfaced cleanly via `H-P5` `HandleExecutor` over `evalbot` SFTP).
 
+## HD-013 · Hybrid Pipelined + Chunked SFTP Reads for Linux `procfs`/`sysfs` (`st_size == 0`) & WAN Inspection Parallelization (`ssh.py`, `inspection.py`)
+- **Date:** 2026-12-10
+- **Phase:** H-P7
+- **Context:**
+  1. Root's live CP2 Playwright + Ubuntu 22.04 `web-01` + L40 Qwen3.8-27B run discovered that `asyncssh`'s unargumented `await remote_file.read()` inspects `fstat().st_size` to schedule parallel reads and immediately returns `b""` on Linux `procfs`/`sysfs` virtual files (`/proc/stat`, `/proc/meminfo`, `/proc/cpuinfo`, `/proc/mounts`, `/sys/*`) whose `st_size == 0`, breaking `host.now_resources` and `insp.hardware` on real Linux hosts.
+  2. Live WAN acceptance on `clean-probe` also exposed sequential SFTP/SSH RTT accumulation inside `collect_scheduler_jobs`, `insp_backup_jobs`, and `insp_account_rights`, risking the 30 s per-handle timeout on higher-latency client links.
+- **Decision:**
+  1. Audited every SFTP read in `stackhand/handles/` (all flow through `HostSession.read_file`) and rewrote `HostSession.read_file` with a hybrid strategy:
+     - When `max_bytes is not None`: pass explicit `size=max_bytes` to `remote_file.read(max_bytes)` (`block_size=32768, max_requests=64`; `asyncssh` reassembles across `block_size` boundaries up to `min(EOF, max_bytes)` even when `st_size == 0`, avoiding an extra `fstat` RTT).
+     - When `max_bytes is None`: inspect `remote_file.stat().size`; when `size > 0`, perform fast pipelined `remote_file.read(fstat_size)` (`block_size=32768, max_requests=64`); when `size == 0`, `size is None`, or `SFTPError`, run an explicit 64 KiB (`65536` B) chunked EOF loop until `not chunk`.
+  2. Added `asyncio.Lock` to `HostSession._ensure_sftp` and negotiated `compression_algs=("zlib@openssh.com", "zlib", "none")` in `asyncssh.connect`.
+  3. Parallelized independent read-only SFTP/SSH calls in `collect_scheduler_jobs`, `insp_backup_jobs`, and `insp_account_rights` (`stackhand/handles/inspection.py`).
+  4. Added virtual `st_size == 0` SFTP simulation (`zero_size_stat_paths`) in `pytests/handles/_ssh_fixture.py` + regression test `test_procfs_zero_st_size_chunked_sftp_read_and_handles` (`pytests/handles/test_ssh.py`), and verified live on `clean-probe` (`host.now_resources`: `cpu_pct=1.26%`, `mem_pct=15.74%`, `mem_total_bytes=4101832704`; `insp.hardware`: `cpu_cores=2`, `mem_total_bytes=4101832704`; `/proc/kallsyms` > 1 MiB `seq_file` with `max_bytes=100_000` returning exact `100,000` clean bytes).
+- **Rationale:** Guarantees 100% accurate `/proc` and `/sys` reads on real Linux hosts while preserving fast pipelined WAN SFTP throughput for multi-megabyte JSONL history archives and keeping all 12 `insp.*` handles comfortably inside the 30 s handle timeout.
+
+## HD-014 · `H15` Acceptance Ledger & Formal Promotion of H12 Additions (`host.log_errors`, `host.ssh_access`, `web.cert_expiry`)
+- **Date:** 2026-12-10
+- **Phase:** H-P7
+- **Context:** Phase `H-P7` (`H15`) closes Group H by verifying all 36 handles against real `Telegraf 1.40.4-1` / real Ubuntu 22.04 data, formally promoting the 3 H12 additions (`host.log_errors`, `host.ssh_access`, `web.cert_expiry`) from draft/fixture status to verified production status, and clarifying `host.ssh_access` behavior when cloud-init restricts `/etc/ssh/sshd_config.d/50-cloud-init.conf` to `0600 root:root` (flagged jointly with Senior E during live DigitalOcean Ubuntu 22.04 runs).
+- **Decision:**
+  1. Introduce `stackhand/handles/acceptance.py` (`H15AcceptanceLedger`, `HandleVerificationEntry`, `H12PromotionRecord`, `toolkit_owned_file_inventory`, `assert_no_ledger_secrets`) backed by sanitized live artifact `pytests/handles/fixtures/h15_acceptance_ledger.json` and 14 offline contract tests in `pytests/handles/test_acceptance_h15.py`.
+  2. Require all 5 independent gates (`full`, `empty`, `partial_or_boundary`, `error`, `live`) to pass before `H12PromotionRecord.promoted=True` is accepted; all three H12 handles (`host.log_errors`, `host.ssh_access`, `web.cert_expiry`) met 5/5 gates and are formally promoted to verified production status.
+  3. Confirm that `host.ssh_access` returning `HandleError(code="infra", subcode="permission-denied")` when `/etc/ssh/sshd_config.d/50-cloud-init.conf` is `0600 root:root` under non-root `evalbot` is exact canonical behavior (`docs/canon/contracts/handles.md` L155, `docs/canon/design/handle-argument-errors.md` L76): silently skipping an unreadable `Include` file would risk falsifying SSH access policy. Verified both branches live on `clean-probe` (`0600` → `infra/permission-denied`; `0644` → `h15anna` `permitted`, `h15igor` excluded; restored to `0600`).
+- **Rationale:** Gives Group E, Group A, Group U, and CP3/CP4 a machine-validated, secret-free 36-handle acceptance ledger and canonical toolkit file inventory (`33` paths excluding `PROTECTED_PATHS`) with zero hidden substitutions.
+
+
+
 
 
 
