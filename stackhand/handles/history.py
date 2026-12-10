@@ -89,6 +89,14 @@ def _is_non_empty_str(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _json_int(value: JsonValue, default: int = 0) -> int:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+
+def _json_float(value: JsonValue, default: float = 0.0) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+
 def _fmt_utc(ts: float) -> str:
     dt = datetime.fromtimestamp(float(ts), tz=UTC)
     if dt.microsecond == 0:
@@ -464,26 +472,27 @@ def _apply_installation_filters(
             if rec_inst and rec_inst != install_id:
                 continue
 
+        item = obs
         if install_ts is not None:
-            if obs.is_coverage:
-                c_from = obs.coverage_from
-                c_through = obs.coverage_through
+            if item.is_coverage:
+                c_from = item.coverage_from
+                c_through = item.coverage_through
                 if c_from is None or c_through is None or c_through < install_ts:
                     continue
                 if c_from < install_ts:
-                    if obs.coverage_state == "open":
+                    if item.coverage_state == "open":
                         continue
-                    obs = replace(obs, coverage_from=install_ts)
+                    item = replace(item, coverage_from=install_ts)
             else:
-                ev_ts = obs.effective_ts
-                if obs.src == "job_runs":
-                    raw_started = obs.fields.get("started_at")
+                ev_ts = item.effective_ts
+                if item.src == "job_runs":
+                    raw_started = item.fields.get("started_at")
                     if _is_finite_number(raw_started) and float(raw_started) > 0:
                         ev_ts = float(raw_started)
                 if ev_ts < install_ts:
                     continue
 
-        kept_obs.append(obs)
+        kept_obs.append(item)
         kept_files.append(fname)
 
     return kept_obs, kept_files
@@ -1532,7 +1541,7 @@ async def host_volumes_usage(
         }
         rows.append(row)
 
-    rows.sort(key=lambda r: (-float(r["used_pct"] or 0.0), str(r["mountpoint"])))  # type: ignore[arg-type]
+    rows.sort(key=lambda r: (-_json_float(r["used_pct"]), str(r["mountpoint"])))
 
     return Observation(
         data=rows,
@@ -1627,7 +1636,7 @@ async def host_dir_sizes(
             row["inaccessible_paths"] = inacc_paths
         rows.append(row)
 
-    rows.sort(key=lambda r: (-int(r["size_bytes"] or 0), str(r["path"])))  # type: ignore[arg-type]
+    rows.sort(key=lambda r: (-_json_int(r["size_bytes"]), str(r["path"])))
 
     return Observation(
         data=rows,
@@ -1887,7 +1896,7 @@ async def host_process_top(
         )
 
     # Known numeric values descending first, then unknown-speed rows
-    rows.sort(key=lambda item: (0 if item[0] else 1, -item[1], str(item[2]["process_name"]), int(item[2]["pid"])))  # type: ignore[arg-type]
+    rows.sort(key=lambda item: (0 if item[0] else 1, -item[1], str(item[2]["process_name"]), _json_int(item[2]["pid"])))
 
     return Observation(
         data=[item[2] for item in rows],
@@ -2082,7 +2091,7 @@ async def host_auth_events(
                 "last": _fmt_utc(times[-1]),
             }
         )
-    failed_rows.sort(key=lambda r: (-int(r["count"]), str(r["remote_ip"]), str(r["user"])))  # type: ignore[arg-type]
+    failed_rows.sort(key=lambda r: (-_json_int(r["count"]), str(r["remote_ip"]), str(r["user"])))
 
     rows = success_rows + failed_rows
     return Observation(
@@ -2168,11 +2177,12 @@ def _normalize_job_run_observations(observations: Sequence[ParsedObservation]) -
     """Ensure ``job_runs`` domain records use ``started_at`` as ``event_ts`` when present."""
     normalized: list[ParsedObservation] = []
     for obs in observations:
-        if obs.is_domain and obs.event_ts is None:
-            started_at = obs.fields.get("started_at")
+        item = obs
+        if item.is_domain and item.event_ts is None:
+            started_at = item.fields.get("started_at")
             if _is_finite_number(started_at) and float(started_at) > 0:
-                obs = replace(obs, event_ts=float(started_at))
-        normalized.append(obs)
+                item = replace(item, event_ts=float(started_at))
+        normalized.append(item)
     return normalized
 
 
@@ -2643,7 +2653,7 @@ async def host_log_errors(
             }
         )
 
-    rows.sort(key=lambda r: (int(r["priority"]), -int(r["count"]), str(r["unit"])))  # type: ignore[arg-type]
+    rows.sort(key=lambda r: (_json_int(r["priority"]), -_json_int(r["count"]), str(r["unit"])))
 
     return Observation(
         data=rows,
@@ -2684,9 +2694,10 @@ async def web_errors(
     warnings.extend(item.format_warning() for item in window_issues)
 
     # Discover every logical site present in records (keeping each site isolated!)
-    sites = sorted({obs.site for obs in loaded.observations if obs.site is not None})
+    named_sites = sorted({obs.site for obs in loaded.observations if obs.site is not None})
+    sites: list[str | None] = [*named_sites]
     if not sites and loaded.observations:
-        sites = [None]  # type: ignore[list-item]
+        sites = [None]
 
     if not sites:
         return no_data(window, earliest=loaded.earliest_dt())
@@ -2763,7 +2774,7 @@ async def web_errors(
     if not any_site_usable:
         return no_data(window, earliest=loaded.earliest_dt())
 
-    rows.sort(key=lambda r: (str(r["site"]), -int(r["count"]), int(r["status"])))  # type: ignore[arg-type]
+    rows.sort(key=lambda r: (str(r["site"]), -_json_int(r["count"]), _json_int(r["status"])))
 
     return Observation(
         data=rows,

@@ -16,6 +16,17 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from .catalog import HANDLES_BY_NAME, LocalTagFamily, normalize_tags
+from .installer_script import (
+    TOOLKIT_COLLECTORS_DIR,
+    TOOLKIT_CONFIG_DIR,
+    TOOLKIT_CURSOR_DIR,
+    TOOLKIT_LOG_DIR,
+    TOOLKIT_MANIFEST_PATH,
+    TOOLKIT_STATE_DIR,
+    TOOLKIT_SYSTEMD_UNIT,
+    TOOLKIT_TELEGRAF_DROPIN_PATH,
+    TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
+)
 
 # ---------------------------------------------------------------------------
 # Release constants & RD-005 timeouts
@@ -39,15 +50,15 @@ SHORT_ARCHIVE_SOURCES: frozenset[str] = frozenset({"process", "container_resourc
 SHORT_ARCHIVE_COUNT = 7
 DEFAULT_ARCHIVE_COUNT = 31
 
-DEFAULT_LOG_DIR = "/var/log/stackhand"
-DEFAULT_COLLECTORS_DIR = "/usr/local/libexec/stackhand"
-DEFAULT_STATE_DIR = "/var/lib/stackhand"
-DEFAULT_CURSOR_DIR = "/var/lib/stackhand/cursors"
-DEFAULT_CONFIG_DIR = "/etc/stackhand"
-DEFAULT_MANIFEST_PATH = "/etc/stackhand/toolkit-manifest.json"
-DEFAULT_TELEGRAF_MAIN_CONF_PATH = "/etc/telegraf/telegraf.conf"
-DEFAULT_TELEGRAF_DROPIN_PATH = "/etc/telegraf/telegraf.d/stackhand-v1.conf"
-DEFAULT_SYSTEMD_UNIT = "telegraf.service"
+DEFAULT_LOG_DIR = TOOLKIT_LOG_DIR
+DEFAULT_COLLECTORS_DIR = TOOLKIT_COLLECTORS_DIR
+DEFAULT_STATE_DIR = TOOLKIT_STATE_DIR
+DEFAULT_CURSOR_DIR = TOOLKIT_CURSOR_DIR
+DEFAULT_CONFIG_DIR = TOOLKIT_CONFIG_DIR
+DEFAULT_MANIFEST_PATH = TOOLKIT_MANIFEST_PATH
+DEFAULT_TELEGRAF_MAIN_CONF_PATH = TOOLKIT_TELEGRAF_MAIN_CONF_PATH
+DEFAULT_TELEGRAF_DROPIN_PATH = TOOLKIT_TELEGRAF_DROPIN_PATH
+DEFAULT_SYSTEMD_UNIT = TOOLKIT_SYSTEMD_UNIT
 
 DEFAULT_WATCHED_DIRS: tuple[str, ...] = ("/var/log", "/etc", "/home", "/opt")
 
