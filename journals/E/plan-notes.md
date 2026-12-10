@@ -12,13 +12,17 @@
   - **Deferred Watchpoint `P-E05` (Trigger: Group H `H-P5`/`H-P6` merges — `H-P4` landed at `main@a385461`!):**
     - `H-P4` (`main@a385461`) already verified `stackhand.eval.history_gen.generate_synthetic_history` through `parse_observation_stream` with 0 errors and added live `Telegraf 1.40.4-1` samples in `pytests/handles/fixtures/h07_live_samples.json` (noting empirical archive naming `<src>.<YYYY-MM-DD>-<unix>.jsonl` via `stackhand.handles.is_archive_filename_for_src` and `tags.kind="snapshot"` for `jobs`/`backup_files`, both supported seamlessly by `H-P5`!).
     - Remaining in `P-E05` (close in `E-F06` once `H-P5`/`H-P6` land): run live Stand `I -> M` Telegraf install + live `F04-T03` `host.auth_events` / `F04-T04` Chain #4 H13+`host.backup_files` / `F04-T05` live H13 rollback legs, and cross-check `history_gen.py` against `h07_live_samples.json`.
-- **E-F05 (COMPLETE — `70ad65f`, awaiting Root merge into `main`):**
-  - All `F05-T01..T11` verified green (**724/724 full repo tests passing**, `99/99` `pytests/eval/`, `ruff check` clean).
-  - Live `main/e2e/info/05-disk-usage-1c` verified end-to-end on live `srv-1c` + live L40 Ollama (`fmt=5/5`) + live L40 Phoenix (`trace_id=07b3f5151f7b5cc477f9e86ffc03643f`, indexed!) + live Codex CLI judge + stand-free replay (`0` SSH after deleting SQLite!) + `system/chat-limit/02` C via `ScriptedAttemptClient` (`runs/e-f05-live-replay/`).
-  - Exported `stackhand.eval.results`, `stackhand.eval.replay`, and CLI `stackhand-eval {recompute,compare,localize,replay}`.
-- **E-F06 (Next — E11, E13, E15: System Suite, All 7 Chains & Baseline Admission):**
-  - Upstream merged on `main@4d5ef7c`: `A-01..A-05` (`work_graph`, `add_graph`, all 4 prompts), `U-P1..U-P6` (`JournalStore`, `SessionManager`, `ServerDeletionService`, `replay`, `metrics`, `telemetry`, zero-restart outage recovery, all 12 §2.2 outcomes), `H-P1..H-P4` (36 handles catalog, SSH/insp/B handles, H05 probe, all 17 `src` Telegraf profiles), `I-1..I-6 Part 1` (`TurnRunner`, `ScriptedAttemptClient`, `baseline.py`, `stand_reports/`).
-  - Check with Root whether `A-06`/`A-07` (`A12` install boundary) and `H-P5`/`H-P6` (`H08`/`H11`/`H13`/`H14` Type A readers + production installer/uninstaller) are merged or in flight before running live Stand `I -> M` Telegraf install (`P-E05`) and full live add+install chains in `E-F06`.
+- **E-F05 (Merged `main@28abfdf`):**
+  - All `F05-T01..T11` verified green (724/724 full repo tests passing), live `srv-1c`/L40 Ollama/L40 Phoenix/Codex + stand-free replay verified (`runs/e-f05-live-replay/`).
+- **E-F06 (COMPLETE — `74b2849`, awaiting Root merge & CP3 sign-off):**
+  - All 21 acceptance checks (`F06-T01..T21`) verified green (**786/786 full repo tests passing**, `ruff check` clean).
+  - `E11`: 40/40 applicable `system` variants PASS (`0` failed, `0` incomplete; `candidate_denominator=0`, `scripted_model_turns=241`); real `H13`/`H14` wired (`manifest_version="1"` + `manifest_to_install_spec`).
+  - `E13`: all 7 chains (8/8 variants + separate `decline` button) PASS, plus `F06-T17` memory & `F06-T19` real `h07_live_samples.json` + 3 new handles + 12 H12 cards.
+  - `E15`: baseline admitted (`admitted=true, coverage_status="full", release_blocked=false`); live CP3 admission + 8-verdict Codex CLI `judge-spot-check.md` saved in `runs/e-f06-admission/` (`recompute_reproducible_summary` 100% match, `assert_no_secrets` PASS).
+  - **Action item before `E-F07`:** Resolve live DigitalOcean `/etc/ssh/sshd_config.d/50-cloud-init.conf` (`0600 root:root`) permission finding for `evalbot` `host.ssh_access` on stand VPSes (flagged to Root & Senior H).
+- **E-F07 (Next & Final — E17, E18: Comparable Baseline Cycles on L40, Joint `I12`/ADR 008 & Release Canary):**
+  - Uses `E-F06` admitted minimum portion + `stackhand.inference.baseline` (`I-6` Part 1) + `models/inference/stand_reports/` (`I-5`) + `RD-001` Codex judge + `RD-003` `$0.50/h` + `RD-006` (`stackhand-qwen38-27b:q8` primary canonical candidate + authorized `RENDERER qwen3.8` single-variable `q8-r38` test or diagnostic comparison).
+  - Coordinate with Senior I (`I-6` Part 2 / `I12`) and Root Agent on exact CP4 baseline scope, repeat count (scaling toward 5 repeats within time budget), and ADR 008 record.
 
 ## Active Promises / Watchpoints
 - [x] **P-E01 (Closed 2026-12-10 in `E-F01`):** `clean-probe` (`164.92.107.75`) provisioned by Root; live `F01-T06` & `F01-T07` verified green (`runs/e07-clean-probe/*`).
