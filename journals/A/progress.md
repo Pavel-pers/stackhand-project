@@ -1,9 +1,9 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Wave `A-10` (Winning Prompt Promotion + `H-P9` Public `build_manifest_for_intent` Adoption)** — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `bd0c79a` (cleanly on top of `main@17a1452`, 0 diff on `stackhand/agents/prompts/candidates/`)
-- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-10`)
+- **Active Wave:** **Wave `A-11` (`SessionBudgetRegistry.clear()` Public Eval-Sandbox Reset API)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `6350c7c` (cleanly on top of `main@b6ab3aa`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-11`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 Waves)
@@ -19,7 +19,18 @@
 | `A-07` | A17, A18 | **Merged** (`68b70c2`) | `2cd33f7` | `b2564be` | 258/258 offline Group A + 4/4 live L40 (9/9 turns `format_valid=True`), 805/805 full repo offline, `ruff` & `mypy` clean; closed `DC-A04-02`, `DC-A03-02`, `DC-A04-01`, `DC-A05-02`, local real-`H-P6` `DC-A06-01` + `AD-016` |
 | `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Merged** (`392d1bf`) | `392d1bf` | `deb7419` | 267/267 offline Group A, 913/913 full repo CPU-only, `ruff` & `mypy` clean (56 files); 3 candidate sets screened live in `E-F08` |
 | `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Merged** (`26ab274`) | `26ab274` | `8478929` | 278/278 offline Group A, 934/934 full repo CPU-only, `ruff` & `mypy` clean (57 files); 0 diff on prompts |
-| `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Completed (awaiting merge)** | `bd0c79a` | `17a1452` | **281/281 offline Group A + 153/153 `eval`+`integration`**, `ruff` & `mypy` clean (57 files); default prompt tokens **6,023 → 4,479 (-25.6%)**; 0 `_build_manifest_for_intent` calls; `candidates/` untouched |
+| `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Merged** (`bd0c79a`) | `bd0c79a` | `17a1452` | 281/281 offline Group A + 153/153 `eval`+`integration`, `ruff` & `mypy` clean (57 files); default prompt tokens 6,023 → 4,479 (-25.6%); 0 `_build_manifest_for_intent` calls |
+| `A-11` | Public `SessionBudgetRegistry.clear()` for `U-P10` / Group S eval sandbox reset | **Completed (awaiting merge)** | `6350c7c` | `b6ab3aa` | **283/283 offline Group A + 26/26 cross-group consumer tests**, `ruff` & `mypy` clean (57 files) |
+
+## Latest Wave Verification Summary (`A-11`, `6350c7c` on `main@b6ab3aa`, CPU-only)
+- **Public Reset Contract (`stackhand/agents/runtime.py`, `AD-022`):**
+  - Added public `SessionBudgetRegistry.clear(self) -> None` calling `self._budgets.clear()` (consistent with `SessionBudgetRegistry`'s lock-free single-threaded asyncio event-loop model shared with `SessionCallBudget`).
+- **Automated Verification (`6350c7c`, 100% CPU-only):**
+  - `git merge --no-edit main` → `Already up to date.` (`main@b6ab3aa`)
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 57 source files`
+  - `pytest pytests/agents --disable-warnings` → **`283 passed, 4 skipped, 5 warnings in 22.47s`** (incl. 2 new tests in `test_budget_retry_preflight_a06.py`)
+  - Cross-group consumers (`test_outcomes_u11.py`, `test_frontend_integration.py`, `test_cp1_vertical_slice.py`) → **`26 passed in 4.15s`**.
 
 ## Latest Wave Verification Summary (`A-10`, `bd0c79a` on `main@17a1452`, CPU-only)
 - **Default Production Prompt Promotion (`stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md`, `AD-021`):**

@@ -1,9 +1,9 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
 ## Phase Completion Summary
-- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt` + `A-09` are MERGED on `main`!**
-  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`).
-- **Final Wave `A-10` (Winning Prompt Promotion + `H-P9` Public `build_manifest_for_intent`, `group-A-code@bd0c79a` on `main@17a1452`):** Completed CPU-only (281/281 Group A + 153/153 `eval`+`integration`, `ruff`/`mypy` clean, 0 diff on `candidates/`) and awaiting final merge into `main`.
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt`, `A-09`, `A-10` are MERGED on `main`!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`), `A-10` (`bd0c79a`).
+- **Wave `A-11` (Public `SessionBudgetRegistry.clear()`, `group-A-code@6350c7c` on `main@b6ab3aa`):** Completed CPU-only (283/283 Group A + 26/26 cross-group consumers, `ruff`/`mypy` clean) and ready for merge to unblock `U-P10` & Group S Sandbox.
 
 ## Closure Ledger of All Group A Promises & Deferred Checks
 
