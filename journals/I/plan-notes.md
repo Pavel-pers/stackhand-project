@@ -8,19 +8,19 @@
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 
 ## Status Summary
-- **Phases `I-1..I-5`, Post-`H-P4` Live I10 100% PASS, `I-6` Part 1 (`baseline.py`), and `I-5b / RD-006` (`qwen36-35b-a3b-r38`, `9ca134b`, pending merge):** ALL COMPLETE!
-- **L40 Stand Tags Ready for CP4:** `stackhand-qwen38-27b:q8` (`fc2c2411...`) and `stackhand-qwen36-35b-a3b:q8-r38` (`80ca873d...`) — both 100% protocol/renderer/calibration/VRAM verified (`i6_comparable_pair_ready=True`), zero junk tags on L40!
+- **Phases `I-1..I-5`, Post-`H-P4`, `I-5b / RD-006`, `I-6 Part 1`, and `I-6 Part 2a` (`I11`, `3de1e31`, pending merge):** ALL COMPLETE!
+- **Exclusive L40 slot:** Released cleanly (`3` pre-existing tags only, 0 mutations on `web-01`/`srv-1c`), ready for Group E `E17`!
 
-## Remaining Live CP4 Work (Final Milestone for Group I!)
-- **Trigger #2 — CP4 Ready (`I-6` Part 2: Live `I11` + `E17` Comparison & Joint ADR 008):**
-  1. Receive live `runs/<id>/` cycles from CP4 (`E17` / `I11`) comparing **`stackhand-qwen38-27b:q8`** vs **`stackhand-qwen36-35b-a3b:q8-r38`** on the exact same «Программа-минимум» v0.5 portion & seeds, with uniform measured GPU occupancy and `$0.50/h` (`RD-003`).
-  2. Run `python -m stackhand.inference.baseline compare` over both cycles + I11 minimal (4-call) & typical (5–7 call) path latencies and GPU cost, paying close attention to the exact trade-off discovered in `I-5b`: **~3.5–12× MoE speed advantage vs `Qwen3.6-35B-A3B`'s terminal-`answer` `call_count_zero` (`fmt-json`) drop (and whether A's retry-diagnostic loop recovers it cleanly vs `Qwen3.8-27B`'s ~100% first-turn compliance!)**.
-  3. Draft the joint **ADR 008** entry in `docs/canon/decisions.md` (with Group I sign-off `"группа I"` and Group E co-author sign-off `"группа E"`) on a dedicated canon branch (`canon-I-adr008`), run independent `canon-reviewer` (`Model: "inherit"`), obtain explicit agreement from **Senior E** (and verify zero impact on A/H/U), and submit to **Root Agent** for final merge!
+## Only Remaining Milestone for Group I: Phase `I-6 Part 2b` (`I12` + Joint ADR 008)
+- **Trigger: `I-6 Part 2a` merged to `main`** → Immediately notify **Senior E** with exact merged `stackhand.inference.gpu_sampler` API, `TurnRunner(gpu_sampler=...)`, both build manifest identities + 4-role tracked prompt hashes from `models/inference/stand_reports/i11_live_paths.json`, and the `WorkGraphDeps(journal=journal, observer=None)` wiring tip for `E17`!
+- **Trigger: Group E finishes live `E17` comparable cycles (`runs/<id_a>/` for `qwen38-27b` & `runs/<id_b>/` for `qwen36-35b-a3b-r38`)** →
+  1. Run `python -m stackhand.inference.baseline compare` over both live `E17` cycles + `I11` (`i11_live_paths.json`) & `I-5`/`I-5b` stand reports.
+  2. Persist final §8.1 comparison table & ADR 008 report (`models/inference/stand_reports/adr008_baseline_comparison.{json,md}`).
+  3. On a dedicated canon branch (`canon-I-adr008`), add the joint **ADR 008** decision entry to `docs/canon/decisions.md` (with Group I sign-off `"группа I"` and Group E co-author sign-off `"группа E"`), run independent `canon-reviewer` (`Model: "inherit"`), obtain explicit agreement from **Senior E** (and verify zero unexpected impact on A/H/U), and submit to **Root Agent** for final CP4 merge!
 
 ## Closed Watchpoints
 - [x] `I-1..I-4` CP1 deliverables & peer handoffs — CLOSED.
-- [x] `I-4` live A06 & `E05` CLI checks — CLOSED (`A-03` & `I-6` Part 1).
-- [x] `I-5` + Post-`H-P4` live L40 `stackhand-qwen38-27b:q8` 100% PASS — CLOSED (`84c47cf`).
-- [x] `I-5b / RD-006` controlled `RENDERER qwen3.8` single-variable verification of `stackhand-qwen36-35b-a3b:q8-r38` — **CLOSED (`9ca134b`)!**
-- [ ] **Trigger: `I-5b` merged to `main`** → Notify **Senior E** of `QWEN36_35B_A3B_R38_PROFILE` (`stackhand-qwen36-35b-a3b:q8-r38`, `digest=80ca873d...`, `i6_comparable_pair_ready=True`) and the unvarnished terminal-`answer` `call_count_zero` finding for CP4 `E17`!
+- [x] `I-5` + Post-`H-P4` + `I-5b / RD-006` live L40 verification (`qwen38-27b` & `qwen36-35b-a3b-r38`) — CLOSED.
+- [x] `I-6 Part 1` deterministic analyzer & `E05` CLI check — CLOSED.
+- [x] `I-6 Part 2a` uniform hardware `HardwareGpuSampler` + live `I11` two-path measurements on both comparable builds (`16` sessions, `99` attempts, `100%` Phoenix & `U13↔I11` parity) — **CLOSED (`3de1e31`)!**
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
