@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, runtime_checkable
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from langchain_core.messages import AIMessage, BaseMessage
 
@@ -234,6 +235,98 @@ def local_tool_call_ids(message: AIMessage) -> dict[str, int]:
 def is_local_tool_call_id(message: AIMessage, call_id: str) -> bool:
     """Return True iff `call_id` on `message` was assigned locally because Ollama omitted an ID."""
     return call_id in local_tool_call_ids(message)
+
+
+@dataclass(frozen=True)
+class ScriptedProvenance:
+    """Provenance metadata binding every scripted model observation to its leaf & fixture (I-4).
+
+    Serialized losslessly into U02 `JournalStore.fixture_ref` so SQLite observations always
+    retain `leaf_version`, `fixture_ref`, and optional `(test_id, test_hash, variant)` without
+    real generation build fields.
+    """
+
+    leaf_version: str
+    fixture_ref: str
+    test_id: str | None = None
+    test_hash: str | None = None
+    variant: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.leaf_version, str) or not self.leaf_version.strip():
+            raise ValueError("ScriptedProvenance.leaf_version must be a non-empty string")
+        if not isinstance(self.fixture_ref, str) or not self.fixture_ref.strip():
+            raise ValueError("ScriptedProvenance.fixture_ref must be a non-empty string")
+        for attr in ("test_id", "test_hash", "variant"):
+            val = getattr(self, attr)
+            if val is not None and (not isinstance(val, str) or not val.strip()):
+                raise ValueError(f"ScriptedProvenance.{attr} must be a non-empty string or None")
+
+    def with_fixture_ref(self, fixture_ref: str) -> ScriptedProvenance:
+        """Return a copy overriding `fixture_ref` (e.g. for a per-step scripted fixture)."""
+        if not isinstance(fixture_ref, str) or not fixture_ref.strip():
+            raise ValueError("fixture_ref must be a non-empty string")
+        return replace(self, fixture_ref=fixture_ref)
+
+    def to_fixture_ref(self, *, step_fixture_ref: str | None = None) -> str:
+        """Encode provenance into a canonical human-readable & round-trip parseable `fixture_ref`."""
+        base_ref = step_fixture_ref if step_fixture_ref is not None else self.fixture_ref
+        if not isinstance(base_ref, str) or not base_ref.strip():
+            raise ValueError("fixture_ref must be a non-empty string")
+        parts = urlsplit(base_ref)
+        existing = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=False)
+            if k not in {"leaf_version", "test_id", "variant", "test_hash"}
+        ]
+        params: list[tuple[str, str]] = [*existing, ("leaf_version", self.leaf_version)]
+        if self.test_id is not None:
+            params.append(("test_id", self.test_id))
+        if self.variant is not None:
+            params.append(("variant", self.variant))
+        if self.test_hash is not None:
+            params.append(("test_hash", self.test_hash))
+        query = urlencode(params, safe="/:.-_")
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, query, parts.fragment))
+
+    @classmethod
+    def from_fixture_ref(cls, encoded: str) -> ScriptedProvenance | None:
+        """Parse a canonical `to_fixture_ref()` string back into `ScriptedProvenance`, if encoded."""
+        if not isinstance(encoded, str) or not encoded.strip():
+            return None
+        parts = urlsplit(encoded)
+        pairs = parse_qsl(parts.query, keep_blank_values=False)
+        meta: dict[str, str] = {}
+        remaining: list[tuple[str, str]] = []
+        for k, v in pairs:
+            if k in {"leaf_version", "test_id", "variant", "test_hash"}:
+                meta[k] = v
+            else:
+                remaining.append((k, v))
+        leaf_version = meta.get("leaf_version")
+        if not leaf_version:
+            return None
+        base_query = urlencode(remaining, safe="/:.-_") if remaining else ""
+        base_ref = urlunsplit((parts.scheme, parts.netloc, parts.path, base_query, parts.fragment))
+        if not base_ref:
+            return None
+        return cls(
+            leaf_version=leaf_version,
+            fixture_ref=base_ref,
+            test_id=meta.get("test_id"),
+            test_hash=meta.get("test_hash"),
+            variant=meta.get("variant"),
+        )
+
+    def to_dict(self) -> dict[str, str | None]:
+        """Return JSON-serializable provenance metadata dict."""
+        return {
+            "leaf_version": self.leaf_version,
+            "fixture_ref": self.fixture_ref,
+            "test_id": self.test_id,
+            "test_hash": self.test_hash,
+            "variant": self.variant,
+        }
 
 
 @runtime_checkable
