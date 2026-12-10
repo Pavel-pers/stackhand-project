@@ -1,9 +1,9 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
 ## Phase Completion Summary
-- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) are MERGED on `main`!**
-  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`).
-- **Post-`A-07` Optimization Wave (`A-E17-Opt`, `group-A-code@392d1bf` on `main@deb7419`):** Completed CPU-only and awaiting merge into `main` for immediate Group E live L40 A/B/C screening.
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt` are MERGED on `main`!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`).
+- **Wave `A-09` (Targeted Audit Refactoring & Code Hygiene, `group-A-code@26ab274` on `main@8478929`):** Completed CPU-only (0 diff on `stackhand/agents/prompts/`) and awaiting merge into `main`.
 
 ## Closure Ledger of All Group A Promises & Deferred Checks
 
