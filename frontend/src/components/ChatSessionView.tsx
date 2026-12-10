@@ -12,6 +12,7 @@ import {
   useStackhand,
 } from "../state/store";
 import { autoGrowTextarea } from "../utils/focusTrap";
+import { AssistantText } from "./AssistantText";
 import { CardReadOnlySheet, CardReviewPanel } from "./CardReviewPanel";
 import { FeedbackControl } from "./FeedbackControl";
 import { Icon, StackhandLogo } from "./Icons";
@@ -185,7 +186,7 @@ function WorkSessionBody({
                   <StackhandLogo size={23} />
                   Stackhand
                 </div>
-                <div className="an-copy">{ans.text}</div>
+                <AssistantText text={ans.text} />
                 <FeedbackControl sessionId={sessionId} messageId={ans.messageId} />
               </div>
             ))}
@@ -236,7 +237,7 @@ function WorkSessionBody({
                   <StackhandLogo size={23} />
                   Stackhand
                 </div>
-                <div className="an-copy">{ans.text}</div>
+                <AssistantText text={ans.text} />
                 <FeedbackControl sessionId={sessionId} messageId={ans.messageId} />
               </div>
             ))}

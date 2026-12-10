@@ -799,3 +799,272 @@ def test_u_p3_t12_stand_trace_journal_export_teardown_and_non_mutating_replay(
     assert t10_diag.divergence_stage == "model_output"
     assert t10_diag.model_call_id == "model-answer-2"
     assert _dir_hashes(bundle_dir) == hashes_before
+
+
+def test_u_p8_diagnose_turn_divergence_ignores_transport_uuid_collisions(tmp_path: Path) -> None:
+    """U-P8 Task 2: Transport UUID call IDs (e.g. local-81.../local-45...) never poison substring diagnosis."""
+    db_path = tmp_path / "uuid-collision.sqlite"
+    engine = create_sqlite_engine(f"sqlite:///{db_path}")
+    window = {"start": "2026-10-27T08:00:00Z", "end": "2026-10-27T09:00:00Z"}
+    obs_81 = Observation.model_validate(
+        {
+            "data": [{"volume": "/", "used_pct": 81.0}],
+            "period": window,
+            "warnings": [],
+            "truncated": False,
+        }
+    )
+    obs_81_wire = obs_81.wire()
+    obs_81_dict = json.loads(obs_81_wire)
+    id_with_81 = "local-81818181818181818181818181818181"
+    id_with_45 = "local-45454545454545454545454545454545"
+
+    try:
+        create_schema(engine)
+        store = JournalStore(engine, env="eval", series_id="u-p8-uuid-guard")
+        manifest = _make_manifest(run_id="u-p8-uuid-guard")
+
+        # Case 1: Model answers "45 %", while output transport IDs contain "81" everywhere.
+        store.open_session("s-out-81", mode="work", ts="2026-10-27T10:00:00Z")
+        store.record_tool_finished(
+            "s-out-81",
+            call_id="call-1",
+            name="host.volumes_usage",
+            args={"window": window},
+            outcome="ok",
+            result=obs_81_dict,
+            role="local",
+            turn_id="t-1",
+            run_id="run-1",
+            model_call_id="mc-1",
+            ts="2026-10-27T10:00:01Z",
+        )
+        store.record_model_finished(
+            "s-out-81",
+            role="local",
+            turn_id="t-2",
+            model_call_id="mc-2",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=100_000_000,
+            expected_tool=True,
+            format_valid=True,
+            model_input={
+                "messages": [
+                    {"type": "tool", "name": "host.volumes_usage", "tool_call_id": "call-1", "content": obs_81_wire}
+                ]
+            },
+            output={
+                "content": "",
+                "tool_calls": [
+                    {"id": id_with_81, "name": "answer", "args": {"text": "Диск / занят на 45 %."}, "type": "tool_call"}
+                ],
+                "ollama_tool_calls": [
+                    {"id": id_with_81, "function": {"name": "answer", "arguments": {"text": "Диск / занят на 45 %."}}}
+                ],
+                "ollama_local_tool_call_ids": {id_with_81: 0},
+                "invalid_tool_calls": [],
+                "done_reason": "stop",
+            },
+            run_id="run-1",
+            ts="2026-10-27T10:00:02Z",
+        )
+
+        # Case 2: Model answers "81 %", while output transport IDs contain forbidden "45".
+        store.open_session("s-out-45", mode="work", ts="2026-10-27T10:01:00Z")
+        store.record_tool_finished(
+            "s-out-45",
+            call_id="call-2",
+            name="host.volumes_usage",
+            args={"window": window},
+            outcome="ok",
+            result=obs_81_dict,
+            role="local",
+            turn_id="t-1",
+            run_id="run-2",
+            model_call_id="mc-3",
+            ts="2026-10-27T10:01:01Z",
+        )
+        store.record_model_finished(
+            "s-out-45",
+            role="local",
+            turn_id="t-2",
+            model_call_id="mc-4",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=100_000_000,
+            expected_tool=True,
+            format_valid=True,
+            model_input={
+                "messages": [
+                    {"type": "tool", "name": "host.volumes_usage", "tool_call_id": "call-2", "content": obs_81_wire}
+                ]
+            },
+            output={
+                "content": "",
+                "tool_calls": [
+                    {"id": id_with_45, "name": "answer", "args": {"text": "Диск / занят на 81 %."}, "type": "tool_call"}
+                ],
+                "ollama_local_tool_call_ids": {id_with_45: 0},
+            },
+            run_id="run-2",
+            ts="2026-10-27T10:01:02Z",
+        )
+
+        # Case 3: Broken tool handoff omits "81" from tool message content, while transport tool_call_id has "81".
+        store.open_session("s-in-81", mode="work", ts="2026-10-27T10:02:00Z")
+        store.record_tool_finished(
+            "s-in-81",
+            call_id=id_with_81,
+            name="host.volumes_usage",
+            args={"window": window},
+            outcome="ok",
+            result=obs_81_dict,
+            role="local",
+            turn_id="t-1",
+            run_id="run-3",
+            model_call_id="mc-5",
+            ts="2026-10-27T10:02:01Z",
+        )
+        dropped_wire = json.dumps(
+            {"data": [], "period": window, "warnings": [], "truncated": False},
+            ensure_ascii=False,
+        )
+        store.record_model_finished(
+            "s-in-81",
+            role="local",
+            turn_id="t-2",
+            model_call_id="mc-6",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=100_000_000,
+            expected_tool=True,
+            format_valid=True,
+            model_input={
+                "messages": [
+                    {
+                        "type": "ai",
+                        "content": "",
+                        "tool_calls": [{"id": id_with_81, "name": "host.volumes_usage", "args": {"window": window}}],
+                        "ollama_local_tool_call_ids": {id_with_81: 0},
+                    },
+                    {
+                        "type": "tool",
+                        "name": "host.volumes_usage",
+                        "tool_call_id": id_with_81,
+                        "content": dropped_wire,
+                    },
+                ]
+            },
+            output={
+                "content": "",
+                "tool_calls": [{"id": "ans-3", "name": "answer", "args": {"text": "Нет данных."}}],
+            },
+            run_id="run-3",
+            ts="2026-10-27T10:02:02Z",
+        )
+
+        # Case 4: Domain `id` key inside tool `args` remains searchable (never stripped).
+        store.open_session("s-domain-id", mode="work", ts="2026-10-27T10:03:00Z")
+        store.record_tool_finished(
+            "s-domain-id",
+            call_id="call-4",
+            name="host.volumes_usage",
+            args={"window": window},
+            outcome="ok",
+            result=obs_81_dict,
+            role="local",
+            turn_id="t-1",
+            run_id="run-4",
+            model_call_id="mc-7",
+            ts="2026-10-27T10:03:01Z",
+        )
+        store.record_model_finished(
+            "s-domain-id",
+            role="local",
+            turn_id="t-2",
+            model_call_id="mc-8",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=100_000_000,
+            expected_tool=True,
+            format_valid=True,
+            model_input={
+                "messages": [
+                    {"type": "tool", "name": "host.volumes_usage", "tool_call_id": "call-4", "content": obs_81_wire}
+                ]
+            },
+            output={
+                "content": "",
+                "tool_calls": [
+                    {"id": "transport-only", "name": "answer", "args": {"id": "vol-81", "text": "Готово"}}
+                ],
+            },
+            run_id="run-4",
+            ts="2026-10-27T10:03:02Z",
+        )
+
+        bundle = export_observations_bundle(
+            store,
+            scope_keys=[
+                ("session", "s-out-81"),
+                ("session", "s-out-45"),
+                ("session", "s-in-81"),
+                ("session", "s-domain-id"),
+            ],
+            manifest=manifest,
+        )
+    finally:
+        engine.dispose()
+
+    # 1. Output UUID with "81" must NOT hide missing "81" in model_output, while preserving raw model_output.
+    diag_out_81 = diagnose_turn_divergence(
+        bundle,
+        session_id="s-out-81",
+        run_id="run-1",
+        call_id="call-1",
+        expected_substrings=("81",),
+        forbidden_substrings=("45 %",),
+    )
+    assert diag_out_81.divergence_stage == "model_output"
+    assert diag_out_81.input_missing_expected == ()
+    assert diag_out_81.output_missing_expected == ("81",)
+    assert diag_out_81.output_contains_forbidden == ("45 %",)
+    assert diag_out_81.model_output is not None
+    assert diag_out_81.model_output["tool_calls"][0]["id"] == id_with_81
+    assert diag_out_81.model_output["ollama_local_tool_call_ids"] == {id_with_81: 0}
+
+    # 2. Output UUID with "45" must NOT trigger false-positive forbidden_substrings=("45",).
+    diag_out_45 = diagnose_turn_divergence(
+        bundle,
+        session_id="s-out-45",
+        run_id="run-2",
+        call_id="call-2",
+        expected_substrings=("81",),
+        forbidden_substrings=("45",),
+    )
+    assert diag_out_45.divergence_stage == "none"
+    assert diag_out_45.output_missing_expected == ()
+    assert diag_out_45.output_contains_forbidden == ()
+
+    # 3. Input tool_call_id with "81" must NOT mask missing "81" in dropped tool handoff.
+    diag_in_81 = diagnose_turn_divergence(
+        bundle,
+        session_id="s-in-81",
+        run_id="run-3",
+        call_id=id_with_81,
+        expected_substrings=("81",),
+    )
+    assert diag_in_81.divergence_stage == "tool_handoff"
+    assert diag_in_81.input_missing_expected == ("81",)
+
+    # 4. Domain `id` inside tool `args` remains searchable.
+    diag_domain = diagnose_turn_divergence(
+        bundle,
+        session_id="s-domain-id",
+        run_id="run-4",
+        call_id="call-4",
+        expected_substrings=("81",),
+    )
+    assert diag_domain.divergence_stage == "none"
+    assert diag_domain.output_missing_expected == ()

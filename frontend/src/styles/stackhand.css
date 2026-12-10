@@ -1242,6 +1242,11 @@ button.sh-danger:not(:disabled):hover {
   text-wrap: pretty;
 }
 
+.an-agent .an-copy strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .an-owner .an-copy {
   color: var(--ink);
 }

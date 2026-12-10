@@ -8,10 +8,10 @@
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 
 ## Group U Completion Status
-All 7 Group U phases (`U-P1` .. `U-P7`, requirements `U01` .. `U15`) are implemented, tested, and verified:
+All Group U phases (`U-P1` .. `U-P8`, requirements `U01` .. `U15` + post-CP3 UX & flake polish) are implemented, tested, and verified:
 - **Production launcher:** `python -m stackhand.app` (`stackhand/app/__main__.py`) + `create_production_app(...)` / `build_production_services(...)` (`stackhand/app/production.py`).
 - **Operator Runbook & Pilot Plan:** `stackhand/app/OPERATIONS.md` (validated by `test_u_p7_t17_and_t18_operations_runbook_completeness_and_triage_sql`).
-- **Browser / Frontend Polish:** Built React 19 + TS + Vite 6 SPA (`frontend/dist`), inline SVG `<link rel="icon">` + `/favicon.ico` `200`, 36/36 Vitest passing, OpenAPI & `frontend/src/api/generated.ts` drift-free.
+- **Browser / Frontend Polish:** Built React 19 + TS + Vite 6 SPA (`frontend/dist`), safe pure-React inline `**bold**` assistant text rendering (`AssistantText.tsx`, zero `dangerouslySetInnerHTML`), inline SVG `<link rel="icon">` + `/favicon.ico` `200`, 45/45 Vitest passing, OpenAPI & `frontend/src/api/generated.ts` drift-free.
 
 ## Promises & Deferred Checks Final Tracking Table
 | Check / Item | Deferred From | Status / Closure Evidence | Next Owner (if open) |
@@ -25,3 +25,4 @@ All 7 Group U phases (`U-P1` .. `U-P7`, requirements `U01` .. `U15`) are impleme
 | Real OS `SIGKILL` process crash & long-lived TCP SSE `Last-Event-ID` reconnect durability | U-P2 | **CLOSED** in `U-P7` (`test_u_p7_t13_real_subprocess_sse_reconnect_and_sigkill_restart_archive`) | — |
 | `DC-U-P4-T10-VM`, `DC-U-P5-T15-VM`, `DC-U-P6-H14-VM`, `DC-U-P4-T13-LIVE`: Live remote DO stand VM (`clean-probe` / stand M) acceptance via `create_production_app` + real `H04`/`H13`/`H14` + live L40 Ollama (`stackhand-qwen38-27b:q8`) + live Phoenix | U-P4 / U-P5 / U-P6 / U-P7 | **HANDED OFF TO ROOT CP3** per Root decision (`H-P7` currently holds exclusive `clean-probe` lock and is landing the Linux `/proc/*` `st_size == 0` `HostSession.read_file` fix; run live `clean-probe` pass via `create_production_app` immediately after `H-P7` merges!) | Root Agent (CP3 live acceptance) + Group H (`H-P7`) |
 | Full multi-group stand baseline e2e `F05-T08..T11` / `E-F06` | U-P3 | **HANDED OFF TO CP3/CP4** (`E-F05`/`E-F06` + `I-6` Part 2 using merged `U12`/`U13`/`U14` + `create_production_app`) | Group E + Group I + Root |
+| Live Chromium `**bold**` rendering in `.an-copy` & `test_u_p7_t16` / `replay.py` random UUID collision flake | CP3 / Senior I | **CLOSED** in `U-P8` (`5b01f77`: `AssistantText.tsx`, `replay.py` `_strip_transport_ids_for_search`, 45/45 Vitest, 50/50 stress check, 905 passed full pytest) | — |
