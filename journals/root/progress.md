@@ -14,11 +14,11 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-02 (starting) | `ba45d5c` | **A-01 merged** (47 new / 151 total passed, live H-P1 + I-1 verified, ruff/mypy clean) |
-| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (starting) | `f10af22` | **H-P2 merged** (38 new / 269 total passed, AsyncSSH + 12 `insp.*` + 10 B handles); starting live H05 probe on `clean-probe` |
-| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-3 (starting) | `e736aa1` | **I-2 merged** (56 new / 231 total passed, Modelfiles + renderer + GGUF tokenizer; `ollama create` running on L40) |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P3 (starting) | `0fec233` | **U-P2 merged** (18 new / 287 total passed, FastAPI REST/SSE + LangGraph + OpenAPI TS) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F02 (starting) | `6a09a72` | **E-F01 merged** (24 new / 175 total passed, live `clean-probe` E07 handoff complete!) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-03 (starting) | `1a0ee20` | **A-02 merged** (63 new / 383 total passed, closed `DC-A01-02b` against `U-P1`, ruff/mypy clean) |
+| H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
+| I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-4 (starting) | `88a38c4` | **I-3 merged** (20 new / 383 total passed, `TurnRunner` + A06 admission + `JournalStoreTurnObserver`) |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P3 (in progress) | `0fec233` | **U-P2 merged** (18 new); Coder working on U12-U14 |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F03 (starting) | `db1588d` | **E-F02 merged** (203 executable v0.5 leaves / 290 variants, 13 new tests) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -26,7 +26,10 @@
 - `e954a4b` (2026-12-10 05:00): **U-P1** merged (`stackhand/app/{db,servers,journal,examples}.py`, 19 new / 104 total tests passing on `main`, ruff + mypy clean).
 - `ba45d5c` (2026-12-10 05:02): **A-01** merged (`stackhand/agents/{types,roles,actions,projections,state,context,serialization}.py`, 47 new / 151 total tests passing on `main`, ruff + mypy clean).
 - `6a09a72` (2026-12-10 05:04): **E-F01** merged (`tests/_generator/` + `stackhand/eval/{inventory,probe_host,probe_provisioning}.py` + live `runs/e07-clean-probe/`, 24 new / 175 total tests passing on `main`, ruff clean).
-- `e736aa1` (2026-12-10 05:13): **I-2** merged (`models/inference/` Modelfiles + `stackhand/inference/{profiles,renderer,tokenizer,context}.py`, 56 new / 231 total tests passing on `main`, ruff + mypy clean; `ollama create` for both tags running on L40).
-- `canon-E-codex-judge` (2026-12-10 05:14): Merged Group E RD-001 canon update (10 Group E docs, audited & approved by `canon-reviewer`).
+- `e736aa1` (2026-12-10 05:13): **I-2** merged (`models/inference/` Modelfiles + `stackhand/inference/{profiles,renderer,tokenizer,context}.py`, 56 new / 231 total tests passing on `main`, ruff + mypy clean; both tags created on L40).
+- `3a059d0` (2026-12-10 05:14): `canon-E-codex-judge` merged (Group E RD-001 Codex CLI judge update, audited & approved by `canon-reviewer`).
 - `f10af22` (2026-12-10 05:23): **H-P2** merged (`stackhand/handles/{ssh,_context,inspection,oneshot,executor}.py`, 38 new / 269 total tests passing on `main`, ruff + mypy clean).
 - `0fec233` (2026-12-10 05:27): **U-P2** merged (`stackhand/app/{schemas,graph_adapter,sessions,api,openapi_export}.py` + `frontend/src/api/`, 18 new / 287 total tests passing on `main`, `tsc --noEmit` + ruff + mypy clean).
+- `db1588d` (2026-12-10 05:33): **E-F02** merged (executable v0.5 dataset: 203 leaves / 290 variants + `stackhand/eval/package.py`, 13 new / 300 total tests passing on `main`, ruff clean).
+- `1a0ee20` (2026-12-10 05:34): **A-02** merged (`stackhand/agents/{schema_validation,feedback,dispatch,executor}.py`, 63 new / 363 total tests passing on `main`, closed `DC-A01-02b`, ruff + mypy clean).
+- `88a38c4` (2026-12-10 05:34): **I-3** merged (`stackhand/inference/turn.py` + `RunBuildIdentity`, 20 new / 383 total tests passing on `main`, ruff + mypy clean).
