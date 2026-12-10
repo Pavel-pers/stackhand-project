@@ -1,0 +1,95 @@
+{
+  "changes_by_category": {
+    "groups": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "packages": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "paths": {
+      "added": {
+        "/etc/stackhand/h05-t07-residual.txt": {
+          "exists": true,
+          "group": "root",
+          "kind": "file",
+          "mode": "0644",
+          "owner": "root",
+          "sha256": "bcc18821df7c041b6ad56743c0243e623d3ba76884dc38e2eec5cd6799863668",
+          "size": 17,
+          "symlink_target": null
+        }
+      },
+      "change_count": 2,
+      "changed": {
+        "/etc/stackhand": {
+          "exists": {
+            "after": true,
+            "before": false
+          },
+          "group": {
+            "after": "root",
+            "before": null
+          },
+          "kind": {
+            "after": "dir",
+            "before": "absent"
+          },
+          "mode": {
+            "after": "0755",
+            "before": null
+          },
+          "owner": {
+            "after": "root",
+            "before": null
+          },
+          "size": {
+            "after": 4096,
+            "before": null
+          }
+        }
+      },
+      "removed": {}
+    },
+    "services": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "unit_files": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    },
+    "users": {
+      "added": {},
+      "change_count": 0,
+      "changed": {},
+      "removed": {}
+    }
+  },
+  "clean": false,
+  "compared_at": "2026-12-10T03:05:43.998526+00:00",
+  "control_check": true,
+  "host_address": "164.92.107.75",
+  "identity": {
+    "image_id": "ubuntu-22.04-5.15.0-204-generic",
+    "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+    "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+    "snapshot_id": "h05-profile-host-v1",
+    "vm_id": "do-628282545-ef6d38742745"
+  },
+  "invalid_reasons": [],
+  "restore_mechanism": "deterministic-baseline-script-rd002",
+  "schema_version": "e07-diff-v1",
+  "total_changes": 2,
+  "valid": true,
+  "verdict": "dirty"
+}
