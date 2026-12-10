@@ -1,30 +1,28 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
-## Upcoming Phases & Cross-Group Dependencies
-- **A-01..A-05 (merged through `main@11fd6ea`):** Role table, state, A02 context assembly, A03–A05 dispatcher/feedback/executor, A06/A09/A13 work graph & orchestrator prompt, A07/A08/A14 SSH preflight + local agent subgraph + escalations + `local_agent.md`, A10/A11/A15/A16 add graph inspector/curator cycles & `inspector.md`/`curator.md`.
-- **A-06 (completed @ `c60678f` on `main@a385461`, awaiting merge):** `A12` protected install & commit boundary (`install_toolkit` → `save_server` nodes with 0 model calls, `RD-005` 120s/60s timeouts, `U-P5` `validate_install_receipt`/`reconcile_commit`/`reconcile_interrupted_intent` interop, live TCP `uvicorn` SSE disconnect during protected install) + proactive `H-P5` `type_a_handler` precedence guard. Closed `DC-A05-01`!
-- **A-07 (next — FINAL Group A phase, starts upon Root merge of `A-06`):** Implement `A17` (multi-turn work context acceptance: target switching, period switching, host failure after first success + fresh agent re-run, all rejection classes, journal correlation) and `A18` (full add → remark → confirm → install → commit → first backup work question + cancel/deny/last_card + `U-P6` `ServerDeletionService` delete & re-add + process-loss clean restart + wait-point graph state handoff to Group E!).
-  - Check whether `H-P5` (Type A history handles) and `H-P6` (`H13` installer + `H14` remover) have merged into `main` when launching `A-07`: wire real `H-P5` Type A handles & real `H-P6` `H13`/`H14` if merged, closing `DC-A04-02` and `DC-A06-01`!
+## Phase Completion Summary
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) are COMPLETE!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), and **`A-07` (`2cd33f7`, awaiting final merge onto `main@b2564be`)**.
 
-## Promises & Deferred Checks (with Revisit Triggers)
+## Closure Ledger of All Group A Promises & Deferred Checks
 
-| ID | Description | Status | Reason Deferred | Revisit Trigger |
-|---|---|---|---|---|
-| `DC-A01-01` | Live Ollama render check (A-01 row 10: `/api/show` `thinking.values`, `low`, thinking retention after `[Граф]` & `reply`) | **Closed via `I-5` (`main@d6dd5ad`)** | — | Verified PASS 5/5 on `stackhand-qwen38-27b:q8` |
-| `DC-A01-02a` | A02 context assembly with real `stackhand.inference` (`I-1`) & `stackhand.handles` (`H-P1`) | **Closed in `A-01` (`5fdf256`)** | — | Verified |
-| `DC-A01-02b` | A02 allowlist projections with real SQLAlchemy `U-P1` `ServerRepository` & `deferred_raiseload=True` | **Closed in `A-02` (`0682512`)** | — | Verified |
-| `DC-A02-01` | A-02 dispatcher wired into LangGraph `StateGraph` (`run_turn`, 100/400 POST, `interrupt()`/Stop, `I-4` `ScriptedAttemptClient`) | **Closed in `A-03` (`03d1c13`)** | — | Verified |
-| `DC-A02-02a` | Real SSH preflight (`H-P2` `before_delegate`), `per-invocation` local agent subgraph & Type B `HandleExecutor` in work graph | **Closed in `A-04` (`abd0b89`)** | — | Verified on AsyncSSH `FixtureHost` |
-| `DC-A02-02b` | Real `insp.*` `HandleExecutor` & `recheck_install_rights` (`H-P2`) inside `add` graph | **Closed in `A-05` (`c033749`)** | — | Verified on AsyncSSH `FixtureHost` |
-| `DC-A03-01` | Live L40 Ollama `I05` calibration (A-03 row 14: `57,344 == 57,344`, 0-char render diff) | **Closed via `I-5` (`main@d6dd5ad`)** | — | Verified 12/12 calls on `stackhand-qwen38-27b:q8` |
-| `DC-A03-03` | `LangGraphSessionRunner` default `recursion_limit=1000` verified on 15-delegate chain | **Closed in `A-04` (`abd0b89`)** | — | Verified via `SessionManager` + `LangGraphSessionRunner` |
-| `DC-A05-01` | Wire `add_graph.py` to protected `install_toolkit` → `save_server` over `U-P5` `U09` primitives (`RD-005` 120s/60s) | **Closed in `A-06` (`c60678f`)** | — | Verified (710/710 repo green!) |
-| `DC-A06-01` | A-06 Row 12: Live stand VM mid-install rollback with real `H13` & before/after host inventory + SQLite | Open (Deferred) | Requires `H-P6` (`H13`) & stand VM | Execute once `H-P6` merges / in `A-07` stand run |
-| `DC-A04-02` | Replace Type A `FixtureHandleOverride` (`host.load_peaks`, `host.sched_jobs`, `host.backup_files`) with real `H-P5` Telegraf history handles | Open (Deferred) | `H-P5` not yet merged | Close in `A-07` once `H-P5` merges |
-| `DC-A03-02` / `DC-A04-01` / `DC-A05-02` | Live L40 Qwen3.8 + Codex judge quality eval of all 4 tracked prompts (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`) | Open (Deferred) | Evaluated on real L40 model + Codex judge | Re-verify in CP2/CP3 / Group E live eval runs & `A-07` |
+| ID | Description | Status | Resolution / Remaining Trigger |
+|---|---|---|---|
+| `DC-A01-01` | Live Ollama render check (A-01 row 10: `/api/show` `thinking.values`, `low`, thinking retention after `[Граф]` & `reply`) | **CLOSED (`I-5`)** | PASS 5/5 on `stackhand-qwen38-27b:q8` (`RENDERER qwen3.8`) |
+| `DC-A01-02a` | A02 context assembly with real `stackhand.inference` (`I-1`) & `stackhand.handles` (`H-P1`) | **CLOSED (`A-01`)** | Verified |
+| `DC-A01-02b` | A02 allowlist projections with real SQLAlchemy `U-P1` `ServerRepository` & `deferred_raiseload=True` | **CLOSED (`A-02`)** | Verified |
+| `DC-A02-01` | A-02 dispatcher wired into LangGraph `StateGraph` (`run_turn`, 100/400 POST, `interrupt()`/Stop, `I-4` `ScriptedAttemptClient`) | **CLOSED (`A-03`)** | Verified |
+| `DC-A02-02a` | Real SSH preflight (`H-P2` `before_delegate`), `per-invocation` local agent subgraph & Type B `HandleExecutor` in work graph | **CLOSED (`A-04`)** | Verified on AsyncSSH `FixtureHost` |
+| `DC-A02-02b` | Real `insp.*` `HandleExecutor` & `recheck_install_rights` (`H-P2`) inside `add` graph | **CLOSED (`A-05`)** | Verified on AsyncSSH `FixtureHost` |
+| `DC-A03-01` | Live L40 Ollama `I05` calibration (A-03 row 14: `57,344 == 57,344`, 0-char render diff) | **CLOSED (`I-5`)** | Verified 12/12 calls on `stackhand-qwen38-27b:q8` |
+| `DC-A03-03` | `LangGraphSessionRunner` default `recursion_limit=1000` verified on 15-delegate chain | **CLOSED (`A-04`)** | Verified via `SessionManager` + `LangGraphSessionRunner` |
+| `DC-A05-01` | Wire `add_graph.py` to protected `install_toolkit` → `save_server` over `U-P5` `U09` primitives (`RD-005` 120s/60s) | **CLOSED (`A-06`)** | Verified + enhanced in `A-07` with `AD-016` out-of-the-box `SystemToolkitInstaller` auto-resolution |
+| `DC-A04-02` | Replace Type A `FixtureHandleOverride` (`host.load_peaks`, `host.sched_jobs`, `host.backup_files`) with real `H-P5` Telegraf history handles (`type_a_handler=None`) | **CLOSED (`A-07`, `2cd33f7`)** | Verified live in A17 (`host.load_profile`) & A18 (`host.backup_files`) with `type_a_handler=None`, `is_fixture=False` |
+| `DC-A03-02` / `DC-A04-01` / `DC-A05-02` | Live L40 `stackhand-qwen38-27b:q8` prompt verification across all 4 tracked prompts (`orchestrator.md`, `local_agent.md`, `inspector.md`, `curator.md`) | **CLOSED (`A-07`, `2cd33f7`)** | 4/4 passed (9/9 live turns `format_valid=True`, live date+time retention & live `H-P4` inlined `window` dict confirmed!) |
+| `DC-A06-01` | Real `H-P6` `SystemToolkitInstaller` full install, confirmed mid-install rollback (bit-exact inventory restoration), and `SystemServerRemover` uninstall | **Verified locally on real `H-P6` + AsyncSSH (`A-07`); live remote-VPS run handed to CP3 / `H-P7` / `E-F06`** | Respecting VPS mutex (`clean-probe` locked by `H-P7`; 6 stand VMs owned by `E-F06`); available for 2-min `clean-probe` run if Root requests after `H-P7` releases lock |
 
-## Confirmed Merged Cross-Group Contracts (`main@a385461`)
-- **Group I (`I-1..I-5`, `I-6 Part 1` merged):** `ModelInput`, `prepare_request`, `ContextBudgetGate`, `TurnRunner`, `SessionCallBudget`, `JournalStoreTurnObserver`, `hash_prompt_instruction`, `ScriptedAttemptClient` (`I06`), live L40 stand reports, `I11/I12` baseline analyzer.
-- **Group H (`H-P1..H-P4` merged):** `CATALOG` (all 36 schemas with `$ref` inlined for Ollama `v0.40.21`), `available`, `Observation`, `HandleError`, `validate_handle_arguments`, `INSPECTOR_CHECKLIST`, `Connection`, `HostReader`, `HandleExecutor`, `HostRuntimeContext`, `H05` probe (`RD-005`: 120s/60s), `H07` 17-`src` Telegraf profiles & coverage engine.
-- **Group U (`U-P1..U-P6` merged; standing by for `U-P7`):** `ServerRepository` (incl. `is_server_id_retired`), `JournalStore`, `SLI_SQL_QUERY`, `LangGraphSessionRunner(recursion_limit=1000)`, `SessionManager`, `create_app`, `H04PreflightChecker`, React SPA (S00–S07), `stackhand.app.install` (`InstallCommitCoordinator`, `validate_install_receipt`, `reconcile_interrupted_intent`, `H04RightsRechecker`, `ReconcilableToolkitInstaller`, guarded `compensate_install`, RD-005 `120.0`/`60.0`), and `stackhand.app.removal` (`ServerDeletionService`, `AppServices.deletion`).
-- **Group E (`E-F01..E-F04` merged):** `stackhand.eval.package`, unified `stackhand-eval` CLI, Codex CLI judge, `scoring.py`, live stand fixtures & synthetic history generator.
+## Handoffs Ready for Downstream / CP3 & CP4 Consumers
+- **Group E (`E11`, `E13`, `E14`, `E-F06`):** `stackhand.agents.acceptance` (`WaitPointSnapshot`, `WaitMismatchError`, `extract_wait_point`, `assert_expected_wait`, `ScriptedInputStep`, `drive_wait_step`, `summarize_wait_points`) + `U14` replay verification.
+- **Group I (`I10`, `I11`, `I-6`):** `build_i10_four_role_reference_inputs(...)` giving exact reproducible 4-role `ModelInput`s + A-04 single-handle scenario (`3,084` / `11,151` / `11,220` / `3,314` / `2,541` tokens under real `ContextBudgetGate`).
+- **Group U (`U15` / `stackhand.app.production`):** `add_graph.py` now auto-resolves `H-P6` `SystemToolkitInstaller` manifests out-of-the-box via `manifest_to_install_spec` (`AD-016`).
+- **CP3 / CP4 Standby:** Group A stands ready to support any bug fix, live `clean-probe` check, or prompt refinement surfaced by CP3 live stand simulation or Group E's full baseline runs.

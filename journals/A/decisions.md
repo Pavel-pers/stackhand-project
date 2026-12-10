@@ -126,3 +126,17 @@
 - **Context:** Coordinated proactively with Senior H ahead of `H-P5` registering all 14 Type-A history handles into `IMPLEMENTED_HANDLES`: previously `LocalHandleDispatcher.execute` checked `self._executor.is_implemented(handle_name)` before `self._type_a_handler`, which would have silently bypassed explicit fixture `type_a_handler` hooks in 8 Group A tests + 2 Group U (`test_outcomes_u11.py`) tests once `H-P5` lands.
 - **Decision:** Reordered `LocalHandleDispatcher.execute` to run: (1) `self._overrides.get(handle_name)` (after real `validate_handle_arguments`, `is_fixture=True`), (2) `if self._type_a_handler is not None and handle.kind == "A":` (after real `validate_handle_arguments`, `is_fixture=True`), (3) `self._executor.execute(...)` (`is_fixture=False` for all Type-B handles always, and for all 14 real Type-A handles whenever `type_a_handler is None`).
 - **Rationale:** Preserves real production execution across all 36 handles while keeping all explicit Type-A fixture tests across Group A and Group U 100% green both before and after `H-P5` merges.
+
+## AD-016 · Automatic `H-P6` `manifest_to_install_spec` Resolution in `add_graph.py` (`A-07` / CP2 Full-Stack Seam)
+- **Date:** 2026-12-10
+- **Phase:** `A-07`
+- **Context:** Root's CP2 full-stack test wiring `build_add_graph` directly with `H-P6` `SystemToolkitInstaller` and `U-P5` `validate_install_receipt` caught a default mismatch: `AddGraphDeps` defaulted to `U-P5`'s placeholder `build_default_manifest_spec` (`kind="periodic", v="v0.4-min"`), whereas `SystemToolkitInstaller` emits real Telegraf evidence (`kind="metric"|"event", v="1"`) matching `stackhand.handles.manifest_to_install_spec(build_toolkit_manifest(...))`.
+- **Decision:** In `add_graph.py`'s `install_toolkit` manifest resolver, when neither explicit `manifest_spec` nor `manifest_spec_factory` is passed AND `deps.installer` is a real `SystemToolkitInstaller` (or provides a manifest spec builder), automatically build the `InstallManifestSpec` via `stackhand.handles.manifest_to_install_spec(build_toolkit_manifest(...))` matching the installer's real version and supported tags/targets; keep `build_default_manifest_spec(...)` fallback for scripted test doubles.
+- **Rationale:** Makes `build_add_graph(AddGraphDeps(installer=SystemToolkitInstaller(...)))` work cleanly out-of-the-box for CP2/CP3/production with zero boilerplate while keeping all 236 A-01..A-06 tests 100% green.
+
+## AD-017 · Strict Wait-Point Handoff Contract (`acceptance.py`) for Group E & `I10` Reference Inputs (`A-07`)
+- **Date:** 2026-12-10
+- **Phase:** `A-07`
+- **Context:** `A-07.md` requires (a) failing immediately on first wait-point divergence without sending a command (`E11`/`E13`), (b) resolving waiting author role from `JournalStore` since SSE payloads may omit role, and (c) providing reproducible 4-role `ModelInput`s plus the A-04 single-handle scenario for `I10`/`I11` length & cost measurement.
+- **Decision:** Added `stackhand/agents/acceptance.py` (re-exported from `stackhand.agents`) exposing `WaitPointSnapshot`, `WaitMismatchError`, `extract_wait_point` / `extract_wait_point_from_snapshot`, `assert_expected_wait`, `ScriptedInputStep`, `drive_wait_step`, `summarize_wait_points`, `make_system_manifest_spec_factory`, and `build_i10_four_role_reference_inputs(...)` validated against real `ContextBudgetGate(QWEN38_27B_PROFILE)` and `prepare_request`.
+- **Rationale:** Gives Group E and Group I clean, typed, single-sourced helpers over real Group A & U session primitives without duplicating graph internals.
