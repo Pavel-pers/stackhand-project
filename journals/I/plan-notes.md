@@ -8,27 +8,29 @@
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 
 ## Upcoming Phases & Dependencies
-1. **I-1 (`I-1-native.md`, CP1) — MERGED (`2493df8`):** Adopted live by Group A `A-01`.
-2. **I-2 (`I-2-context.md`, CP1) — MERGED (`867f027`):** Shared with Seniors H & E; L40 `ollama create` for both Modelfiles launched in background by Root.
-3. **I-3 (`I-3-turn.md`, CP1) — DONE (pending merge):** Code on `group-I-code` (`ea946b1`), docs on `group-I-docs`. Upon merge into `main`, notify:
-   - **Senior A:** `TurnRunner` / `run_turn`, `AttemptAdmission` / `AdmissionPermit` / `SessionCallBudget`, `TurnContext` (accepts `"local_agent"` natively!), and `hash_prompt_instruction` ready for `A-03`/A06.
-   - **Senior U:** `JournalStoreTurnObserver` verified live against `JournalStore` + `ev` view + `SLI_SQL_QUERY` (note `"local_agent" -> "local"` normalization).
-   - **Senior E:** `RunBuildIdentity` (`.manifest_dict()`, `.build_hash`, `.same_series_configuration()`) ready for `E16`.
-4. **I-4 (`I-4-scripted.md`, CP1) — NEXT:** Depends on I-3. Implements finite-queue scripted source (`I06`) on the EXACT `AttemptClient` / `TurnRunner.run_turn` seam:
-   - Immutable deep-copied snapshots of `(messages, tools, prepared.body)` per attempt (immune to post-hoc history mutation!).
-   - Each started imitation spends 1 admission permit and consumes 1 element (`Reply` or `Failure`); pre-send refusal (`context_overflow` / `model_call_limit`) preserves remaining queue untouched.
-   - Exhausted-queue extra attempt AND leftover elements at scenario end fail the test cleanly (even if graph caught an error!); missing mandatory fixture before start marks check incomplete (0 attempts).
-   - `is_fixture=True`, leaf version, and `fixture_ref` on EVERY scripted observation (including scripted failures), real build fields absent; real-model + stubbed-handle marks fixture only on handle result.
-   - Provide executable integration example for A & E (covering 10 quota-exceeded calls, questions, cards, network retry, ceilings 100/400).
-   - Cross-group integration checks against ALL real sibling components already merged on `main` (`A-01` + `A-02`/`A-03` if merged, `H-P1`/`H-P2`, `U-P1`/`U-P2` including SSE disconnect + thinking isolation!, and `E` case format/runner if merged). Explicitly record any still-unmerged sibling check as deferred with its revisit trigger!
-5. **I-5 (`I-5-stand.md`, CP2):** Live L40 Ollama `0.40.21` stand verification on `stackhand-qwen38-27b:q8` and `stackhand-qwen36-35b-a3b:q8` (already being created on L40!). Capture live `runtime_tag_digest`, `/api/show` `thinking.values`, native Russian tool→result→tool, thinking retention after user clarification & `[Граф]` marker, `_debug_render_only` & `prompt_eval_count` calibration on `short`/`57344`/`57345`, and long context (first agent call, 20-handle accumulation, long add-server) with real A/H inputs.
-6. **I-6 (`I-6-baseline.md`, CP4):** Comparable baseline runs on L40 (`$0.50/h`) with Group E + joint ADR 008.
+1. **I-1..I-3 (CP1) — MERGED (`2493df8`, `867f027`, `e710eb4`).**
+2. **I-4 (`I-4-scripted.md`, CP1) — DONE (pending merge, `faaad11`):** Completes ALL Group I CP1 deliverables! Upon Root merge into `main`, immediately notify **Senior A** and **Senior E** with exact `ScriptedAttemptClient` (`I06`) exports and `python -m stackhand.inference.scripted_examples`.
+3. **I-5 (`I-5-stand.md`, CP2) — NEXT:** Live L40 Ollama `v0.40.21` stand verification (`http://127.0.0.1:11434` via persistent SSH tunnel; BOTH tags `stackhand-qwen38-27b:q8` digest `fc2c2411...` and `stackhand-qwen36-35b-a3b:q8` digest `1f00a0f1...` ALREADY built on L40!).
+   - **I09 (both tags sequentially, `batch=1`):**
+     - Verify GGUF commit/size/SHA-256, Modelfile SHA-256, Ollama `0.40.21`, tag name & live `runtime_tag_digest` from `/api/tags`, `/api/show` template/renderer/capabilities/`thinking.values`.
+     - Verify `think="low"` in JSON against `/api/show` `thinking.values` and actual `_debug_render_only=true` `_debug_info.rendered_template`! Explicitly document compatibility verdict for `stackhand-qwen38-27b:q8` (`qwen3.8` renderer) vs `stackhand-qwen36-35b-a3b:q8` (`qwen3.5` boolean-only renderer & thinking retention after `[Граф]` / user clarification!).
+     - Run Russian native local-agent chain (`host.now_resources` -> `ToolMessage` -> `answer`), preserving ID, `tool_name`, and exact value.
+     - Verify orchestrator thinking-marker retention across: (1) first rejection, (2) rejection after executed pair, (3) two consecutive rejections (`T1`/`T2`, `D1`->`D2`), and (4) user clarification (`prompt`) via `ModelInput` -> HTTP JSON -> `_debug_info.rendered_template`!
+     - Calibrate `short` and `57344` control inputs (`build_calibration_cases`): compare local render vs `_debug_info.rendered_template` AND local `input_tokens` vs real generation `prompt_eval_count` (without `_debug_render_only`) with `truncate=false`. Verify `57345` via `run_turn` produces 0 permits, 0 POSTs, `NotSent("context_overflow", 57345, 0)`, `model.preflight(sent=False)`.
+     - Capture live VRAM (`nvidia-smi` or Ollama `/api/ps` `size_vram`) and actual loaded `num_ctx=65536`.
+   - **I10 (long context on compatible build(s)):**
+     - Check catalog parity (server with `web` includes `web.cert_expiry`, without `web` excludes it; both include `host.ssh_access`, `host.log_errors`, `answer`, `escalate`).
+     - Measure local agent first turn + accumulation up to 20 handle summaries + thinking on full Program-Minimum catalog (`stackhand.handles.available`), checking validity, handle choice, args, fact/timestamp fidelity (or clean pre-send overflow stop) vs §3.2 6–20k / 45–60k orientation points! (Check if Group A `A-03`+ real Russian prompts `A14`/`A18` are merged by I-5 start; if not yet merged, use canon prompts from `docs/canon/prompts/{local-agent,inspector,curator,orchestrator}.md` with real `stackhand.agents` projections & note exact prompt hash + re-check trigger!)
+     - Measure long add-server flow (inspection -> clarification -> `submit` -> curator card revision), confirming curator sees only artifact + own dialog (zero inspector history, zero SSH key).
+   - **Important for local pytest hygiene:** Separate live-stand tests (marked e.g. `@pytest.mark.stand` or skipped when `STACKHAND_RUN_LIVE_OLLAMA=1` is not set? WAIT: remember zero skips in standard `pytest`! Put live L40 verification runner in `stackhand/inference/stand_check.py` (CLI generating structured protocol artifacts in `runs/i5-stand/` or `models/inference/`), plus deterministic unit tests in `pytests/inference/test_stand_check.py` using `httpx.MockTransport`, AND run the live L40 CLI during I-5 to collect real empirical protocols & evidence — that way `pytest` stays 100% deterministic, fast, zero-skip, and CPU-safe while I-5 produces 100% authentic live L40 stand evidence!).
+4. **I-6 (`I-6-baseline.md`, CP4):** Depends on I-5 + U13 (`U-P3`) + E15–E17 comparable baseline runs on L40 (`$0.50/h`). Latency/GPU-time/cost analyzer + comparable series verification + joint ADR 008 with Senior E.
 
 ## Deferred Checks & Triggers
-- [x] **Trigger: I-1 merged** → Notified Senior A (`2493df8`); `A-01` integrated.
+- [x] **Trigger: I-1 merged** → Notified Senior A (`2493df8`).
 - [x] **Trigger: I-2 merged** → Notified Seniors H & E (`867f027`).
-- [x] **Trigger: I-3 start** → Integrated directly against real `stackhand.app.journal.JournalStore` + `ev` view + `SLI_SQL_QUERY` and Group A `assemble_orchestrator_input`.
-- [ ] **Trigger: I-3 merged to `main`** → Notify Seniors A, U, and E of `TurnRunner`/`run_turn`, `AttemptAdmission`/`SessionCallBudget`, `JournalStoreTurnObserver`, and `RunBuildIdentity`.
-- [ ] **Trigger: I-4 start / merge** → Immediately deliver executable I06 scripted queue example to Seniors A & E; run real-component cross-group checks against every merged sibling (`A`, `H`, `U`, `E`) and list any still-unmerged check (e.g., `A06` live graph or `E05` runner) with revisit trigger.
-- [ ] **Trigger: I-5 stand check** → Close I-1 & I-2 live-engine checks on L40 Ollama `0.40.21`: live `runtime_tag_digest`, `/api/show` `thinking.values` (`low` vs boolean-only on MoE), thinking retention after user clarification & `[Граф]` marker, `_debug_render_only` & `prompt_eval_count` calibration on `short`/`57344`, 0 POSTs on `57345`, VRAM/latency measurements.
+- [x] **Trigger: I-3 merged** → Notified Seniors A, U, & E (`e710eb4`).
+- [ ] **Trigger: I-4 merged to `main`** → Immediately notify Seniors A and E of `ScriptedAttemptClient` (`I06`), `ScriptedProvenance`, `check_eval_variant_ready`, and `python -m stackhand.inference.scripted_examples`.
+- [ ] **Trigger: Group A merges `A-03` (live LangGraph A06 session loop)** → Re-verify `I-4` Rows 6, 7, 10, 11 against real compiled LangGraph A06 session-closing transitions (`model_limit`, `stopped`, `internal_error`).
+- [ ] **Trigger: Group E merges `E-F03` (E05 CLI runner)** → Re-verify `I-4` Row 12 (`system` mode `[network, answer-user]` + missing fixture -> `incomplete`) through the real E05 CLI (also explicitly listed in `I-6` Acceptance Row «Интеграция E05»).
+- [ ] **Trigger: Phase I-5 start (L40 live Ollama `0.40.21`)** → Close all I-1 & I-2 live-engine checks (`runtime_tag_digest`, `/api/show` `thinking.values`, `think="low"`, thinking retention after `[Граф]` & user clarification, `_debug_render_only` & `prompt_eval_count` calibration on `short`/`57344`, 0 POSTs on `57345`, VRAM, I10 long context).
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
