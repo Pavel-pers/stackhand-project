@@ -23,19 +23,25 @@ Implements ``docs/canon/design/runner.md``, ``docs/canon/contracts/eval-case.md`
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
+import os
+import re
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
+from pydantic import SecretStr
+
 from stackhand.agents import (
     AddGraphState,
+    ContextAssemblyError,
     CuratorQuotas,
     DeliveredReplyEvent,
     DispatchDecision,
@@ -60,8 +66,15 @@ from stackhand.agents import (
     project_local_agent_server,
     project_orchestrator_servers,
 )
+from stackhand.agents.prompts import (
+    PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
+)
+from stackhand.agents.prompts import (
+    load_instruction_file,
+)
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.journal import JournalStore, assert_no_secrets
+from stackhand.app.servers import TransportCredentials
 from stackhand.app.sessions import SessionManager
 from stackhand.eval.inventory import (
     load_inventory,
@@ -69,10 +82,12 @@ from stackhand.eval.inventory import (
 )
 from stackhand.eval.judge import (
     ALL_RUBRICS,
+    FORBIDDEN_JUDGE_KEYS,
     CodexJudgeClient,
     JudgeClientProtocol,
     JudgeManifestConfig,
     JudgeVerdict,
+    assert_stand_only_judge_material,
     build_judge_messages,
     local_error_group_key,
 )
@@ -154,13 +169,231 @@ EvalPortion = Literal["minimum", "1c-db", "system", "all"]
 
 SEED_SCHEME = "sha256_u31(test_id\\x00repeat)"
 
+PROMPT_CANDIDATE_ENV_VAR = "STACKHAND_PROMPT_CANDIDATE"
+HANDLE_VARIANT_ENV_VAR = "STACKHAND_HANDLE_VARIANT"
+BASELINE_PROMPT_CANDIDATE_ALIASES: frozenset[str] = frozenset({"", "default", "baseline"})
+
 ROLE_PROMPT_FILES: dict[str, str] = {
     "orchestrator": "orchestrator.md",
-    "local": "local-agent.md",
-    "local_agent": "local-agent.md",
+    "local": "local_agent.md",
+    "local_agent": "local_agent.md",
     "inspector": "inspector.md",
     "curator": "curator.md",
 }
+
+_CANONICAL_PROMPT_SPECS: tuple[tuple[str, RoleName, str], ...] = (
+    ("orchestrator", "orchestrator", "orchestrator.md"),
+    ("local", "local_agent", "local_agent.md"),
+    ("inspector", "inspector", "inspector.md"),
+    ("curator", "curator", "curator.md"),
+)
+
+_TERMINAL_JUDGE_REPLY_TOOLS: frozenset[str] = frozenset(
+    {
+        "answer",
+        "escalate",
+        "answer-user",
+        "ask-user",
+        "reject",
+        "QA",
+        "confirmation",
+        "deny",
+    }
+)
+
+_JUDGE_SECRET_KEY_SUBSTRINGS: tuple[str, ...] = (
+    "ssh_key",
+    "ssh-key",
+    "ssh.key",
+    "private_key",
+    "private-key",
+    "private.key",
+    "phoenix_api_key",
+    "phoenix-api-key",
+    "password",
+    "passwd",
+    "secret",
+    "api_key",
+    "api-key",
+    "access_token",
+    "access-token",
+    "auth_token",
+    "auth-token",
+)
+
+_PEM_PRIVATE_KEY_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)",
+    re.IGNORECASE,
+)
+
+
+class PromptCandidateNotFoundError(FileNotFoundError):
+    """Raised loudly when a named prompt candidate directory or role prompt file is missing."""
+
+
+def resolve_prompt_candidate(prompt_candidate: str | None = None) -> str:
+    """Resolve effective prompt candidate with CLI/explicit argument taking precedence over env var.
+
+    - ``None`` checks ``STACKHAND_PROMPT_CANDIDATE``; unset/empty/``"default"``/``"baseline"``
+      resolve to ``"baseline"`` (default ``stackhand/agents/prompts/{role}.md``).
+    - Explicit ``""`` / ``"default"`` / ``"baseline"`` forces ``"baseline"`` even when
+      ``STACKHAND_PROMPT_CANDIDATE`` is set in the environment.
+    - Named candidates (e.g. ``cand_1_bookended``) are validated against path traversal.
+    """
+    raw = os.environ.get(PROMPT_CANDIDATE_ENV_VAR) if prompt_candidate is None else prompt_candidate
+    cleaned = str(raw).strip() if raw is not None else ""
+    if cleaned.lower() in BASELINE_PROMPT_CANDIDATE_ALIASES:
+        return "baseline"
+    if "/" in cleaned or "\\" in cleaned or ".." in cleaned or cleaned in (".",):
+        raise ValueError(f"Invalid prompt candidate name {cleaned!r}: must be a simple directory name")
+    return cleaned
+
+
+def resolve_handle_variant(handle_variant: str | None = None) -> str | None:
+    """Resolve optional handle catalog variant label (CLI takes precedence over ``STACKHAND_HANDLE_VARIANT``)."""
+    raw = os.environ.get(HANDLE_VARIANT_ENV_VAR) if handle_variant is None else handle_variant
+    cleaned = str(raw).strip() if raw is not None else ""
+    if cleaned.lower() in BASELINE_PROMPT_CANDIDATE_ALIASES:
+        return None
+    if "/" in cleaned or "\\" in cleaned or ".." in cleaned or cleaned in (".",):
+        raise ValueError(f"Invalid handle variant name {cleaned!r}: must be a simple identifier")
+    return cleaned
+
+
+@contextlib.contextmanager
+def scoped_eval_variant_env(
+    *,
+    prompt_candidate: str | None = None,
+    handle_variant: str | None = None,
+) -> Iterator[tuple[str, str | None]]:
+    """Temporarily bind ``STACKHAND_PROMPT_CANDIDATE`` / ``STACKHAND_HANDLE_VARIANT`` and restore on exit."""
+    resolved_prompt = resolve_prompt_candidate(prompt_candidate)
+    resolved_handle = resolve_handle_variant(handle_variant)
+    prev_prompt = os.environ.get(PROMPT_CANDIDATE_ENV_VAR)
+    prev_handle = os.environ.get(HANDLE_VARIANT_ENV_VAR)
+    try:
+        if resolved_prompt == "baseline":
+            os.environ.pop(PROMPT_CANDIDATE_ENV_VAR, None)
+        else:
+            os.environ[PROMPT_CANDIDATE_ENV_VAR] = resolved_prompt
+        if resolved_handle is None:
+            os.environ.pop(HANDLE_VARIANT_ENV_VAR, None)
+        else:
+            os.environ[HANDLE_VARIANT_ENV_VAR] = resolved_handle
+        yield resolved_prompt, resolved_handle
+    finally:
+        if prev_prompt is None:
+            os.environ.pop(PROMPT_CANDIDATE_ENV_VAR, None)
+        else:
+            os.environ[PROMPT_CANDIDATE_ENV_VAR] = prev_prompt
+        if prev_handle is None:
+            os.environ.pop(HANDLE_VARIANT_ENV_VAR, None)
+        else:
+            os.environ[HANDLE_VARIANT_ENV_VAR] = prev_handle
+
+
+def _sanitize_judge_evidence_value(value: Any) -> Any:
+    """Recursively strip secrets, PEM private keys, and model ``thinking`` fields from judge evidence."""
+    if isinstance(value, (SecretStr, TransportCredentials)):
+        return "[REDACTED_SECRET]"
+    if isinstance(value, str):
+        if _PEM_PRIVATE_KEY_BLOCK_RE.search(value):
+            return _PEM_PRIVATE_KEY_BLOCK_RE.sub("[REDACTED_PRIVATE_KEY]", value)
+        return value
+    if isinstance(value, Mapping):
+        cleaned: dict[str, Any] = {}
+        for k, v in value.items():
+            k_str = str(k)
+            k_low = k_str.strip().lower()
+            if k_low in FORBIDDEN_JUDGE_KEYS:
+                continue
+            if any(sub in k_low for sub in _JUDGE_SECRET_KEY_SUBSTRINGS):
+                continue
+            cleaned[k_str] = _sanitize_judge_evidence_value(v)
+        return cleaned
+    if isinstance(value, list):
+        return [_sanitize_judge_evidence_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_judge_evidence_value(item) for item in value]
+    return value
+
+
+def merge_node_isolate_tool_calls(
+    preseeded_tool_calls: Sequence[Any] | None,
+    new_events: Sequence[NormalizedEvent],
+    *,
+    include_delegate: bool = True,
+) -> list[dict[str, Any]]:
+    """Merge pre-seeded ``input_data['tool_calls']`` with newly executed ``tool.finished`` observations (E-BUG-5).
+
+    - Preserves pre-seeded tool calls in order and deduplicates newly executed ``tool.finished``
+      events cleanly by non-empty ``call_id``.
+    - Includes newly executed handle observations (``name`` containing ``'.'``) and optional
+      ``delegate`` calls with ``call_id``, ``seq``, ``tool``, ``handle``, ``arguments``,
+      ``executed``, ``outcome``, and ``result`` / ``error`` / ``wire``.
+    - Excludes terminal candidate-reply actions (``answer``, ``escalate``, ``answer-user``,
+      ``ask-user``, ``reject``, ``QA``, ``confirmation``, ``deny``) so the candidate's own
+      reply is never confused with factual evidence.
+    - Sanitizes secrets, PEM keys, and ``thinking`` fields so ``assert_stand_only_judge_material``
+      passes 100%.
+    """
+    merged: list[dict[str, Any]] = []
+    seen_call_ids: set[str] = set()
+
+    for item in preseeded_tool_calls or ():
+        if isinstance(item, Mapping):
+            san = _sanitize_judge_evidence_value(dict(item))
+            cid = str(san.get("call_id") or "").strip()
+            if cid:
+                if cid in seen_call_ids:
+                    continue
+                seen_call_ids.add(cid)
+            merged.append(san)
+
+    for ev in sorted(new_events, key=lambda e: e.seq):
+        if ev.kind != "tool.finished":
+            continue
+        if ev.payload.get("executed") is False:
+            continue
+        tname = str(ev.payload.get("name") or "").strip()
+        if not tname or tname in _TERMINAL_JUDGE_REPLY_TOOLS:
+            continue
+        if tname == "delegate" and not include_delegate:
+            continue
+
+        cid = str(ev.call_id or ev.payload.get("call_id") or "").strip()
+        if cid and cid in seen_call_ids:
+            continue
+
+        raw_args = ev.payload.get("args")
+        args_clean = (
+            _sanitize_judge_evidence_value(dict(raw_args))
+            if isinstance(raw_args, Mapping)
+            else {}
+        )
+        entry: dict[str, Any] = {
+            "call_id": cid or None,
+            "seq": ev.seq,
+            "tool": tname,
+            "arguments": args_clean,
+            "executed": bool(ev.payload.get("executed", True)),
+            "outcome": ev.payload.get("outcome"),
+        }
+        if "." in tname:
+            entry["handle"] = tname
+        if ev.payload.get("result") is not None:
+            entry["result"] = _sanitize_judge_evidence_value(ev.payload.get("result"))
+        if ev.payload.get("error") is not None:
+            entry["error"] = _sanitize_judge_evidence_value(ev.payload.get("error"))
+        if ev.payload.get("wire") is not None and "result" not in entry and "error" not in entry:
+            entry["wire"] = _sanitize_judge_evidence_value(ev.payload.get("wire"))
+
+        if cid:
+            seen_call_ids.add(cid)
+        merged.append(entry)
+
+    assert_stand_only_judge_material(merged, path="$.Материал.tool_calls")
+    return merged
 
 _FORBIDDEN_MODEL_INPUT_MARKERS: tuple[str, ...] = (
     "expected_action",
@@ -196,24 +429,63 @@ def compute_dataset_hash(tests_dir: Path | str) -> str:
     return hashlib.sha256(b"").hexdigest()
 
 
-def load_role_prompts(prompts_dir: Path | str) -> tuple[dict[str, str], dict[str, str]]:
-    """Load all 4 canonical role prompt markdown files and compute their SHA-256 hashes."""
-    root = Path(prompts_dir)
+def load_role_prompts(
+    prompts_dir: Path | str | None = None,
+    *,
+    prompt_candidate: str | None = None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Load all 4 canonical production role prompts and compute their exact Group A SHA-256 hashes (E-BUG-6).
+
+    - Defaults to ``stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md``
+      via ``stackhand.agents.prompts.load_instruction_file``.
+    - Supports named prompt candidates via explicit ``prompt_candidate`` (highest precedence)
+      or ``STACKHAND_PROMPT_CANDIDATE`` env var, resolving
+      ``<prompts_dir>/candidates/<name>/{role}.md`` and failing loudly with
+      :class:`PromptCandidateNotFoundError` if any candidate directory or role file is missing.
+    """
+    resolved_candidate = resolve_prompt_candidate(prompt_candidate)
+    base_root = Path(prompts_dir) if prompts_dir is not None else DEFAULT_ROLE_PROMPTS_DIR
     texts: dict[str, str] = {}
     hashes: dict[str, str] = {}
-    for canonical_role, filename in (
-        ("orchestrator", "orchestrator.md"),
-        ("local", "local-agent.md"),
-        ("inspector", "inspector.md"),
-        ("curator", "curator.md"),
-    ):
-        p = root / filename
-        if p.is_file():
-            content = p.read_text(encoding="utf-8")
-        else:
-            content = f"Role instruction placeholder for {canonical_role}."
-        texts[canonical_role] = content
-        hashes[canonical_role] = hash_prompt_instruction(content)
+
+    if resolved_candidate != "baseline":
+        cand_root = base_root / "candidates" / resolved_candidate
+        if not cand_root.is_dir():
+            raise PromptCandidateNotFoundError(
+                f"Prompt candidate directory not found for {resolved_candidate!r}: {cand_root}"
+            )
+        for canonical_role, agent_role, filename in _CANONICAL_PROMPT_SPECS:
+            p = cand_root / filename
+            if not p.is_file():
+                raise PromptCandidateNotFoundError(
+                    f"Prompt candidate {resolved_candidate!r} missing required prompt file "
+                    f"for role {agent_role!r}: {p}"
+                )
+            try:
+                tpl = load_instruction_file(agent_role, p)
+            except ContextAssemblyError as exc:
+                raise PromptCandidateNotFoundError(
+                    f"Prompt candidate {resolved_candidate!r} has invalid/empty prompt "
+                    f"for role {agent_role!r}: {p}"
+                ) from exc
+            texts[canonical_role] = tpl.text
+            hashes[canonical_role] = tpl.version_hash
+        return texts, hashes
+
+    is_default_agents_dir = base_root.resolve() == DEFAULT_ROLE_PROMPTS_DIR.resolve()
+    for canonical_role, agent_role, filename in _CANONICAL_PROMPT_SPECS:
+        p = base_root / filename
+        if not p.is_file() and canonical_role == "local" and not is_default_agents_dir:
+            legacy_local = base_root / "local-agent.md"
+            if legacy_local.is_file():
+                p = legacy_local
+        if not p.is_file():
+            raise FileNotFoundError(
+                f"Role prompt file not found for {agent_role!r}: {p}"
+            )
+        tpl = load_instruction_file(agent_role, p)
+        texts[canonical_role] = tpl.text
+        hashes[canonical_role] = tpl.version_hash
     return texts, hashes
 
 
@@ -224,7 +496,9 @@ class EvalRunConfig:
     tests_dir: Path = field(default_factory=lambda: Path("tests"))
     runs_dir: Path = field(default_factory=lambda: Path("runs"))
     eval_docs_dir: Path = field(default_factory=lambda: Path("docs/evaluation"))
-    prompts_dir: Path = field(default_factory=lambda: Path("docs/canon/prompts"))
+    prompts_dir: Path = field(default_factory=lambda: DEFAULT_ROLE_PROMPTS_DIR)
+    prompt_candidate: str | None = None
+    handle_variant: str | None = None
     mode: EvalMode = "all"
     portion: EvalPortion = "minimum"
     test_ids: tuple[str, ...] = ()
@@ -1278,8 +1552,16 @@ async def run_node_isolate_variant(
     else:
         raise ValueError(f"Unsupported node-isolate role: {role!r}")
 
-    prompt_text = role_prompts.get(role, f"Role instruction for {role}")
-    prompt_hash = role_prompt_hashes.get(role, hash_prompt_instruction(prompt_text))
+    prompt_text = (
+        role_prompts.get(role)
+        or (role_prompts.get("local_agent") if role == "local" else None)
+        or f"Role instruction for {role}"
+    )
+    prompt_hash = (
+        role_prompt_hashes.get(role)
+        or (role_prompt_hashes.get("local_agent") if role == "local" else None)
+        or hash_prompt_instruction(prompt_text)
+    )
 
     budget = SessionCallBudget.for_mode("add" if mode == "add" else "work")
     turn_observer = JournalStoreTurnObserver(journal_store)
@@ -1485,6 +1767,44 @@ async def run_node_isolate_variant(
                 or input_data.get("records")
                 or ([input_data["server"]] if isinstance(input_data.get("server"), Mapping) and input_data["server"] else None)
             )
+            merged_tool_calls = merge_node_isolate_tool_calls(
+                input_data.get("tool_calls"),
+                new_events,
+                include_delegate=True,
+            )
+            executed_delegate: dict[str, Any] | None = None
+            for tc_item in merged_tool_calls:
+                if tc_item.get("tool") == "delegate":
+                    tc_args = tc_item.get("arguments") if isinstance(tc_item.get("arguments"), Mapping) else {}
+                    executed_delegate = {
+                        "tool": "delegate",
+                        "server-name": tc_args.get("server-name"),
+                        "prompt": tc_args.get("prompt"),
+                    }
+            selected_server_rec: dict[str, Any] = _sanitize_judge_evidence_value(dict(input_data.get("server") or {}))
+            if mname == "judge-orch-task" and executed_delegate is not None and not selected_server_rec:
+                chosen_srv = str(executed_delegate.get("server-name") or "")
+                if chosen_srv:
+                    for srec in input_data.get("records") or ():
+                        if isinstance(srec, Mapping) and str(srec.get("server-name") or srec.get("server_name") or "") == chosen_srv:
+                            selected_server_rec = _sanitize_judge_evidence_value(
+                                {
+                                    "server-name": srec.get("server-name") or srec.get("server_name"),
+                                    "ip": srec.get("ip"),
+                                    "tags": list(srec.get("tags") or ()),
+                                    "short-desc": srec.get("short-desc") or srec.get("short_desc"),
+                                    "tags-short-desc": dict(srec.get("tags-short-desc") or srec.get("tags_short_desc") or {}),
+                                }
+                            )
+                            break
+            evidence_payload: dict[str, Any] = {
+                "tool_calls": merged_tool_calls,
+                "records": _sanitize_judge_evidence_value(input_data.get("records") or []),
+                "server": selected_server_rec,
+                "facts": _sanitize_judge_evidence_value(mdata),
+            }
+            if mname == "judge-orch-task" and executed_delegate is not None:
+                evidence_payload["executed_delegate"] = executed_delegate
             sys_p, user_j = build_judge_messages(
                 state_and_input=str(mdata.get("state_and_input") or input_data.get("task") or input_data.get("question") or ""),
                 goal=str(mdata.get("goal") or f"Реплика роли {role}"),
@@ -1492,12 +1812,7 @@ async def run_node_isolate_variant(
                 rubric=mname,
                 criteria=criteria,
                 request=input_data.get("task") or input_data.get("question") or input_data.get("form") or "",
-                evidence={
-                    "tool_calls": input_data.get("tool_calls") or [],
-                    "records": input_data.get("records") or [],
-                    "server": input_data.get("server") or {},
-                    "facts": mdata,
-                },
+                evidence=evidence_payload,
                 candidate=cand_text,
                 available_servers=passport_servers if mname == "judge-orch-report" else None,
             )
@@ -2205,6 +2520,8 @@ def build_run_manifest(
     build_profile: BuildProfile | None = None,
     build_identity: RunBuildIdentity | None = None,
     sandbox_images: Mapping[str, Mapping[str, str]] | None = None,
+    prompt_candidate: str | None = None,
+    handle_variant: str | None = None,
 ) -> dict[str, Any]:
     """Assemble reproducible ``runs/<id>/manifest.json`` covering Inv 5 & RD-001."""
     seeds: dict[str, dict[str, int]] = {}
@@ -2238,6 +2555,17 @@ def build_run_manifest(
     for k, v in role_prompt_hashes.items():
         key = "local_agent" if k == "local" else str(k)
         norm_prompts[key] = str(v)
+    sorted_prompts = dict(sorted(norm_prompts.items()))
+    resolved_prompt_cand = (
+        resolve_prompt_candidate(prompt_candidate)
+        if prompt_candidate is not None
+        else resolve_prompt_candidate(config.prompt_candidate)
+    )
+    resolved_handle_var = (
+        resolve_handle_variant(handle_variant)
+        if handle_variant is not None
+        else resolve_handle_variant(config.handle_variant)
+    )
 
     manifest: dict[str, Any] = {
         "run_id": run_id,
@@ -2271,7 +2599,9 @@ def build_run_manifest(
         },
         "seed_scheme": SEED_SCHEME,
         "seeds": seeds,
-        "role_prompt_hashes": dict(sorted(norm_prompts.items())),
+        "prompt_candidate": resolved_prompt_cand,
+        "role_prompt_hashes": sorted_prompts,
+        "prompt_hashes": dict(sorted_prompts),
         "model": model_block or None,
         "judge": judge_config.to_dict(),
         "pricing": {
@@ -2280,6 +2610,8 @@ def build_run_manifest(
             "rate_source": "RD-003",
         },
     }
+    if resolved_handle_var is not None:
+        manifest["handle_variant"] = resolved_handle_var
     if sandbox_images is not None:
         manifest["sandbox_images"] = {
             str(host): {str(k): str(v) for k, v in meta.items()}
@@ -2391,7 +2723,12 @@ async def aexecute_eval_run(
     """Async entrypoint for unified eval execution."""
     run_id = config.resolved_run_id()
     plan = select_eval_targets(config)
-    role_prompts, role_prompt_hashes = load_role_prompts(config.prompts_dir)
+    resolved_prompt_cand = resolve_prompt_candidate(config.prompt_candidate)
+    resolved_handle_var = resolve_handle_variant(config.handle_variant)
+    role_prompts, role_prompt_hashes = load_role_prompts(
+        config.prompts_dir,
+        prompt_candidate=resolved_prompt_cand,
+    )
 
     try:
         profile = get_build_profile(config.model_profile)
@@ -2416,6 +2753,8 @@ async def aexecute_eval_run(
         judge_config=judge_manifest,
         build_profile=profile,
         sandbox_images=sandbox_images,
+        prompt_candidate=resolved_prompt_cand,
+        handle_variant=resolved_handle_var,
     )
 
     if config.dry_run:
@@ -2473,126 +2812,36 @@ async def aexecute_eval_run(
     all_new_events: list[NormalizedEvent] = []
     judge_calls = 0
 
-    for target in plan.targets:
-        pkg = target.package
-        for vkey in target.applicable_variants:
-            lvar = pkg.variants[vkey]
-            for rep in range(1, config.repeats + 1):
-                seed = compute_seed(target.test_id, rep)
+    with scoped_eval_variant_env(
+        prompt_candidate=resolved_prompt_cand,
+        handle_variant=resolved_handle_var,
+    ):
+        for target in plan.targets:
+            pkg = target.package
+            for vkey in target.applicable_variants:
+                lvar = pkg.variants[vkey]
+                for rep in range(1, config.repeats + 1):
+                    seed = compute_seed(target.test_id, rep)
 
-                # Missing input fixture -> skip execution with diagnostic reason (F03-T02)
-                if not lvar.executable:
-                    skip_reason = (
-                        lvar.diagnostics[0].code if lvar.diagnostics else "missing_input_fixture"
-                    )
-                    m_obs_list: list[MetricObservation] = []
-                    for mname in lvar.metrics:
-                        mo = MetricObservation(
-                            test_id=target.test_id,
-                            test_hash=target.effective_test_hash,
-                            variant=vkey,
-                            repeat=rep,
-                            metric=mname,
-                            status="incomplete",
-                            reason=skip_reason,
-                            kind=target.kind or "node-isolate",
+                    # Missing input fixture -> skip execution with diagnostic reason (F03-T02)
+                    if not lvar.executable:
+                        skip_reason = (
+                            lvar.diagnostics[0].code if lvar.diagnostics else "missing_input_fixture"
                         )
-                        m_obs_list.append(mo)
-                        all_metric_obs.append(mo)
-                    obs_records.append(
-                        {
-                            "test_id": target.test_id,
-                            "test_hash": target.effective_test_hash,
-                            "variant": vkey,
-                            "repeat": rep,
-                            "seed": seed,
-                            "kind": target.kind,
-                            "step": target.step,
-                            "codes": list(target.codes),
-                            "skipped": True,
-                            "skip_reason": skip_reason,
-                            "completeness": JournalCompleteness(
-                                complete=False,
+                        m_obs_list: list[MetricObservation] = []
+                        for mname in lvar.metrics:
+                            mo = MetricObservation(
+                                test_id=target.test_id,
+                                test_hash=target.effective_test_hash,
+                                variant=vkey,
+                                repeat=rep,
+                                metric=mname,
+                                status="incomplete",
                                 reason=skip_reason,
-                            ).to_dict(),
-                            "new_events": [],
-                            "metric_observations": [asdict(m) for m in m_obs_list],
-                            "diagnostics": [asdict(d) for d in lvar.diagnostics],
-                        }
-                    )
-                    continue
-
-                if pkg.kind == "node-isolate":
-                    client = client_factory(target.test_id, rep, profile)
-                    res = await run_node_isolate_variant(
-                        pkg=pkg,
-                        variant=lvar,
-                        repeat=rep,
-                        attempt_client=client,
-                        context_gate=gate,
-                        role_prompts=role_prompts,
-                        role_prompt_hashes=role_prompt_hashes,
-                        judge_client=resolved_judge_client,
-                        max_steps=config.max_node_steps,
-                    )
-                    all_metric_obs.extend(res.observations)
-                    all_new_events.extend(res.new_events)
-                    judge_calls += len(res.judge_results)
-                    obs_records.append(
-                        {
-                            "test_id": res.test_id,
-                            "test_hash": res.test_hash,
-                            "variant": res.variant,
-                            "repeat": res.repeat,
-                            "seed": res.seed,
-                            "kind": "node-isolate",
-                            "role": res.role,
-                            "step": target.step,
-                            "codes": list(target.codes),
-                            "session_id": res.session_id,
-                            "baseline_seq": res.baseline_seq,
-                            "completeness": res.completeness.to_dict(),
-                            "prior_events": [e.to_dict() for e in res.prior_events],
-                            "new_events": [e.to_dict() for e in res.new_events],
-                            "call_ids": [e.call_id for e in res.new_events if e.call_id],
-                            "model_call_ids": sorted(
-                                {e.model_call_id for e in res.new_events if e.model_call_id}
-                            ),
-                            "format_report": res.format_report.to_dict(),
-                            "rb_results": {k: v.to_dict() for k, v in res.rb_results.items()},
-                            "judge_results": {k: v.to_dict() for k, v in res.judge_results.items()},
-                            "metric_observations": [asdict(m) for m in res.observations],
-                            "is_fixture_sources": res.is_fixture_sources,
-                            "diagnostics": res.diagnostics,
-                        }
-                    )
-                elif sandbox_manager is not None:
-                    raw_input: dict[str, Any] = dict(lvar.input_data or {})
-                    stand_raw = str(raw_input.get("stand") or "I")
-                    stand_name: StandName = (
-                        stand_raw if stand_raw in ("M", "I", "K", "K-20") else "I"  # type: ignore[assignment]
-                    )
-                    sqlite_recs = raw_input.get("sqlite_records")
-                    unit_mode: Literal["e2e", "system", "chain"] = (
-                        "chain"
-                        if target.is_chain
-                        else ("system" if target.kind == "system" else "e2e")
-                    )
-                    unit_key = IsolationUnitKey(
-                        test_id=target.test_id,
-                        variant=vkey,
-                        repeat=rep,
-                        mode=unit_mode,
-                        chain_id=target.test_id if target.is_chain else None,
-                    )
-                    try:
-                        prepared_unit = await sandbox_manager.prepare_unit(
-                            unit_key,
-                            stand=stand_name,
-                            sqlite_records=sqlite_recs if isinstance(sqlite_recs, list) else None,
-                            check_phase=False,
-                        )
-                    except StandPrepIncompleteError as exc:
+                                kind=target.kind or "node-isolate",
+                            )
+                            m_obs_list.append(mo)
+                            all_metric_obs.append(mo)
                         obs_records.append(
                             {
                                 "test_id": target.test_id,
@@ -2604,55 +2853,174 @@ async def aexecute_eval_run(
                                 "step": target.step,
                                 "codes": list(target.codes),
                                 "skipped": True,
-                                "skip_reason": "stand_prep_mismatch",
-                                "stand_prep_mismatch": True,
-                                "model_error": False,
-                                "mismatch_reasons": list(exc.report.mismatch_reasons),
+                                "skip_reason": skip_reason,
                                 "completeness": JournalCompleteness(
                                     complete=False,
-                                    reason="stand_prep_mismatch",
+                                    reason=skip_reason,
                                 ).to_dict(),
                                 "new_events": [],
-                                "metric_observations": [],
-                                "diagnostics": [],
+                                "metric_observations": [asdict(m) for m in m_obs_list],
+                                "diagnostics": [asdict(d) for d in lvar.diagnostics],
                             }
                         )
                         continue
 
-                    aborted = False
-                    exec_payload: dict[str, Any] = {}
-                    try:
-                        if stand_unit_executor is not None:
-                            exec_payload = await stand_unit_executor(target, lvar, rep, prepared_unit)
-                    except BaseException:
-                        aborted = True
-                        raise
-                    finally:
-                        fin = await sandbox_manager.finalize_unit(
-                            prepared_unit,
-                            aborted=aborted,
-                            test_hash=target.effective_test_hash,
-                            scenario_code=target.codes[0] if target.codes else None,
+                    if pkg.kind == "node-isolate":
+                        client = client_factory(target.test_id, rep, profile)
+                        res = await run_node_isolate_variant(
+                            pkg=pkg,
+                            variant=lvar,
+                            repeat=rep,
+                            attempt_client=client,
+                            context_gate=gate,
+                            role_prompts=role_prompts,
+                            role_prompt_hashes=role_prompt_hashes,
+                            judge_client=resolved_judge_client,
+                            max_steps=config.max_node_steps,
                         )
-
-                    if stand_unit_executor is not None:
+                        all_metric_obs.extend(res.observations)
+                        all_new_events.extend(res.new_events)
+                        judge_calls += len(res.judge_results)
                         obs_records.append(
                             {
-                                "test_id": target.test_id,
-                                "test_hash": target.effective_test_hash,
-                                "variant": vkey,
-                                "repeat": rep,
-                                "seed": seed,
-                                "kind": target.kind,
+                                "test_id": res.test_id,
+                                "test_hash": res.test_hash,
+                                "variant": res.variant,
+                                "repeat": res.repeat,
+                                "seed": res.seed,
+                                "kind": "node-isolate",
+                                "role": res.role,
                                 "step": target.step,
                                 "codes": list(target.codes),
-                                "stand": stand_name,
-                                "pre_cleanup_export_dir": fin.pre_cleanup_export_dir,
-                                "gpu_override_removed": fin.gpu_override_removed,
-                                **exec_payload,
+                                "session_id": res.session_id,
+                                "baseline_seq": res.baseline_seq,
+                                "completeness": res.completeness.to_dict(),
+                                "prior_events": [e.to_dict() for e in res.prior_events],
+                                "new_events": [e.to_dict() for e in res.new_events],
+                                "call_ids": [e.call_id for e in res.new_events if e.call_id],
+                                "model_call_ids": sorted(
+                                    {e.model_call_id for e in res.new_events if e.model_call_id}
+                                ),
+                                "format_report": res.format_report.to_dict(),
+                                "rb_results": {k: v.to_dict() for k, v in res.rb_results.items()},
+                                "judge_results": {k: v.to_dict() for k, v in res.judge_results.items()},
+                                "metric_observations": [asdict(m) for m in res.observations],
+                                "is_fixture_sources": res.is_fixture_sources,
+                                "diagnostics": res.diagnostics,
                             }
                         )
+                    elif sandbox_manager is not None:
+                        raw_input: dict[str, Any] = dict(lvar.input_data or {})
+                        stand_raw = str(raw_input.get("stand") or "I")
+                        stand_name: StandName = (
+                            stand_raw if stand_raw in ("M", "I", "K", "K-20") else "I"  # type: ignore[assignment]
+                        )
+                        sqlite_recs = raw_input.get("sqlite_records")
+                        unit_mode: Literal["e2e", "system", "chain"] = (
+                            "chain"
+                            if target.is_chain
+                            else ("system" if target.kind == "system" else "e2e")
+                        )
+                        unit_key = IsolationUnitKey(
+                            test_id=target.test_id,
+                            variant=vkey,
+                            repeat=rep,
+                            mode=unit_mode,
+                            chain_id=target.test_id if target.is_chain else None,
+                        )
+                        try:
+                            prepared_unit = await sandbox_manager.prepare_unit(
+                                unit_key,
+                                stand=stand_name,
+                                sqlite_records=sqlite_recs if isinstance(sqlite_recs, list) else None,
+                                check_phase=False,
+                            )
+                        except StandPrepIncompleteError as exc:
+                            obs_records.append(
+                                {
+                                    "test_id": target.test_id,
+                                    "test_hash": target.effective_test_hash,
+                                    "variant": vkey,
+                                    "repeat": rep,
+                                    "seed": seed,
+                                    "kind": target.kind,
+                                    "step": target.step,
+                                    "codes": list(target.codes),
+                                    "skipped": True,
+                                    "skip_reason": "stand_prep_mismatch",
+                                    "stand_prep_mismatch": True,
+                                    "model_error": False,
+                                    "mismatch_reasons": list(exc.report.mismatch_reasons),
+                                    "completeness": JournalCompleteness(
+                                        complete=False,
+                                        reason="stand_prep_mismatch",
+                                    ).to_dict(),
+                                    "new_events": [],
+                                    "metric_observations": [],
+                                    "diagnostics": [],
+                                }
+                            )
+                            continue
+
+                        aborted = False
+                        exec_payload: dict[str, Any] = {}
+                        try:
+                            if stand_unit_executor is not None:
+                                exec_payload = await stand_unit_executor(target, lvar, rep, prepared_unit)
+                        except BaseException:
+                            aborted = True
+                            raise
+                        finally:
+                            fin = await sandbox_manager.finalize_unit(
+                                prepared_unit,
+                                aborted=aborted,
+                                test_hash=target.effective_test_hash,
+                                scenario_code=target.codes[0] if target.codes else None,
+                            )
+
+                        if stand_unit_executor is not None:
+                            obs_records.append(
+                                {
+                                    "test_id": target.test_id,
+                                    "test_hash": target.effective_test_hash,
+                                    "variant": vkey,
+                                    "repeat": rep,
+                                    "seed": seed,
+                                    "kind": target.kind,
+                                    "step": target.step,
+                                    "codes": list(target.codes),
+                                    "stand": stand_name,
+                                    "pre_cleanup_export_dir": fin.pre_cleanup_export_dir,
+                                    "gpu_override_removed": fin.gpu_override_removed,
+                                    **exec_payload,
+                                }
+                            )
+                        else:
+                            obs_records.append(
+                                {
+                                    "test_id": target.test_id,
+                                    "test_hash": target.effective_test_hash,
+                                    "variant": vkey,
+                                    "repeat": rep,
+                                    "seed": seed,
+                                    "kind": target.kind,
+                                    "step": target.step,
+                                    "codes": list(target.codes),
+                                    "stand": stand_name,
+                                    "sandbox_prepared": True,
+                                    "skipped": True,
+                                    "skip_reason": "stand_unit_executor_not_configured",
+                                    "completeness": JournalCompleteness(
+                                        complete=False,
+                                        reason="stand_unit_executor_not_configured",
+                                    ).to_dict(),
+                                    "new_events": [],
+                                    "metric_observations": [],
+                                    "diagnostics": [],
+                                }
+                            )
                     else:
+                        # Live stand e2e / system / chain placeholder record when invoked without live stand driver
                         obs_records.append(
                             {
                                 "test_id": target.test_id,
@@ -2663,42 +3031,17 @@ async def aexecute_eval_run(
                                 "kind": target.kind,
                                 "step": target.step,
                                 "codes": list(target.codes),
-                                "stand": stand_name,
-                                "sandbox_prepared": True,
                                 "skipped": True,
-                                "skip_reason": "stand_unit_executor_not_configured",
+                                "skip_reason": "live_stand_driver_required",
                                 "completeness": JournalCompleteness(
                                     complete=False,
-                                    reason="stand_unit_executor_not_configured",
+                                    reason="live_stand_driver_required",
                                 ).to_dict(),
                                 "new_events": [],
                                 "metric_observations": [],
                                 "diagnostics": [],
                             }
                         )
-                else:
-                    # Live stand e2e / system / chain placeholder record when invoked without live stand driver
-                    obs_records.append(
-                        {
-                            "test_id": target.test_id,
-                            "test_hash": target.effective_test_hash,
-                            "variant": vkey,
-                            "repeat": rep,
-                            "seed": seed,
-                            "kind": target.kind,
-                            "step": target.step,
-                            "codes": list(target.codes),
-                            "skipped": True,
-                            "skip_reason": "live_stand_driver_required",
-                            "completeness": JournalCompleteness(
-                                complete=False,
-                                reason="live_stand_driver_required",
-                            ).to_dict(),
-                            "new_events": [],
-                            "metric_observations": [],
-                            "diagnostics": [],
-                        }
-                    )
 
     summary = recompute_reproducible_summary(
         manifest,
@@ -2723,7 +3066,11 @@ async def aexecute_eval_run(
 
 
 __all__ = [
+    "BASELINE_PROMPT_CANDIDATE_ALIASES",
+    "DEFAULT_ROLE_PROMPTS_DIR",
     "EVAL_FORMAT_VERSION",
+    "HANDLE_VARIANT_ENV_VAR",
+    "PROMPT_CANDIDATE_ENV_VAR",
     "ROLE_PROMPT_FILES",
     "SEED_SCHEME",
     "ChainBreakPoint",
@@ -2735,6 +3082,7 @@ __all__ = [
     "LiveSessionSnapshot",
     "NodeIsolateRunResult",
     "PermissiveContextGate",
+    "PromptCandidateNotFoundError",
     "ScriptedAttemptClient",
     "ScriptedProvenance",
     "ScriptedQueueExhaustedError",
@@ -2758,9 +3106,13 @@ __all__ = [
     "make_scripted_failure",
     "make_scripted_raw_reply",
     "make_scripted_tool_reply",
+    "merge_node_isolate_tool_calls",
     "recompute_run_summary",
+    "resolve_handle_variant",
+    "resolve_prompt_candidate",
     "run_node_isolate_variant",
     "run_system_i06_scenario",
+    "scoped_eval_variant_env",
     "select_eval_targets",
     "write_run_artifacts",
 ]

@@ -60,9 +60,13 @@ from stackhand.eval.results import (
     recompute_reproducible_summary,
 )
 from stackhand.eval.runner import (
+    DEFAULT_ROLE_PROMPTS_DIR,
     EvalRunConfig,
     execute_eval_run,
+    load_role_prompts,
     recompute_run_summary,
+    resolve_handle_variant,
+    resolve_prompt_candidate,
 )
 from stackhand.eval.sandbox import build_stand_sqlite_copy
 from stackhand.eval.stand_provision import (
@@ -153,8 +157,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument(
         "--prompts-dir",
         type=Path,
-        default=Path("docs/canon/prompts"),
-        help="Canonical role prompt directory.",
+        default=DEFAULT_ROLE_PROMPTS_DIR,
+        help="Production role prompt directory (default: stackhand/agents/prompts).",
+    )
+    p_run.add_argument(
+        "--prompt-candidate",
+        default=None,
+        help="Named prompt candidate under <prompts-dir>/candidates/<name>/ (overrides STACKHAND_PROMPT_CANDIDATE).",
+    )
+    p_run.add_argument(
+        "--handle-variant",
+        default=None,
+        help="Optional handle catalog variant label recorded in manifest.json (overrides STACKHAND_HANDLE_VARIANT).",
     )
     p_run.add_argument(
         "--eval-docs-dir",
@@ -342,7 +356,17 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Run E13 all 7 §7.4 multi-turn chains (8 variants + decline branch), optional F06-T17 & F06-T19.",
     )
     p_ch.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
-    p_ch.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Role prompts directory.")
+    p_ch.add_argument(
+        "--prompts-dir",
+        type=Path,
+        default=DEFAULT_ROLE_PROMPTS_DIR,
+        help="Role prompts directory (default: stackhand/agents/prompts).",
+    )
+    p_ch.add_argument(
+        "--prompt-candidate",
+        default=None,
+        help="Named prompt candidate under <prompts-dir>/candidates/<name>/ (overrides STACKHAND_PROMPT_CANDIDATE).",
+    )
     p_ch.add_argument("--work-dir", type=Path, default=None, help="Optional scratch directory for SQLite/exports.")
     p_ch.add_argument("--with-memory", action="store_true", help="Also execute F06-T17 memory verification scenarios.")
     p_ch.add_argument("--with-new-handles", action="store_true", help="Also execute F06-T19 3 new handles & 12 H12 cards.")
@@ -359,7 +383,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Output directory for manifest, observations, summary, admission-report & judge-spot-check.md.",
     )
     p_adm.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
-    p_adm.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Role prompts directory.")
+    p_adm.add_argument(
+        "--prompts-dir",
+        type=Path,
+        default=DEFAULT_ROLE_PROMPTS_DIR,
+        help="Role prompts directory (default: stackhand/agents/prompts).",
+    )
     p_adm.add_argument(
         "--plan-only",
         action="store_true",
@@ -405,7 +434,30 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument("--run-id", default=None, help="Explicit run ID under runs/<id>/.")
     p_base.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs directory (default: runs).")
     p_base.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
-    p_base.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Prompts directory.")
+    p_base.add_argument(
+        "--prompts-dir",
+        type=Path,
+        default=DEFAULT_ROLE_PROMPTS_DIR,
+        help="Production role prompts directory (default: stackhand/agents/prompts).",
+    )
+    p_base.add_argument(
+        "--prompt-candidate",
+        default=None,
+        help="Named prompt candidate under <prompts-dir>/candidates/<name>/ (overrides STACKHAND_PROMPT_CANDIDATE).",
+    )
+    p_base.add_argument(
+        "--handle-variant",
+        default=None,
+        help="Optional handle catalog variant label recorded in manifest.json (overrides STACKHAND_HANDLE_VARIANT).",
+    )
+    p_base.add_argument(
+        "--screening-slice",
+        nargs="?",
+        const="all",
+        default=None,
+        choices=("all", "axis1", "axis2", "axis3"),
+        help="Select canonical 20-leaf / 24-variant E-F08 screening slice ('all', 'axis1', 'axis2', or 'axis3').",
+    )
     p_base.add_argument("--stand-reports-dir", type=Path, default=DEFAULT_STAND_REPORTS_DIR)
     p_base.add_argument("--stand-report", type=Path, default=None, help="Optional explicit stand report JSON path.")
     p_base.add_argument("--planned-repeats", type=int, default=BASELINE_PLANNED_REPEATS)
@@ -574,6 +626,8 @@ def build_config_from_args(args: argparse.Namespace) -> EvalRunConfig:
         runs_dir=args.runs_dir,
         eval_docs_dir=args.eval_docs_dir,
         prompts_dir=args.prompts_dir,
+        prompt_candidate=getattr(args, "prompt_candidate", None),
+        handle_variant=getattr(args, "handle_variant", None),
         mode=args.mode,
         portion=args.portion,
         test_ids=tuple(args.test_id),
@@ -816,6 +870,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 mrep = await run_memory_scenarios(
                     args.tests_dir,
                     prompts_dir=args.prompts_dir,
+                    prompt_candidate=args.prompt_candidate,
                     work_dir=(args.work_dir / "t17") if args.work_dir is not None else None,
                 )
                 out["memory_t17"] = mrep.to_dict()
@@ -824,6 +879,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 nrep = await run_new_handles_verification(
                     args.tests_dir,
                     prompts_dir=args.prompts_dir,
+                    prompt_candidate=args.prompt_candidate,
                     work_dir=(args.work_dir / "t19") if args.work_dir is not None else None,
                 )
                 out["new_handles_t19"] = nrep.to_dict()
@@ -890,6 +946,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
         if args.plan_only:
+            resolved_prompt_cand = resolve_prompt_candidate(args.prompt_candidate)
+            resolved_handle_var = resolve_handle_variant(args.handle_variant)
+            _, raw_prompt_hashes = load_role_prompts(
+                args.prompts_dir,
+                prompt_candidate=resolved_prompt_cand,
+            )
+            norm_prompt_hashes = dict(
+                sorted(
+                    (("local_agent" if k == "local" else str(k)), str(v))
+                    for k, v in raw_prompt_hashes.items()
+                )
+            )
             sr_path = (
                 args.stand_report
                 if args.stand_report is not None
@@ -909,12 +977,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 repeat_list=rep_tuple,
                 stages=stages_tuple,
                 test_ids=tuple(args.test_id) if args.test_id else None,
+                screening_slice=args.screening_slice,
             )
             out: dict[str, object] = {
+                "prompt_candidate": resolved_prompt_cand,
+                "role_prompt_hashes": norm_prompt_hashes,
+                "prompt_hashes": dict(norm_prompt_hashes),
                 "provenance_gate": prov.to_dict(),
                 "i10_verification": i10.to_dict(),
                 "plan": plan.to_dict(),
             }
+            if resolved_handle_var is not None:
+                out["handle_variant"] = resolved_handle_var
+            if plan.slice_name is not None:
+                out["slice_name"] = plan.slice_name
+                out["coverage_status"] = "partial"
             pair_ok = prov.compatible_for_low_mode
             if args.verify_pair:
                 prov_b = verify_candidate_provenance(
@@ -943,6 +1020,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             step_timeout_s=float(args.step_timeout),
             infer_concurrency=max(1, int(args.infer_concurrency)),
             work_root=args.runs_dir / run_id / "sandbox_work",
+            prompt_candidate=args.prompt_candidate,
+            handle_variant=args.handle_variant,
         )
         cfg = BaselineCycleConfig(
             run_id=run_id,
@@ -950,6 +1029,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             runs_dir=args.runs_dir,
             tests_dir=args.tests_dir,
             prompts_dir=args.prompts_dir,
+            prompt_candidate=args.prompt_candidate,
+            handle_variant=args.handle_variant,
+            screening_slice=args.screening_slice,
             stand_reports_dir=args.stand_reports_dir,
             stand_report_path=args.stand_report,
             planned_repeats=int(args.planned_repeats),

@@ -26,6 +26,9 @@ from typing import Any, Literal
 import httpx
 
 from stackhand.agents import (
+    PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
+)
+from stackhand.agents import (
     load_curator_prompt,
     load_inspector_prompt,
     load_local_agent_prompt,
@@ -782,7 +785,7 @@ async def run_live_f06_admission(
     *,
     output_dir: Path | str = Path("runs/e-f06-admission"),
     tests_dir: Path | str = Path("tests"),
-    prompts_dir: Path | str = Path("docs/canon/prompts"),
+    prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
     stand_manifest_path: Path | str = Path("runs/e08-stand/manifest.json"),
     stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
     topology_path: Path | str = Path("infra/topology.json"),
