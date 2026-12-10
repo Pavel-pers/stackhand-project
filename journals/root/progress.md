@@ -4,7 +4,7 @@
 - Base revision: `505dfd9` (`main`).
 - Pre-flight verified:
   - Local macOS: Python 3.12/3.13/3.14, `uv`, Node 25, `npm`, `playwright`, `codex-cli 0.172.0` (`gpt-6.2-astra`, `low` reasoning effort verified clean).
-  - GPU L40 (`ubuntu@62.169.158.50`): NVIDIA L40 48 GiB VRAM, 28 vCPU, 56 GiB RAM, `/dev/vdc` (196 GiB ext4) mounted at `/mnt/storage`. Background installation of Ollama `v0.40.21`, Arize Phoenix container, and downloads of pinned `Qwen3.8-27B-Q8_0.gguf` and `Qwen3.6-35B-A3B-Q8_0.gguf` launched.
+  - GPU L40 (`ubuntu@62.169.158.50`): NVIDIA L40 48 GiB VRAM, 28 vCPU, 56 GiB RAM, `/dev/vdc` (196 GiB ext4) mounted at `/mnt/storage`. **DONE:** Ollama `v0.40.21` running (`OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_MODELS=/mnt/storage/ollama`), both pinned GGUFs downloaded & SHA-256 verified (`Qwen3.8-27B-Q8_0.gguf` 27 GiB, `Qwen3.6-35B-A3B-Q8_0.gguf` 35 GiB), Arize Phoenix container running (HTTP 200), persistent SSH tunnel active (`127.0.0.1:11434`, `127.0.0.1:6006`, `127.0.0.1:4317`).
   - 7 DigitalOcean Ubuntu 22.04 VPSes verified reachable over SSH from local and L40; roles assigned in `infra/topology.json`.
 - Setting up shared Python 3.12 project skeleton (`pyproject.toml`, `stackhand/`, `pytests/`, `journals/`), creating 10 git worktrees (5 coder + 5 docs-only senior), and launching Seniors A, H, I, U, E.
 
