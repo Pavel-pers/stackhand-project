@@ -115,6 +115,30 @@
   3. Register all 14 Type-A handles in `IMPLEMENTED_HANDLES` (`executor.py`) so `HandleExecutor` executes ALL **36/36** canonical handles (`14 A + 10 B + 12 insp.*`), and verify bounded truncation directly against Group I's real `load_text_token_counter` (`qwen38-27b` & `qwen36-35b-a3b`)!
 - **Rationale:** Completes the full read-only handle surface for Groups A (`A-04`/`A-07`), E (`E-F05`), and H (`H-P6`/`H-P7`) with zero breaking changes to H-P2 callers and verified real-tokenizer bounding.
 
+## HD-011 · Phase H-P6 Architecture: System Toolkit Installer, Receipts, Reconciliation & Uninstaller (`H13`–`H14`)
+- **Date:** 2026-12-10
+- **Phase:** H-P6
+- **Context:** Phase H-P6 delivers production Linux installation, reverse rollback, first-record receipt verification, post-crash/disconnect reconciliation & post-commit-failure compensation (`H13`), plus clean/unreachable/partial uninstall and re-add history boundary isolation (`H14`), plugging directly into Group U's `InstallCommitCoordinator` (`U-P5`), `ServerDeletionService` (`U-P6`), and Group A's `add_graph` (`A-06`).
+- **Decision:** Implement two focused modules under `stackhand/handles/`:
+  1. `installer_script.py`: self-contained stdlib Python 3.10+ host lifecycle helper (`/usr/local/libexec/stackhand-toolkit`, `root:root 0755`, or JSON-manifest stdin protocol over sudo/root SSH) tracking strict ownership `(operation_id, server_id, manifest_version, tags, applied_steps, preexisting, pre_install_boundaries, state, failure_step)` in `/var/lib/stackhand/instance.json`, stopping any owned prior instance before capturing post-stop file boundaries on re-add, refusing mutations when another active/unknown operation owns the host, reversing strictly own steps idempotently while preserving pre-existing packages/users/logs, and keeping old-instance delayed cleanup/compensation strictly harmless to a re-added instance.
+  2. `lifecycle.py`:
+     - `SystemToolkitInstaller` conforming directly to `stackhand.app.graph_adapter.ToolkitInstaller` and `stackhand.app.install.ReconcilableToolkitInstaller` (`install`, `reconcile_install`, `compensate_install`) with `RD-005` timeouts (`120.0 s` install / `60.0 s` rollback), pre-mutation `recheck_install_rights` (returning `failed_clean` on revoked rights with zero host changes), single-execution guard per `(operation_id, server_id)`, pipelined SFTP `verify_manifest_readiness` enforcing `profile/src/kind/v` + `site`/`target`/`input` + `new_write=True` + empty `residual`, and strict `unknown` return on timeout/disconnect without auto-reinstall or auto-cleanup.
+     - `SystemServerRemover` conforming directly to `stackhand.app.graph_adapter.ServerRemover` (`remove(..., tags=...) -> ServerRemovalResult`) with `RD-005` `60.0 s` uninstall timeout, returning explicit `host_reachable`, `cleanup_outcome` (`clean` / `partial` / `unreachable`), `residual`, and Russian `warning`, using the installed manifest version's uninstall steps and never affecting a re-added `server_id`.
+- **Rationale:** Zero adapter glue with `U-P5`/`U-P6`/`A-06`, enforces every ownership/boundary/receipt safety invariant from `docs/canon/contracts/toolkit-lifecycle.md`, and reuses `profiles.py`, `collectors.py`, `observations.py`, `ssh.py`, and `history.py` as one coherent production pipeline.
+
+## HD-012 · SFTP-Only Rotated-File Boundary Fix (`probe.py`) & Exact `stackhand.app` Protocol Alignment
+- **Date:** 2026-12-10
+- **Phase:** H-P6
+- **Context:** During live `H-P6-T11` re-add verification on `clean-probe` (`164.92.107.75`) and direct integration against `U-P5`/`U-P6` (`stackhand/app/{schemas,graph_adapter,install,removal}.py`), two concrete details were resolved:
+  1. `stackhand/app/schemas.py` defines exact wire literals `ServerCleanupOutcome = Literal["cleaned", "partial", "host_unreachable", "failed"]` and `CompensationOutcome = Literal["cleaned", "partial", "unknown"]`, and `stackhand/app/install.py` + `stackhand/agents/add_graph.py` validate `isinstance(..., InstallReceipt / CompensationReceipt / ServerRemovalResult)`.
+  2. In `probe.py::extract_new_bytes_beyond_boundary`, when reading via SFTP-only (`cur_ino is None`), matching solely by `pre.path == current.boundary.path` could misclassify a brand-new rotated file at byte 0 as a continuation of the pre-rotation file even when `pre.content_sha256` proved they were different files.
+- **Decision:**
+  1. `SystemToolkitInstaller` and `SystemServerRemover` construct and return exact `InstallReceipt`, `CompensationReceipt`, and `ServerRemovalResult` instances (via lazy factory imports preventing circular imports) with exact `cleaned`/`partial`/`host_unreachable`/`failed` & `cleaned`/`partial`/`unknown` literals, achieving zero-adapter `isinstance` compatibility with `U-P5`, `U-P6`, and `A-06`.
+  2. Tightened `extract_new_bytes_beyond_boundary` line 528 to `if pre.path == current.boundary.path and pre.content_sha256 is None:`, ensuring SFTP-only history readers (`H-P5`) accurately read byte 0 of fresh post-rotation files while still excluding pre-boundary archives by `(dev, inode)` and `content_sha256`.
+- **Rationale:** Verified live on `clean-probe` (`live-srv-1` → `live-srv-2` re-add with seeded 99% CPU archive + `OLD_SRV1_LIVE_SENTINEL` strictly excluded while fresh `live-srv-2` metrics & errors surfaced cleanly via `H-P5` `HandleExecutor` over `evalbot` SFTP).
+
+
+
 
 
 
