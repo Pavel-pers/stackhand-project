@@ -68,6 +68,16 @@
   - Enforce strict GPU-only temporary handle override (`TemporaryGpuOverride`, exclusively `host.now_resources` on `acc-01`, `Observation.wire()`, `is_fixture=True`, guaranteed `__exit__` cleanup) and mandatory pre-cleanup journal export via stdlib `sqlite3.Connection.backup` + real `U-P3` `stackhand.app.replay.export_observations_bundle` before any host/DB reset.
 - **Rationale:** Delivers a reproducible, live-verified 6-VPS stand with zero secrets in git (`runs/e08-stand/`) and cleanly isolates stand preparation failures from product defects.
 
+## ED-008 · Reproducible Result Recomputation, Cross-Cycle Comparability & Live-Caught Judge/System Fixes
+- **Date:** 2026-12-10
+- **Phase:** `E-F05` (`70ad65f`)
+- **Decision:**
+  - Implement `stackhand/eval/results.py` (`E16`) providing full manifest assembly/validation (all 4 production prompt SHA-256s, Group I `RunBuildIdentity`, `RD-001` 5-part Codex judge config, `RD-003` `$0.50/h` GPU rate strictly from measured GPU time), idempotent event ingestion, conflict/foreign-session isolation, deterministic recomputation (`stackhand-eval recompute`) verified on clean clones without git-ignored `observations/`, and strict common-intersection cross-cycle comparison (`stackhand-eval compare`) with exact §3.1 / `> 5 pp` signals (zero diagnostic alerts, `auto_rollback=False`).
+  - Implement `stackhand/eval/replay.py` (`E14`) wrapping real `U-P3` `ReplayedHandleExecutor` + `extract_replay_from_bundle`, manifest compatibility diffing, handoff-chain first-divergence localization -> `_registry.jsonl` `node-isolate` mapping + Phoenix `trace_id`/`span_id`, and stand-free `local_agent` replay (`reader=None`, 0 SSH, `is_fixture=True`, immutable bundle) including `HandleError.wire()` and pre-agent SSH `delegate` `infra` refusals (`run_id=None`).
+  - Harden `stackhand/eval/judge.py` (`_parse_binary_decision` / `_parse_summary_decision`) to strip Markdown bold/emphasis/trailing period (`**незачёт**.`) observed on live `gpt-6.2-astra` responses, and wire persistent `WorkGraphState` session proxy in `runner.py::run_system_i06_scenario` so `LocalAgentRunState` accumulates `consecutive_quota_refusal` to 10 and closes cleanly with `tool_limit`.
+- **Rationale:** Closes `E16` and `E14` with live end-to-end Phoenix-correlated & stand-free replay proof (`runs/e-f05-live-replay/`) while preventing live judge formatting quirks from causing spurious `invalid_judge_response` verdicts in `E-F06`/`E-F07`.
+
+
 
 
 
