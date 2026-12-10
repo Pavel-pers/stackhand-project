@@ -1,0 +1,192 @@
+{
+  "audited_at_utc": "2026-12-10T14:18:43.932595+00:00",
+  "verify_stand_i": {
+    "schema_version": "e08-stand-verify-v1",
+    "verified_at": "2026-12-10T14:18:43.931093+00:00",
+    "excluded_hosts": [
+      "clean-probe"
+    ],
+    "expect_telegraf_on_m_hosts": false,
+    "ok": true,
+    "hosts": {
+      "bastion-svc": {
+        "host": "bastion-svc",
+        "public_ip": "10.0.1.40",
+        "vpc_ip": "10.124.0.7",
+        "stand_ip": "10.0.1.40",
+        "role": "Utility VM: WireGuard hub, NFS NAS stub (/mnt/nas), bad-ssh Docker failure hosts",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "bastion-svc",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "nfs_server_active": true,
+          "nfs_export_dir_exists": true,
+          "bad_ssh_auth_service_active": true,
+          "bad_ssh_auth_port_listening": true,
+          "bad_ssh_closed_port_refused": true,
+          "nftables_active": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "web-01": {
+        "host": "web-01",
+        "public_ip": "10.0.1.11",
+        "vpc_ip": "10.124.0.2",
+        "stand_ip": "10.0.1.11",
+        "role": "Stand M/I web host (nginx, PHP, MariaDB; host + web)",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "web-01",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "nginx_active": true,
+          "php_fpm_active": true,
+          "mariadb_active": true,
+          "http_80_listening": true,
+          "https_443_listening": true,
+          "tls_cert_exists": true,
+          "cron_import_exists": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "srv-1c": {
+        "host": "srv-1c",
+        "public_ip": "10.0.1.12",
+        "vpc_ip": "10.124.0.3",
+        "stand_ip": "10.0.1.12",
+        "role": "Stand M/I 1C stub + real PostgreSQL + pg_dump + NFS /mnt/nas (host, unsupported:1c, unsupported:db)",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "srv-1c",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "stub_1c_dir_exists": true,
+          "stub_1c_service_active": true,
+          "stub_1c_ports_ok": true,
+          "apache2_active": true,
+          "postgresql_active": true,
+          "pg_dump_available": true,
+          "nfs_mounted": true,
+          "nfs_pg_dir_exists": true,
+          "backup_cron_exists": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "acc-01": {
+        "host": "acc-01",
+        "public_ip": "10.0.1.13",
+        "vpc_ip": "10.124.0.4",
+        "stand_ip": "10.0.1.13",
+        "role": "Stand M/I Docker host without GPU (host + docker)",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "acc-01",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "docker_active": true,
+          "no_physical_gpu": true,
+          "running_containers": [
+            "acc-api",
+            "acc-ocr",
+            "acc-worker",
+            "postgres",
+            "redis"
+          ],
+          "required_containers_running": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "gw-01": {
+        "host": "gw-01",
+        "public_ip": "10.0.1.1",
+        "vpc_ip": "10.124.0.5",
+        "stand_ip": "10.0.1.1",
+        "role": "Stand M/I WireGuard gateway (host)",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "gw-01",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "wg0_active": true,
+          "nftables_active": true,
+          "wg0_warehouse_peer": true
+        },
+        "errors": [],
+        "ok": true
+      },
+      "cafe-05": {
+        "host": "cafe-05",
+        "public_ip": "10.30.5.10",
+        "vpc_ip": "10.124.0.6",
+        "stand_ip": "10.30.5.10",
+        "role": "Stand K cafe mini-server for add-server conflict tests (host)",
+        "expect_telegraf_installed": false,
+        "evalbot_ssh_ok": true,
+        "eval_seed_ssh_ok": true,
+        "checks_ok": true,
+        "checks": {
+          "hostname": "cafe-05",
+          "telegraf_installed": false,
+          "telegraf_state_ok": true,
+          "wg_stand_present": true,
+          "postgresql_active": true,
+          "docker_active": true,
+          "no_physical_gpu": true,
+          "running_containers": [
+            "kds",
+            "menu",
+            "orders"
+          ],
+          "required_containers_running": true,
+          "backup_cron_exists": true
+        },
+        "errors": [],
+        "ok": true
+      }
+    },
+    "bad_ssh": {
+      "skipped": false,
+      "closed_port_check": {
+        "host": "10.0.1.40",
+        "port": 2222,
+        "status": "refused",
+        "refused": true,
+        "detail": "[Errno 61] Connect call failed ('10.0.1.40', 2222)"
+      },
+      "bad_key_check": {
+        "host": "10.0.1.40",
+        "port": 2223,
+        "username": "evalbot",
+        "rejected": true,
+        "status": "auth_rejected",
+        "detail": "Permission denied for user evalbot on host 10.0.1.40"
+      },
+      "ok": true
+    }
+  }
+}

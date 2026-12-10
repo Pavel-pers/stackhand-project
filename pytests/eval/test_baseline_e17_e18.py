@@ -2948,3 +2948,68 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
     )
     assert not miss_d and task_d is not None
     assert "curator_card" in task_d["material"] and task_d["material"]["curator_card"]["server-name"] == "web-01"
+
+
+def test_e18_small_class_ssh_key_test_id_secret_safe_and_canary_markdown(tmp_path: Path) -> None:
+    """Regression: canon test_id containing 'ssh-key' in small_class_breakdown passes assert_no_secrets."""
+    from stackhand.eval.release_gate import render_canary_report_markdown
+
+    recs = [
+        {
+            "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+            "variant": "default",
+            "repeat": 1,
+            "seed": deterministic_seed("main/node-isolate/local/error-formulation/01-ssh-key-rejected", 1),
+            "test_hash": "a" * 64,
+            "metric_observations": [
+                {"metric": "judge-local-error", "status": "pass", "event_ids": ["e-err-1"]},
+            ],
+            "new_events": [
+                _make_model_finished_event(
+                    event_id="e-err-1",
+                    session_id="s1",
+                    seq=1,
+                    role="local",
+                    model_call_id="mc1",
+                    ts="2026-12-10T10:00:00Z",
+                )
+            ],
+        }
+    ]
+    run_dir = _write_synthetic_cycle_dir(tmp_path / "ssh-key-leaf", run_id="ssh-key-leaf", records=recs)
+    summary = recompute_e18_summary(run_dir, write=False)
+    sc = summary["small_class_breakdown"]["judge-local-error"]
+    assert isinstance(sc["by_leaf"], list)
+    assert sc["by_leaf"][0]["test_id"] == "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+
+    md = render_canary_report_markdown(
+        {
+            "run_id": "e18-canary-test",
+            "canary_status": "ready_for_author_release_decision",
+            "release_blocked": False,
+            "canary_incomplete": False,
+            "decision_status": "pending_authors",
+            "auto_rollback": False,
+            "system": {"total": 40, "passed": 40, "failed": 0, "incomplete": 0, "release_blocked": False},
+            "install_failure_gate": {
+                "toolkit_inventory_provided": True,
+                "toolkit_inventory_count": 34,
+                "clean_checked": True,
+                "clean_passed": True,
+                "cleanliness_proven": True,
+                "clean_leftover_toolkit_files": [],
+                "residual_checked": True,
+                "residual_diagnostic_verified": True,
+                "residual_retained_path": "/etc/telegraf/telegraf.d/stackhand.conf",
+                "residual_proves_clean_rollback": False,
+                "residual_clears_clean_failure": False,
+            },
+            "package_e_regression_self_check": {
+                "separate_from_candidate_quality": True,
+                "all_checks_passed": True,
+            },
+        }
+    )
+    assert "e18-canary-test" in md
+    assert "40/40 passed" in md
+    assert "pending_authors" in md

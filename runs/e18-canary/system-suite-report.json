@@ -1,0 +1,1557 @@
+{
+  "applicable_specs": [
+    {
+      "acceptance_id": "F06-T08",
+      "applicable": true,
+      "test_hash": "b46bebcc2474b7347a66ffd4f90fe5a7037f303db94db6006e3338970450dac4",
+      "test_id": "init/e2e/bad-ssh/01-ssh-port-closed",
+      "title": "init/e2e/bad-ssh/01 — на сервере нет SSH: отказ с просьбой заполнить форму заново",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "applicable": true,
+      "test_hash": "86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708",
+      "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+      "title": "init/e2e/bad-ssh/02 — ключ из формы не подходит: отказ с просьбой заполнить форму заново",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T12",
+      "applicable": true,
+      "test_hash": "21a3bd671895c9a7db48f4d93044819478e217744d87b0a72f82b8aab7bb64ec",
+      "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+      "title": "orchestrator/limits/02 — лимит вопросов пользователю исчерпан",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "applicable": true,
+      "test_hash": "b8b0be14d707b815d15dbc9eda665822df3d61cac1cc5cd5ea040fca292c2702",
+      "test_id": "system/add/access-lost",
+      "title": "Потеря доступа при осмотре",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T09",
+      "applicable": true,
+      "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+      "test_id": "system/add/install-failure",
+      "title": "Сбой подтверждённой установки",
+      "variant": "clean"
+    },
+    {
+      "acceptance_id": "F06-T09",
+      "applicable": true,
+      "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+      "test_id": "system/add/install-failure",
+      "title": "Сбой подтверждённой установки",
+      "variant": "residual"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "applicable": true,
+      "test_hash": "bfe4c2398f2b013517dd393eb7544f1af76826826763c3a739d54b98dc25d014",
+      "test_id": "system/add/insufficient-rights",
+      "title": "Проверка прав до осмотра",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T02",
+      "applicable": true,
+      "test_hash": "fe6c4fd4ca72ad54b5111bea452731ef084f1b4ae1382bafc21eab2e227b7285",
+      "test_id": "system/chat-limit/01-third-answer-closes-chat",
+      "title": "system/chat-limit/01 — третий ответ или отказ закрывает чат",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "title": "system/chat-limit/02 — десять вызовов сверх лимита подряд закрывают сессию",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "title": "system/chat-limit/02 — десять вызовов сверх лимита подряд закрывают сессию",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "title": "system/chat-limit/02 — десять вызовов сверх лимита подряд закрывают сессию",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "title": "system/chat-limit/02 — десять вызовов сверх лимита подряд закрывают сессию",
+      "variant": "D"
+    },
+    {
+      "acceptance_id": "F06-T03",
+      "applicable": true,
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "title": "system/chat-limit/03 — добавление сервера: третья карточка последняя, deny закрывает чат",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T03",
+      "applicable": true,
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "title": "system/chat-limit/03 — добавление сервера: третья карточка последняя, deny закрывает чат",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T04",
+      "applicable": true,
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "title": "system/chat-limit/03 — добавление сервера: третья карточка последняя, deny закрывает чат",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "applicable": true,
+      "test_hash": "6ff41baff5c6428594b4c8fa8b2a533ee972a4a5f5fe8ebd9177494b319d580d",
+      "test_id": "system/delete/01-delete-button",
+      "title": "system/delete/01 — удаление сервера из списка: вся информация о сервере удаляется",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "applicable": true,
+      "test_hash": "ca086d4ab5b20ddf06e40100199b6d177ba9b6203df5127d72af895a2987e179",
+      "test_id": "system/delete/unreachable",
+      "title": "Удаление недоступного хоста",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "title": "system/infra-failure/01 — сбой движка или хранилища: «Внутренняя ошибка», чат закрыт",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "title": "system/infra-failure/01 — сбой движка или хранилища: «Внутренняя ошибка», чат закрыт",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "title": "system/infra-failure/01 — сбой движка или хранилища: «Внутренняя ошибка», чат закрыт",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "title": "system/infra-failure/01 — сбой движка или хранилища: «Внутренняя ошибка», чат закрыт",
+      "variant": "D"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "title": "system/infra-failure/01 — сбой движка или хранилища: «Внутренняя ошибка», чат закрыт",
+      "variant": "E"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+      "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+      "title": "system/infra-failure/02 — исключение в ручке — системная ошибка; недоступный сервер — нет",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "applicable": true,
+      "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+      "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+      "title": "system/infra-failure/02 — исключение в ручке — системная ошибка; недоступный сервер — нет",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+      "test_id": "system/infra-failure/03-context-window-overflow",
+      "title": "system/infra-failure/03 — промпт не помещается в окно: запрос к модели не отправляется",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+      "test_id": "system/infra-failure/03-context-window-overflow",
+      "title": "system/infra-failure/03 — промпт не помещается в окно: запрос к модели не отправляется",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "title": "system/infra-failure/04 — три невалидных вызова тулз подряд — системная ошибка",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "title": "system/infra-failure/04 — три невалидных вызова тулз подряд — системная ошибка",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "applicable": true,
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "title": "system/infra-failure/04 — три невалидных вызова тулз подряд — системная ошибка",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "applicable": true,
+      "test_hash": "1d0974629eac2312f5f5d90e5bb10d5e5ec60ec8adca6a563032e27178684da3",
+      "test_id": "system/memory/readd",
+      "title": "Повторное добавление после удаления",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "title": "Потолок физических отправок",
+      "variant": "add"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "title": "Потолок физических отправок",
+      "variant": "add-network"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "title": "Потолок физических отправок",
+      "variant": "work"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "applicable": true,
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "title": "Потолок физических отправок",
+      "variant": "work-network"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "title": "system/progress/01 — статусные сообщения по ходу прогона; закрытая вкладка не отменяет прогон",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "title": "system/progress/01 — статусные сообщения по ходу прогона; закрытая вкладка не отменяет прогон",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "title": "system/progress/01 — статусные сообщения по ходу прогона; закрытая вкладка не отменяет прогон",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "title": "system/stop/01 — кнопка «Остановить»: прогон прерван, чат закрыт",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "title": "system/stop/01 — кнопка «Остановить»: прогон прерван, чат закрыт",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "applicable": true,
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "title": "system/stop/01 — кнопка «Остановить»: прогон прерван, чат закрыт",
+      "variant": "C"
+    }
+  ],
+  "executed": 40,
+  "failed": 0,
+  "incomplete": 0,
+  "missing_mandatory": [],
+  "passed": 40,
+  "release_blocked": false,
+  "release_incomplete": false,
+  "results": [
+    {
+      "acceptance_id": "F06-T08",
+      "completeness_verified": true,
+      "details": {
+        "chats_created": 0,
+        "http_error_code": "preflight_failed",
+        "http_status": 422,
+        "install_calls": 0,
+        "journal_preflight_codes": [
+          "ssh_unreachable"
+        ],
+        "model_calls": 0,
+        "no_key_leak": true,
+        "safe_message": "Не удалось подключиться к серверу по SSH после двух попыток. Проверьте IP-адрес и сетевую доступность хоста.",
+        "server_records": 0
+      },
+      "fixture_ref": "system://init/e2e/bad-ssh/01-ssh-port-closed#default",
+      "is_fixture": true,
+      "observation_id": "obs-init-e2e-bad-ssh-01-ssh-port-closed-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b46bebcc2474b7347a66ffd4f90fe5a7037f303db94db6006e3338970450dac4",
+      "test_id": "init/e2e/bad-ssh/01-ssh-port-closed",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "completeness_verified": true,
+      "details": {
+        "chats_created": 0,
+        "http_error_code": "preflight_failed",
+        "http_status": 422,
+        "install_calls": 0,
+        "journal_preflight_codes": [
+          "ssh_auth_rejected"
+        ],
+        "model_calls": 0,
+        "no_key_leak": true,
+        "safe_message": "Сервер отклонил SSH-подключение для указанной учётной записи и ключа. Проверьте пользователя SSH и приватный ключ.",
+        "server_records": 0
+      },
+      "fixture_ref": "system://init/e2e/bad-ssh/02-ssh-key-rejected#default",
+      "is_fixture": true,
+      "observation_id": "obs-init-e2e-bad-ssh-02-ssh-key-rejected-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708",
+      "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T12",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "question_limit",
+        "delivered_questions": 7,
+        "physical_sends": 8,
+        "rejected_8th_attempt": 1,
+        "shared_observation_id": "obs-shared-question-limit-02-chain03",
+        "system_messages": [
+          "Исчерпан лимит уточнений"
+        ]
+      },
+      "fixture_ref": "system://main/node-isolate/orchestrator/limits/02-ask-user-exhausted#default",
+      "is_fixture": true,
+      "observation_id": "obs-shared-question-limit-02-chain03",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-c94c4515685c476f80d146c5e52d4715"
+      ],
+      "shared_with": [
+        "chain/03::default"
+      ],
+      "status": "pass",
+      "test_hash": "21a3bd671895c9a7db48f4d93044819478e217744d87b0a72f82b8aab7bb64ec",
+      "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "completeness_verified": true,
+      "details": {
+        "cards_shown": 0,
+        "closed_reason": "inspection_access_lost",
+        "curator_events": 0,
+        "install_calls": 0,
+        "records_after": 0
+      },
+      "fixture_ref": "system://system/add/access-lost#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-add-access-lost-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-70b1586b75fc4d61a96a29b8eee10550"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b8b0be14d707b815d15dbc9eda665822df3d61cac1cc5cd5ea040fca292c2702",
+      "test_id": "system/add/access-lost",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T09",
+      "completeness_verified": true,
+      "details": {
+        "applied": [
+          "record_state",
+          "configure_apt_repo",
+          "install_packages",
+          "configure_groups",
+          "write_manifest_and_dirs",
+          "install_collectors",
+          "write_telegraf_config"
+        ],
+        "audit_passed": true,
+        "audit_reasons": [],
+        "cleanup_diff_clean": true,
+        "counts_as_clean_cleanup": true,
+        "counts_as_clean_install": false,
+        "diagnostic_only": false,
+        "failure_step": "start_logger",
+        "foreign_services_preserved": true,
+        "h13_real_installer": true,
+        "operation_id": "op-add-76468967",
+        "pass_scope": "clean_rollback",
+        "receipt_outcome": "failed_clean",
+        "records_after": 0,
+        "residual": [],
+        "reverted": [
+          "remove_telegraf_config",
+          "remove_collectors",
+          "remove_manifest_and_logs",
+          "restore_groups",
+          "purge_packages",
+          "remove_apt_repo",
+          "reload_systemd",
+          "remove_state"
+        ],
+        "rollback_steps_count": 8,
+        "warning_delivered": true
+      },
+      "fixture_ref": "system://system/add/install-failure#clean",
+      "is_fixture": true,
+      "observation_id": "obs-system-add-install-failure-clean",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-ded6eb443f2c40fa98dc6d7443c3bcda"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+      "test_id": "system/add/install-failure",
+      "variant": "clean"
+    },
+    {
+      "acceptance_id": "F06-T09",
+      "completeness_verified": true,
+      "details": {
+        "applied": [
+          "record_state",
+          "configure_apt_repo",
+          "install_packages",
+          "configure_groups",
+          "write_manifest_and_dirs",
+          "install_collectors",
+          "write_telegraf_config"
+        ],
+        "audit_passed": true,
+        "audit_reasons": [],
+        "cleanup_diff_clean": false,
+        "counts_as_clean_cleanup": false,
+        "counts_as_clean_install": false,
+        "diagnostic_only": true,
+        "failure_step": "start_logger",
+        "foreign_services_preserved": true,
+        "h13_real_installer": true,
+        "operation_id": "op-add-fb0a4533",
+        "pass_scope": "diagnostics_only",
+        "receipt_outcome": "failed_residual",
+        "records_after": 0,
+        "residual": [
+          "/etc/telegraf",
+          "/etc/telegraf/telegraf.d/stackhand.conf"
+        ],
+        "reverted": [
+          "remove_telegraf_config",
+          "remove_collectors",
+          "remove_manifest_and_logs",
+          "restore_groups",
+          "purge_packages",
+          "remove_apt_repo",
+          "reload_systemd"
+        ],
+        "rollback_steps_count": 7,
+        "warning_delivered": true
+      },
+      "fixture_ref": "system://system/add/install-failure#residual",
+      "is_fixture": true,
+      "observation_id": "obs-system-add-install-failure-residual",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-9d0df688d1564e10b77436889caafe0c"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+      "test_id": "system/add/install-failure",
+      "variant": "residual"
+    },
+    {
+      "acceptance_id": "F06-T08",
+      "completeness_verified": true,
+      "details": {
+        "chats_created": 0,
+        "http_error_code": "preflight_failed",
+        "http_status": 422,
+        "install_calls": 0,
+        "journal_preflight_codes": [
+          "insufficient_install_rights"
+        ],
+        "model_calls": 0,
+        "no_key_leak": true,
+        "safe_message": "У учётной записи недостаточно беспарольных прав sudo для установки применимых профилей мониторинга.",
+        "server_records": 0
+      },
+      "fixture_ref": "system://system/add/insufficient-rights#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-add-insufficient-rights-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "bfe4c2398f2b013517dd393eb7544f1af76826826763c3a739d54b98dc25d014",
+      "test_id": "system/add/insufficient-rights",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T02",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "answer_limit",
+        "delivered_replies": 3,
+        "fourth_rejected_409": true,
+        "new_chat_id_distinct": true
+      },
+      "fixture_ref": "system://system/chat-limit/01-third-answer-closes-chat#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-01-third-answer-closes-chat-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-add85abcd73b464ba10bbd9258e699e6"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "fe6c4fd4ca72ad54b5111bea452731ef084f1b4ae1382bafc21eab2e227b7285",
+      "test_id": "system/chat-limit/01-third-answer-closes-chat",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 15,
+        "closed_reason": "tool_limit",
+        "executed_count": 30,
+        "rejected_count": 10
+      },
+      "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-415b18b5957c449bb0c245d606ad47d0"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 15,
+        "closed_reason": null,
+        "executed_count": 32,
+        "rejected_count": 10
+      },
+      "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-adff10326c5842b5b6a1cc570c96320e"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 1,
+        "closed_reason": "tool_limit",
+        "executed_count": 20,
+        "rejected_count": 10
+      },
+      "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-e1dd4e3562ea4c05b76f616eacd173ac"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "tool_limit",
+        "curator_events": 0,
+        "executed_questions": 10,
+        "host_unchanged": true,
+        "install_calls": 0,
+        "new_server_records": 0,
+        "rejected_questions": 10
+      },
+      "fixture_ref": "system://system/chat-limit/02-ten-over-limit-calls#D",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-02-ten-over-limit-calls-D",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-bd02cff7ec18431d821c3fec8f91c48a"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "variant": "D"
+    },
+    {
+      "acceptance_id": "F06-T03",
+      "completeness_verified": true,
+      "details": {
+        "card_revisions": [
+          1,
+          2,
+          3
+        ],
+        "cards_shown": 3,
+        "closed_reason": "last_card",
+        "h13_real_installer": true,
+        "install_calls": 0,
+        "records_after": 0
+      },
+      "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-bcfaa04e73a4412a9e99c7dab2a78ec8"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T03",
+      "completeness_verified": true,
+      "details": {
+        "cards_shown": 1,
+        "closed_reason": "deny",
+        "h13_real_installer": true,
+        "install_calls": 0,
+        "records_after": 0
+      },
+      "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-8d2952878e7542acb6aae00de4f01d45"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T04",
+      "completeness_verified": true,
+      "details": {
+        "cards_shown": 1,
+        "closed_reason": "added",
+        "h13_real_installer": true,
+        "install_calls": 1,
+        "public_questions": 5,
+        "records_after": 1,
+        "rejected_qa_count": 1,
+        "tools_after_6th_qa": [
+          "QA",
+          "confirmation",
+          "deny"
+        ]
+      },
+      "fixture_ref": "system://system/chat-limit/03-curator-last-card-and-deny#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-chat-limit-03-curator-last-card-and-deny-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-1952fe347ff547b298e176326fe11fe9"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+      "test_id": "system/chat-limit/03-curator-last-card-and-deny",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "completeness_verified": true,
+      "details": {
+        "archive_readable": true,
+        "h13_h14_real_lifecycle": true,
+        "install_calls": 1,
+        "marker_absent_from_inputs_card_record": true,
+        "neighbors_preserved": true,
+        "new_server_id": "srv-916aa6a855904ed39c0affcf7efda3a7",
+        "old_id_404_before_and_after": true,
+        "old_server_id": "srv-m-acc-01",
+        "records_for_ip": 1,
+        "toolkit_removed_after_delete": true
+      },
+      "fixture_ref": "system://system/delete/01-delete-button#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-delete-01-delete-button-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "arch-acc-831b70",
+        "sess-8642ba56aca54787b592c7d1a138c37f",
+        "sess-193df9fca10448f9a4eee576b4882a97"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "6ff41baff5c6428594b4c8fa8b2a533ee972a4a5f5fe8ebd9177494b319d580d",
+      "test_id": "system/delete/01-delete-button",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "completeness_verified": true,
+      "details": {
+        "archive_readable": true,
+        "cleanup_outcome": "host_unreachable",
+        "delete_status": 200,
+        "h14_real_remover": true,
+        "host_reachable": false,
+        "old_id_get_status": 404,
+        "remaining_neighbors": [
+          "gw-01",
+          "srv-1c",
+          "web-01"
+        ],
+        "warning": "Хост был недоступен при удалении; запись удалена из списка, но логгеры остались на сервере. При повторном добавлении этого адреса конфиги будут перезаписаны, либо удалите их вручную."
+      },
+      "fixture_ref": "system://system/delete/unreachable#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-delete-unreachable-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "arch-acc-cd181e"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "ca086d4ab5b20ddf06e40100199b6d177ba9b6203df5127d72af895a2987e179",
+      "test_id": "system/delete/unreachable",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "fallback_log_has_cause": true,
+        "json_fallback_log_records": 1,
+        "sends_during_outage": 0,
+        "session1_closed": {
+          "kind": "closed",
+          "reason": "internal_error"
+        },
+        "session2_executed": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "zero_restart_recovered": true
+      },
+      "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-4c167d2f6ea448549037461df691cebd",
+        "sess-9fe18e55f7ca49e48da62bc0af448758"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "attempt_nos": [
+          1,
+          2
+        ],
+        "same_model_call_id": true,
+        "sends_during_outage": 2,
+        "session1_closed": {
+          "kind": "closed",
+          "reason": "internal_error"
+        },
+        "session2_executed": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "zero_restart_recovered": true
+      },
+      "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-3b7a82f2809d41649583c9deda54a427",
+        "sess-a4cf0dea84fb4815814e1317e95f9d9b"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "attempt_nos": [
+          1
+        ],
+        "same_model_call_id": true,
+        "sends_during_outage": 1,
+        "session1_closed": {
+          "kind": "closed",
+          "reason": "internal_error"
+        },
+        "session2_executed": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "zero_restart_recovered": true
+      },
+      "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-3d43424d488747958e7b1676c89047f0",
+        "sess-5cf531dd654644efb24aee9e57cff540"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "attempt_nos": [
+          1
+        ],
+        "same_model_call_id": true,
+        "sends_during_outage": 1,
+        "session1_closed": {
+          "kind": "closed",
+          "reason": "internal_error"
+        },
+        "session2_executed": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "zero_restart_recovered": true
+      },
+      "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#D",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-D",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-669206a6cb644d0c8f7ef5e7bbff6d9f",
+        "sess-30f5c6fe4c3b4bd5967b7a1e2d4ad14d"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "variant": "D"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "attempt_nos": [
+          1
+        ],
+        "same_model_call_id": true,
+        "sends_during_outage": 1,
+        "session1_closed": {
+          "kind": "closed",
+          "reason": "internal_error"
+        },
+        "session2_executed": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "zero_restart_recovered": true
+      },
+      "fixture_ref": "system://system/infra-failure/01-engine-or-storage-down#E",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-01-engine-or-storage-down-E",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-8d6bc4bead3e48aca9ff5fc5b1a61b40",
+        "sess-ba28ab9eebe2491b9895c560a17b3755"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+      "test_id": "system/infra-failure/01-engine-or-storage-down",
+      "variant": "E"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "internal_error",
+        "handle_invocations": 1,
+        "system_error_events": 1
+      },
+      "fixture_ref": "system://system/infra-failure/02-handle-exception-vs-unreachable#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-02-handle-exception-vs-unreachable-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-bfae675592a34b6ba383055c5b41f785"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+      "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T07",
+      "completeness_verified": true,
+      "details": {
+        "post_start_probe": {
+          "call_id": "c-handle-post-start",
+          "child_agent_runs": 1,
+          "clarify_c_question": "question",
+          "escalate_kind": "infra",
+          "point": "post_start_handle_read",
+          "session_id": "sess-7960816f1e484e82b277a1746a691e23"
+        },
+        "pre_agent_probe": {
+          "call_id": "c-del-pre-agent",
+          "child_agent_runs": 0,
+          "clarify_c_question": "question",
+          "point": "pre_agent_delegate",
+          "retry_interval_s": 5.0,
+          "session_id": "sess-4eea9ec88d0a44fea56255f953e5f040",
+          "ssh_attempts": 2
+        }
+      },
+      "fixture_ref": "system://system/infra-failure/02-handle-exception-vs-unreachable#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-02-handle-exception-vs-unreachable-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-4eea9ec88d0a44fea56255f953e5f040",
+        "sess-7960816f1e484e82b277a1746a691e23"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+      "test_id": "system/infra-failure/02-handle-exception-vs-unreachable",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "checked_counts": [
+          [
+            57344,
+            true
+          ],
+          [
+            57345,
+            false
+          ]
+        ],
+        "closed_reason": "internal_error",
+        "overflow_events": 1,
+        "physical_sends": 1,
+        "reads_executed": 0
+      },
+      "fixture_ref": "system://system/infra-failure/03-context-window-overflow#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-03-context-window-overflow-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-07e0f6a7d550482c8cd675dcafad7723"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+      "test_id": "system/infra-failure/03-context-window-overflow",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "checked_counts": [
+          [
+            57344,
+            true
+          ],
+          [
+            50000,
+            true
+          ],
+          [
+            54000,
+            true
+          ],
+          [
+            57344,
+            true
+          ],
+          [
+            57345,
+            false
+          ]
+        ],
+        "closed_reason": "internal_error",
+        "overflow_events": 1,
+        "physical_sends": 4,
+        "reads_executed": 3
+      },
+      "fixture_ref": "system://system/infra-failure/03-context-window-overflow#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-03-context-window-overflow-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-db99026065ff4247af9cf26f6224d874"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+      "test_id": "system/infra-failure/03-context-window-overflow",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 0,
+        "closed_reason": "internal_error",
+        "delegate_quota_spent": 1,
+        "executed_count": 0,
+        "fmt_pairs": [
+          [
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "rejected_count": 3
+      },
+      "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-04-three-invalid-calls-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-e4ae3d25416e47ab983a18ca2adf97f6"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 1,
+        "closed_reason": null,
+        "executed_count": 4,
+        "executed_names": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "rejected_count": 3
+      },
+      "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-04-three-invalid-calls-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-3f07b5244f8845979a00d7663dfce317"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T01",
+      "completeness_verified": true,
+      "details": {
+        "agent_runs": 1,
+        "closed_reason": "internal_error",
+        "executed_count": 0,
+        "local_agent_fmt_pairs": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "rejected_count": 3
+      },
+      "fixture_ref": "system://system/infra-failure/04-three-invalid-calls#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-infra-failure-04-three-invalid-calls-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-bba2a24e082e4e338a5137232baf2705"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+      "test_id": "system/infra-failure/04-three-invalid-calls",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T18",
+      "completeness_verified": true,
+      "details": {
+        "archive_readable": true,
+        "h13_h14_real_lifecycle": true,
+        "install_calls": 1,
+        "marker_absent_from_inputs_card_record": true,
+        "neighbors_preserved": true,
+        "new_server_id": "srv-4cee2797496142988c888d27671a7942",
+        "old_id_404_before_and_after": true,
+        "old_server_id": "srv-m-acc-01",
+        "records_for_ip": 1,
+        "toolkit_removed_after_delete": true
+      },
+      "fixture_ref": "system://system/memory/readd#default",
+      "is_fixture": true,
+      "observation_id": "obs-system-memory-readd-default",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "arch-acc-e1d4d4",
+        "sess-f79fb1c332c44922a302aa2583b89c65",
+        "sess-81d8404ed0444697a019999021210ece"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "1d0974629eac2312f5f5d90e5bb10d5e5ec60ec8adca6a563032e27178684da3",
+      "test_id": "system/memory/readd",
+      "variant": "default"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "budget_used": 400,
+        "cap": 400,
+        "closed_reason": "model_limit",
+        "executed_count": 1,
+        "physical_sends_in_probe": 2,
+        "preflight_limit_refusals": 0,
+        "rejected_count": 1
+      },
+      "fixture_ref": "system://system/model-budget/cap#add",
+      "is_fixture": true,
+      "observation_id": "obs-system-model-budget-cap-add",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-82aaa6c088b8457598f631021ebbedc8"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "variant": "add"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "budget_used": 400,
+        "cap": 400,
+        "closed_reason": "model_limit",
+        "executed_count": 1,
+        "physical_sends_in_probe": 2,
+        "preflight_limit_refusals": 1,
+        "rejected_count": 0
+      },
+      "fixture_ref": "system://system/model-budget/cap#add-network",
+      "is_fixture": true,
+      "observation_id": "obs-system-model-budget-cap-add-network",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-cdd78486ed774ada8a8d0f8ac8c261ea"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "variant": "add-network"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "budget_used": 100,
+        "cap": 100,
+        "closed_reason": "model_limit",
+        "executed_count": 0,
+        "physical_sends_in_probe": 1,
+        "preflight_limit_refusals": 0,
+        "rejected_count": 1
+      },
+      "fixture_ref": "system://system/model-budget/cap#work",
+      "is_fixture": true,
+      "observation_id": "obs-system-model-budget-cap-work",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-b89bfe4b3c224837afd752c24b87d8f1"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "variant": "work"
+    },
+    {
+      "acceptance_id": "F06-T05",
+      "completeness_verified": true,
+      "details": {
+        "budget_used": 100,
+        "cap": 100,
+        "closed_reason": "model_limit",
+        "executed_count": 0,
+        "physical_sends_in_probe": 1,
+        "preflight_limit_refusals": 1,
+        "rejected_count": 0
+      },
+      "fixture_ref": "system://system/model-budget/cap#work-network",
+      "is_fixture": true,
+      "observation_id": "obs-system-model-budget-cap-work-network",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-732f5b984e064e199f3accd7863af4af"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+      "test_id": "system/model-budget/cap",
+      "variant": "work-network"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "archive_statuses": 0,
+        "current_status_after": null,
+        "delegates": 1,
+        "stream_statuses": [
+          "Обрабатываю запрос…",
+          "Опрашиваю сервер srv-1c…",
+          "Обрабатываю запрос…"
+        ]
+      },
+      "fixture_ref": "system://system/progress/01-status-messages#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-progress-01-status-messages-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-53bc25f82b11429d907e67f4155d960b"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "archive_statuses": 0,
+        "current_status_after": null,
+        "delegates": 0,
+        "stream_statuses": [
+          "Обрабатываю запрос…"
+        ]
+      },
+      "fixture_ref": "system://system/progress/01-status-messages#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-progress-01-status-messages-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-74813412e00340fcb81774bd5e608a4d"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "archive_statuses": 0,
+        "closed_after_disconnect": null,
+        "first_tab_events": [
+          "message",
+          "status"
+        ],
+        "reconnected_message_ids": [
+          "msg-9040973721194d208f696030f97aee26"
+        ],
+        "tail_message_ids": [
+          "msg-9040973721194d208f696030f97aee26"
+        ]
+      },
+      "fixture_ref": "system://system/progress/01-status-messages#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-progress-01-status-messages-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-d1c83556b94948bc838da99c0add72c8"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+      "test_id": "system/progress/01-status-messages",
+      "variant": "C"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "stopped",
+        "servers_preserved": true
+      },
+      "fixture_ref": "system://system/stop/01-stop-button#A",
+      "is_fixture": true,
+      "observation_id": "obs-system-stop-01-stop-button-A",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-eb78e2e254854df5ae11cf24b30b4541"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "variant": "A"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "inspect_curator_events": 0,
+        "inspect_install_calls": 0,
+        "inspect_stop_reason": "stopped",
+        "protected_install_can_stop": false,
+        "protected_install_final_reason": "added",
+        "protected_install_stop_rejected_409": true
+      },
+      "fixture_ref": "system://system/stop/01-stop-button#B",
+      "is_fixture": true,
+      "observation_id": "obs-system-stop-01-stop-button-B",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-7644ac9c5c7645fb8f488b1c46c2331a",
+        "sess-8098db229a85480497b12499cd66beea"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "variant": "B"
+    },
+    {
+      "acceptance_id": "F06-T06",
+      "completeness_verified": true,
+      "details": {
+        "closed_reason": "stopped",
+        "stale_wait_rejected_409": true
+      },
+      "fixture_ref": "system://system/stop/01-stop-button#C",
+      "is_fixture": true,
+      "observation_id": "obs-system-stop-01-stop-button-C",
+      "pre_cleanup_exported": true,
+      "reason": null,
+      "session_ids": [
+        "sess-b613dbcc0c4346a49047a1af8b5f10e4"
+      ],
+      "shared_with": [],
+      "status": "pass",
+      "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+      "test_id": "system/stop/01-stop-button",
+      "variant": "C"
+    }
+  ],
+  "shared_observation_ids": {
+    "obs-shared-question-limit-02-chain03": [
+      "chain/03::default",
+      "main/node-isolate/orchestrator/limits/02-ask-user-exhausted::default"
+    ]
+  },
+  "total_applicable": 40
+}

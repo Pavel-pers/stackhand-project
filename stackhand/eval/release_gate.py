@@ -180,10 +180,13 @@ def recompute_e18_summary(
                 "evaluated": row.get("evaluated"),
                 "applicable": row.get("applicable"),
                 "value": row.get("value"),
-                "by_leaf": {
-                    leaf: sorted(entries, key=lambda x: int(x.get("repeat") or 0))
+                "by_leaf": [
+                    {
+                        "test_id": leaf,
+                        "repeats": sorted(entries, key=lambda x: int(x.get("repeat") or 0)),
+                    }
                     for leaf, entries in sorted(by_leaf.items())
-                },
+                ],
                 "by_leaf_repeat": sorted(
                     [e for entries in by_leaf.values() for e in entries],
                     key=lambda x: (str(x.get("test_id") or ""), int(x.get("repeat") or 0)),
@@ -599,6 +602,7 @@ def _extract_candidate_adr_card(
             section_31_view[mname] = {
                 "numerator": row.get("numerator"),
                 "denominator": row.get("denominator"),
+                "evaluated": row.get("evaluated"),
                 "value": val,
                 "target": target,
                 "absolute_alert": abs_alert,
@@ -667,6 +671,8 @@ def build_adr008_evidence_package(
     stand_report_b: Path | str | Mapping[str, Any] | None = None,
     i11_latency_a: BaselineLatencyReport | Mapping[str, Any] | None = None,
     i11_latency_b: BaselineLatencyReport | Mapping[str, Any] | None = None,
+    i11_scenario_summaries: Mapping[str, Any] | None = None,
+    audit_notes: Mapping[str, Any] | None = None,
     hourly_rate_usd: float | None = DEFAULT_GPU_HOURLY_RATE_USD,
     author_decision: AuthorDecisionRecord | Mapping[str, Any] | None = None,
     previous_accepted_build: RollbackBuildSpec | Mapping[str, Any] | None = None,
@@ -778,6 +784,10 @@ def build_adr008_evidence_package(
         "i12_baseline_table_markdown": render_baseline_table_markdown(i12_report),
         "i12_adr008_draft_markdown": render_adr008_markdown(i12_report),
     }
+    if i11_scenario_summaries is not None:
+        package["i11_scenario_summaries"] = dict(i11_scenario_summaries)
+    if audit_notes is not None:
+        package["audit_and_coverage_notes"] = dict(audit_notes)
     assert_no_secrets(package, path="$.adr008_evidence")
 
     if output_dir is not None:
@@ -896,6 +906,85 @@ def render_adr008_evidence_markdown(package: Mapping[str, Any]) -> str:
         )
         if cand.get("limitations"):
             lines.append(f"- **Ограничения:** {', '.join(cand['limitations'])}")
+        lines.append("")
+
+    if package.get("audit_and_coverage_notes"):
+        notes = package["audit_and_coverage_notes"]
+        lines.append("## Раскрытие охвата, ручного аудита и ограничений")
+        if isinstance(notes, Mapping):
+            for k, v in notes.items():
+                if isinstance(v, list):
+                    lines.append(f"- **{k}:**")
+                    for item in v:
+                        lines.append(f"  - {item}")
+                elif isinstance(v, Mapping):
+                    lines.append(f"- **{k}:** `{json.dumps(v, ensure_ascii=False)}`")
+                else:
+                    lines.append(f"- **{k}:** {v}")
+        lines.append("")
+
+    if package.get("i11_scenario_summaries"):
+        lines.append("## Сводка сценариев I11 (`models/inference/stand_reports/i11_live_paths.json`)")
+        lines.append("| Кандидат | Сценарий | Повторы | Каноничный путь | P50 (с) | P95 (с) | Бюджет ≤ 120 с | Валидность формата | GPU (с) | Стоимость ($) |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for cid, scen_map in sorted(package["i11_scenario_summaries"].items()):
+            if not isinstance(scen_map, Mapping):
+                continue
+            for pkind in ("minimal", "typical"):
+                ps = scen_map.get(pkind)
+                if not isinstance(ps, Mapping):
+                    continue
+                e2e_lat = ps.get("e2e_prompt_to_answer") if isinstance(ps.get("e2e_prompt_to_answer"), Mapping) else {}
+                fv = ps.get("format_validity") if isinstance(ps.get("format_validity"), Mapping) else {}
+                go = ps.get("gpu_occupancy") if isinstance(ps.get("gpu_occupancy"), Mapping) else {}
+                p50 = f"{e2e_lat['p50_s']:.2f}" if _is_finite_number(e2e_lat.get("p50_s")) else "n/a"
+                p95 = f"{e2e_lat['p95_s']:.2f}" if _is_finite_number(e2e_lat.get("p95_s")) else "n/a"
+                wb = e2e_lat.get("within_budget")
+                wb_s = "да" if wb is True else ("нет" if wb is False else "—")
+                fv_s = (
+                    f"{fv.get('format_valid_numerator')}/{fv.get('denominator')} ({fv.get('format_valid_rate', 0.0) * 100:.1f}%)"
+                    if fv.get("denominator")
+                    else "n/a"
+                )
+                gpu_s = f"{go['total_gpu_seconds']:.2f}" if _is_finite_number(go.get("total_gpu_seconds")) else "n/a"
+                cost_s = f"{go['total_cost_usd']:.5f}" if _is_finite_number(go.get("total_cost_usd")) else "n/a"
+                lines.append(
+                    f"| `{cid}` | `{pkind}` | {ps.get('repeat_count')} | "
+                    f"{ps.get('canonical_matched_count')}/{ps.get('repeat_count')} | "
+                    f"{p50} | {p95} | {wb_s} | {fv_s} | {gpu_s} | {cost_s} |"
+                )
+        lines.append("")
+
+    comp_outer = package.get("e18_candidate_comparison")
+    comp = comp_outer.get("candidate_comparison") if isinstance(comp_outer, Mapping) else None
+    if isinstance(comp, Mapping) and isinstance(comp.get("metrics"), Mapping):
+        cur_id = comp.get("current_cycle_id") or "cand_a"
+        ref_id = comp.get("reference_cycle_id") or "cand_b"
+        lines.append(f"## Сопоставимое пересечение E17 (`{cur_id}` vs `{ref_id}`)")
+        lines.append(
+            f"| Метрика | Цель / порог §3.1 | `{cur_id}` (пересечение) | `{ref_id}` (пересечение) | Δ (п.п.) | Статус |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- |")
+        for mname, mrow in sorted(comp["metrics"].items()):
+            if not isinstance(mrow, Mapping):
+                continue
+            th = PRIMARY_THRESHOLDS.get(mname)
+            th_s = f"{th['target'] * 100:.0f}% / {th['absolute_alert'] * 100:.0f}%" if th else "—"
+            cf = mrow.get("current_intersection_fraction")
+            rf = mrow.get("reference_fraction")
+            cf_s = (
+                f"{cf.get('numerator')}/{cf.get('denominator')} ({cf['value'] * 100:.1f}%)"
+                if isinstance(cf, Mapping) and _is_finite_number(cf.get("value"))
+                else "n/a"
+            )
+            rf_s = (
+                f"{rf.get('numerator')}/{rf.get('denominator')} ({rf['value'] * 100:.1f}%)"
+                if isinstance(rf, Mapping) and _is_finite_number(rf.get("value"))
+                else "n/a"
+            )
+            dpp = mrow.get("delta_pp")
+            dpp_s = f"{dpp:+.2f}" if _is_finite_number(dpp) else "n/a"
+            lines.append(f"| `{mname}` | {th_s} | {cf_s} | {rf_s} | {dpp_s} | `{mrow.get('status')}` |")
         lines.append("")
 
     if package.get("i12_baseline_table_markdown"):
@@ -1226,6 +1315,73 @@ def evaluate_release_canary(
     return canary_summary
 
 
+def render_canary_report_markdown(canary_summary: Mapping[str, Any]) -> str:
+    """Render Russian Markdown release canary report strictly separating Package E & system gates."""
+    sys_sec = canary_summary.get("system") if isinstance(canary_summary.get("system"), Mapping) else {}
+    ig = canary_summary.get("install_failure_gate") if isinstance(canary_summary.get("install_failure_gate"), Mapping) else {}
+    pkg_e = (
+        canary_summary.get("package_e_regression_self_check")
+        if isinstance(canary_summary.get("package_e_regression_self_check"), Mapping)
+        else {}
+    )
+    cand_ref = (
+        canary_summary.get("candidate_baseline_reference")
+        if isinstance(canary_summary.get("candidate_baseline_reference"), Mapping)
+        else {}
+    )
+    lines: list[str] = [
+        f"# Release Canary — `{canary_summary.get('run_id')}`",
+        "",
+        f"- **Статус canary:** `{canary_summary.get('canary_status')}`",
+        f"- **Релиз заблокирован (`release_blocked`):** `{canary_summary.get('release_blocked')}`",
+        f"- **Незавершённость canary (`canary_incomplete`):** `{canary_summary.get('canary_incomplete')}`",
+        f"- **Статус выбора модели ADR 008:** `{canary_summary.get('decision_status', 'pending_authors')}`",
+        f"- **Автоматический откат (`auto_rollback`):** `{canary_summary.get('auto_rollback', False)}`",
+        "",
+        "## 1. Системный набор (`system`, E11)",
+        (
+            f"- **Итого:** {sys_sec.get('passed', 0)}/{sys_sec.get('total', 0)} passed, "
+            f"failed={sys_sec.get('failed', 0)}, incomplete={sys_sec.get('incomplete', 0)}"
+        ),
+        f"- **Блокировка выпуска по `system`:** `{sys_sec.get('release_blocked', False)}`",
+        "",
+        "## 2. Ворота сбоя установки (`clean` vs `residual`, Group H `toolkit_owned_file_inventory`)",
+        f"- **Опись Group H:** предоставлена=`{ig.get('toolkit_inventory_provided')}`, канонических путей=`{ig.get('toolkit_inventory_count')}`",
+        (
+            f"- **Вариант `clean`:** проверен=`{ig.get('clean_checked')}`, пройден=`{ig.get('clean_passed')}`, "
+            f"чистота доказана=`{ig.get('cleanliness_proven')}`, остатки=`{ig.get('clean_leftover_toolkit_files')}`"
+        ),
+        (
+            f"- **Вариант `residual`:** проверен=`{ig.get('residual_checked')}`, диагностика подтверждена=`{ig.get('residual_diagnostic_verified')}`, "
+            f"удержанный путь=`{ig.get('residual_retained_path')}`, "
+            f"доказывает чистый откат=`{ig.get('residual_proves_clean_rollback')}`, "
+            f"снимает провал clean=`{ig.get('residual_clears_clean_failure')}`"
+        ),
+        "",
+        "## 3. Регрессионная самопроверка пакета E (отдельно от долей качества кандидата)",
+        f"- **Отделена от качества кандидатов:** `{pkg_e.get('separate_from_candidate_quality')}`",
+        f"- **Все проверки пакета E пройдены:** `{pkg_e.get('all_checks_passed')}`",
+        f"- **Отбор датасета (E15):** `{pkg_e.get('selection_verified')}`",
+        f"- **Привязка версий и целостность digest:** `{pkg_e.get('version_binding_verified')}`",
+        f"- **Воспроизводимость долей и сигналов:** `{pkg_e.get('share_and_signal_reproducibility')}`",
+        f"- **Примечание:** {pkg_e.get('note', '')}",
+        "",
+    ]
+    if cand_ref:
+        lines.append("## 4. Связь с циклами baseline E17 и ручной сверкой первого прохода")
+        for k, v in cand_ref.items():
+            if isinstance(v, (dict, list)):
+                lines.append(f"- **{k}:** `{json.dumps(v, ensure_ascii=False)}`")
+            else:
+                lines.append(f"- **{k}:** {v}")
+        lines.append("")
+    if canary_summary.get("blocking_reasons"):
+        lines.append(f"- **Причины блокировки:** {', '.join(canary_summary['blocking_reasons'])}")
+    if canary_summary.get("incomplete_reasons"):
+        lines.append(f"- **Причины незавершённости:** {', '.join(canary_summary['incomplete_reasons'])}")
+    return "\n".join(lines) + "\n"
+
+
 # ---------------------------------------------------------------------------
 # 5. KT-4 Per-Role Actual Input Lengths & Token Budgets (F07-T11)
 # ---------------------------------------------------------------------------
@@ -1489,10 +1645,16 @@ def render_kt4_budgets_markdown(report: Mapping[str, Any]) -> str:
         icov = (r.get("input_tokens_coverage") or {}).get("label", "0/0")
         ocov = (r.get("output_tokens_coverage") or {}).get("label", "0/0")
         gaps = ", ".join(f"{k}:{v}" for k, v in (r.get("gap_reasons") or {}).items()) or "нет"
+        def _fmt_tok(val: Any) -> str:
+            if not _is_finite_number(val):
+                return "n/a"
+            fv = float(val)
+            return str(int(fv)) if fv.is_integer() else f"{fv:.1f}"
+
         lines.append(
             f"| `{role}` | {r.get('total_calls', 0)} | {icov} | "
-            f"{ist.get('p50')} / {ist.get('p95')} / {ist.get('max')} | {ocov} | "
-            f"{ost.get('p50')} / {ost.get('p95')} / {ost.get('max')} | {gaps} |"
+            f"{_fmt_tok(ist.get('p50'))} / {_fmt_tok(ist.get('p95'))} / {_fmt_tok(ist.get('max'))} | {ocov} | "
+            f"{_fmt_tok(ost.get('p50'))} / {_fmt_tok(ost.get('p95'))} / {_fmt_tok(ost.get('max'))} | {gaps} |"
         )
     lines.append("")
     return "\n".join(lines) + "\n"
@@ -1609,31 +1771,52 @@ def propose_section_82_experiments(
         )
 
     # Option 2: Constrained decoding (fmt-json < 99% OR fmt-schema < 99%)
-    for fm in ("fmt-json", "fmt-schema"):
-        frow = primary_flat.get(fm)
-        fval = float(frow["value"]) if (isinstance(frow, Mapping) and _is_finite_number(frow.get("value"))) else None
-        if fval is not None and round(fval, 12) < PRIMARY_THRESHOLDS[fm]["target"]:
-            proposals.append(
-                Section82ExperimentProposal(
-                    option_id="constrained_decoding",
-                    title="Ограничение формата вызова / constrained decoding (§8.2 #2)",
-                    factor="constrained_decoding",
-                    factor_count=1,
-                    source_observation={
-                        "run_id": primary_run_id,
-                        "metric": fm,
-                        "observed_value": fval,
-                        "target": PRIMARY_THRESHOLDS[fm]["target"],
-                        "absolute_alert": PRIMARY_THRESHOLDS[fm]["absolute_alert"],
-                    },
-                    target_metric=fm,
-                    before_after_protocol=_make_protocol(
-                        "constrained_decoding=enabled",
-                        fm,
-                    ),
-                )
+    fmt_triggers: list[dict[str, Any]] = []
+    for cid, flat in candidate_summaries:
+        for fm in ("fmt-json", "fmt-schema"):
+            frow = flat.get(fm)
+            if not isinstance(frow, Mapping):
+                continue
+            fval = float(frow["value"]) if _is_finite_number(frow.get("value")) else None
+            confirmed_only = False
+            if fval is None:
+                num = frow.get("numerator")
+                den = frow.get("denominator") if _is_non_neg_int(frow.get("denominator")) else frow.get("evaluated")
+                if _is_non_neg_int(num) and _is_non_neg_int(den) and int(den) > 0:
+                    fval = float(num) / float(den)
+                    confirmed_only = True
+            if fval is not None and round(fval, 12) < PRIMARY_THRESHOLDS[fm]["target"]:
+                entry: dict[str, Any] = {
+                    "run_id": cid,
+                    "metric": fm,
+                    "observed_value": round(fval, 6),
+                    "target": PRIMARY_THRESHOLDS[fm]["target"],
+                    "absolute_alert": PRIMARY_THRESHOLDS[fm]["absolute_alert"],
+                }
+                if confirmed_only:
+                    entry["confirmed_only"] = True
+                    entry["numerator"] = frow.get("numerator")
+                    entry["evaluated"] = den
+                fmt_triggers.append(entry)
+    if fmt_triggers:
+        first_fmt = fmt_triggers[0]
+        obs_payload = dict(first_fmt)
+        if len(fmt_triggers) > 1:
+            obs_payload["all_affected_candidates"] = fmt_triggers
+        proposals.append(
+            Section82ExperimentProposal(
+                option_id="constrained_decoding",
+                title="Ограничение формата вызова / constrained decoding (§8.2 #2)",
+                factor="constrained_decoding",
+                factor_count=1,
+                source_observation=obs_payload,
+                target_metric=str(first_fmt["metric"]),
+                before_after_protocol=_make_protocol(
+                    "constrained_decoding=enabled",
+                    str(first_fmt["metric"]),
+                ),
             )
-            break
+        )
 
     # Option 3: English role instructions with Russian user replies (Russian instruction-following misses)
     russian_instruction_misses: list[dict[str, Any]] = []
@@ -1783,6 +1966,7 @@ __all__ = [
     "recompute_e18_summary",
     "record_author_decision",
     "render_adr008_evidence_markdown",
+    "render_canary_report_markdown",
     "render_kt4_budgets_markdown",
     "render_next_experiment_markdown",
     "run_package_e_regression_self_check",
