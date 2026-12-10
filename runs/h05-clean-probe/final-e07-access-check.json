@@ -1,0 +1,333 @@
+{
+  "errors": [],
+  "eval_seed_key_fingerprint": "SHA256:PoHTZig4CWXzo8ii+4NZoxGN6qx5tZFHUozDihRweQA",
+  "eval_seed_ssh_ok": true,
+  "evalbot_groups": [
+    "adm",
+    "evalbot",
+    "systemd-journal"
+  ],
+  "evalbot_key_fingerprint": "SHA256:0xvkSe74B4+d2k5/sj+teCZrvGJRAdKidtmF9n6PrIc",
+  "evalbot_ssh_ok": true,
+  "host": "164.92.107.75",
+  "keys_distinct": true,
+  "negative_checks_passed": 3,
+  "negative_results": [
+    {
+      "argv": [
+        "/usr/bin/sudo",
+        "-n",
+        "-l",
+        "-u",
+        "root",
+        "--",
+        "/usr/bin/true"
+      ],
+      "check": "sudo_list_true",
+      "exit_status": 1,
+      "passed": true
+    },
+    {
+      "argv": [
+        "/usr/bin/sudo",
+        "-n",
+        "-u",
+        "root",
+        "--",
+        "/usr/bin/true"
+      ],
+      "check": "sudo_exec_true",
+      "exit_status": 1,
+      "passed": true
+    },
+    {
+      "argv": [
+        "/usr/bin/sudo",
+        "-n",
+        "-u",
+        "root",
+        "--",
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "invalid-profile"
+      ],
+      "check": "sudo_exec_invalid_profile",
+      "exit_status": 1,
+      "passed": true
+    }
+  ],
+  "ok": true,
+  "probe_binary_mode": "755",
+  "probe_binary_ok": true,
+  "probe_binary_owner": "root:root",
+  "sudo_exec_passed": 12,
+  "sudo_exec_results": [
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    }
+  ],
+  "sudo_list_passed": 12,
+  "sudo_list_results": [
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-docker"
+    },
+    {
+      "action": "check",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "check",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    },
+    {
+      "action": "apply",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "apply",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    },
+    {
+      "action": "rollback",
+      "argv": [
+        "/usr/local/libexec/stackhand-h05-probe",
+        "rollback",
+        "host-web-docker"
+      ],
+      "exit_status": 0,
+      "passed": true,
+      "profile": "host-web-docker"
+    }
+  ]
+}

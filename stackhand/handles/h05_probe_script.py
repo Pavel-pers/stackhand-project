@@ -503,6 +503,7 @@ if __name__ == "__main__":
 def _render_journal_events_collector() -> str:
     return """#!/usr/bin/env python3
 import json
+import select
 import signal
 import subprocess
 import sys
@@ -510,11 +511,17 @@ import time
 
 SOURCES = ("services", "auth", "log_errors", "job_runs")
 RUNNING = True
+CHILD_PROC = None
 
 
 def _stop(_sig, _frame):
     global RUNNING
     RUNNING = False
+    if CHILD_PROC is not None and CHILD_PROC.poll() is None:
+        try:
+            CHILD_PROC.terminate()
+        except OSError:
+            pass
 
 
 def esc_field(val: str) -> str:
@@ -561,6 +568,7 @@ def emit_open(position: str) -> None:
 
 
 def main() -> int:
+    global CHILD_PROC
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
 
@@ -577,11 +585,17 @@ def main() -> int:
         stderr=subprocess.DEVNULL,
         text=True,
     )
+    CHILD_PROC = proc
     try:
         while RUNNING and proc.poll() is None:
-            line = proc.stdout.readline() if proc.stdout else ""
-            if not line:
+            if proc.stdout is None:
                 time.sleep(0.2)
+                continue
+            ready, _, _ = select.select([proc.stdout], [], [], 0.2)
+            if not ready:
+                continue
+            line = proc.stdout.readline()
+            if not line:
                 continue
             try:
                 entry = json.loads(line)
@@ -604,11 +618,13 @@ def main() -> int:
                 )
                 sys.stdout.flush()
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=1)
     return 0
 
 
@@ -748,7 +764,7 @@ def main() -> int:
         ping_conn.close()
 
     # 2. Establish active /events subscription
-    ev_conn = UnixHTTPConnection(DOCKER_SOCK, timeout=2.0)
+    ev_conn = UnixHTTPConnection(DOCKER_SOCK, timeout=0.3)
     try:
         ev_conn.request("GET", "/events")
         resp = ev_conn.getresponse()
@@ -858,12 +874,12 @@ def render_telegraf_profile_conf(profile: str) -> str:
     v = "{TOOLKIT_VERSION}"
 """,
         f"""[[inputs.exec]]
-  commands = ["/usr/bin/python3 {COLLECTORS_DIR}/h05-dirs.py"]
+  commands = ["{COLLECTORS_DIR}/h05-dirs.py"]
   timeout = "5s"
   data_format = "influx"
 """,
         f"""[[inputs.exec]]
-  commands = ["/usr/bin/python3 {COLLECTORS_DIR}/h05-jobs.py"]
+  commands = ["{COLLECTORS_DIR}/h05-jobs.py"]
   timeout = "5s"
   data_format = "influx"
 """,

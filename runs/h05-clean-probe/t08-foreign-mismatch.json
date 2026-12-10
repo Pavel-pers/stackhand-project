@@ -1,0 +1,44 @@
+{
+  "foreign_host_address": {
+    "artifacts": {},
+    "cleanup_clean": false,
+    "cleanup_invalid_reasons": [
+      "identity mismatch on 'host_address': before='164.92.107.75' != after='10.0.1.254'"
+    ],
+    "cleanup_total_changes": null,
+    "cleanup_valid": false,
+    "cleanup_verdict": "invalid",
+    "host_address_match": false,
+    "restore_clean": null,
+    "restore_valid": null,
+    "restore_verdict": null
+  },
+  "foreign_snapshot_id": {
+    "artifacts": {},
+    "cleanup_clean": false,
+    "cleanup_invalid_reasons": [
+      "identity mismatch on 'snapshot_id': before='h05-profile-host-v1' != after='snap-foreign-other'"
+    ],
+    "cleanup_total_changes": null,
+    "cleanup_valid": false,
+    "cleanup_verdict": "invalid",
+    "host_address_match": true,
+    "restore_clean": null,
+    "restore_valid": null,
+    "restore_verdict": null
+  },
+  "foreign_vm_id": {
+    "artifacts": {},
+    "cleanup_clean": false,
+    "cleanup_invalid_reasons": [
+      "identity mismatch on 'vm_id': before='do-628282545-ef6d38742745' != after='do-foreign-vm-999999'"
+    ],
+    "cleanup_total_changes": null,
+    "cleanup_valid": false,
+    "cleanup_verdict": "invalid",
+    "host_address_match": true,
+    "restore_clean": null,
+    "restore_valid": null,
+    "restore_verdict": null
+  }
+}

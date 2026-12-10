@@ -23,7 +23,7 @@ import math
 import shlex
 import statistics
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,9 +32,7 @@ from typing import Any, Literal, TypeGuard
 
 import asyncssh
 
-from stackhand.eval.probe_host import compare_inventories, record_cleanup_and_restore_audit
-
-from .ssh import CommandResult, HostReader, HostSession, InstallPolicy, TransportFailure
+from .ssh import CommandResult, DirEntry, HostReader, HostSession, InstallPolicy, TransportFailure
 
 H05ProfileName = Literal["host", "host-web", "host-docker", "host-web-docker"]
 H05ActionName = Literal["check", "apply", "rollback"]
@@ -875,21 +873,19 @@ async def _stat_remote_posix(
         return None, None, None, None
 
 
-async def _inspect_remote_source_file(
+async def _inspect_remote_entry(
     session: HostSession,
-    path: str,
+    entry: DirEntry,
     *,
     is_archive: bool,
     read_content: bool,
+    need_posix_stat: bool = True,
 ) -> ObservedSourceFile:
-    st = await session.stat_path(path, follow_symlinks=True)
-    if not st.exists or st.kind != "file":
-        return ObservedSourceFile(
-            boundary=FileBoundary(path=path, exists=False, size_bytes=0, is_archive=is_archive),
-            content=b"",
-        )
-
-    dev, inode, stat_size, stat_mtime = await _stat_remote_posix(session, path)
+    path = entry.path
+    if need_posix_stat:
+        dev, inode, stat_size, stat_mtime = await _stat_remote_posix(session, path)
+    else:
+        dev, inode, stat_size, stat_mtime = None, None, None, None
     raw = b""
     content_sha: str | None = None
     if read_content:
@@ -905,9 +901,9 @@ async def _inspect_remote_source_file(
             raise
 
     size_bytes = len(raw) if read_content else (
-        stat_size if stat_size is not None else int(st.size_bytes or 0)
+        stat_size if stat_size is not None else int(entry.size_bytes or 0)
     )
-    mtime_epoch = stat_mtime if stat_mtime is not None else (st.mtime.timestamp() if st.mtime else None)
+    mtime_epoch = stat_mtime if stat_mtime is not None else (entry.mtime.timestamp() if entry.mtime else None)
     return ObservedSourceFile(
         boundary=FileBoundary(
             path=path,
@@ -923,14 +919,14 @@ async def _inspect_remote_source_file(
     )
 
 
-async def _list_log_dir_files(session: HostSession, log_dir: str) -> list[str]:
+async def _list_log_dir_entries(session: HostSession, log_dir: str) -> dict[str, DirEntry]:
     try:
         entries = await session.list_dir(log_dir)
     except TransportFailure as exc:
         if exc.error.subcode == "source-missing":
-            return []
+            return {}
         raise
-    return [entry.name for entry in entries if entry.kind == "file"]
+    return {entry.name: entry for entry in entries if entry.kind == "file"}
 
 
 async def capture_file_boundaries(
@@ -944,35 +940,118 @@ async def capture_file_boundaries(
     base_dir = log_dir.rstrip("/") or "/"
     boundaries: dict[str, SourceFileBoundaries] = {}
     async with reader.open_session(timeout_s=timeout_s) as session:
-        existing_names = await _list_log_dir_files(session, base_dir)
+        entries_by_name = await _list_log_dir_entries(session, base_dir)
+        tasks: list[tuple[str, bool, Awaitable[ObservedSourceFile]]] = []
         for src in spec.unique_sources:
             active_name = f"{src}.jsonl"
-            active_path = f"{base_dir}/{active_name}"
-            if active_name in existing_names:
-                obs_active = await _inspect_remote_source_file(
-                    session, active_path, is_archive=False, read_content=True
+            if active_name in entries_by_name:
+                tasks.append(
+                    (
+                        src,
+                        False,
+                        _inspect_remote_entry(
+                            session,
+                            entries_by_name[active_name],
+                            is_archive=False,
+                            read_content=True,
+                            need_posix_stat=True,
+                        ),
+                    )
                 )
-                active_boundary = obs_active.boundary
-            else:
-                active_boundary = FileBoundary(path=active_path, exists=False, size_bytes=0, is_archive=False)
-
             archive_prefix = f"{active_name}."
-            archive_boundaries: list[FileBoundary] = []
-            for fname in sorted(n for n in existing_names if n.startswith(archive_prefix)):
-                arch_path = f"{base_dir}/{fname}"
-                obs_arch = await _inspect_remote_source_file(
-                    session, arch_path, is_archive=True, read_content=True
+            for fname in sorted(n for n in entries_by_name if n.startswith(archive_prefix)):
+                tasks.append(
+                    (
+                        src,
+                        True,
+                        _inspect_remote_entry(
+                            session,
+                            entries_by_name[fname],
+                            is_archive=True,
+                            read_content=True,
+                            need_posix_stat=True,
+                        ),
+                    )
                 )
-                if obs_arch.boundary.exists:
-                    archive_boundaries.append(obs_arch.boundary)
 
+        inspected: list[ObservedSourceFile] = (
+            list(await asyncio.gather(*(coro for _s, _arch, coro in tasks))) if tasks else []
+        )
+        active_map: dict[str, FileBoundary] = {}
+        archives_map: dict[str, list[FileBoundary]] = {src: [] for src in spec.unique_sources}
+        for (src, is_arch, _coro), obs in zip(tasks, inspected, strict=True):
+            if not is_arch:
+                active_map[src] = obs.boundary
+            elif obs.boundary.exists:
+                archives_map[src].append(obs.boundary)
+
+        for src in spec.unique_sources:
+            active_path = f"{base_dir}/{src}.jsonl"
+            active_boundary = active_map.get(
+                src, FileBoundary(path=active_path, exists=False, size_bytes=0, is_archive=False)
+            )
             boundaries[src] = SourceFileBoundaries(
                 src=src,
                 active_path=active_path,
                 active=active_boundary,
-                archives=tuple(archive_boundaries),
+                archives=tuple(archives_map[src]),
             )
     return boundaries
+
+
+async def _read_observed_in_session(
+    session: HostSession,
+    spec: H05ProfileSpec,
+    *,
+    log_dir: str = H05_LOG_DIR,
+    only_sources: Collection[str] | None = None,
+    pre_boundaries: Mapping[str, SourceFileBoundaries] | None = None,
+) -> dict[str, tuple[ObservedSourceFile, ...]]:
+    base_dir = log_dir.rstrip("/") or "/"
+    entries_by_name = await _list_log_dir_entries(session, base_dir)
+    tasks: list[tuple[str, Awaitable[ObservedSourceFile]]] = []
+    target_sources = [
+        src for src in spec.unique_sources if only_sources is None or src in only_sources
+    ]
+    for src in target_sources:
+        pre_src = pre_boundaries.get(src) if pre_boundaries is not None else None
+        need_posix_stat = pre_boundaries is None or (pre_src is not None and bool(pre_src.all_existing()))
+        active_name = f"{src}.jsonl"
+        archive_prefix = f"{active_name}."
+        if active_name in entries_by_name:
+            tasks.append(
+                (
+                    src,
+                    _inspect_remote_entry(
+                        session,
+                        entries_by_name[active_name],
+                        is_archive=False,
+                        read_content=True,
+                        need_posix_stat=need_posix_stat,
+                    ),
+                )
+            )
+        for fname in sorted(n for n in entries_by_name if n.startswith(archive_prefix)):
+            tasks.append(
+                (
+                    src,
+                    _inspect_remote_entry(
+                        session,
+                        entries_by_name[fname],
+                        is_archive=True,
+                        read_content=True,
+                        need_posix_stat=need_posix_stat,
+                    ),
+                )
+            )
+
+    inspected: list[ObservedSourceFile] = (
+        list(await asyncio.gather(*(coro for _s, coro in tasks))) if tasks else []
+    )
+    grouped: dict[str, list[ObservedSourceFile]] = {src: [] for src in target_sources}
+    for (src, _coro), obs in zip(tasks, inspected, strict=True):
+        grouped[src].append(obs)
+    return {src: tuple(items) for src, items in grouped.items()}
 
 
 async def read_observed_source_files(
@@ -981,30 +1060,18 @@ async def read_observed_source_files(
     *,
     log_dir: str = H05_LOG_DIR,
     timeout_s: float = 30.0,
+    only_sources: Collection[str] | None = None,
+    pre_boundaries: Mapping[str, SourceFileBoundaries] | None = None,
 ) -> dict[str, tuple[ObservedSourceFile, ...]]:
     """Read current active and archived JSONL files for all required sources in ``spec``."""
-    base_dir = log_dir.rstrip("/") or "/"
-    observed: dict[str, tuple[ObservedSourceFile, ...]] = {}
     async with reader.open_session(timeout_s=timeout_s) as session:
-        existing_names = await _list_log_dir_files(session, base_dir)
-        for src in spec.unique_sources:
-            active_name = f"{src}.jsonl"
-            archive_prefix = f"{active_name}."
-            items: list[ObservedSourceFile] = []
-            if active_name in existing_names:
-                items.append(
-                    await _inspect_remote_source_file(
-                        session, f"{base_dir}/{active_name}", is_archive=False, read_content=True
-                    )
-                )
-            for fname in sorted(n for n in existing_names if n.startswith(archive_prefix)):
-                items.append(
-                    await _inspect_remote_source_file(
-                        session, f"{base_dir}/{fname}", is_archive=True, read_content=True
-                    )
-                )
-            observed[src] = tuple(items)
-    return observed
+        return await _read_observed_in_session(
+            session,
+            spec,
+            log_dir=log_dir,
+            only_sources=only_sources,
+            pre_boundaries=pre_boundaries,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1118,6 +1185,8 @@ def evaluate_cleanup_audit(
       or ``host_address`` renders the audit invalid (``cleanup_valid=False``, ``cleanup_clean=False``).
     - A clean ``after_restore == before`` NEVER overrides or masks a dirty ``cleanup-diff.json``.
     """
+    from stackhand.eval.probe_host import compare_inventories, record_cleanup_and_restore_audit
+
     before_addr = before.get("host_address") if isinstance(before, dict) else None
     after_addr = after_cleanup.get("host_address") if isinstance(after_cleanup, dict) else None
     host_addr_match = (
@@ -1484,42 +1553,50 @@ async def run_h05_trial(
     )
 
     if apply_ok:
-        while True:
-            remaining_s = deadline_mono_s - monotonic()
-            read_timeout_s = max(0.5, min(preflight_timeout_s, max(remaining_s, 0.5)))
-            try:
-                observed = await read_observed_source_files(
-                    reader, resolved_spec, log_dir=log_dir, timeout_s=read_timeout_s
-                )
-            except TransportFailure as exc:
-                outcome = "timeout" if exc.error.subcode == "timeout" else "transport_error"
-                failure_step = "verify_first_records"
-                error_message = exc.error.comment
-                break
+        poll_budget_s = max(1.0, deadline_mono_s - monotonic())
+        try:
+            async with reader.open_session(timeout_s=poll_budget_s) as poll_session:
+                while True:
+                    pending_sources = {
+                        req.src for req in resolved_spec.requirements if req.requirement_id not in confirmed
+                    }
+                    observed = await _read_observed_in_session(
+                        poll_session,
+                        resolved_spec,
+                        log_dir=log_dir,
+                        only_sources=pending_sources,
+                        pre_boundaries=pre_boundaries,
+                    )
 
-            poll_mono_s = monotonic()
-            last_check = verify_first_records_from_files(
-                resolved_spec,
-                pre_boundaries,
-                observed,
-                now_mono_s=poll_mono_s,
-                confirmed_so_far=confirmed,
-            )
-            confirmed = {ev.requirement_id: ev for ev in last_check.evidences}
+                    poll_mono_s = monotonic()
+                    last_check = verify_first_records_from_files(
+                        resolved_spec,
+                        pre_boundaries,
+                        observed,
+                        now_mono_s=poll_mono_s,
+                        confirmed_so_far=confirmed,
+                    )
+                    confirmed = {ev.requirement_id: ev for ev in last_check.evidences}
 
-            if last_check.ready:
-                outcome = "ready"
-                break
+                    if last_check.ready:
+                        outcome = "ready"
+                        break
 
-            remaining_after_s = deadline_mono_s - monotonic()
-            if remaining_after_s <= 0:
-                outcome = "not_ready"
-                failure_step = "first_record_timeout"
-                missing_list = ", ".join(req.requirement_id for req in last_check.missing_requirements)
-                error_message = f"Не подтверждены обязательные входы за таймаут установки: {missing_list}."
-                break
+                    remaining_after_s = deadline_mono_s - monotonic()
+                    if remaining_after_s <= 0:
+                        outcome = "not_ready"
+                        failure_step = "first_record_timeout"
+                        missing_list = ", ".join(req.requirement_id for req in last_check.missing_requirements)
+                        error_message = (
+                            f"Не подтверждены обязательные входы за таймаут установки: {missing_list}."
+                        )
+                        break
 
-            await sleep(min(poll_interval_s, remaining_after_s))
+                    await sleep(min(poll_interval_s, remaining_after_s))
+        except TransportFailure as exc:
+            outcome = "timeout" if exc.error.subcode == "timeout" else "transport_error"
+            failure_step = "verify_first_records"
+            error_message = exc.error.comment
 
     # Step 6: Separate rollback duration measurement
     rollback_invoked = False

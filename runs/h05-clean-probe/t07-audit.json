@@ -1,0 +1,16 @@
+{
+  "artifacts": {
+    "cleanup_diff": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/t07/cleanup-diff.json",
+    "restore_diff": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/t07/restore-diff.json",
+    "restored": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/t07/restored.json"
+  },
+  "cleanup_clean": false,
+  "cleanup_invalid_reasons": [],
+  "cleanup_total_changes": 2,
+  "cleanup_valid": true,
+  "cleanup_verdict": "dirty",
+  "host_address_match": true,
+  "restore_clean": true,
+  "restore_valid": true,
+  "restore_verdict": "clean"
+}

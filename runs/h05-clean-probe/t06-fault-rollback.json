@@ -1,0 +1,97 @@
+{
+  "applied_steps": [
+    "record_state",
+    "configure_apt_repo",
+    "install_packages",
+    "configure_groups",
+    "write_manifest_and_dirs",
+    "install_collectors",
+    "write_telegraf_config"
+  ],
+  "apply_invoked": true,
+  "apt_cache_state": "cold",
+  "cleanup_audit": {
+    "artifacts": {},
+    "cleanup_clean": true,
+    "cleanup_invalid_reasons": [],
+    "cleanup_total_changes": 0,
+    "cleanup_valid": true,
+    "cleanup_verdict": "clean",
+    "host_address_match": true,
+    "restore_clean": null,
+    "restore_valid": null,
+    "restore_verdict": null
+  },
+  "environment": {
+    "apt_cache_state": "cold",
+    "hardware": {
+      "disk_bytes": 31024283648,
+      "disk_gib": 28.89,
+      "memory_bytes": 4101832704,
+      "memory_gib": 3.82,
+      "vcpu": 2
+    },
+    "host_address": "164.92.107.75",
+    "image_id": "ubuntu-22.04-5.15.0-204-generic",
+    "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+    "kernel": "5.15.0-204-generic",
+    "manifest_version": "h05-probe-v1",
+    "os_release": "Ubuntu 22.04.5 LTS",
+    "package_versions": {},
+    "snapshot_id": "h05-profile-host-v1",
+    "vm_id": "do-628282545-ef6d38742745"
+  },
+  "error_message": "controlled fault injected via /run/stackhand-h05-fault-after-config",
+  "evidences": [],
+  "failure_step": "start_logger",
+  "missing_requirements": [
+    "host:cpu:metric:v=1",
+    "host:mem:metric:v=1",
+    "host:diskio:metric:v=1",
+    "host:process:metric:v=1",
+    "host:volumes:metric:v=1",
+    "host:dirs:metric:v=1",
+    "host:jobs:snapshot:v=1",
+    "host:services:event:v=1",
+    "host:auth:event:v=1",
+    "host:log_errors:event:v=1",
+    "host:job_runs:event:v=1"
+  ],
+  "outcome": "apply_failed",
+  "preflight_passed": true,
+  "profile": "host",
+  "required_inputs": [
+    "host:cpu:metric:v=1",
+    "host:mem:metric:v=1",
+    "host:diskio:metric:v=1",
+    "host:process:metric:v=1",
+    "host:volumes:metric:v=1",
+    "host:dirs:metric:v=1",
+    "host:jobs:snapshot:v=1",
+    "host:services:event:v=1",
+    "host:auth:event:v=1",
+    "host:log_errors:event:v=1",
+    "host:job_runs:event:v=1"
+  ],
+  "rollback_exit_status": 0,
+  "rollback_invoked": true,
+  "server_records_added": 0,
+  "tags": [
+    "host"
+  ],
+  "telegraf_version": "1.40.4-1",
+  "timing": {
+    "cleanup_done_mono_s": 392609.945813,
+    "cleanup_duration_s": 6.652198,
+    "cleanup_start_mono_s": 392603.293615,
+    "first_record_confirmed_mono_s": {},
+    "install_start_mono_s": 392586.803642,
+    "logger_start_duration_s": null,
+    "logger_started_mono_s": null,
+    "packages_done_mono_s": 392599.015699,
+    "packages_duration_s": 12.212057,
+    "readiness_duration_s": null,
+    "ready_mono_s": null
+  },
+  "trial_id": "t06-live-fault-after-config"
+}
