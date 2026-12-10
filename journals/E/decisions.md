@@ -120,6 +120,18 @@
   - Execute pipelined live L40 shootout (`runs/exp-*`, `100%` HW GPU `nvidia_smi_l40_100ms`, `$0.50/h`, hard L40 release at `19:27:00 MSK`, `27/27` files `assert_no_public_ips_or_secrets` PASS) and publish `runs/exp-screening-comparison.{json,md}` recommending **`cand_3_compact_zeroshot` as primary winner base** (`RB 20/21 = 95.2%` [`+23.8 pp`], Axis 1 `5/5`, Axis 2 `9/9`, Combined `23/38 = 60.5%`, `-13.9%` prompt tokens) paired with **3 surgical groundedness rules cherry-picked from `cand_2_grounded`** (highest Codex Judge `4/17 = 23.5%` & `fmt-schema 97.4%`), while empirically rejecting `cand_1_bookended` (`+18.8%` tokens, `fmt-json 93.0%`, `0` RB gain).
 - **Rationale:** Gives Senior A & Root Agent ironclad, single-factor-clean empirical proof (`excluded_non_comparable=0`, `single_factor_clean=True`) for prompt promotion without mutating frozen `tests/` hashes or leaking secrets/public IPs.
 
+## ED-013 · Wave `E-F09` Final Audit Cleanliness & Joint ADR 008 Canon Co-Sign
+- **Date:** 2026-12-10
+- **Phase:** `E-F09` (`14be15b` / `98c548c`) + `canon-adr008-rd005` (`0eba454`, merged `main@9f3280d`)
+- **Decision:**
+  - Eliminate all hardcoded personal `/Users/ppers/...` paths across `stackhand/eval/` (`stand_provision.py`, `replay.py`, `admission.py`, `probe_provisioning.py`), `pytests/eval/`, and `runs/e07-clean-probe/handoff.md` in favor of portable `REPO_ROOT / "infra" / "keys"` (with optional `STACKHAND_STAND_KEYS_DIR` env override) and relative `infra/keys/...` references (`0` matches verified).
+  - Convert all 12 unreclaimed `tempfile.mkdtemp()` sites (`system_suite.py` [3], `chains_runner.py` [5], `admission.py` [3], `replay.py` [1]) to `tempfile.TemporaryDirectory()` / `_work_dir_scope` context managers with guaranteed `engine.dispose()` before directory cleanup while preserving caller-provided `work_dir` untouched (`0` raw `mkdtemp` calls remaining).
+  - Add safe `_as_text(stream: str | bytes | None) -> str` decoding (`UTF-8` with `errors="replace"`) in `probe_host.py` and `stand_provision.py` for all `asyncssh` stdout/stderr narrowing.
+  - Delete confirmed 0-caller dead symbols (`_sha256_json` in `results.py`, `_parse_sse_text` in `system_suite.py`, `VALID_CODE_PREFIXES` in `inventory.py`) and add `(resolved_path, st_mtime_ns, st_size)`-keyed caching with fresh `dict` copy isolation & delete/change eviction to `load_forbidden_public_ip_map` in `baseline_cycle.py`.
+  - Formally review and co-sign `canon-adr008-rd005` (`docs/canon/decisions.md:92-122` & `docs/canon/traceability.md:147-157`) as Group E co-author (`APPROVED`, merged `main@9f3280d`).
+- **Rationale:** Leaves the Group E evaluation package portable, leak-free, lint-clean, and 100% consistent with canonical ADR 008 / `RD-005` documentation while keeping frozen `tests/`, `runs/e17-*`, `runs/e18-*`, and `runs/exp-*` artifacts completely untouched.
+
+
 
 
 

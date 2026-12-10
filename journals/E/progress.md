@@ -1,11 +1,11 @@
 # Group E (Evaluation, Sandboxes & Release Verification) — Progress Log
 
 ## Current Status
-- **Active Phase:** `E-F08` (Runner Audit Fixes `E-BUG-6`/`E-BUG-5` + Live L40 Prompt/Catalog Screening Shootout) **COMPLETE & Ready for Merge**
-- **Latest `main` merged in `coder-E` & `senior-E`:** `cdab834`
-- **Latest `group-E-code` commit:** `47b20bf58b53a7476a514488d8d758a780feed7f` (`47b20bf`)
+- **Active Phase:** `E-F09` (Final Audit Cleanliness & Hygiene Wave) **COMPLETE & Ready for Final Merge into `main`**
+- **Latest `main` merged in `coder-E` & `senior-E`:** `9f3280d` (includes merged `E-F08`, `A-10` promoted prompts, and co-signed `canon-adr008-rd005`)
+- **Latest `group-E-code` commit:** `98c548cabe94a539652039b7fca241564f814b75` (`98c548c`; feature commit `14be15b`)
 - **Active Branch (`senior-E`):** `group-E-docs`
-- **Live Infrastructure State:** L40 GPU **released strictly at `19:27:00 MSK`** (`0` GPU calls after cutoff); all **6/6 stand VPSes** clean `Stand I`; `clean-probe` untouched.
+- **Live Infrastructure State:** L40 GPU **100% idle & released**; all **6/6 stand VPSes** clean `Stand I`; `clean-probe` untouched; **0 active subagents**.
 
 ## Phase History
 | Phase | Tasks | Status | `group-E-code` Commit | `group-E-docs` Commit | Verified | Deferred / Notes |
@@ -18,4 +18,5 @@
 | `E-F05` | E16, E14 | **Merged (`main@28abfdf`)** | `70ad65f` | `35c2cae` | `F05-T01..T11` PASS; LIVE `srv-1c`/Ollama/Phoenix/Codex + stand-free replay verified | `H-P5` Type-A handles now live |
 | `E-F06` | E11, E13, E15 | **Merged (`main@3689941` / `8364c94`)** | `74b2849` | `8364c94` | `F06-T01..T21` PASS (**786/786** repo tests), 40/40 `system`, 8/8 chains, CP3 admission + 8-verdict Root manual audit PASSED | `50-cloud-init.conf` `0644` & `judge-orch-report` passport closed in `E-F07` |
 | `E-F07` | E17, E18 | **Merged (`main@18c0867` / `CP4-baseline`)** | `2446ead` | `6570952` | `F07-T01..T12` PASS (**895/895** repo tests, **142/142** eval), live paired `E17` Repeat-1 (`133/133` + `33/33` Root audits PASS), `runs/e18-release/` & `runs/e18-canary/` (40/40 `system`) | `I12` independent cross-audit matched 440/440 checks with 0 discrepancies |
-| `E-F08` | Stage 1 (`2f21900` merged `70f17d8`) + Stage 2 (`47b20bf`) | **Ready for merge** | `47b20bf` | current commit | `E-BUG-6` (`stackhand/agents/prompts/` + `--prompt-candidate`), `E-BUG-5` (`merge_node_isolate_tool_calls`), `--screening-slice` (`20` leaves / `24` variants), **151/151** `pytests/eval/`, `ruff` clean, **27/27 `runs/exp-*` files 0 secrets & 0 DO/GPU public IPs (~12.4 MB)**; **LIVE 5-run L40 shootout (`100%` HW GPU `nvidia_smi_l40_100ms`, `$0.50/h`):** `cand_3_compact_zeroshot` **RB `20/21 (95.2%, +23.8 pp)`**, Combined `23/38 (60.5%)`, `-13.9%` prompt tokens; `cand_2_grounded` highest Judge **`4/17 (23.5%)`** & `fmt-schema 97.4%`; `exp-36moe-cand3-compact` checkpointed cleanly at `19:27:00 MSK` (`3/3` 100% format/RB/judge) | Clear hybrid winner recommendation (`cand_3_compact_zeroshot` base + 3 surgical `cand_2_grounded` rules) in `runs/exp-screening-comparison.{json,md}`; next: `E-F09` hygiene wave & joint ADR 008 canon co-sign |
+| `E-F08` | Stage 1 (`2f21900` -> `70f17d8`) + Stage 2 (`47b20bf` -> `17a1452`) | **Merged (`main@17a1452`)** | `47b20bf` | `6652d5f` | `E-BUG-6`/`E-BUG-5` + `--screening-slice` (20 leaves/24 vars) + live 5-run L40 shootout (`cand_3_compact_zeroshot` RB `20/21 = 95.2%` [`+23.8 pp`], `-13.9%` tok; `cand_2_grounded` Judge `4/17 = 23.5%`, `fmt-schema 97.4%`; promoted into `stackhand/agents/prompts/*.md` in `A-10`) | `canon-adr008-rd005` co-signed `APPROVED` by Group E & merged into `main@9f3280d` |
+| `E-F09` | Final audit hygiene wave | **Ready for merge** | `98c548c` (`14be15b`) | current commit | **0 `/Users/ppers` paths** (`stackhand/eval`, `pytests/eval`, `runs/e07-clean-probe`), **0 raw `mkdtemp()` leaks** (12/12 converted to auto-reclaimed `TemporaryDirectory` / `_work_dir_scope`), safe `asyncssh` `_as_text` in `probe_host.py`/`stand_provision.py`, 3 confirmed dead symbols deleted (`_sha256_json`, `_parse_sse_text`, `VALID_CODE_PREFIXES`), mtime/size-cached `load_forbidden_public_ip_map`; **`ruff` clean**, **`159/159` `pytests/eval`**, **`799/799` non-eval (`4 skipped`)** | Strictly 12 allowed files; `tests/`, `runs/e17-*`, `runs/e18-*`, `runs/exp-*` untouched |
