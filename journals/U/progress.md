@@ -2,12 +2,12 @@
 
 **Owner:** Senior Agent U (`848e266a-f518-46d9-a396-1b56b8155b2b`)
 **Scope:** Interface, Storage, Session API & Observability (`stackhand/app/`, `frontend/`, `pytests/app/`)
-**Latest `main` synced:** `deb7419` (includes `U-P1..U-P7`, `A-01..A-07`, `H-P1..H-P8`, `I-1..I-6 Part 2b`, `E-F01..E-F07`)
+**Latest `main` synced:** `b350e02` (includes `U-P1..U-P8`, `A-01..A-07+`, `H-P1..H-P9`, `I-1..I-6 Part 2b`, `E-F01..E-F08 Stage 1`)
 
 ## Current Status
-- **ALL GROUP U PHASES (`U-P1` .. `U-P8`) COMPLETE!**
-- **Follow-up Phase `U-P8` (UX Inline Bold Polish & `replay.py` / `test_u_p7_t16` UUID Flake Fix):** **Complete (awaiting Root merge into `main`)**
-- **`group-U-code` HEAD:** `5b01f77f2cf194588b6ae78dac5b6e744f9bc119` (`5b01f77`, clean fast-forward on `main@deb7419`)
+- **ALL GROUP U PHASES (`U-P1` .. `U-P9`) COMPLETE!**
+- **Follow-up Phase `U-P9` (Audit-Driven Refactoring & Code Cleanliness):** **Complete (awaiting Root merge into `main`)**
+- **`group-U-code` HEAD:** `4639f06a9787bea6773222504418e6dce6e4ed9b` (`4639f06`, synced on `main@8478929`, conflict-free with `main@b350e02`)
 
 ## Completed Phases
 
@@ -33,17 +33,18 @@
 - **Merged on `main`:** code `1105682`, docs `afdce1b` (`U-P7-T01..T18` PASS; `create_production_app`, `python -m stackhand.app`, `stackhand/app/OPERATIONS.md`, live Phoenix trace `ad5f6d88...`, `SIGKILL` subprocess durability, `/favicon.ico` 200).
 
 ### Phase `U-P8` — Live Chromium UX Inline `**bold**` Rendering & `replay.py` / `test_u_p7_t16` UUID Flake Fix
-- **Code commit (`group-U-code`):** `5b01f77` (synced cleanly on `main@deb7419`)
-- **Delivered:**
-  - `frontend/src/components/AssistantText.tsx` *(new)* + `ChatSessionView.tsx` + `stackhand.css` — Pure-React worst-case $O(N)$ per-line inline `**bold**` parser (`parseInlineBold`, `renderInlineBold`, `AssistantText`) rendering `<strong>` elements with **zero `dangerouslySetInnerHTML`** across BOTH assistant `.an-copy` branches (`firstTurn.answers` & `turn.answers`, live + archived), while keeping user prompts strictly plain text and preserving single `*` / cron `* * * * *`, unmatched `**` / `****`, and whitespace/newlines. Rebuilt `frontend/dist` (`index-D3lmD3iG.css`, `index-7wU-tTW2.js`).
-  - `stackhand/app/replay.py` — Added `_strip_transport_ids_for_search` strictly inside `_render_searchable_text` to exclude synthetic transport IDs (`ollama_local_tool_call_ids`, message `tool_call_id`, direct `id` on `tool_calls`/`invalid_tool_calls`/`ollama_tool_calls` items) from `diagnose_turn_divergence` substring matching (eliminating the ~11% hex-UUID collision root cause from `local-<uuid4().hex>` across both `pytests/app` and live `stackhand-eval localize` stand runs, while keeping `DivergenceReport.model_input`/`model_output` and domain `"id"` args untouched).
-  - `pytests/app/test_production_acceptance_u15.py` + `pytests/app/test_replay.py` + `frontend/src/__tests__/assistant_text.test.tsx` — Tightened `test_u_p7_t16` `forbidden_substrings=("45 %",)`, added adversarial UUID collision regression test (`test_u_p8_diagnose_turn_divergence_ignores_transport_uuid_collisions`), and added 9 Vitest suites covering live/archived bold rendering, plain user text, edge cases, linear-time stress, DOM XSS neutrality, and static zero-`dangerouslySetInnerHTML` check.
+- **Merged on `main`:** code `5b01f77`, docs `ddd9ea4` (`AssistantText.tsx` safe pure-React `**bold**` renderer, `replay.py` `_strip_transport_ids_for_search`, 45/45 Vitest, 50/50 stress check on `test_u_p7_t16`).
+
+### Phase `U-P9` — Audit-Driven Surgical Refactoring & Code Cleanliness
+- **Code commit (`group-U-code`):** `4639f06` (synced on `main@8478929`, conflict-free with `main@b350e02`)
+- **Delivered (`-425` net LOC across production files; `-132` excluding 293-line test relocation):**
+  - **Unified secret scrubbing & public `materialize_known_hosts`:** Promoted hardened `scrub_secret_text` (with PEM + line-by-line >=8-char SSH key body scrubbing) in `stackhand/app/journal.py` and public `materialize_known_hosts` in `stackhand/app/preflight.py` (both re-exported in `stackhand/app/__init__.py`); replaced all 3 weaker/duplicate scrubbers (`preflight.py`, `api.py`, `removal.py`) and private imports (`install.py`); added 4 regression tests in `pytests/app/test_secret_scrubbing.py`.
+  - **Clean `frontend/src/` tree:** Moved `frontend/src/api/typecheck_client.ts` -> `frontend/src/__tests__/api_typecheck.ts` (`"../api/types"`), updated `pytests/app/test_openapi_ts.py` to assert `tsc --noEmit --listFiles` actively compiles `api_typecheck.ts`, and confirmed zero test code bundled in freshly rebuilt `frontend/dist/` (`index-C9HcJNxf.js`, 302.37 kB).
+  - **Deduplication & dead-code cleanup:** Fixed `HEXTEST_RE` -> `HEXTET_RE` in `frontend/src/utils/ip.ts`; extracted `StackhandApiClient.requestJson<T, E>` + `jsonPostInit` in `frontend/src/api/client.ts` (`-103` LOC) with 3 new Vitest suites (`frontend/src/__tests__/api_client.test.ts`); merged `_work_reader_from_hooks`/`_add_reader_from_hooks` -> `_open_reader_from_hooks` in `stackhand/app/production.py`; wired `TypeGuard[int]` `_is_non_neg_int` in `stackhand/app/metrics.py`; removed unused `PublicEventData` from `stackhand/app/api.py` (kept in `schemas.py` & `stackhand.app`); removed unused `refresh` icon from `frontend/src/components/Icons.tsx`; narrowed `test_production_acceptance_u15.py:746` to `(httpx.HTTPError, OSError)` and documented why the 11 remaining `# noqa: BLE001` tags are required under `.venv/bin/ruff 0.17.6`.
 - **Verified checks (ALL PASS):**
-  - Frontend: `tsc --noEmit` 0 errors, `npm run build` (`vite build`) 0 errors (`frontend/dist` freshly built on disk), `vitest run` **6 files / 45 passed (45)**.
-  - `ruff check stackhand/app pytests/app`: clean; `mypy stackhand/app pytests/app`: 0 issues across 36 source files.
-  - `pytest pytests/app -v`: **119 passed** (0 failed).
-  - 50-iteration stress test on `test_u_p7_t16_stand_telemetry_correlation_observations_export_and_offline_replay`: **50/50 passed, 0 failed**.
-  - Full repo `pytest` (post-sync with `main@deb7419`): **905 passed, 4 skipped** (exit 0).
+  - Frontend: `tsc --noEmit` 0 errors, `npm run build` 0 errors, `vitest run` **7 files / 48 passed (48)**.
+  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: 0 issues across 37 source files.
+  - `pytest pytests/app -v`: **123 passed**; full repo `pytest pytests/`: **927 passed, 4 skipped** (exit 0).
 
 ## Complete Phase Roadmap
 | Phase | Tasks | Status | Code Commit | Docs Commit | Notes |
@@ -55,4 +56,5 @@
 | U-P5 | U08, U09 | **Merged** | `0d8da7a` | `fa18ab4` | T01–T14 + T15 sim PASS |
 | U-P6 | U10, U11 | **Merged** | `e8e31d0` | `372a590` | All T01–T18 PASS |
 | U-P7 | U15 | **Merged** | `1105682` | `afdce1b` | All T01–T18 PASS; zero-mock production app + runbook |
-| U-P8 | UX `**bold**` & `replay.py` flake | **Complete (pending Root merge)** | `5b01f77` | *(this commit)* | 45/45 Vitest, 119/119 `pytests/app`, 50/50 stress, 905 passed full pytest |
+| U-P8 | UX `**bold**` & `replay.py` flake | **Merged** | `5b01f77` | `ddd9ea4` | 45/45 Vitest, 50/50 stress, 905 passed full pytest |
+| U-P9 | Audit refactor & cleanliness | **Complete (pending Root merge)** | `4639f06` | *(this commit)* | 48/48 Vitest, 123/123 `pytests/app`, 927 passed full pytest, ruff+mypy clean |

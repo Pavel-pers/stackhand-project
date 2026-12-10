@@ -18,7 +18,12 @@ from uuid import uuid4
 from stackhand.app.db import utc_now_iso
 from stackhand.app.graph_adapter import ServerRemovalResult, ServerRemover
 from stackhand.app.install import DEFAULT_UNINSTALL_TIMEOUT_S
-from stackhand.app.journal import JournalStorageError, JournalStore, redact_secrets
+from stackhand.app.journal import (
+    JournalStorageError,
+    JournalStore,
+    redact_secrets,
+    scrub_secret_text,
+)
 from stackhand.app.schemas import ServerCleanupOutcome
 from stackhand.app.servers import ServerRepository, TransportCredentials
 
@@ -28,13 +33,6 @@ UNREACHABLE_DELETE_WARNING = (
 )
 
 _VALID_CLEANUP_OUTCOMES = frozenset({"cleaned", "partial", "host_unreachable", "failed"})
-
-
-def _scrub_secret_text(text: str, *, raw_secret: str | None = None) -> str:
-    cleaned = str(redact_secrets(text))
-    if raw_secret:
-        cleaned = cleaned.replace(raw_secret, "[REDACTED]")
-    return cleaned
 
 
 def build_delete_warning(
@@ -238,13 +236,13 @@ class ServerDeletionService:
                 "host_reachable": host_reachable,
                 "cleanup_outcome": cleanup_outcome,
                 "residual": list(residual),
-                "warning": _scrub_secret_text(warning, raw_secret=raw_secret)
+                "warning": scrub_secret_text(warning, raw_secret=raw_secret)
                 if warning is not None
                 else None,
                 "storage_error_type": type(storage_error).__name__,
             }
         )
-        serialized = _scrub_secret_text(
+        serialized = scrub_secret_text(
             json.dumps(record, ensure_ascii=False, sort_keys=True),
             raw_secret=raw_secret,
         )
@@ -300,7 +298,7 @@ class ServerDeletionService:
                 # 4. Normalize outcome & secret-scrubbed Russian warning.
                 host_reachable = bool(raw_removal.host_reachable)
                 residual = tuple(
-                    _scrub_secret_text(str(item), raw_secret=raw_secret)
+                    scrub_secret_text(str(item), raw_secret=raw_secret)
                     for item in raw_removal.residual
                     if isinstance(item, str) and item.strip()
                 )
@@ -314,7 +312,7 @@ class ServerDeletionService:
                 if host_reachable and cleanup_outcome == "cleaned" and not residual:
                     warning = None
                 elif isinstance(raw_removal.warning, str) and raw_removal.warning.strip():
-                    warning = _scrub_secret_text(raw_removal.warning.strip(), raw_secret=raw_secret)
+                    warning = scrub_secret_text(raw_removal.warning.strip(), raw_secret=raw_secret)
                 else:
                     warning = build_delete_warning(
                         host_reachable=host_reachable,

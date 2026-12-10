@@ -29,6 +29,21 @@ DEFAULT_CRON_DIRS: tuple[str, ...] = (
     "/etc/cron.monthly",
 )
 
+_INFLUX_ESCAPE_SNIPPET = r'''def esc_tag(val: str) -> str:
+    cleaned = val.replace("\n", "_").replace("\r", "_")
+    if not cleaned:
+        return "unknown"
+    return (
+        cleaned.replace("\\", "\\\\")
+        .replace(",", "\\,")
+        .replace("=", "\\=")
+        .replace(" ", "\\ ")
+    )
+
+
+def esc_field(val: str) -> str:
+    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")'''
+
 
 def _validate_positive_number(value: float, label: str) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
@@ -66,20 +81,7 @@ TOOLKIT_VERSION = __TOOLKIT_VERSION__
 MAX_INACCESSIBLE_REPORTED = 50
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 def scan_dir(root_path: str) -> tuple[int, int, list[str], int]:
@@ -145,6 +147,7 @@ if __name__ == "__main__":
     return (
         template.replace("__WATCHED_DIRS__", repr(dirs_tuple))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 
@@ -179,20 +182,7 @@ TOOLKIT_VERSION = __TOOLKIT_VERSION__
 MAX_SERIALIZED_JOBS = 200
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 def _parse_crontab_file(path: str, *, has_user_col: bool) -> list[dict[str, Any]]:
@@ -325,6 +315,7 @@ if __name__ == "__main__":
         .replace("__CRON_DIRS__", repr(tuple(cron_dirs)))
         .replace("__SYSTEMCTL_ARGV__", repr(tuple(systemctl_argv)))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 
@@ -363,20 +354,7 @@ TOOLKIT_VERSION = __TOOLKIT_VERSION__
 MAX_SERIALIZED_FILES = 200
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 def scan_backup_dir(root_path: str) -> list[dict[str, Any]]:
@@ -453,6 +431,7 @@ if __name__ == "__main__":
     return (
         template.replace("__BACKUP_DIRS__", repr(dirs_tuple))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 
@@ -540,20 +519,7 @@ def _stop(_sig: int, _frame: Any) -> None:
             pass
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 def _cursor_file(src: str) -> str:
@@ -565,7 +531,8 @@ def _load_saved_cursor(src: str) -> tuple[str, int] | None:
     if not os.path.isfile(path):
         return None
     try:
-        raw = open(path, encoding="utf-8").read().strip()
+        with open(path, encoding="utf-8") as fh:
+            raw = fh.read().strip()
         if not raw:
             return None
         if raw.startswith("{"):
@@ -976,6 +943,7 @@ if __name__ == "__main__":
         .replace("__ADVANCE_INTERVAL_S__", repr(float(advance_interval_s)))
         .replace("__JOURNALCTL_BIN__", repr(journalctl_bin))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 
@@ -1045,20 +1013,7 @@ def _stop(_sig: int, _frame: Any) -> None:
     RUNNING = False
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 def _safe_id(input_id: str) -> str:
@@ -1074,7 +1029,8 @@ def _load_state(input_id: str) -> dict[str, int] | None:
     if not os.path.isfile(path):
         return None
     try:
-        data = json.loads(open(path, encoding="utf-8").read())
+        with open(path, encoding="utf-8") as fh:
+            data = json.loads(fh.read())
         if not isinstance(data, dict):
             return None
         return {
@@ -1402,6 +1358,7 @@ if __name__ == "__main__":
         .replace("__ADVANCE_INTERVAL_S__", repr(float(advance_interval_s)))
         .replace("__POLL_INTERVAL_S__", repr(float(poll_interval_s)))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 
@@ -1457,20 +1414,7 @@ def _stop(_sig: int, _frame: Any) -> None:
     RUNNING = False
 
 
-def esc_tag(val: str) -> str:
-    cleaned = val.replace("\n", "_").replace("\r", "_")
-    if not cleaned:
-        return "unknown"
-    return (
-        cleaned.replace("\\", "\\\\")
-        .replace(",", "\\,")
-        .replace("=", "\\=")
-        .replace(" ", "\\ ")
-    )
-
-
-def esc_field(val: str) -> str:
-    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
+__INFLUX_ESCAPE_SNIPPET__
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -1691,6 +1635,7 @@ if __name__ == "__main__":
         .replace("__RECONNECT_DELAY_S__", repr(float(reconnect_delay_s)))
         .replace("__SOCKET_TIMEOUT_S__", repr(float(socket_timeout_s)))
         .replace("__TOOLKIT_VERSION__", repr(toolkit_version))
+        .replace("__INFLUX_ESCAPE_SNIPPET__", _INFLUX_ESCAPE_SNIPPET)
     )
 
 

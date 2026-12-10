@@ -46,7 +46,7 @@ from stackhand.app.journal import (
     JournalStore,
     JournalValidationError,
     PublicStreamEvent,
-    redact_secrets,
+    scrub_secret_text,
 )
 from stackhand.app.removal import ServerDeletionService
 from stackhand.app.schemas import (
@@ -62,7 +62,6 @@ from stackhand.app.schemas import (
     MessageEventData,
     PreflightRequest,
     PreflightResponse,
-    PublicEventData,
     QuestionEventData,
     ServerDetailResponse,
     ServerListItem,
@@ -125,13 +124,6 @@ def format_sse_event(ev: PublicStreamEvent) -> str:
     return f"id: {ev.seq}\nevent: {ev.event_type}\ndata: {payload}\n\n"
 
 
-def _scrub_secret_text(text: str, *, raw_secret: str | None = None) -> str:
-    cleaned = str(redact_secrets(text))
-    if raw_secret:
-        cleaned = cleaned.replace(raw_secret, "[REDACTED]")
-    return cleaned
-
-
 def _sanitize_request_validation_errors(exc: RequestValidationError) -> list[ValidationFieldError]:
     """Build sanitized 422 error entries stripping raw ``input``, ``ctx``, and any SSH key material."""
     items: list[ValidationFieldError] = []
@@ -146,7 +138,7 @@ def _sanitize_request_validation_errors(exc: RequestValidationError) -> list[Val
             msg = "Проверьте поле SSH-ключа."
         else:
             raw_msg = str(err.get("msg", "Некорректное значение поля."))
-            msg = str(redact_secrets(raw_msg))
+            msg = scrub_secret_text(raw_msg)
         items.append(ValidationFieldError(loc=loc, type=err_type, msg=msg))
     return items
 
@@ -540,7 +532,7 @@ def create_app(
                 }
             )
         except ServerValidationError as exc:
-            safe_msg = _scrub_secret_text(exc.message, raw_secret=raw_key)
+            safe_msg = scrub_secret_text(exc.message, raw_secret=raw_key)
             err = ErrorDetailResponse(code=exc.code, message=safe_msg)
             return JSONResponse(status_code=422, content=err.model_dump())
 
@@ -578,7 +570,7 @@ def create_app(
                 description=form.description,
             )
         except Exception as exc:  # noqa: BLE001 — boundary isolates arbitrary H04 preflight failures
-            safe_exc = _scrub_secret_text(str(exc) or type(exc).__name__, raw_secret=raw_key)
+            safe_exc = scrub_secret_text(str(exc) or type(exc).__name__, raw_secret=raw_key)
             try:
                 services.journal.record_add_step(
                     scope_kind="operation",
@@ -599,7 +591,7 @@ def create_app(
             )
 
         if not check_result.ok:
-            safe_msg = _scrub_secret_text(
+            safe_msg = scrub_secret_text(
                 check_result.message or "Не удалось подтвердить доступ по SSH или права установки.",
                 raw_secret=raw_key,
             )
@@ -951,7 +943,6 @@ def create_app(
 
 __all__ = [
     "AppServices",
-    "PublicEventData",
     "create_app",
     "format_sse_event",
 ]

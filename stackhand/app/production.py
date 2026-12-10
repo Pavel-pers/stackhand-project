@@ -650,61 +650,39 @@ def build_production_services(
     known_hosts_str = _normalize_known_hosts_str(known_hosts)
 
     # Wire reader_factory into Group A graphs when supplied (otherwise graphs use real HostReader)
-    effective_work_reader_factory = work_host_reader_factory
-    if effective_work_reader_factory is None and (
-        reader_factory is not None or connection_resolver is not None
-    ):
-        def _work_reader_from_hooks(
-            _target: ResolvedDelegateTarget,
-            creds: TransportCredentials | None,
-        ) -> HostReader:
-            if creds is None:
-                raise ValueError("TransportCredentials required to open SSH HostReader.")
-            if connection_resolver is not None:
-                conn = connection_resolver(creds)
-            else:
-                if not known_hosts_str:
-                    raise ValueError("known_hosts is required to open SSH Connection.")
-                conn = Connection(
-                    host=creds.ip,
-                    user=creds.user,
-                    private_key=creds.get_ssh_key(),
-                    known_hosts=known_hosts_str,
-                    port=ssh_port,
-                )
-            if reader_factory is not None:
-                return reader_factory(conn, ssh_retry_delay_s)
-            return HostReader(conn, retry_delay_s=ssh_retry_delay_s)
+    def _open_reader_from_hooks(
+        _context: ResolvedDelegateTarget | InspectorFormProjection,
+        creds: TransportCredentials | None,
+    ) -> HostReader:
+        if creds is None:
+            raise ValueError("TransportCredentials required to open SSH HostReader.")
+        if connection_resolver is not None:
+            conn = connection_resolver(creds)
+        else:
+            if not known_hosts_str:
+                raise ValueError("known_hosts is required to open SSH Connection.")
+            conn = Connection(
+                host=creds.ip,
+                user=creds.user,
+                private_key=creds.get_ssh_key(),
+                known_hosts=known_hosts_str,
+                port=ssh_port,
+            )
+        if reader_factory is not None:
+            return reader_factory(conn, ssh_retry_delay_s)
+        return HostReader(conn, retry_delay_s=ssh_retry_delay_s)
 
-        effective_work_reader_factory = _work_reader_from_hooks
-
-    effective_add_reader_factory = add_host_reader_factory
-    if effective_add_reader_factory is None and (
-        reader_factory is not None or connection_resolver is not None
-    ):
-        def _add_reader_from_hooks(
-            _form: InspectorFormProjection,
-            creds: TransportCredentials | None,
-        ) -> HostReader:
-            if creds is None:
-                raise ValueError("TransportCredentials required to open SSH HostReader.")
-            if connection_resolver is not None:
-                conn = connection_resolver(creds)
-            else:
-                if not known_hosts_str:
-                    raise ValueError("known_hosts is required to open SSH Connection.")
-                conn = Connection(
-                    host=creds.ip,
-                    user=creds.user,
-                    private_key=creds.get_ssh_key(),
-                    known_hosts=known_hosts_str,
-                    port=ssh_port,
-                )
-            if reader_factory is not None:
-                return reader_factory(conn, ssh_retry_delay_s)
-            return HostReader(conn, retry_delay_s=ssh_retry_delay_s)
-
-        effective_add_reader_factory = _add_reader_from_hooks
+    has_reader_hooks = reader_factory is not None or connection_resolver is not None
+    effective_work_reader_factory = (
+        work_host_reader_factory
+        if work_host_reader_factory is not None
+        else (_open_reader_from_hooks if has_reader_hooks else None)
+    )
+    effective_add_reader_factory = (
+        add_host_reader_factory
+        if add_host_reader_factory is not None
+        else (_open_reader_from_hooks if has_reader_hooks else None)
+    )
 
     # 10. Group A: real A-04 work_graph + real A-06 add_graph
     budget_registry = SessionBudgetRegistry()

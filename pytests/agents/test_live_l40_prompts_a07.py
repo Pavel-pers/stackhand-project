@@ -29,6 +29,7 @@ Runs real ``OllamaAttempt`` + real ``ContextBudgetGate(QWEN38_27B_PROFILE)`` + r
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from typing import Any
@@ -83,6 +84,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 _INTERNAL_HANDLE_RE = re.compile(r"\b(?:host|web|docker|insp)\.[a-z_]+\b")
+logger = logging.getLogger(__name__)
 
 
 async def _run_live_turn(
@@ -140,11 +142,17 @@ async def _run_live_turn(
         "eval_count": meta.get("eval_count"),
         "arguments": decision.arguments,
     }
-    print(
-        f"\n[LIVE-L40 {label}] action={stats['action_name']!r} kind={stats['decision_kind']!r} "
-        f"format_valid={stats['format_valid']} elapsed_ms={stats['elapsed_ms']} "
-        f"prompt_tok={stats['prompt_eval_count']} eval_tok={stats['eval_count']} "
-        f"args={json.dumps(stats['arguments'], ensure_ascii=False)}"
+    logger.info(
+        "[LIVE-L40 %s] action=%r kind=%r format_valid=%s elapsed_ms=%s "
+        "prompt_tok=%s eval_tok=%s args=%s",
+        label,
+        stats["action_name"],
+        stats["decision_kind"],
+        stats["format_valid"],
+        stats["elapsed_ms"],
+        stats["prompt_eval_count"],
+        stats["eval_count"],
+        json.dumps(stats["arguments"], ensure_ascii=False),
     )
     return decision, stats
 

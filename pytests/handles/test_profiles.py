@@ -18,6 +18,15 @@ import pytest
 from stackhand.handles import (
     ALL_17_SOURCES,
     DEFAULT_ARCHIVE_COUNT,
+    DEFAULT_COLLECTORS_DIR,
+    DEFAULT_CONFIG_DIR,
+    DEFAULT_CURSOR_DIR,
+    DEFAULT_LOG_DIR,
+    DEFAULT_MANIFEST_PATH,
+    DEFAULT_STATE_DIR,
+    DEFAULT_SYSTEMD_UNIT,
+    DEFAULT_TELEGRAF_DROPIN_PATH,
+    DEFAULT_TELEGRAF_MAIN_CONF_PATH,
     HANDLES_BY_NAME,
     PINNED_TELEGRAF_VERSION,
     ROTATION_INTERVAL,
@@ -26,8 +35,17 @@ from stackhand.handles import (
     SHORT_ARCHIVE_COUNT,
     SHORT_ARCHIVE_SOURCES,
     SOURCES_BY_NAME,
+    TOOLKIT_COLLECTORS_DIR,
+    TOOLKIT_CONFIG_DIR,
+    TOOLKIT_CURSOR_DIR,
     TOOLKIT_INSTALL_TIMEOUT_S,
+    TOOLKIT_LOG_DIR,
+    TOOLKIT_MANIFEST_PATH,
     TOOLKIT_ROLLBACK_TIMEOUT_S,
+    TOOLKIT_STATE_DIR,
+    TOOLKIT_SYSTEMD_UNIT,
+    TOOLKIT_TELEGRAF_DROPIN_PATH,
+    TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
     TOOLKIT_UNINSTALL_TIMEOUT_S,
     TOOLKIT_VERSION,
     HostObservationProfile,
@@ -368,3 +386,22 @@ def test_docker_tag_with_unavailable_engine_blocks_readiness_and_optional_exclus
     assert fast_toml["agent"]["interval"] == "5s"
     assert fast_toml["agent"]["flush_interval"] == "2s"
     assert fast_toml["inputs"]["disk"][0]["interval"] == "5s"
+
+
+def test_default_paths_match_canonical_installer_constants() -> None:
+    """All ``DEFAULT_*`` constants in ``profiles.py`` must alias canonical ``TOOLKIT_*`` paths (zero drift)."""
+    assert DEFAULT_LOG_DIR == TOOLKIT_LOG_DIR == "/var/log/stackhand"
+    assert DEFAULT_COLLECTORS_DIR == TOOLKIT_COLLECTORS_DIR == "/usr/local/libexec/stackhand"
+    assert DEFAULT_STATE_DIR == TOOLKIT_STATE_DIR == "/var/lib/stackhand"
+    assert DEFAULT_CURSOR_DIR == TOOLKIT_CURSOR_DIR == "/var/lib/stackhand/cursors"
+    assert DEFAULT_CONFIG_DIR == TOOLKIT_CONFIG_DIR == "/etc/stackhand"
+    assert DEFAULT_MANIFEST_PATH == TOOLKIT_MANIFEST_PATH == "/etc/stackhand/manifest.json"
+    assert DEFAULT_TELEGRAF_MAIN_CONF_PATH == TOOLKIT_TELEGRAF_MAIN_CONF_PATH == "/etc/telegraf/telegraf.conf"
+    assert DEFAULT_TELEGRAF_DROPIN_PATH == TOOLKIT_TELEGRAF_DROPIN_PATH == "/etc/telegraf/telegraf.d/stackhand.conf"
+    assert DEFAULT_SYSTEMD_UNIT == TOOLKIT_SYSTEMD_UNIT == "telegraf.service"
+
+    manifest = build_toolkit_manifest(HostObservationProfile(tags=("host",), gpu_status="absent"))
+    assert manifest.manifest_path == TOOLKIT_MANIFEST_PATH
+    assert manifest.telegraf_config_path == TOOLKIT_TELEGRAF_DROPIN_PATH
+    assert TOOLKIT_MANIFEST_PATH in manifest.owned_paths
+    assert TOOLKIT_TELEGRAF_DROPIN_PATH in manifest.owned_paths

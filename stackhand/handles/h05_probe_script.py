@@ -10,17 +10,14 @@ idempotent rollback restoring only resources created by the probe.
 
 from __future__ import annotations
 
-from typing import Literal
-
-from .probe import H05_MANIFEST_VERSION, H05_PROFILES, H05_TOOLKIT_VERSION, H05ProfileName
-
-INFLUXDATA_GPG_KEY_URL = "https://repos.influxdata.com/influxdata-archive.key"
-INFLUXDATA_GPG_FINGERPRINT = "24C975CBA61A024EE1B631787C3D57159FC2F927"
-INFLUXDATA_KEYRING_PATH = "/etc/apt/keyrings/influxdata-archive.gpg"
-INFLUXDATA_APT_LIST_PATH = "/etc/apt/sources.list.d/influxdata.list"
-INFLUXDATA_APT_REPO_LINE = (
-    f"deb [signed-by={INFLUXDATA_KEYRING_PATH}] https://repos.influxdata.com/debian stable main\n"
+from .installer_script import (
+    INFLUXDATA_APT_LIST_PATH,
+    INFLUXDATA_APT_REPO_LINE,
+    INFLUXDATA_GPG_FINGERPRINT,
+    INFLUXDATA_GPG_KEY_URL,
+    INFLUXDATA_KEYRING_PATH,
 )
+from .probe import H05_MANIFEST_VERSION, H05_PROFILES, H05_TOOLKIT_VERSION, H05ProfileName
 
 H05_STATE_PATH = "/var/lib/stackhand/h05-state.json"
 H05_MANIFEST_PATH = "/etc/stackhand/probe-manifest.json"
@@ -1577,8 +1574,6 @@ def describe_h05_probe_mutations(profile: H05ProfileName) -> dict[str, list[str]
         ],
     }
 
-
-WebSiteSpec = tuple[Literal["front", "api"], str, str]
 
 __all__ = [
     "H05_COLLECTORS_DIR",

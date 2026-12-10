@@ -1,12 +1,12 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Post-`A-07` E17 Bugfix & Prompt Tuning Wave** (`context.py` non-JSON rejection fix + reinforced `actions.py` descriptions + 3 distinct prompt candidates + `STACKHAND_PROMPT_CANDIDATE` loader) — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `392d1bf` (cleanly merged with `main@deb7419`, incl. Group I's `.startswith(REJECTED_ACTION_MARKER)` compat & Group H's `H-P8` Axis C catalog diet)
-- **Docs Branch:** `group-A-docs` (journals updated for E17 Bugfix & Prompt Tuning Wave)
+- **Active Wave:** **Wave `A-09` (Targeted Audit Refactoring & Code Hygiene)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `26ab274` (cleanly on top of `main@8478929`, zero diff on `stackhand/agents/prompts/`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-09`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
-## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 Optimization Wave)
+## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 Waves)
 
 | Phase | Tasks | Status | Code Commit | Base `main` | Notes |
 |---|---|---|---|---|---|
@@ -17,7 +17,24 @@
 | `A-05` | A10, A11, A15, A16 | **Merged** (`11fd6ea`) | `c033749` | `d6dd5ad` | 201/201 Group A, 617/617 repo, `ruff` & `mypy` clean; closed `DC-A02-02b` |
 | `A-06` | A12 | **Merged** (`0a71740`) | `c60678f` | `a385461` | 236/236 Group A, 710/710 repo, `ruff` & `mypy` clean; closed `DC-A05-01` + `H-P5` guard |
 | `A-07` | A17, A18 | **Merged** (`68b70c2`) | `2cd33f7` | `b2564be` | 258/258 offline Group A + 4/4 live L40 (9/9 turns `format_valid=True`), 805/805 full repo offline, `ruff` & `mypy` clean; closed `DC-A04-02`, `DC-A03-02`, `DC-A04-01`, `DC-A05-02`, local real-`H-P6` `DC-A06-01` + `AD-016` |
-| `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Completed (awaiting merge)** | `392d1bf` | `deb7419` | **267/267 offline Group A**, **913/913 full repo CPU-only**, `ruff` & `mypy` clean (56 files); baseline prompts 100% untouched; 3 distinct candidate sets ready for Group E live L40 A/B/C screening |
+| `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Merged** (`392d1bf`) | `392d1bf` | `deb7419` | 267/267 offline Group A, 913/913 full repo CPU-only, `ruff` & `mypy` clean (56 files); baseline untouched; 3 candidate sets live for Group E screening |
+| `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Completed (awaiting merge)** | `26ab274` | `8478929` | **278/278 offline Group A**, **934/934 full repo CPU-only**, `ruff` & `mypy` clean (57 files); 0 diff on `stackhand/agents/prompts/` |
+
+## Latest Wave Verification Summary (`A-09`, `26ab274` on `main@8478929`, CPU-only)
+- **Journal Safety & Secret Scrubbing (`stackhand/agents/add_graph.py`, `AD-020`):**
+  - Unified all 10 pre-install `add.step` call sites onto `_safe_journal_add_step(..., credentials=_resolve_transport_credentials(deps, runtime), needs_reconciliation_on_failure=False)` with recursive `_scrub_value_for_credentials` and safe `JournalStorageError` handling; preserved `needs_reconciliation_on_failure=True` across all 16 A12 `install_toolkit`/`save_server` calls; removed duplicate `_record_add_step_safe`.
+- **Sync/Async Dispatcher & Delegate Catch Dedup (`executor.py`, `work_graph.py`, `AD-020`):**
+  - Extracted `_PreparedAdmittedExecution` + `_prepare_admitted_execution(...)` shared by `dispatch_turn` and `adispatch_turn`.
+  - Extracted `_handle_delegate_exception(...)` shared by both `execute_delegate` exception branches (`custom_delegate_handler` & real A-04 subgraph), preserving `CancelledError` & `JournalStorageError` propagation.
+- **Export & Type Hygiene (`actions.py`, `context.py`, `projections.py`, `roles.py`, `serialization.py`, `state.py`, `local_agent.py`, `acceptance.py`, `test_live_l40_prompts_a07.py`):**
+  - Added explicit sorted `__all__` to all 6 submodules (verified 100% parity against AST definitions & `stackhand.agents` re-exports); removed 3 redundant `cast(...)` calls; replaced debug `print(...)` with `logging.getLogger(__name__).info(...)`.
+- **Automated Verification (`26ab274`, 100% CPU-only):**
+  - `git merge --no-edit main` → `Already up to date.` (`main@8478929`)
+  - `git diff main -- stackhand/agents/prompts/` → empty (0 changes)
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 57 source files`
+  - `pytest pytests/agents -v --disable-warnings` → **`278 passed, 4 skipped`** (incl. 11 new tests in `test_hygiene_and_dedup_a09.py`)
+  - `pytest --disable-warnings` (entire repo) → **`934 passed, 4 skipped, 0 failed`** in `230.68s`.
 
 ## Latest Wave Verification Summary (`A-E17-Opt`, `392d1bf` on `main@deb7419`, CPU-only)
 - **Bugfix (`stackhand/agents/context.py`, `AD-018`):**

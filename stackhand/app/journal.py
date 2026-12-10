@@ -278,6 +278,21 @@ def redact_secrets(value: Any) -> Any:
     return value
 
 
+def scrub_secret_text(text: str, *, raw_secret: str | None = None) -> str:
+    """Scrub PEM private-key blocks and any full or line-level fragments of ``raw_secret``."""
+    cleaned = str(redact_secrets(text))
+    if raw_secret:
+        cleaned = cleaned.replace(raw_secret, "[REDACTED]")
+        stripped_secret = raw_secret.strip()
+        if stripped_secret and stripped_secret != raw_secret:
+            cleaned = cleaned.replace(stripped_secret, "[REDACTED]")
+        for line in raw_secret.splitlines():
+            stripped = line.strip()
+            if len(stripped) >= 8:
+                cleaned = cleaned.replace(stripped, "[REDACTED]")
+    return cleaned
+
+
 def _strict_json_equal(left: Any, right: Any) -> bool:
     """Deep JSON equality treating booleans as strictly distinct from ints (True != 1)."""
     if type(left) is not type(right):

@@ -598,3 +598,24 @@ def is_valid_wait_target(
 def role_history_boundary(role: RoleName) -> HistoryBoundarySpec:
     """Return the explicit history boundary spec for E03 isolation checks and A02 assembly."""
     return get_role_spec(role).history_boundary
+
+
+__all__ = [
+    "GRAPH_SPECS",
+    "HISTORY_BOUNDARIES",
+    "ROLE_SPECS",
+    "WAIT_ALLOWED_INPUTS",
+    "WAIT_VALID_TARGETS",
+    "GraphSpec",
+    "HistoryBoundarySpec",
+    "QuotaExhaustionPolicy",
+    "QuotaSpec",
+    "RoleSpec",
+    "TransitionSpec",
+    "allowed_actions_for_role",
+    "allowed_inputs_for_wait",
+    "get_graph_spec",
+    "get_role_spec",
+    "is_valid_wait_target",
+    "role_history_boundary",
+]

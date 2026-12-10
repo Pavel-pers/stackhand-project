@@ -2032,12 +2032,23 @@ def _handle_execution_exception(
     )
 
 
-def dispatch_turn(
+@dataclass(frozen=True)
+class _PreparedAdmittedExecution:
+    """Prepared state for an admitted turn ready for sync or async action execution."""
+
+    role: RoleName
+    failures: ConsecutiveFailures
+    inspection: ReplyInspection
+    should_invoke_executor: bool
+    quota_deducted: bool
+
+
+def _prepare_admitted_execution(
     outcome: TurnOutcome,
     *,
     state: WorkGraphState | LocalAgentRunState | AddGraphState,
     tools: Sequence[Mapping[str, Any]],
-    executor: ActionExecutor | None = None,
+    has_executor: bool,
     session_state: WorkGraphState | None = None,
     consecutive_failures: ConsecutiveFailures | None = None,
     validators: Mapping[str, type[BaseModel]] | None = None,
@@ -2048,8 +2059,8 @@ def dispatch_turn(
     invoke_executor_for_role_actions: bool = False,
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
-) -> DispatchDecision:
-    """Synchronous unified A03+A04+A05 dispatcher for all four roles."""
+) -> tuple[DispatchDecision | None, _PreparedAdmittedExecution | None]:
+    """Run shared A03+A04+A05 pre-execution checks, quota deduction, and `tool.started` emission."""
     role = _role_for_state(state)
     failures = _get_session_failures(state, session_state, consecutive_failures)
 
@@ -2068,7 +2079,7 @@ def dispatch_turn(
         meta=meta,
     )
     if early_decision is not None:
-        return early_decision
+        return early_decision, None
     assert inspection is not None
     assert inspection.recognized_name is not None
     assert inspection.raw_arguments is not None
@@ -2078,10 +2089,10 @@ def dispatch_turn(
     is_handle = "." in action_name
     should_invoke_executor = (
         is_handle
-        or (role == "orchestrator" and action_name == "delegate" and executor is not None)
-        or (invoke_executor_for_role_actions and executor is not None)
+        or (role == "orchestrator" and action_name == "delegate" and has_executor)
+        or (invoke_executor_for_role_actions and has_executor)
     )
-    if is_handle and executor is None:
+    if is_handle and not has_executor:
         raise InvalidStateError(f"Executing handle {action_name!r} requires an executor callable")
 
     quota_deducted = _deduct_quota_if_positive(role, action_name, state)
@@ -2104,20 +2115,67 @@ def dispatch_turn(
             meta=meta,
         )
 
+    return None, _PreparedAdmittedExecution(
+        role=role,
+        failures=failures,
+        inspection=inspection,
+        should_invoke_executor=should_invoke_executor,
+        quota_deducted=quota_deducted,
+    )
+
+
+def dispatch_turn(
+    outcome: TurnOutcome,
+    *,
+    state: WorkGraphState | LocalAgentRunState | AddGraphState,
+    tools: Sequence[Mapping[str, Any]],
+    executor: ActionExecutor | None = None,
+    session_state: WorkGraphState | None = None,
+    consecutive_failures: ConsecutiveFailures | None = None,
+    validators: Mapping[str, type[BaseModel]] | None = None,
+    servers: Sequence[OrchestratorServerProjection] | None = None,
+    server_resolver: ServerResolverSource | None = None,
+    artifact: InspectorArtifact | None = None,
+    at_model_call_ceiling: bool = False,
+    invoke_executor_for_role_actions: bool = False,
+    event_sink: DispatchEventSink | None = None,
+    meta: TurnMetadata | None = None,
+) -> DispatchDecision:
+    """Synchronous unified A03+A04+A05 dispatcher for all four roles."""
+    early_decision, prepared = _prepare_admitted_execution(
+        outcome,
+        state=state,
+        tools=tools,
+        has_executor=executor is not None,
+        session_state=session_state,
+        consecutive_failures=consecutive_failures,
+        validators=validators,
+        servers=servers,
+        server_resolver=server_resolver,
+        artifact=artifact,
+        at_model_call_ceiling=at_model_call_ceiling,
+        invoke_executor_for_role_actions=invoke_executor_for_role_actions,
+        event_sink=event_sink,
+        meta=meta,
+    )
+    if early_decision is not None:
+        return early_decision
+    assert prepared is not None
+
     raw_exec_result: Any = None
     try:
-        if should_invoke_executor:
+        if prepared.should_invoke_executor:
             assert executor is not None
-            req = _build_execution_request(role, inspection, state)
+            req = _build_execution_request(prepared.role, prepared.inspection, state)
             raw_exec_result = executor(req)
         return _finalize_admitted_execution(
-            role=role,
-            inspection=inspection,
+            role=prepared.role,
+            inspection=prepared.inspection,
             state=state,
             session_state=session_state,
-            quota_deducted=quota_deducted,
+            quota_deducted=prepared.quota_deducted,
             raw_exec_result=raw_exec_result,
-            executor_invoked=should_invoke_executor,
+            executor_invoked=prepared.should_invoke_executor,
             event_sink=event_sink,
             meta=meta,
         )
@@ -2126,12 +2184,12 @@ def dispatch_turn(
     except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
         return _handle_execution_exception(
             exc,
-            role=role,
-            inspection=inspection,
+            role=prepared.role,
+            inspection=prepared.inspection,
             state=state,
             session_state=session_state,
-            failures=failures,
-            quota_deducted=quota_deducted,
+            failures=prepared.failures,
+            quota_deducted=prepared.quota_deducted,
             event_sink=event_sink,
             meta=meta,
         )
@@ -2155,13 +2213,11 @@ async def adispatch_turn(
     meta: TurnMetadata | None = None,
 ) -> DispatchDecision:
     """Asynchronous unified A03+A04+A05 dispatcher (supports sync or async executors; propagates CancelledError)."""
-    role = _role_for_state(state)
-    failures = _get_session_failures(state, session_state, consecutive_failures)
-
-    early_decision, inspection = _handle_pre_execution(
-        outcome=outcome,
-        tools=tools,
+    early_decision, prepared = _prepare_admitted_execution(
+        outcome,
         state=state,
+        tools=tools,
+        has_executor=executor is not None,
         session_state=session_state,
         consecutive_failures=consecutive_failures,
         validators=validators,
@@ -2169,63 +2225,31 @@ async def adispatch_turn(
         server_resolver=server_resolver,
         artifact=artifact,
         at_model_call_ceiling=at_model_call_ceiling,
+        invoke_executor_for_role_actions=invoke_executor_for_role_actions,
         event_sink=event_sink,
         meta=meta,
     )
     if early_decision is not None:
         return early_decision
-    assert inspection is not None
-    assert inspection.recognized_name is not None
-    assert inspection.raw_arguments is not None
-    assert inspection.call_id is not None
-
-    action_name = inspection.recognized_name
-    is_handle = "." in action_name
-    should_invoke_executor = (
-        is_handle
-        or (role == "orchestrator" and action_name == "delegate" and executor is not None)
-        or (invoke_executor_for_role_actions and executor is not None)
-    )
-    if is_handle and executor is None:
-        raise InvalidStateError(f"Executing handle {action_name!r} requires an executor callable")
-
-    quota_deducted = _deduct_quota_if_positive(role, action_name, state)
-    session_id, turn_id, model_call_id, run_id, parent_call_id, server_id = _resolve_meta_ids(
-        state, meta, inspection.delegate_target
-    )
-
-    if event_sink is not None:
-        event_sink.on_tool_started(
-            session_id=session_id,
-            role=role,
-            turn_id=turn_id,
-            model_call_id=model_call_id,
-            call_id=inspection.call_id,
-            name=action_name,
-            args=inspection.raw_arguments,
-            run_id=run_id,
-            parent_call_id=parent_call_id,
-            server_id=server_id,
-            meta=meta,
-        )
+    assert prepared is not None
 
     raw_exec_result: Any = None
     try:
-        if should_invoke_executor:
+        if prepared.should_invoke_executor:
             assert executor is not None
-            req = _build_execution_request(role, inspection, state)
+            req = _build_execution_request(prepared.role, prepared.inspection, state)
             maybe_result = executor(req)
             raw_exec_result = (
                 await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
             )
         return _finalize_admitted_execution(
-            role=role,
-            inspection=inspection,
+            role=prepared.role,
+            inspection=prepared.inspection,
             state=state,
             session_state=session_state,
-            quota_deducted=quota_deducted,
+            quota_deducted=prepared.quota_deducted,
             raw_exec_result=raw_exec_result,
-            executor_invoked=should_invoke_executor,
+            executor_invoked=prepared.should_invoke_executor,
             event_sink=event_sink,
             meta=meta,
         )
@@ -2234,12 +2258,12 @@ async def adispatch_turn(
     except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
         return _handle_execution_exception(
             exc,
-            role=role,
-            inspection=inspection,
+            role=prepared.role,
+            inspection=prepared.inspection,
             state=state,
             session_state=session_state,
-            failures=failures,
-            quota_deducted=quota_deducted,
+            failures=prepared.failures,
+            quota_deducted=prepared.quota_deducted,
             event_sink=event_sink,
             meta=meta,
         )

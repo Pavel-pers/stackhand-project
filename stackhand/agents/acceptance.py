@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from stackhand.app.journal import JournalStore
 from stackhand.app.schemas import (
@@ -243,7 +243,7 @@ def extract_wait_point_from_snapshot(
             closed_reason=closed_reason,
         )
 
-    wait_kind = cast(WaitKind, snapshot.pending.kind)
+    wait_kind: WaitKind = snapshot.pending.kind
     wait_id = snapshot.pending.id
 
     if wait_kind == "prompt":

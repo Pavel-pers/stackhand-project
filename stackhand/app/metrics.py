@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypeGuard
 
 from sqlalchemy import Engine, text
 
@@ -306,7 +306,7 @@ def _is_non_neg_number(value: Any) -> bool:
     return math.isfinite(float(value)) and float(value) >= 0.0
 
 
-def _is_non_neg_int(value: Any) -> bool:
+def _is_non_neg_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
@@ -385,7 +385,7 @@ def _extract_input_tokens(payload: Mapping[str, Any]) -> int | None:
     """Read input token length for role sizing (KT-4 §9.6)."""
     for key in ("input_tokens", "input_length", "prompt_eval_count"):
         val = payload.get(key)
-        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+        if _is_non_neg_int(val):
             return val
     return None
 
