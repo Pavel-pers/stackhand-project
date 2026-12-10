@@ -35,6 +35,9 @@ from uuid import uuid4
 from opentelemetry import trace as otel_trace
 
 from stackhand.agents import (
+    PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
+)
+from stackhand.agents import (
     FixtureHandleOverride,
     LocalAgentExecutionContext,
     LocalAgentRunState,
@@ -1719,7 +1722,7 @@ async def run_live_e2e_disk_usage_and_replay(
     *,
     output_dir: Path | str = Path("runs/e-f05-live-replay"),
     tests_dir: Path | str = Path("tests"),
-    prompts_dir: Path | str = Path("docs/canon/prompts"),
+    prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
     stand_manifest_path: Path | str = Path("runs/e08-stand/manifest.json"),
     stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
     srv_1c_host: str = "24.199.123.192",

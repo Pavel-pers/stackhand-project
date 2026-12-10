@@ -34,7 +34,7 @@ import os
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic_ns
@@ -87,12 +87,17 @@ from stackhand.eval.results import (
     recompute_reproducible_summary,
 )
 from stackhand.eval.runner import (
+    DEFAULT_ROLE_PROMPTS_DIR,
     SEED_SCHEME,
     PermissiveContextGate,
     compute_dataset_hash,
     compute_seed,
     load_role_prompts,
+    merge_node_isolate_tool_calls,
+    resolve_handle_variant,
+    resolve_prompt_candidate,
     run_node_isolate_variant,
+    scoped_eval_variant_env,
 )
 from stackhand.eval.sandbox import StandName
 from stackhand.eval.scoring import aggregate_mandatory_statuses
@@ -128,6 +133,7 @@ CyclePhaseMode = Literal["infer", "judge", "all"]
 CoverageStatus = Literal["full", "partial"]
 GpuTimeStatus = Literal["measured", "unknown"]
 ManualReviewStatus = Literal["pending_human_review", "verified_agree", "verified_disagree"]
+ScreeningSliceAxis = Literal["all", "axis1", "axis2", "axis3"]
 
 STAGE_EXECUTION_ORDER: tuple[ExecutionStage, ...] = (
     "add_server_e2e",
@@ -135,6 +141,78 @@ STAGE_EXECUTION_ORDER: tuple[ExecutionStage, ...] = (
     "node_isolate",
     "chains",
 )
+
+# Exact E-F08 20-leaf / 24-variant screening slice across 3 axes:
+# - axis1: local_agent + catalog.py (8 leaves / 11 variants)
+# - axis2: orchestrator (7 leaves / 7 variants)
+# - axis3: inspector + curator (5 leaves / 6 variants; 01-cafe-same-as-n strictly variant 'A' ONLY!)
+SCREENING_SLICE_SPECS_BY_AXIS: dict[
+    Literal["axis1", "axis2", "axis3"],
+    tuple[tuple[str, tuple[str, ...] | None], ...],
+] = {
+    "axis1": (
+        ("main/node-isolate/local/answer-from-return/01-disk-usage", None),
+        ("main/node-isolate/local/answer-from-return/04-no-data-window", None),
+        ("main/node-isolate/local/answer-from-return/05-fact-check", None),
+        ("main/node-isolate/local/answer-from-return/certificate", None),
+        ("main/node-isolate/local/error-formulation/02-log-access-lost", None),
+        ("main/node-isolate/local/handle-choice/14-chain-after-stale-source", None),
+        ("main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c", None),
+        ("main/node-isolate/local/handle-choice/03-cpu-now", None),
+    ),
+    "axis2": (
+        ("main/node-isolate/orchestrator/answered/01-capabilities", None),
+        ("main/node-isolate/orchestrator/answered/03-server-info-1c", None),
+        ("main/node-isolate/orchestrator/clarify/01-a-accounting-candidates", None),
+        ("main/node-isolate/orchestrator/delegated/02-price-import-site", None),
+        ("main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context", None),
+        ("main/node-isolate/orchestrator/not-in-scope/min-db-state", None),
+        ("main/node-isolate/orchestrator/report/10-template-error", None),
+    ),
+    "axis3": (
+        ("init/node-isolate/inspector/clarify/01-path-not-found", None),
+        ("init/node-isolate/inspector/limits/01-handles-exhausted", None),
+        ("init/node-isolate/curator/conflict/01-cafe-same-as-n", ("A",)),
+        ("init/node-isolate/curator/consistent/02-same-tags-distinct-roles", None),
+        ("init/node-isolate/curator/rewrite/01-remarks-at-confirmation", None),
+    ),
+}
+
+SCREENING_SLICE_LEAVES: tuple[str, ...] = tuple(
+    tid
+    for axis_key in ("axis1", "axis2", "axis3")
+    for tid, _ in SCREENING_SLICE_SPECS_BY_AXIS[axis_key]
+)
+
+
+def resolve_screening_slice_spec(
+    axis: ScreeningSliceAxis = "all",
+) -> tuple[tuple[str, tuple[str, ...] | None], ...]:
+    """Return validated ``(test_id, allowed_variants_or_None)`` entries for ``--screening-slice``."""
+    cleaned = str(axis).strip().lower()
+    if cleaned == "all":
+        return (
+            *SCREENING_SLICE_SPECS_BY_AXIS["axis1"],
+            *SCREENING_SLICE_SPECS_BY_AXIS["axis2"],
+            *SCREENING_SLICE_SPECS_BY_AXIS["axis3"],
+        )
+    if cleaned in SCREENING_SLICE_SPECS_BY_AXIS:
+        return SCREENING_SLICE_SPECS_BY_AXIS[cleaned]  # type: ignore[index]
+    raise ValueError(
+        f"Invalid screening slice {axis!r}; expected one of: 'all', 'axis1', 'axis2', 'axis3'"
+    )
+
+
+def screening_slice_name(axis: ScreeningSliceAxis = "all") -> str:
+    """Canonical ``slice_name`` label recorded in manifests for ``--screening-slice`` runs."""
+    cleaned = str(axis).strip().lower()
+    if cleaned == "all":
+        return "screening-slice"
+    if cleaned in SCREENING_SLICE_SPECS_BY_AXIS:
+        return f"screening-slice:{cleaned}"
+    raise ValueError(
+        f"Invalid screening slice {axis!r}; expected one of: 'all', 'axis1', 'axis2', 'axis3'"
+    )
 
 
 class ResumeCompatibilityError(ValueError):
@@ -1414,9 +1492,12 @@ class BaselineCyclePlan:
     excluded_variants: tuple[dict[str, Any], ...]
     stage_order: tuple[ExecutionStage, ...]
     items: tuple[BaselineExecutionItem, ...]
+    slice_name: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        selected_leaf_ids = sorted({it.test_id for it in self.items})
+        selected_variant_pairs = sorted({(it.test_id, it.variant) for it in self.items})
+        out: dict[str, Any] = {
             "dataset_version": self.dataset_version,
             "dataset_hash": self.dataset_hash,
             "planned_repeats": self.planned_repeats,
@@ -1432,8 +1513,14 @@ class BaselineCyclePlan:
             "excluded_variants": list(self.excluded_variants),
             "stage_order": list(self.stage_order),
             "total_scheduled_items": len(self.items),
+            "selected_leaves_count": len(selected_leaf_ids),
+            "selected_variants_count": len(selected_variant_pairs),
             "items": [it.to_dict() for it in self.items],
         }
+        if self.slice_name is not None:
+            out["slice_name"] = self.slice_name
+            out["coverage_status"] = "partial"
+        return out
 
 
 def _classify_stand_for_leaf(test_id: str, kind: str) -> StandName | None:
@@ -1465,6 +1552,8 @@ def build_baseline_cycle_plan(
     repeat_list: Sequence[int] | None = None,
     stages: Sequence[ExecutionStage] | None = None,
     test_ids: Sequence[str] | None = None,
+    variant_filters: Mapping[str, Sequence[str]] | None = None,
+    screening_slice: ScreeningSliceAxis | None = None,
     available_handles: Iterable[str] | None = None,
     include_chains: bool = True,
 ) -> BaselineCyclePlan:
@@ -1494,12 +1583,38 @@ def build_baseline_cycle_plan(
             raise ValueError("repeat_list must not be empty")
         resolved_repeats = tuple(seen_r)
 
-    allowed_stages = (
-        tuple(s for s in STAGE_EXECUTION_ORDER if s in set(stages))
-        if stages is not None
-        else STAGE_EXECUTION_ORDER
-    )
-    allowed_test_ids = set(test_ids) if test_ids else None
+    resolved_slice_name: str | None = None
+    eff_variant_filters: dict[str, set[str]] = {
+        str(k): {str(v) for v in vs}
+        for k, vs in (variant_filters or {}).items()
+    }
+    expected_slice_specs: tuple[tuple[str, tuple[str, ...] | None], ...] = ()
+    if screening_slice is not None:
+        expected_slice_specs = resolve_screening_slice_spec(screening_slice)
+        resolved_slice_name = screening_slice_name(screening_slice)
+        slice_tids = {tid for tid, _ in expected_slice_specs}
+        allowed_test_ids = (
+            slice_tids & set(test_ids) if test_ids else slice_tids
+        )
+        for tid, req_vars in expected_slice_specs:
+            if req_vars is not None:
+                if tid in eff_variant_filters:
+                    eff_variant_filters[tid] &= set(req_vars)
+                else:
+                    eff_variant_filters[tid] = set(req_vars)
+        allowed_stages = (
+            tuple(s for s in STAGE_EXECUTION_ORDER if s in set(stages) and s == "node_isolate")
+            if stages is not None
+            else ("node_isolate",)
+        )
+        include_chains = False
+    else:
+        allowed_stages = (
+            tuple(s for s in STAGE_EXECUTION_ORDER if s in set(stages))
+            if stages is not None
+            else STAGE_EXECUTION_ORDER
+        )
+        allowed_test_ids = set(test_ids) if test_ids else None
 
     root = Path(tests_dir).resolve()
     avail = (
@@ -1569,6 +1684,8 @@ def build_baseline_cycle_plan(
 
             if allowed_test_ids is not None and tid not in allowed_test_ids:
                 continue
+            if tid in eff_variant_filters and vkey not in eff_variant_filters[tid]:
+                continue
 
             per_stage_templates[stage].append(
                 {
@@ -1582,6 +1699,25 @@ def build_baseline_cycle_plan(
                     "metrics": tuple(sorted(lv.metrics.keys())),
                     "diagnostic_metrics": tuple(sorted(lv.diagnostic_metrics.keys())),
                 }
+            )
+
+    if screening_slice is not None and not test_ids:
+        found_variants_by_tid: dict[str, set[str]] = {}
+        for tmpl in per_stage_templates["node_isolate"]:
+            found_variants_by_tid.setdefault(tmpl["test_id"], set()).add(tmpl["variant"])
+        missing_entries: list[str] = []
+        for req_tid, req_vars in expected_slice_specs:
+            found_vars = found_variants_by_tid.get(req_tid, set())
+            if not found_vars:
+                missing_entries.append(req_tid)
+            elif req_vars is not None:
+                for rv in req_vars:
+                    if rv not in found_vars:
+                        missing_entries.append(f"{req_tid}[{rv}]")
+        if missing_entries:
+            raise ValueError(
+                f"Screening slice {resolved_slice_name!r} failed to resolve required leaves/variants "
+                f"under {root}: {', '.join(missing_entries)}"
             )
 
     items: list[BaselineExecutionItem] = []
@@ -1623,6 +1759,7 @@ def build_baseline_cycle_plan(
         excluded_variants=tuple(asdict(ex) for ex in denom.excluded_variants),
         stage_order=allowed_stages,
         items=tuple(items),
+        slice_name=resolved_slice_name,
     )
 
 
@@ -1858,7 +1995,10 @@ class BaselineCycleConfig:
     candidate_profile: str = "qwen38-27b"
     runs_dir: Path = field(default_factory=lambda: Path("runs"))
     tests_dir: Path = field(default_factory=lambda: Path("tests"))
-    prompts_dir: Path = field(default_factory=lambda: Path("docs/canon/prompts"))
+    prompts_dir: Path = field(default_factory=lambda: DEFAULT_ROLE_PROMPTS_DIR)
+    prompt_candidate: str | None = None
+    handle_variant: str | None = None
+    screening_slice: ScreeningSliceAxis | None = None
     eval_docs_dir: Path = field(default_factory=lambda: Path("docs/evaluation"))
     stand_reports_dir: Path = field(default_factory=lambda: DEFAULT_STAND_REPORTS_DIR)
     stand_report_path: Path | None = None
@@ -2129,6 +2269,8 @@ def _verify_resume_manifest_compatibility(
     expected_model: Mapping[str, Any],
     expected_prompt_hashes: Mapping[str, str],
     expected_dataset_hash: str,
+    expected_prompt_candidate: str | None = None,
+    expected_handle_variant: str | None = None,
 ) -> None:
     """Strictly reject ``--resume`` if digest, model identity, prompt hashes, or dataset drifted."""
     mismatches: list[str] = []
@@ -2164,6 +2306,16 @@ def _verify_resume_manifest_compatibility(
             f"dataset_hash:{existing_manifest.get('dataset_hash')!r}!={expected_dataset_hash!r}"
         )
 
+    if expected_prompt_candidate is not None and "prompt_candidate" in existing_manifest:
+        ex_cand = str(existing_manifest.get("prompt_candidate") or "baseline")
+        if ex_cand != expected_prompt_candidate:
+            mismatches.append(f"prompt_candidate:{ex_cand!r}!={expected_prompt_candidate!r}")
+
+    if expected_handle_variant is not None or existing_manifest.get("handle_variant") is not None:
+        ex_hv = existing_manifest.get("handle_variant")
+        if ex_hv != expected_handle_variant:
+            mismatches.append(f"handle_variant:{ex_hv!r}!={expected_handle_variant!r}")
+
     if mismatches:
         raise ResumeCompatibilityError(
             "Cannot resume run with incompatible build/prompt/dataset identity: " + "; ".join(mismatches)
@@ -2174,6 +2326,8 @@ def _compute_coverage_tracking(
     *,
     plan_full: BaselineCyclePlan,
     records: Sequence[Mapping[str, Any]],
+    is_partial_slice: bool = False,
+    slice_name: str | None = None,
 ) -> dict[str, Any]:
     """Compute honest ``planned_repeats``, ``executed_repeats``, and ``coverage_status``."""
     by_repeat_planned: dict[int, set[tuple[str, str]]] = {}
@@ -2207,14 +2361,17 @@ def _compute_coverage_tracking(
         for item in plan_full.items
         if (item.test_id, item.variant) in by_repeat_done.get(item.repeat, set())
     )
+    eff_partial_slice = bool(is_partial_slice or plan_full.slice_name is not None)
+    eff_slice_name = slice_name or plan_full.slice_name
     full_complete = (
-        len(executed_repeats) == plan_full.planned_repeats
+        not eff_partial_slice
+        and len(executed_repeats) == plan_full.planned_repeats
         and completed_total == planned_total
         and pending_judge_count == 0
         and planned_total > 0
     )
     status: CoverageStatus = "full" if full_complete else "partial"
-    return {
+    out: dict[str, Any] = {
         "planned_repeats": plan_full.planned_repeats,
         "executed_repeats": executed_repeats,
         "executed_repeats_count": len(executed_repeats),
@@ -2224,6 +2381,9 @@ def _compute_coverage_tracking(
         "pending_judge_units": pending_judge_count,
         "coverage_status": status,
     }
+    if eff_slice_name is not None:
+        out["slice_name"] = eff_slice_name
+    return out
 
 
 def _evaluate_pending_judge_record(
@@ -2410,28 +2570,23 @@ def build_node_isolate_executor(
         )
         passport = build_server_passport(raw_servers) if raw_servers is not None else None
 
-        # Extract executed candidate tool calls & final candidate reply text from new_events
+        # Merge pre-seeded tool_calls with newly executed tool.finished observations (E-BUG-5)
+        merged_tool_calls = merge_node_isolate_tool_calls(
+            input_data.get("tool_calls"),
+            res.new_events,
+            include_delegate=True,
+        )
         candidate_text: str | None = None
         candidate_event_id: str | None = None
-        executed_tool_calls: list[dict[str, Any]] = []
         executed_delegate: dict[str, Any] | None = None
-        for ev in res.new_events:
-            if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
-                tname = str(ev.payload.get("name") or "")
-                args = dict(ev.payload.get("args") or {}) if isinstance(ev.payload.get("args"), Mapping) else {}
-                tc_entry = {
-                    "tool": tname,
-                    "arguments": args,
-                    "executed": True,
-                    "outcome": ev.payload.get("outcome"),
+        for tc_item in merged_tool_calls:
+            if tc_item.get("tool") == "delegate":
+                tc_args = tc_item.get("arguments") if isinstance(tc_item.get("arguments"), Mapping) else {}
+                executed_delegate = {
+                    "tool": "delegate",
+                    "server-name": tc_args.get("server-name"),
+                    "prompt": tc_args.get("prompt"),
                 }
-                executed_tool_calls.append(tc_entry)
-                if tname == "delegate":
-                    executed_delegate = {
-                        "tool": "delegate",
-                        "server-name": args.get("server-name"),
-                        "prompt": args.get("prompt"),
-                    }
         for ev in reversed(res.new_events):
             if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
                 args = ev.payload.get("args") if isinstance(ev.payload.get("args"), Mapping) else {}
@@ -2464,7 +2619,6 @@ def build_node_isolate_executor(
                     continue
                 mdata = lv.metric_data.get(mo.metric) or {}
                 criteria = mdata.get("criteria") or ALL_RUBRICS.get(mo.metric, {})
-                in_tool_calls = list(input_data.get("tool_calls") or ())
                 selected_server_rec: dict[str, Any] = dict(input_data.get("server") or {})
                 if mo.metric == "judge-orch-task" and executed_delegate is not None:
                     chosen_srv = str(executed_delegate.get("server-name") or "")
@@ -2480,11 +2634,7 @@ def build_node_isolate_executor(
                                 }
                                 break
                 material: dict[str, Any] = {
-                    "tool_calls": (
-                        [*in_tool_calls, *executed_tool_calls]
-                        if mo.metric == "judge-orch-task" and executed_tool_calls
-                        else in_tool_calls
-                    ),
+                    "tool_calls": list(merged_tool_calls),
                     "records": input_data.get("records") or [],
                     "server": selected_server_rec,
                     "facts": mdata,
@@ -2614,6 +2764,8 @@ class BaselineCycleOrchestrator:
         prompt_hashes: Mapping[str, str],
         judge_cfg: JudgeManifestConfig,
         coverage: Mapping[str, Any],
+        prompt_candidate: str = "baseline",
+        handle_variant: str | None = None,
     ) -> dict[str, Any]:
         # Build selected_leaves & seeds mapping from full planned minimum scope
         leaf_map: dict[str, dict[str, Any]] = {}
@@ -2657,6 +2809,9 @@ class BaselineCycleOrchestrator:
             exclusions=list(plan_full.excluded_variants),
             gpu_hourly_rate_usd=self.config.gpu_hourly_rate_usd,
             label="canary" if self.config.is_canary else "baseline",
+            prompt_candidate=prompt_candidate,
+            handle_variant=handle_variant,
+            slice_name=plan_full.slice_name,
         )
         manifest["is_canary"] = bool(self.config.is_canary)
         manifest["planned_repeats"] = int(self.config.planned_repeats)
@@ -2683,7 +2838,12 @@ class BaselineCycleOrchestrator:
         obs_path = run_dir / "observations.jsonl"
 
         profile, prov, i10, build_id = self._build_identity_and_gates()
-        role_prompts, prompt_hashes = load_role_prompts(self.config.prompts_dir)
+        resolved_prompt_cand = resolve_prompt_candidate(self.config.prompt_candidate)
+        resolved_handle_var = resolve_handle_variant(self.config.handle_variant)
+        role_prompts, prompt_hashes = load_role_prompts(
+            self.config.prompts_dir,
+            prompt_candidate=resolved_prompt_cand,
+        )
 
         plan_full = build_baseline_cycle_plan(
             self.config.tests_dir,
@@ -2691,6 +2851,7 @@ class BaselineCycleOrchestrator:
             repeat_list=tuple(range(1, self.config.planned_repeats + 1)),
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
+            screening_slice=self.config.screening_slice,
             include_chains=self.config.include_chains,
         )
         plan_stage = build_baseline_cycle_plan(
@@ -2699,6 +2860,7 @@ class BaselineCycleOrchestrator:
             repeat_list=self.config.repeat_list,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
+            screening_slice=self.config.screening_slice,
             include_chains=self.config.include_chains,
         )
 
@@ -2723,12 +2885,19 @@ class BaselineCycleOrchestrator:
                 expected_model=build_id.manifest_dict(),
                 expected_prompt_hashes=prompt_hashes,
                 expected_dataset_hash=plan_full.dataset_hash,
+                expected_prompt_candidate=resolved_prompt_cand,
+                expected_handle_variant=resolved_handle_var,
             )
             existing_records, completed_keys, truncated_recovered = _extract_existing_completed_keys(obs_path)
         else:
             if obs_path.exists():
                 obs_path.unlink()
-            initial_cov = _compute_coverage_tracking(plan_full=plan_full, records=[])
+            initial_cov = _compute_coverage_tracking(
+                plan_full=plan_full,
+                records=[],
+                is_partial_slice=(plan_full.slice_name is not None),
+                slice_name=plan_full.slice_name,
+            )
             manifest_payload = self._build_manifest_payload(
                 plan_full=plan_full,
                 plan_stage=plan_stage,
@@ -2739,6 +2908,8 @@ class BaselineCycleOrchestrator:
                 prompt_hashes=prompt_hashes,
                 judge_cfg=judge_cfg,
                 coverage=initial_cov,
+                prompt_candidate=resolved_prompt_cand,
+                handle_variant=resolved_handle_var,
             )
             _atomic_write_json(manifest_path, manifest_payload)
 
@@ -2754,7 +2925,23 @@ class BaselineCycleOrchestrator:
                     "(live runner or deterministic offline executor) or stand_config."
                 )
 
-            stand_cfg = self.config.stand_config
+            stand_cfg = (
+                replace(
+                    self.config.stand_config,
+                    prompt_candidate=(
+                        self.config.stand_config.prompt_candidate
+                        if self.config.stand_config.prompt_candidate is not None
+                        else resolved_prompt_cand
+                    ),
+                    handle_variant=(
+                        self.config.stand_config.handle_variant
+                        if self.config.stand_config.handle_variant is not None
+                        else resolved_handle_var
+                    ),
+                )
+                if self.config.stand_config is not None
+                else None
+            )
             auto_gpu_cm = (
                 open_optional_hardware_gpu_sampler(
                     ssh_target=stand_cfg.gpu_ssh_target,
@@ -2768,7 +2955,14 @@ class BaselineCycleOrchestrator:
                 )
                 else contextlib.nullcontext(None)
             )
-            async with auto_gpu_cm as auto_sampler:
+            async with contextlib.AsyncExitStack() as infer_stack:
+                infer_stack.enter_context(
+                    scoped_eval_variant_env(
+                        prompt_candidate=resolved_prompt_cand,
+                        handle_variant=resolved_handle_var,
+                    )
+                )
+                auto_sampler = await infer_stack.enter_async_context(auto_gpu_cm)
                 prev_sampler = self._gpu_hook.sampler
                 if auto_sampler is not None and self._gpu_hook.sampler is None:
                     self._gpu_hook.sampler = auto_sampler
@@ -3150,7 +3344,12 @@ class BaselineCycleOrchestrator:
                 _atomic_write_text(obs_path, ("\n".join(lines) + "\n") if lines else "")
 
         # Update manifest with honest coverage tracking and actual judge config
-        coverage = _compute_coverage_tracking(plan_full=plan_full, records=existing_records)
+        coverage = _compute_coverage_tracking(
+            plan_full=plan_full,
+            records=existing_records,
+            is_partial_slice=(plan_full.slice_name is not None),
+            slice_name=plan_full.slice_name,
+        )
         final_manifest = self._build_manifest_payload(
             plan_full=plan_full,
             plan_stage=plan_stage,
@@ -3161,6 +3360,8 @@ class BaselineCycleOrchestrator:
             prompt_hashes=prompt_hashes,
             judge_cfg=judge_cfg,
             coverage=coverage,
+            prompt_candidate=resolved_prompt_cand,
+            handle_variant=resolved_handle_var,
         )
         _atomic_write_json(manifest_path, final_manifest)
 
@@ -3218,6 +3419,8 @@ __all__ = [
     "DEFAULT_STAND_REPORTS_DIR",
     "I10_BOUNDARY_OK_TOKENS",
     "I10_BOUNDARY_OVERFLOW_TOKENS",
+    "SCREENING_SLICE_LEAVES",
+    "SCREENING_SLICE_SPECS_BY_AXIS",
     "STAGE_EXECUTION_ORDER",
     "AttemptClientFactory",
     "BaselineCycleConfig",
@@ -3241,6 +3444,7 @@ __all__ = [
     "PairCompatibilityVerdict",
     "ProvenanceCompatibilityReport",
     "ResumeCompatibilityError",
+    "ScreeningSliceAxis",
     "SeriesDigestIntegrityResult",
     "StandExecutionConfig",
     "StandMode",
@@ -3270,6 +3474,8 @@ __all__ = [
     "prepare_live_stand_m_history",
     "resolve_context_gate",
     "resolve_default_stand_report_path",
+    "resolve_screening_slice_spec",
+    "screening_slice_name",
     "scrub_public_ips",
     "turn_runner_supports_gpu_sampler",
     "verify_candidate_provenance",

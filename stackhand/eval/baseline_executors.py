@@ -66,7 +66,10 @@ from stackhand.eval.package import (
     resolve_chain,
 )
 from stackhand.eval.results import verify_scope_completeness
-from stackhand.eval.runner import PermissiveContextGate
+from stackhand.eval.runner import (
+    PermissiveContextGate,
+    scoped_eval_variant_env,
+)
 from stackhand.eval.sandbox import (
     ALLOWED_LIVE_OVERRIDE_HOST,
     GpuNowFixture,
@@ -157,6 +160,34 @@ class StandExecutionConfig:
     work_root: Path | None = None
     export_bundles: bool = True
     is_scripted_model: bool = False
+    prompt_candidate: str | None = None
+    handle_variant: str | None = None
+
+
+def _wrap_executor_with_variant_env(
+    exec_fn: Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any],
+    cfg: StandExecutionConfig,
+) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
+    """Propagate ``STACKHAND_PROMPT_CANDIDATE`` / ``STACKHAND_HANDLE_VARIANT`` during graph execution."""
+    if cfg.prompt_candidate is None and cfg.handle_variant is None:
+        return exec_fn
+
+    async def _wrapped(
+        item: Any,
+        build_id: RunBuildIdentity,
+        role_prompts: Mapping[str, str],
+        role_prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        with scoped_eval_variant_env(
+            prompt_candidate=cfg.prompt_candidate,
+            handle_variant=cfg.handle_variant,
+        ):
+            res = exec_fn(item, build_id, role_prompts, role_prompt_hashes)
+            if asyncio.iscoroutine(res):
+                return await res
+            return res  # type: ignore[return-value]
+
+    return _wrapped
 
 
 class PooledHostReader(HostReader):
@@ -1787,7 +1818,7 @@ def build_working_e2e_executor(
             "pre_cleanup_export_dir": exported_dir,
         }
 
-    return _exec
+    return _wrap_executor_with_variant_env(_exec, cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -2512,7 +2543,7 @@ def build_add_server_e2e_executor(
             "pre_cleanup_export_dir": exported_dir,
         }
 
-    return _exec
+    return _wrap_executor_with_variant_env(_exec, cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -3098,7 +3129,7 @@ def build_chains_executor(
             "pre_cleanup_export_dir": exported_dir,
         }
 
-    return _exec
+    return _wrap_executor_with_variant_env(_exec, cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -3203,7 +3234,7 @@ def build_baseline_stage_executor(
             return await res
         return res  # type: ignore[return-value]
 
-    return _router
+    return _wrap_executor_with_variant_env(_router, cfg)
 
 
 __all__ = [
