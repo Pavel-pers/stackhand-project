@@ -403,6 +403,9 @@ def build_reproducible_manifest(
     label: str = "baseline",
     gpu_hourly_rate_usd: float | None = DEFAULT_GPU_HOURLY_RATE_USD,
     created_at: str | None = None,
+    prompt_candidate: str | None = None,
+    handle_variant: str | None = None,
+    slice_name: str | None = None,
 ) -> dict[str, Any]:
     """Assemble complete, secret-free ``runs/<id>/manifest.json`` per E-F05 Inv 1 & RD-001/RD-003."""
     model_block = normalize_model_manifest_block(
@@ -476,6 +479,31 @@ def build_reproducible_manifest(
         else {}
     )
 
+    cleaned_prompt_cand = str(prompt_candidate).strip() if prompt_candidate is not None else ""
+    eff_prompt_cand = (
+        "baseline"
+        if cleaned_prompt_cand.lower() in ("", "default", "baseline")
+        else cleaned_prompt_cand
+    )
+    cleaned_handle_var = str(handle_variant).strip() if handle_variant is not None else ""
+    eff_handle_var = (
+        None
+        if cleaned_handle_var.lower() in ("", "default", "baseline")
+        else cleaned_handle_var
+    )
+
+    selection_block: dict[str, Any] = {
+        "portion": str(portion),
+        "modes": norm_modes,
+        "mode": norm_modes[0] if len(norm_modes) == 1 else "all",
+        "variants": [str(v) for v in variants],
+        "repeats": int(repeats),
+        "selected_leaves": norm_leaves,
+        "exclusions": [dict(e) for e in exclusions],
+    }
+    if slice_name:
+        selection_block["slice_name"] = str(slice_name)
+
     manifest: dict[str, Any] = {
         "run_id": str(run_id),
         "created_at": created_at or datetime.now(UTC).isoformat(),
@@ -483,18 +511,12 @@ def build_reproducible_manifest(
         "methodology_version": str(methodology_version),
         "dataset_version": str(dataset_version),
         "dataset_hash": str(dataset_hash),
-        "selection": {
-            "portion": str(portion),
-            "modes": norm_modes,
-            "mode": norm_modes[0] if len(norm_modes) == 1 else "all",
-            "variants": [str(v) for v in variants],
-            "repeats": int(repeats),
-            "selected_leaves": norm_leaves,
-            "exclusions": [dict(e) for e in exclusions],
-        },
+        "selection": selection_block,
         "seed_scheme": str(seed_scheme),
         "seeds": norm_seeds,
+        "prompt_candidate": eff_prompt_cand,
         "role_prompt_hashes": norm_prompts,
+        "prompt_hashes": dict(norm_prompts),
         "model": model_block,
         "sandbox_images": norm_images,
         "judge": judge_block,
@@ -504,6 +526,10 @@ def build_reproducible_manifest(
             "rate_source": "RD-003",
         },
     }
+    if eff_handle_var is not None:
+        manifest["handle_variant"] = eff_handle_var
+    if slice_name:
+        manifest["slice_name"] = str(slice_name)
     assert_no_secrets(manifest, path="$.manifest")
     return manifest
 
@@ -3035,6 +3061,82 @@ def _summary_row_for_metric(summary: Mapping[str, Any], metric: str) -> dict[str
     return None
 
 
+def compute_manifest_factor_diff(
+    current_manifest: Mapping[str, Any],
+    reference_manifest: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Detect prompt, handle-variant, model, and sampling factor changes between two cycles (E-F07 Inv #8)."""
+    cur_raw_p = current_manifest.get("role_prompt_hashes") or current_manifest.get("prompt_hashes")
+    ref_raw_p = reference_manifest.get("role_prompt_hashes") or reference_manifest.get("prompt_hashes")
+    cur_p = _normalize_role_prompt_hashes(cur_raw_p) if isinstance(cur_raw_p, Mapping) else {}
+    ref_p = _normalize_role_prompt_hashes(ref_raw_p) if isinstance(ref_raw_p, Mapping) else {}
+
+    changed_prompt_roles = [
+        role
+        for role in sorted(set(cur_p.keys()) | set(ref_p.keys()))
+        if cur_p.get(role) != ref_p.get(role)
+    ]
+    cur_cand = str(current_manifest.get("prompt_candidate") or "baseline").strip() or "baseline"
+    ref_cand = str(reference_manifest.get("prompt_candidate") or "baseline").strip() or "baseline"
+    prompt_hashes_changed = bool(changed_prompt_roles)
+    prompt_candidate_changed = cur_cand != ref_cand
+
+    cur_hv_raw = current_manifest.get("handle_variant")
+    ref_hv_raw = reference_manifest.get("handle_variant")
+    cur_hv = str(cur_hv_raw).strip() if cur_hv_raw is not None and str(cur_hv_raw).strip() else None
+    ref_hv = str(ref_hv_raw).strip() if ref_hv_raw is not None and str(ref_hv_raw).strip() else None
+    handle_variant_changed = cur_hv != ref_hv
+
+    cur_m = current_manifest.get("model") if isinstance(current_manifest.get("model"), Mapping) else {}
+    ref_m = reference_manifest.get("model") if isinstance(reference_manifest.get("model"), Mapping) else {}
+
+    def _model_sig(m: Mapping[str, Any]) -> tuple[Any, ...]:
+        return (
+            m.get("model_tag") or m.get("version") or m.get("name"),
+            m.get("runtime_tag_digest"),
+            m.get("verified_gguf_sha256") or m.get("expected_gguf_sha256") or m.get("gguf_sha256"),
+            m.get("modelfile_sha256"),
+            m.get("ollama_version"),
+        )
+
+    def _sampling_sig(m: Mapping[str, Any]) -> dict[str, Any]:
+        raw = m.get("sampling_params") if isinstance(m.get("sampling_params"), Mapping) else {}
+        return {str(k): v for k, v in sorted(raw.items()) if str(k) != "seed"}
+
+    model_changed = _model_sig(cur_m) != _model_sig(ref_m)
+    sampling_changed = _sampling_sig(cur_m) != _sampling_sig(ref_m)
+
+    changed_factors: list[str] = []
+    if prompt_hashes_changed or prompt_candidate_changed:
+        changed_factors.append("prompts")
+    if handle_variant_changed:
+        changed_factors.append("handle_variant")
+    if model_changed:
+        changed_factors.append("model")
+    if sampling_changed:
+        changed_factors.append("sampling")
+
+    return {
+        "prompt_hashes_changed": prompt_hashes_changed,
+        "changed_prompt_roles": changed_prompt_roles,
+        "prompt_hash_diffs": {
+            r: {"reference": ref_p.get(r), "current": cur_p.get(r)}
+            for r in changed_prompt_roles
+        },
+        "current_prompt_candidate": cur_cand,
+        "reference_prompt_candidate": ref_cand,
+        "prompt_candidate_changed": prompt_candidate_changed,
+        "current_handle_variant": cur_hv,
+        "reference_handle_variant": ref_hv,
+        "handle_variant_changed": handle_variant_changed,
+        "model_changed": model_changed,
+        "sampling_changed": sampling_changed,
+        "changed_factors": changed_factors,
+        "changed_factor_count": len(changed_factors),
+        "single_factor_clean": len(changed_factors) <= 1,
+    }
+
+
 def compare_cycles(
     current: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
     reference: Path | str | CycleData | tuple[Mapping[str, Any], Sequence[Mapping[str, Any]]],
@@ -3263,12 +3365,14 @@ def compare_cycles(
         }
 
     any_comparable = any(mc["status"] == "comparable" for mc in metric_comparisons.values())
+    factor_diff = compute_manifest_factor_diff(cur.manifest, ref.manifest)
     return {
         "available": True,
         "reference_role": reference_role,
         "current_cycle_id": cur.run_id,
         "reference_cycle_id": ref.run_id,
         "status": "comparable" if any_comparable else "no_comparable_observations",
+        "factor_diff": factor_diff,
         "reevaluation_conditions": reeval_dict,
         "metrics": metric_comparisons,
         "excluded_non_comparable": all_excluded,
@@ -3355,6 +3459,7 @@ __all__ = [
     "build_summary_row",
     "compare_cycles",
     "compare_with_references",
+    "compute_manifest_factor_diff",
     "compute_usage_cost_latency",
     "evaluate_primary_signals",
     "export_and_verify_observations_bundle",

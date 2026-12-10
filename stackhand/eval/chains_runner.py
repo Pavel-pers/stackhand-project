@@ -60,6 +60,7 @@ from stackhand.eval.package import (
     resolve_chain,
 )
 from stackhand.eval.runner import (
+    DEFAULT_ROLE_PROMPTS_DIR,
     PermissiveContextGate,
     compute_seed,
     load_role_prompts,
@@ -1888,7 +1889,8 @@ async def run_all_chains(
 async def run_memory_scenarios(
     tests_dir: Path | str = Path("tests"),
     *,
-    prompts_dir: Path | str = Path("docs/canon/prompts"),
+    prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
+    prompt_candidate: str | None = None,
     work_dir: Path | None = None,
     judge_client: JudgeClientProtocol | None = None,
 ) -> MemoryVerificationReport:
@@ -2096,7 +2098,7 @@ async def run_memory_scenarios(
     tests_root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(tests_root)
     mr_pkg = load_test_package(tests_root, "main/node-isolate/orchestrator/delegated/memory-recover", inventory_hashes=inv_hashes)
-    role_prompts, role_hashes = load_role_prompts(prompts_dir)
+    role_prompts, role_hashes = load_role_prompts(prompts_dir, prompt_candidate=prompt_candidate)
     mr_client = make_i06_client(
         [
             make_scripted_tool_reply(
@@ -2144,7 +2146,8 @@ async def run_memory_scenarios(
 async def run_new_handles_verification(
     tests_dir: Path | str = Path("tests"),
     *,
-    prompts_dir: Path | str = Path("docs/canon/prompts"),
+    prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
+    prompt_candidate: str | None = None,
     h07_samples_path: Path | str = Path("pytests/handles/fixtures/h07_live_samples.json"),
     work_dir: Path | None = None,
     judge_client: JudgeClientProtocol | None = None,
@@ -2385,7 +2388,7 @@ async def run_new_handles_verification(
     # 4. All 3 H12 x 4-variant node cards (12 variants total) via real run_node_isolate_variant!
     tests_root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(tests_root)
-    role_prompts, role_hashes = load_role_prompts(prompts_dir)
+    role_prompts, role_hashes = load_role_prompts(prompts_dir, prompt_candidate=prompt_candidate)
 
     scripted_h12_answers: dict[tuple[str, str], ScriptedStepInput] = {
         ("main/node-isolate/local/answer-from-return/access", "full"): make_scripted_tool_reply(
