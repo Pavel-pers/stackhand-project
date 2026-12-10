@@ -1,3 +1,5 @@
+<!-- I5_STAND_CHECK_SECTION -->
+
 # Phase I-5 Live L40 Ollama `0.40.21` Stand Verification Protocol (I04/I05, I09, I10)
 
 - **Executed (UTC):** `2026-12-10T06:55:21.281625Z` → `2026-12-10T07:01:22.690938Z`
@@ -119,6 +121,8 @@
 - **SQLite event counts:** `{"model.finished": 11, "model.preflight": 2, "model.started": 11, "session.closed": 2, "session.opened": 2, "tool.finished": 8, "tool.rejected": 1, "tool.started": 8}`
 - **Recorded live attempts:** `11`, with non-null `trace_id`: `11`
 
+<!-- I5_STAND_CHECK_SECTION_END -->
+
 ## Supplemental `RD-006` 5-Seed Turn 2 Reproducibility Probe (`stackhand-qwen36-35b-a3b:q8-r38`)
 
 In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d804c68`, where `native_russian_local_agent` passed on warm `seed=42` while I10 `full_accumulation_20` failed with `first_problem_code=call_count_zero` by emitting plain prose `"answer: По журналу измерений..."`), an earlier cold-load `seed=42` run (`i5-qwen36-35b-a3b-r38-d8d126f1`) and a read-only 5-seed diagnostic (`seeds 42..46`, identical prompt and baseline parameters `temperature=1.0, top_p=0.95, top_k=20, think="low"`) showed:
@@ -196,6 +200,8 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 | `typical` | 2 | 2002 | 9 / 9 | 2 | 2 | `True` | `False` | 85.38 | 85.38 | 17.85 | 19.88 | $0.002479 |
 | `typical` | 3 | 2003 | 12 / 12 | 3 | 4 | `True` | `False` | 114.32 | 114.32 | 27.48 | 30.17 | $0.003817 |
 
+<!-- I11_LIVE_PATHS_SECTION_END -->
+
 <!-- I12_ADR008_SECTION -->
 
 ---
@@ -207,3 +213,5 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **Preliminary baseline recommendation (`recommended_with_tradeoff`, strict 5-repeat status `deferred`):** primary recommended build **`stackhand-qwen38-27b:q8`** (`digest=fc2c2411d9ff…`), leading on whole-leaf format validity (`94.8%` vs `82.6%` `fmt-json` / `81.8%` `fmt-schema`), clarifications & engineer questions, I10 20-handle long context, and I11 minimal `P95 <= 120 s`.
 - **Explicit trade-off (`RD-006`):** **`stackhand-qwen36-35b-a3b:q8-r38`** (`digest=80ca873daa26…`) is 2.5–5.7× faster and cheaper on measured hardware GPU-seconds (`#1 add_server_e2e`: `70.30 s` vs `398.26 s`), while stock `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) remains excluded as incompatible with §4.4 & ADR 009.
 - **§8.2 trigger & remaining work:** Both compatible builds fall below the `>= 99%` tool-call validity target on baseline prompts (empirically triggering single-variable §8.2 follow-up cycles), and finalizing 5-repeat ADR 008 requires completing remaining Repeat-1 27B units, Repeats 2–5 on both builds, manual spot-check of Repeat-1 judge verdicts, E18 blocking system tests, and author sign-off (`auto_rollback=False`, `run_order_sets_accepted_model=False`).
+
+<!-- I12_ADR008_SECTION_END -->

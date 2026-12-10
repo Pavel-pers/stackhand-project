@@ -44,11 +44,11 @@ class InferencePreflightError(ValueError):
         self,
         message: str,
         *,
-        step: str,
+        step: PreflightStep,
         input_tokens: int | None = None,
     ) -> None:
         super().__init__(message)
-        self.step = step
+        self.step: PreflightStep = step
         self.input_tokens = input_tokens
 
 
@@ -59,7 +59,7 @@ class RequestPreparationError(InferencePreflightError):
         self,
         message: str,
         *,
-        step: str = "prepare",
+        step: PreflightStep = "prepare",
         input_tokens: int | None = None,
     ) -> None:
         super().__init__(message, step=step, input_tokens=input_tokens)
@@ -72,7 +72,7 @@ class RequestRenderError(InferencePreflightError):
         self,
         message: str,
         *,
-        step: str = "render",
+        step: PreflightStep = "render",
         input_tokens: int | None = None,
     ) -> None:
         super().__init__(message, step=step, input_tokens=input_tokens)
@@ -85,7 +85,7 @@ class TokenizationError(InferencePreflightError):
         self,
         message: str,
         *,
-        step: str = "tokenize",
+        step: PreflightStep = "tokenize",
         input_tokens: int | None = None,
     ) -> None:
         super().__init__(message, step=step, input_tokens=input_tokens)

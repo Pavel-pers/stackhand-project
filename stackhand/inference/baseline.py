@@ -23,7 +23,6 @@ Design invariants:
 from __future__ import annotations
 
 import argparse
-import ipaddress
 import json
 import math
 import re
@@ -35,6 +34,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeGuard
+
+from stackhand.inference._artifacts import assert_artifact_clean, upsert_markdown_section
 
 # ---------------------------------------------------------------------------
 # Constants (RD-003, §3.1, §3.2, §7.2, §7.3, I-6 Invariants 1-6)
@@ -4382,29 +4383,6 @@ def render_adr008_markdown(report: Adr008DecisionReport) -> str:
 # Subsystem G: Independent I12 Reconciliation & Joint ADR 008 Report Builder
 # ---------------------------------------------------------------------------
 
-_IPV4_RE = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
-_PERSONAL_PATH_RE = re.compile(r"(?:/Users/|/home/|[A-Za-z]:\\Users\\|[A-Za-z]:/Users/)")
-_PEM_KEY_MARKERS: tuple[str, ...] = (
-    "BEGIN OPENSSH PRIVATE KEY",
-    "BEGIN PRIVATE KEY",
-    "BEGIN RSA PRIVATE KEY",
-    "BEGIN EC PRIVATE KEY",
-)
-
-
-def _find_disallowed_public_ipv4s(text: str) -> list[str]:
-    """Return sorted unique external global IPv4 literals found in ``text``."""
-    hits: set[str] = set()
-    for match in _IPV4_RE.finditer(text):
-        candidate = match.group(1)
-        try:
-            addr = ipaddress.IPv4Address(candidate)
-        except ValueError:
-            continue
-        if addr.is_global:
-            hits.add(candidate)
-    return sorted(hits)
-
 
 def assert_adr008_artifact_clean(
     payload_or_text: Any,
@@ -4413,33 +4391,11 @@ def assert_adr008_artifact_clean(
     context: str = "adr008_artifact",
 ) -> None:
     """Enforce zero secrets, zero PEM keys, zero public IPs & zero personal local paths."""
-    from stackhand.app.journal import assert_no_secrets
-
-    if isinstance(payload_or_text, str):
-        assert_no_secrets({context: payload_or_text}, path=f"$.{context}")
-        serialized = payload_or_text
-    else:
-        assert_no_secrets(payload_or_text, path=f"$.{context}")
-        serialized = json.dumps(payload_or_text, ensure_ascii=False)
-
-    for marker in _PEM_KEY_MARKERS:
-        if marker in serialized:
-            raise ValueError(f"{context} contains forbidden private-key marker {marker!r}.")
-
-    for ip in forbidden_public_ips:
-        if ip and ip in serialized:
-            raise ValueError(f"{context} contains forbidden external public IP {ip!r}.")
-
-    global_ips = _find_disallowed_public_ipv4s(serialized)
-    if global_ips:
-        raise ValueError(f"{context} contains raw external public IPv4 literal(s): {global_ips!r}.")
-
-    m_path = _PERSONAL_PATH_RE.search(serialized)
-    if m_path is not None:
-        raise ValueError(
-            f"{context} contains personal filesystem path prefix {m_path.group(0)!r}; "
-            "use clean repo-relative references only."
-        )
+    assert_artifact_clean(
+        payload_or_text,
+        forbidden_public_ips=forbidden_public_ips,
+        context=context,
+    )
 
 
 def _extract_spot_check_summary(
@@ -6515,15 +6471,8 @@ def write_i12_adr008_artifacts(
             forbidden_public_ips=forbidden_public_ips,
             context="stand_reports.README.i12_section",
         )
-        if readme_path.is_file():
-            existing = readme_path.read_text(encoding="utf-8")
-            if I12_README_MARKER in existing:
-                prefix = existing.split(I12_README_MARKER, 1)[0].rstrip()
-                updated = f"{prefix}\n\n{section}"
-            else:
-                updated = f"{existing.rstrip()}\n\n{section}"
-        else:
-            updated = section
+        existing = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+        updated = upsert_markdown_section(existing, I12_README_MARKER, section)
         assert_adr008_artifact_clean(
             updated,
             forbidden_public_ips=forbidden_public_ips,

@@ -524,5 +524,7 @@ _BASELINE_LAZY_EXPORTS: frozenset[str] = frozenset(
 def __getattr__(name: str) -> Any:
     if name in _BASELINE_LAZY_EXPORTS:
         module = import_module("stackhand.inference.baseline")
-        return getattr(module, name)
+        value = getattr(module, name)
+        globals()[name] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
