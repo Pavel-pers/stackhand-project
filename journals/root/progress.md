@@ -14,7 +14,7 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-05 (launching) | `3accb4b` | **A-04 merged** (26 new / 499 total passed, real `H-P2` delegation, `local_agent` subgraph, 4 escalations, `local_agent.md` + date/tz fix) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-06 (launching) | `c033749` | **A-05 merged** (`add_graph.py` inspector+curator, `inspector.md`, `curator.md`, Window `$ref`-inline compat, 201 agents tests!) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P4 (launching) | `77bf38b` | **H-P3 merged** (live H05 probe: 12/12 cold Telegraf 1.40.4-1 installs 26.0–28.9 s, 12/12 clean rollbacks, `T06..T08` live PASS; `RD-005` timeout set `120 s` / `60 s`) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Standing by (post-`H-P4` `$ref` re-check & CP4 `I-6` Part 2) | `49f44e1` | **I-6 Part 1 merged** (`stackhand/inference/baseline.py`, `I11`/`I12` latency+GPU cost `$0.50/h`+ADR 008+`E05` CLI, 168 inference tests; ready for live post-`H-P4` & CP4 runs) |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P6 (launching) | `0d8da7a` | **U-P5 merged** (`U08` card consent UI + `U09` `InstallCommitCoordinator` + RD-005 `120 s`/`60 s`, 70 app tests, 21 Vitest) |
@@ -45,3 +45,4 @@
 - `d63ed44` / `099f65f` (2026-12-10 06:54): **E-F04** merged (`stackhand/eval/{stand_provision,history_gen,sandbox}.py` + `runs/e08-stand/` 12 secret-free files, 30 new / 85 eval tests, live 6-VPS stand verified `overall_ok: true` incl. `bad-ssh` public+WG & NFS seed/audit/restore roundtrip).
 - `0d8da7a` / `fa18ab4` (2026-12-10 07:00): **U-P5** merged (`stackhand/app/install.py` `InstallCommitCoordinator` + `H04RightsRechecker` + RD-005 `120 s`/`60 s` timeouts, `frontend/src/components/CardReviewPanel.tsx` S04/S06/S07 card consent UI, 24 new / 70 app tests, 21/21 Vitest, ruff + mypy clean).
 - `49f44e1` / `bc99b23` (2026-12-10 07:08): **I-6 Part 1** merged (`stackhand/inference/baseline.py` deterministic `I11`/`I12` latency/GPU-cost `$0.50/h`/comparability/ADR-008 analyzer + `E05` CLI integration, 14 new / 168 inference tests, ruff + mypy clean).
+- `c033749` / `693e269` (2026-12-10 07:13): **A-05** merged (`stackhand/agents/add_graph.py`, `prompts/{inspector,curator}.md`, `Window` inlining compat, 31 new / 201 agents tests, ruff + mypy clean).
