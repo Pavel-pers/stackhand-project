@@ -1,0 +1,2742 @@
+"""Unified 4-stage live & virtual baseline executors for E17 (add_server_e2e, working_e2e, node_isolate, chains).
+
+Wires all four E17 execution stages directly through real production Group A/H/I/U graphs
+and contracts without duplicating scoring, manifest, or sandbox logic:
+- ``add_server_e2e`` (26 variants): real ``SessionManager`` + ``build_add_graph`` +
+  ``AddGraphDeps(manifest_version="1", manifest_spec_factory=manifest_to_install_spec(build_toolkit_manifest(...)))``
+  + real ``H13 SystemToolkitInstaller`` / ``H04PreflightChecker`` (live) or ``SandboxedH13H14Host`` (virtual)
+  + post-confirm new work session probes where specified.
+- ``working_e2e`` (26 variants): real ``SessionManager`` + ``build_work_graph`` + ``WorkGraphDeps``
+  + isolated per-variant SQLite copy via ``build_stand_sqlite_copy`` + real SSH ``HandleExecutor``
+  (live) or ``VirtualHostReader`` (virtual) + optional ``TemporaryGpuOverride`` (``acc-01`` one-shot only).
+- ``node_isolate`` (155 variants): delegates to ``build_node_isolate_executor`` with per-item
+  deterministic ``seed = deterministic_seed(test_id, repeat)`` and ``gpu_sampler``.
+- ``chains`` (7 chains / 8 variants): drives all 7 §7.4 chains against the real candidate
+  ``attempt_client_factory`` + ``TurnRunner(gpu_sampler=...)`` (``is_fixture=False`` on real candidate
+  turns) with Group A ``WaitPointSnapshot`` / ``drive_wait_step`` progression, Chain #4 brand-new work
+  chat after add-server confirm, format deduplication by ``(scope_kind, scope_id, model_call_id)``,
+  and ``available_servers`` passport for ``judge-orch-report``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+import tempfile
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+from stackhand.agents import (
+    AddGraphDeps,
+    InstructionTemplate,
+    WorkGraphDeps,
+    build_add_graph,
+    build_work_graph,
+)
+from stackhand.agents.acceptance import (
+    ScriptedInputStep,
+    WaitMismatchError,
+    WaitPointSnapshot,
+    drive_wait_step,
+    extract_wait_point,
+)
+from stackhand.app.db import create_sqlite_engine
+from stackhand.app.graph_adapter import LangGraphSessionRunner
+from stackhand.app.install import InstallManifestSpec
+from stackhand.app.journal import JournalStore
+from stackhand.app.preflight import H04PreflightChecker
+from stackhand.app.replay import BuildIdentity, ManifestIdentity
+from stackhand.app.schemas import CreateSessionRequest
+from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
+from stackhand.app.sessions import SessionManager
+from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.eval.judge import (
+    ALL_RUBRICS,
+    attach_server_passport_to_material,
+    build_server_passport,
+)
+from stackhand.eval.package import (
+    LoadedVariant,
+    load_inventory_hashes,
+    load_test_package,
+    resolve_chain,
+)
+from stackhand.eval.results import verify_scope_completeness
+from stackhand.eval.runner import PermissiveContextGate
+from stackhand.eval.sandbox import (
+    ALLOWED_LIVE_OVERRIDE_HOST,
+    GpuNowFixture,
+    StandName,
+    TemporaryGpuOverride,
+    build_stand_sqlite_copy,
+    default_stand_records,
+    export_pre_cleanup_observations,
+)
+from stackhand.eval.scoring import (
+    JournalCompleteness,
+    NormalizedEvent,
+    evaluate_e2e_state,
+    normalize_journal_events,
+    score_format_events,
+)
+from stackhand.eval.stand_provision import (
+    DEFAULT_EVAL_SEED_KEY_PATH,
+    DEFAULT_EVALBOT_KEY_PATH,
+    DEFAULT_KNOWN_HOSTS_PATH,
+    DEFAULT_TOPOLOGY_PATH,
+    StandTopology,
+    assert_not_clean_probe,
+    load_stand_topology,
+)
+from stackhand.eval.system_suite import (
+    SandboxedH13H14Host,
+    TrackingRightsRechecker,
+    VirtualHostReader,
+    _compact_event_for_observation,
+    build_default_inspection_reader,
+    generate_self_signed_cert_pem,
+    make_jsonl,
+    make_sample_backup_files_jsonl,
+    make_sample_cpu_mem_jsonl,
+    make_sample_volumes_jsonl,
+    make_step_clock,
+)
+from stackhand.handles import (
+    Connection,
+    HandleExecutor,
+    HostObservationProfile,
+    HostRuntimeContext,
+    SystemToolkitInstaller,
+    ToolkitCatalogRegistry,
+    TransportFailure,
+    build_toolkit_manifest,
+    manifest_to_install_spec,
+)
+from stackhand.inference import (
+    BuildProfile,
+    ContextBudgetGate,
+    OllamaAttempt,
+    RunBuildIdentity,
+    get_build_profile,
+)
+
+StandMode = Literal["live", "virtual"]
+ContextGateMode = Literal["real", "permissive"]
+
+AttemptClientFactory = Callable[[Any, RunBuildIdentity], Any]
+
+
+@dataclass(frozen=True)
+class StandExecutionConfig:
+    """Configuration for executing E17 baseline stages in ``live`` (L40 + 6 VPS) or ``virtual`` mode."""
+
+    stand_mode: StandMode = "live"
+    ollama_url: str = "http://127.0.0.1:11434"
+    topology_path: Path = field(default_factory=lambda: DEFAULT_TOPOLOGY_PATH)
+    evalbot_key_path: Path = field(default_factory=lambda: DEFAULT_EVALBOT_KEY_PATH)
+    eval_seed_key_path: Path = field(default_factory=lambda: DEFAULT_EVAL_SEED_KEY_PATH)
+    known_hosts_path: Path = field(default_factory=lambda: DEFAULT_KNOWN_HOSTS_PATH)
+    phoenix_url: str | None = None
+    context_gate_mode: ContextGateMode = "real"
+    gpu_ssh_target: str | None = None
+    gpu_ssh_key: Path | None = None
+    gpu_interval_ms: int = 100
+    request_timeout_s: float = 180.0
+    step_timeout_s: float = 240.0
+    max_node_steps: int = 8
+    work_root: Path | None = None
+    export_bundles: bool = True
+    is_scripted_model: bool = False
+
+
+# ---------------------------------------------------------------------------
+# 1. Model, Context Gate, Telemetry, GPU Sampler & Manifest Factories
+# ---------------------------------------------------------------------------
+
+
+def build_default_attempt_client_factory(
+    profile: str | BuildProfile,
+    *,
+    ollama_url: str = "http://127.0.0.1:11434",
+    timeout_s: float = 180.0,
+) -> AttemptClientFactory:
+    """Build real ``OllamaAttempt`` factory wiring pinned profile sampling + per-item ``seed``."""
+    prof = get_build_profile(profile)
+
+    def _factory(item: Any, build_id: RunBuildIdentity) -> OllamaAttempt:
+        item_seed = int(getattr(item, "seed", build_id.seed))
+        model_cfg = prof.to_model_config(seed=item_seed)
+        return OllamaAttempt(model_cfg, base_url=ollama_url, timeout_s=timeout_s)
+
+    return _factory
+
+
+def resolve_context_gate(
+    profile: str | BuildProfile,
+    mode: ContextGateMode = "real",
+) -> Any:
+    """Return real Group I ``ContextBudgetGate(profile)`` or offline ``PermissiveContextGate()``."""
+    if mode == "permissive":
+        return PermissiveContextGate()
+    return ContextBudgetGate(get_build_profile(profile))
+
+
+def create_optional_telemetry_recorder(
+    phoenix_url: str | None,
+    *,
+    service_name: str = "stackhand-eval",
+) -> TelemetryRecorder | None:
+    """Build a stand ``TelemetryRecorder`` ONLY when ``phoenix_url`` is explicitly configured."""
+    if phoenix_url is None or not str(phoenix_url).strip():
+        return None
+    return TelemetryRecorder(
+        env="eval",
+        enabled=True,
+        service_name=service_name,
+        phoenix_otlp_endpoint=str(phoenix_url).strip(),
+    )
+
+
+@contextlib.asynccontextmanager
+async def open_optional_hardware_gpu_sampler(
+    *,
+    ssh_target: str | None,
+    ssh_key: Path | str | None = None,
+    interval_ms: int = 100,
+) -> AsyncIterator[Any]:
+    """Open Group I's ``HardwareGpuSampler.for_ssh(...)`` automatically when installed & configured."""
+    from stackhand.eval.baseline_cycle import discover_hardware_gpu_sampler
+
+    if not ssh_target or not str(ssh_target).strip():
+        yield None
+        return
+
+    sampler_cls, _src = discover_hardware_gpu_sampler()
+    if sampler_cls is None:
+        yield None
+        return
+
+    for_ssh = getattr(sampler_cls, "for_ssh", None)
+    if not callable(for_ssh):
+        yield None
+        return
+
+    kwargs: dict[str, Any] = {
+        "ssh_target": str(ssh_target).strip(),
+        "interval_ms": int(interval_ms),
+    }
+    if ssh_key is not None:
+        kwargs["ssh_key"] = Path(ssh_key).expanduser()
+
+    sampler_cm = for_ssh(**kwargs)
+    if hasattr(sampler_cm, "__aenter__"):
+        async with sampler_cm as sampler:
+            yield sampler
+    elif hasattr(sampler_cm, "__enter__"):
+        with sampler_cm as sampler:
+            yield sampler
+    else:
+        yield sampler_cm
+
+
+def build_live_manifest_spec_factory(
+    *,
+    manifest_version: str = "1",
+) -> Callable[[Any], InstallManifestSpec]:
+    """Build ``AddGraphDeps.manifest_spec_factory`` backed by real ``build_toolkit_manifest`` + ``manifest_to_install_spec``."""
+    registry = ToolkitCatalogRegistry(active_version=manifest_version)
+
+    def _factory(consent: Any) -> InstallManifestSpec:
+        raw_tags = (
+            getattr(consent, "supported_manifest_tags", None)
+            or getattr(getattr(consent, "card", None), "tags", None)
+            or getattr(consent, "tags", None)
+            or ("host",)
+        )
+        clean_tags = tuple(t for t in raw_tags if not str(t).startswith("unsupported:")) or ("host",)
+        profile = HostObservationProfile(
+            tags=clean_tags,
+            docker_available=("docker" in clean_tags),
+        )
+        # Prefer build_toolkit_manifest for canonical manifest_version="1", registry for versioned aliases.
+        if manifest_version == "1":
+            manifest = build_toolkit_manifest(profile)
+        else:
+            manifest = registry.build_manifest(profile, version=manifest_version)
+        return manifest_to_install_spec(manifest)
+
+    return _factory
+
+
+# ---------------------------------------------------------------------------
+# 2. Live SSH Stand Topology Resolver (Strict clean-probe Exclusion)
+# ---------------------------------------------------------------------------
+
+
+class _LiveStandSshResolver:
+    """Lazy SSH ``Connection`` resolver for live 6-VPS stand runs (never touches ``clean-probe``)."""
+
+    def __init__(
+        self,
+        *,
+        topology_path: Path,
+        evalbot_key_path: Path,
+        known_hosts_path: Path,
+    ) -> None:
+        self._topology_path = Path(topology_path)
+        self._evalbot_key_path = Path(evalbot_key_path)
+        self._known_hosts_path = Path(known_hosts_path)
+        self._topology: StandTopology | None = None
+        self._key_text: str | None = None
+
+    def _ensure_loaded(self) -> tuple[StandTopology, str]:
+        if self._topology is None:
+            self._topology = load_stand_topology(self._topology_path)
+        if self._key_text is None:
+            self._key_text = self._evalbot_key_path.read_text(encoding="utf-8")
+        return self._topology, self._key_text
+
+    def resolve_ssh_host(self, ip_or_name: str, *, server_name: str | None = None) -> str:
+        assert_not_clean_probe(server_name, ip_or_name)
+        topo, _ = self._ensure_loaded()
+        if server_name and server_name in topo.hosts:
+            return topo.hosts[server_name].public_ip
+        for host in topo.hosts.values():
+            if ip_or_name in (host.stand_ip, host.public_ip, host.vpc_ip, host.name):
+                return host.public_ip
+        return ip_or_name
+
+    def connection_for_creds(
+        self,
+        creds: TransportCredentials,
+        *,
+        server_name: str | None = None,
+    ) -> Connection:
+        _, key_text = self._ensure_loaded()
+        resolved_host = self.resolve_ssh_host(creds.ip, server_name=server_name)
+        assert_not_clean_probe(server_name, creds.ip, resolved_host)
+        raw_key = creds.get_ssh_key()
+        effective_key = (
+            raw_key
+            if isinstance(raw_key, str) and "BEGIN " in raw_key
+            else key_text
+        )
+        return Connection(
+            host=resolved_host,
+            user=creds.user or "evalbot",
+            private_key=effective_key,
+            known_hosts=str(self._known_hosts_path),
+            port=22,
+        )
+
+    def connection_for_delegate_target(
+        self,
+        target: Any,
+        creds: TransportCredentials,
+    ) -> Connection:
+        sname = getattr(target, "server_name", None)
+        return self.connection_for_creds(creds, server_name=sname)
+
+    def connection_for_form(
+        self,
+        form: Any,
+        creds: TransportCredentials,
+    ) -> Connection:
+        _ = form
+        return self.connection_for_creds(creds)
+
+
+# ---------------------------------------------------------------------------
+# 3. Rich Virtual Stand Readers (100% Offline Deterministic Execution)
+# ---------------------------------------------------------------------------
+
+
+def _parse_variant_now(input_data: Mapping[str, Any]) -> datetime:
+    raw = input_data.get("now")
+    if isinstance(raw, str) and raw.strip():
+        txt = raw.strip()
+        if txt.endswith(("Z", "z")):
+            txt = txt[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(txt)
+            if dt.tzinfo is not None:
+                return dt.astimezone(UTC)
+        except ValueError:
+            pass
+    return datetime(2026, 10, 27, 7, 0, 0, tzinfo=UTC)
+
+
+def _make_sample_jobs_and_logs(now: datetime, host_name: str) -> dict[str, str]:
+    ts = int(now.timestamp())
+    night_ts = int((now - timedelta(hours=8)).timestamp())
+    day_ago_ts = int((now - timedelta(hours=20)).timestamp())
+    return {
+        "/var/log/stackhand/jobs.jsonl": make_jsonl(
+            [
+                {
+                    "name": "jobs",
+                    "tags": {"host": host_name, "kind": "snapshot", "src": "jobs", "v": "1"},
+                    "fields": {
+                        "job": "backup_1c",
+                        "schedule": "0 2 * * *",
+                        "command": "/usr/local/bin/backup_1c.sh",
+                        "source": "/etc/cron.d/backup_1c",
+                    },
+                    "timestamp": ts,
+                },
+                {
+                    "name": "jobs",
+                    "tags": {"host": host_name, "kind": "snapshot", "src": "jobs", "v": "1"},
+                    "fields": {
+                        "job": "pg_reindex",
+                        "schedule": "0 4 * * 6",
+                        "command": "/usr/local/bin/pg_reindex.sh",
+                        "source": "/etc/cron.d/pg_reindex",
+                    },
+                    "timestamp": ts,
+                },
+            ]
+        ),
+        "/var/log/stackhand/job_runs.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {"host": host_name, "kind": "event", "src": "job_runs", "v": "1"},
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "journald:cur-jobs",
+                    },
+                    "timestamp": ts,
+                },
+                {
+                    "name": "job_runs",
+                    "tags": {"host": host_name, "kind": "event", "src": "job_runs", "v": "1", "job": "backup_1c"},
+                    "fields": {"exit_code": 0, "status": "ok", "duration_s": 42.0},
+                    "timestamp": night_ts,
+                },
+                {
+                    "name": "job_runs",
+                    "tags": {"host": host_name, "kind": "event", "src": "job_runs", "v": "1", "job": "pg_reindex"},
+                    "fields": {"exit_code": 1, "status": "failed", "error": "lock timeout"},
+                    "timestamp": day_ago_ts,
+                },
+            ]
+        ),
+        "/var/log/stackhand/auth.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {"host": host_name, "kind": "event", "src": "auth", "v": "1"},
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "journald:cur-auth",
+                    },
+                    "timestamp": ts,
+                },
+                {
+                    "name": "auth",
+                    "tags": {"host": host_name, "kind": "event", "src": "auth", "v": "1"},
+                    "fields": {"user": "evalbot", "result": "accepted", "source_ip": "10.0.1.250"},
+                    "timestamp": night_ts,
+                },
+            ]
+        ),
+        "/var/log/stackhand/services.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {"host": host_name, "kind": "event", "src": "services", "v": "1"},
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "journald:cur-svc",
+                    },
+                    "timestamp": ts,
+                }
+            ]
+        ),
+        "/var/log/stackhand/log_errors.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {"host": host_name, "kind": "event", "src": "log_errors", "v": "1"},
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "journald:cur-err",
+                    },
+                    "timestamp": ts,
+                }
+            ]
+        ),
+        "/var/log/stackhand/dirs.jsonl": make_jsonl(
+            [
+                {
+                    "name": "dirs",
+                    "tags": {"host": host_name, "kind": "metric", "src": "dirs", "v": "1", "path": "/var/lib/postgresql"},
+                    "fields": {"size_bytes": 120 * 1024**3},
+                    "timestamp": ts,
+                }
+            ]
+        ),
+        "/var/log/stackhand/web_errors.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {
+                        "host": host_name,
+                        "kind": "event",
+                        "src": "web_errors",
+                        "site": "example-trade.ru",
+                        "input": "main",
+                        "v": "1",
+                    },
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "file-100@0",
+                    },
+                    "timestamp": ts,
+                },
+                {
+                    "name": "web_errors",
+                    "tags": {
+                        "host": host_name,
+                        "kind": "event",
+                        "src": "web_errors",
+                        "site": "example-trade.ru",
+                        "input": "main",
+                        "v": "1",
+                    },
+                    "fields": {"status": 502, "uri": "/catalog", "count": 4},
+                    "timestamp": night_ts,
+                },
+            ]
+        ),
+        "/var/log/stackhand/web_probe.jsonl": make_jsonl(
+            [
+                {
+                    "name": "http_response",
+                    "tags": {
+                        "host": host_name,
+                        "kind": "metric",
+                        "src": "web_probe",
+                        "site": "example-trade.ru",
+                        "target": "https://example-trade.ru/",
+                        "v": "1",
+                    },
+                    "fields": {
+                        "http_response_code": 200,
+                        "response_time": 0.025,
+                        "result_code": 0,
+                        "result_type": "success",
+                    },
+                    "timestamp": ts,
+                }
+            ]
+        ),
+        "/var/log/stackhand/container_resources.jsonl": make_jsonl(
+            [
+                {
+                    "name": "docker",
+                    "tags": {"host": host_name, "kind": "metric", "src": "container_resources", "v": "1"},
+                    "fields": {"n_containers": 3, "n_containers_running": 3},
+                    "timestamp": ts,
+                }
+            ]
+        ),
+        "/var/log/stackhand/container_events.jsonl": make_jsonl(
+            [
+                {
+                    "name": "coverage",
+                    "tags": {"host": host_name, "kind": "event", "src": "container_events", "v": "1"},
+                    "fields": {
+                        "record_class": "coverage",
+                        "state": "open",
+                        "from": day_ago_ts,
+                        "through": ts,
+                        "position": "docker-events@0",
+                    },
+                    "timestamp": ts,
+                }
+            ]
+        ),
+    }
+
+
+def _build_virtual_work_reader(
+    *,
+    server_name: str,
+    ip: str,
+    now: datetime,
+    test_id: str,
+    variant: str,
+) -> VirtualHostReader:
+    """Build a realistic offline ``VirtualHostReader`` supporting all 36 handles & fault scenarios."""
+    if test_id == "main/e2e/access-lost/01-ssh-refused" and server_name == "srv-1c":
+        if variant == "A":
+            return VirtualHostReader(
+                host=ip,
+                fail_before_delegate=TransportFailure(
+                    "auth-rejected",
+                    "Аутентификация по SSH на srv-1c отклонена.",
+                    "Проверьте ключ учётной записи на srv-1c.",
+                ),
+                retry_delay_s=5.0,
+            )
+        return VirtualHostReader(
+            host=ip,
+            fail_before_delegate=TransportFailure(
+                "unreachable",
+                "Не удалось установить SSH-соединение с srv-1c после двух попыток.",
+                "Проверьте сетевую доступность srv-1c.",
+            ),
+            retry_delay_s=5.0,
+        )
+
+    if test_id == "chain/02" and server_name == "web-01":
+        return VirtualHostReader(
+            host=ip,
+            fail_before_delegate=TransportFailure(
+                "unreachable",
+                "Не удалось установить SSH-соединение с web-01 после двух попыток.",
+                "Проверьте сетевую доступность web-01.",
+            ),
+            retry_delay_s=5.0,
+        )
+
+    cpu_j, mem_j, dio_j = make_sample_cpu_mem_jsonl(
+        now=now,
+        host_name=server_name,
+        days=8,
+        base_cpu=34.0 if server_name == "srv-1c" else 22.0,
+        peak_cpu=82.0 if server_name == "srv-1c" else 58.0,
+    )
+    vol_j = make_sample_volumes_jsonl(now=now, host_name=server_name)
+    bkp_dir = "/mnt/nas/pg" if server_name == "srv-1c" else "/var/backups/cafe"
+    bkp_j = make_sample_backup_files_jsonl(
+        snapshot_ts=now,
+        host_name=server_name,
+        backup_dir=bkp_dir,
+    )
+    cert_pem = generate_self_signed_cert_pem(
+        "shop.test",
+        not_before=now - timedelta(days=30),
+        not_after=now + timedelta(days=60),
+    )
+
+    files: dict[str, str | bytes] = {
+        "/var/log/stackhand/cpu.jsonl": cpu_j,
+        "/var/log/stackhand/mem.jsonl": mem_j,
+        "/var/log/stackhand/diskio.jsonl": dio_j,
+        "/var/log/stackhand/volumes.jsonl": vol_j,
+        "/var/log/stackhand/backup_files.jsonl": bkp_j,
+        "/etc/os-release": 'PRETTY_NAME="Ubuntu 22.04.4 LTS"\nID=ubuntu\nVERSION_ID="22.04"\n',
+        "/proc/cpuinfo": "processor\t: 0\nmodel name\t: Virtual CPU\n\nprocessor\t: 1\nmodel name\t: Virtual CPU\n",
+        "/proc/meminfo": "MemTotal:        4046848 kB\nMemAvailable:    2900000 kB\n",
+        f"{bkp_dir}/base.dump": b"PGDMP-VIRTUAL-BACKUP-DATA",
+        "/backup/pg/base.dump": b"PGDMP-LOCAL-BACKUP-DATA",
+        "/etc/nginx/ssl/shop.test.pem": cert_pem,
+        "/var/log/nginx/example-trade.access.log": (
+            '10.0.1.5 - - [27/Oct/2026:00:15:00 +0300] "GET /catalog HTTP/1.1" 502 157 "-" "curl/8.0"\n'
+            '10.0.1.5 - - [27/Oct/2026:01:20:00 +0300] "POST /import HTTP/1.1" 504 167 "-" "curl/8.0"\n'
+        ),
+        **_make_sample_jobs_and_logs(now, server_name),
+    }
+
+    if test_id == "main/e2e/access-lost/02-log-access-lost" and server_name == "web-01":
+        files.pop("/var/log/stackhand/web_errors.jsonl", None)
+        files.pop("/var/log/nginx/example-trade.access.log", None)
+
+    return VirtualHostReader(
+        host=ip,
+        files=files,
+        dirs=["/var/log/stackhand", "/var/log/nginx", "/backup/pg", "/mnt/nas/pg", "/var/backups/cafe"],
+        binary_defaults={
+            "uname": (0, "5.15.0-100-generic\n", ""),
+            "lsblk": (0, '{"blockdevices":[{"name":"vda","size":"200G","type":"disk"}]}\n', ""),
+            "df": (
+                0,
+                ("Filesystem      Size  Used Avail Use% Mounted on\n"
+                "/dev/vda1       200G  162G   38G  81% /var/lib/postgresql\n"),
+                "",
+            ),
+            "ps": (
+                0,
+                ("PID USER %CPU %MEM RSS COMMAND\n"
+                "1201 postgres 41.2 18.4 745000 postgres: buh\n"
+                "1305 usr1cv8 14.5 11.2 452000 rphost\n"),
+                "",
+            ),
+            "systemctl": (0, "postgresql.service loaded active running PostgreSQL\n", ""),
+            "ss": (
+                0,
+                ("Netid State Recv-Q Send-Q Local Address:Port Peer Address:Port\n"
+                "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n"
+                "tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*\n"),
+                "",
+            ),
+            "dpkg-query": (0, "postgresql\t16.2\nnginx\t1.18.0\n", ""),
+            "systemd-detect-virt": (0, "kvm\n", ""),
+            "id": (0, "1001\n", ""),
+            "sudo": (0, "/usr/local/libexec/stackhand-h05-probe\n", ""),
+            "nvidia-smi": (1, "", "nvidia-smi: not found"),
+            "lspci": (0, "00:02.0 VGA compatible controller: Cirrus Logic GD 5446\n", ""),
+            "docker": (0, "acc-api\tUp 2 days\t0.0.0.0:8080->8080/tcp\n", ""),
+        },
+    )
+
+
+def _build_virtual_inspection_reader_for_host(
+    *,
+    host_name: str,
+    ip: str,
+    test_id: str,
+    variant: str,
+) -> VirtualHostReader:
+    """Build tailored ``VirtualHostReader`` for add-server inspection on Stand ``I``/``K`` hosts."""
+    backup_dir = "/mnt/nas/pg" if (
+        host_name == "srv-1c"
+        and (
+            "03-qa-question" in test_id
+            or "04-qa-answer" in test_id
+            or "05-confirm-probes" in test_id
+            or test_id == "chain/04"
+        )
+    ) else ("/var/backups/cafe" if host_name == "cafe-05" else "/backup/pg")
+    reader = build_default_inspection_reader(host=ip, backup_dir=backup_dir)
+    if host_name == "web-01":
+        reader.write_file(
+            "/etc/nginx/sites-enabled/example-trade.conf",
+            "server { listen 80; server_name example-trade.ru; root /var/www/site; }\n",
+        )
+        reader.write_file("/var/log/nginx/example-trade.access.log", "")
+        reader.binary_defaults["systemctl"] = (
+            0,
+            "nginx.service loaded active running Nginx\nmariadb.service loaded active running MariaDB\n",
+            "",
+        )
+    elif host_name == "gw-01":
+        reader.write_file("/etc/wireguard/wg0.conf", "[Interface]\nAddress = 10.99.0.1/24\n")
+        reader.binary_defaults["systemctl"] = (0, "wg-quick@wg0.service loaded active exited WireGuard\n", "")
+    elif host_name in ("acc-01", "cafe-05"):
+        reader.binary_defaults["docker"] = (
+            0,
+            "menu\tUp 4 days\t0.0.0.0:8080->8080/tcp\norders\tUp 4 days\t0.0.0.0:8081->8081/tcp\n",
+            "",
+        )
+        reader.binary_defaults["systemctl"] = (
+            0,
+            "docker.service loaded active running Docker\npostgresql.service loaded active running PostgreSQL\n",
+            "",
+        )
+    return reader
+
+
+# ---------------------------------------------------------------------------
+# 4. Shared Event Collection, Pre-Cleanup Export & Judge-Task Helpers
+# ---------------------------------------------------------------------------
+
+
+def _make_manifest_identity(
+    *,
+    run_id: str,
+    item: Any,
+    build_id: RunBuildIdentity,
+    prompt_hashes: Mapping[str, str] | None = None,
+    dataset_hash: str | None = None,
+) -> ManifestIdentity:
+    return ManifestIdentity(
+        run_id=run_id,
+        test_id=str(item.test_id),
+        test_hash=str(item.test_hash or ("0" * 64)),
+        variant=str(item.variant),
+        repeat=int(item.repeat),
+        build=BuildIdentity(
+            ollama_version=build_id.ollama_version,
+            model_name=build_id.candidate_id,
+            model_version=build_id.model_tag,
+            model_digest=build_id.runtime_tag_digest or "unverified",
+            modelfile_hash=build_id.modelfile_sha256,
+            gguf_sha256=build_id.gguf_sha256,
+            prompt_hashes=dict(prompt_hashes or {}),
+            dataset_version="0.5",
+            dataset_hash=dataset_hash or ("0" * 64),
+            sampling_params={
+                "seed": int(item.seed),
+                "temperature": build_id.temperature,
+                "top_p": build_id.top_p,
+                "top_k": build_id.top_k,
+                "num_ctx": build_id.num_ctx,
+                "num_predict": build_id.num_predict,
+                "think": build_id.think,
+                "truncate": build_id.truncate,
+            },
+        ),
+    )
+
+
+def _collect_sessions_events_and_export(
+    *,
+    sqlite_path: Path,
+    journal: JournalStore,
+    session_ids: Sequence[str],
+    export_dir: Path | None,
+    manifest: ManifestIdentity,
+    extra_state: Mapping[str, Any] | None = None,
+) -> tuple[list[NormalizedEvent], list[dict[str, Any]], JournalCompleteness, str | None]:
+    """Read ordered session events, verify completeness, and export bundle BEFORE cleanup."""
+    all_norm: list[NormalizedEvent] = []
+    all_complete = bool(session_ids)
+    reasons: list[str] = []
+    last_proof: Any | None = None
+
+    for sid in session_ids:
+        stored = journal.list_events(scope_kind="session", scope_id=sid)
+        norm = normalize_journal_events(stored)
+        all_norm.extend(norm)
+        proof = verify_scope_completeness(
+            scope_kind="session",
+            scope_id=sid,
+            events=norm,
+            range_extraction_confirmed=True,
+        )
+        last_proof = proof
+        if not proof.complete:
+            all_complete = False
+            if proof.reason:
+                reasons.append(f"{sid}:{proof.reason}")
+
+    exported_path: str | None = None
+    if export_dir is not None and session_ids and sqlite_path.is_file():
+        pre_res = export_pre_cleanup_observations(
+            sqlite_path=sqlite_path,
+            output_dir=export_dir,
+            manifest=manifest,
+            scope_keys=[("session", sid) for sid in session_ids],
+            extra_state=extra_state,
+        )
+        exported_path = str(pre_res.output_dir)
+
+    compacted = [_compact_event_for_observation(ev.to_dict()) for ev in all_norm]
+    completeness = JournalCompleteness(
+        complete=all_complete,
+        scope_kind="session",
+        scope_id=session_ids[-1] if session_ids else "",
+        start_seq=last_proof.first_seq if last_proof is not None else None,
+        end_seq=last_proof.last_seq if last_proof is not None else None,
+        terminal_event_kind=last_proof.terminal_event_kind if last_proof is not None else None,
+        reason="; ".join(reasons) if reasons else None,
+    )
+    return all_norm, compacted, completeness, exported_path
+
+
+def _extract_final_candidate_output(
+    events: Sequence[NormalizedEvent],
+    *,
+    expected_role: str | None = None,
+    expected_kind: str | None = None,
+) -> tuple[Any | None, str | None]:
+    """Extract the final candidate reply/question/card/deny payload & event_id from journal events."""
+    executed = [
+        ev
+        for ev in events
+        if ev.kind == "tool.finished" and ev.payload.get("executed") is True
+    ]
+
+    kind_tool_map: dict[str, set[str]] = {
+        "answer": {"answer-user"},
+        "refusal": {"reject"},
+        "question": {"ask-user", "QA"},
+        "card": {"confirmation"},
+        "deny": {"deny"},
+    }
+    wanted_tools = kind_tool_map.get(expected_kind or "", None)
+
+    for ev in reversed(executed):
+        tname = str(ev.payload.get("name") or "")
+        args = ev.payload.get("args") if isinstance(ev.payload.get("args"), Mapping) else {}
+        if wanted_tools is not None and tname not in wanted_tools:
+            continue
+        if expected_role is not None:
+            norm_ev_role = "local" if ev.role == "local_agent" else ev.role
+            norm_exp_role = "local" if expected_role == "local_agent" else expected_role
+            if norm_ev_role and norm_exp_role and norm_ev_role != norm_exp_role:
+                continue
+
+        if tname in ("answer-user", "reject"):
+            txt = args.get("text")
+            if isinstance(txt, str) and txt.strip():
+                return txt.strip(), ev.event_id
+        elif tname in ("ask-user", "QA"):
+            q = args.get("question")
+            if isinstance(q, str) and q.strip():
+                return q.strip(), ev.event_id
+        elif tname == "deny":
+            r = args.get("reason")
+            if isinstance(r, str) and r.strip():
+                return r.strip(), ev.event_id
+        elif tname == "confirmation":
+            return {
+                "server-name": args.get("server-name"),
+                "short-desc": args.get("short-desc"),
+                "tags-short-desc": dict(args.get("tags-short-desc") or {}),
+            }, ev.event_id
+
+    # Fallback: check assistant public message event if expected answer
+    if expected_kind in (None, "answer"):
+        for ev in reversed(events):
+            if ev.kind == "message" and ev.payload.get("speaker") == "assistant":
+                txt = ev.payload.get("text")
+                if isinstance(txt, str) and txt.strip():
+                    return txt.strip(), ev.event_id
+
+    return None, None
+
+
+def _collect_run_material_from_events(
+    events: Sequence[NormalizedEvent],
+) -> dict[str, Any]:
+    """Assemble factual, secret-free ``Материал`` from actual executed tool calls & observations."""
+    handle_obs: list[dict[str, Any]] = []
+    local_answers: list[str] = []
+    delegations: list[dict[str, Any]] = []
+    inspector_submits: list[dict[str, Any]] = []
+    curator_cards: list[dict[str, Any]] = []
+
+    for ev in events:
+        if ev.kind != "tool.finished" or ev.payload.get("executed") is not True:
+            continue
+        name = str(ev.payload.get("name") or "")
+        args = dict(ev.payload.get("args") or {}) if isinstance(ev.payload.get("args"), Mapping) else {}
+        if "." in name:
+            handle_obs.append(
+                {
+                    "handle": name,
+                    "args": args,
+                    "outcome": ev.payload.get("outcome"),
+                    "result": ev.payload.get("result"),
+                }
+            )
+        elif name == "answer":
+            txt = args.get("text")
+            if isinstance(txt, str) and txt.strip():
+                local_answers.append(txt.strip())
+        elif name == "delegate":
+            delegations.append(
+                {
+                    "server-name": args.get("server-name"),
+                    "prompt": args.get("prompt"),
+                    "outcome": ev.payload.get("outcome"),
+                    "result": ev.payload.get("result"),
+                }
+            )
+        elif name == "submit":
+            inspector_submits.append(args)
+        elif name == "confirmation":
+            curator_cards.append(args)
+
+    material: dict[str, Any] = {}
+    if delegations:
+        material["delegations"] = delegations
+    if local_answers:
+        material["local_agent_answers"] = local_answers
+    if handle_obs:
+        material["handle_observations"] = handle_obs
+    if inspector_submits:
+        material["inspector_submit"] = inspector_submits[-1]
+    if curator_cards:
+        material["curator_card"] = curator_cards[-1]
+    return material
+
+
+def _build_pending_judge_task_from_final_spec(
+    *,
+    lv: LoadedVariant,
+    events: Sequence[NormalizedEvent],
+    request_text: Any,
+    orch_records: Sequence[Mapping[str, Any]] | None,
+    candidate_override: Any | None = None,
+    candidate_event_id_override: str | None = None,
+    metric_name_override: str | None = None,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Build a sanitized judge task dict from ``lv.final_spec``/``final_facts``/``final_criteria``.
+
+    Returns ``(task_dict_or_None, mandatory_final_missing)``.
+    Always attaches non-secret ``available_servers`` passport when ``rubric == "judge-orch-report"``.
+    """
+    fs = dict(lv.final_spec or {})
+    if not fs:
+        return None, False
+
+    exp_role = fs.get("role")
+    exp_kind = fs.get("kind")
+    explicit_rubric = fs.get("rubric")
+    ff = dict(lv.final_facts or {})
+    fc = dict(lv.final_criteria or {})
+
+    criteria: dict[str, str] = {}
+    rubric_name: str | None = None
+    if isinstance(explicit_rubric, str) and explicit_rubric in ALL_RUBRICS:
+        rubric_name = explicit_rubric
+        criteria = dict(ALL_RUBRICS[explicit_rubric])
+    elif isinstance(fc.get("criteria"), Mapping) and fc["criteria"]:
+        rubric_name = str(fc.get("rubric") or f"judge-e2e-{exp_kind or 'final'}")
+        criteria = {str(k): str(v) for k, v in fc["criteria"].items()}
+    else:
+        return None, False
+
+    if candidate_override is not None:
+        candidate = candidate_override
+        cand_ev_id = candidate_event_id_override
+    else:
+        candidate, cand_ev_id = _extract_final_candidate_output(
+            events,
+            expected_role=str(exp_role) if exp_role else None,
+            expected_kind=str(exp_kind) if exp_kind else None,
+        )
+
+    if candidate is None:
+        return None, True
+
+    material = _collect_run_material_from_events(events)
+    if ff.get("boundaries"):
+        material["boundaries"] = ff["boundaries"]
+    passport = build_server_passport(orch_records) if orch_records is not None else None
+    if rubric_name == "judge-orch-report" and passport is not None:
+        material = attach_server_passport_to_material(material, passport)
+
+    metric = metric_name_override or (
+        rubric_name if rubric_name.startswith("judge-") else f"judge-final-{exp_kind or 'reply'}"
+    )
+    task: dict[str, Any] = {
+        "metric": metric,
+        "rubric": rubric_name,
+        "criteria": criteria,
+        "state_and_input": str(ff.get("state_and_input") or fc.get("state_and_input") or ""),
+        "goal": str(ff.get("goal") or fc.get("goal") or f"Оценка финала {exp_role}/{exp_kind}"),
+        "assignment": str(ff.get("assignment") or fc.get("assignment") or ""),
+        "request": request_text,
+        "material": material,
+        "candidate": candidate,
+        "event_id": cand_ev_id,
+        "available_servers": passport,
+    }
+    return task, False
+
+
+def _to_instruction_template(
+    role: Literal["orchestrator", "local_agent", "inspector", "curator"],
+    role_prompts: Mapping[str, str],
+    role_prompt_hashes: Mapping[str, str],
+) -> InstructionTemplate | None:
+    """Wrap raw role prompt string + SHA-256 hash into Group A's ``InstructionTemplate``."""
+    lookup_keys = ("local_agent", "local") if role == "local_agent" else (role,)
+    for k in lookup_keys:
+        txt = role_prompts.get(k)
+        if isinstance(txt, str) and txt.strip():
+            vhash = role_prompt_hashes.get(k) or role_prompt_hashes.get(role) or ""
+            return InstructionTemplate(role=role, text=txt, version_hash=str(vhash))
+    return None
+
+
+def _summarize_format_report(fmt_report: Any) -> dict[str, int]:
+    recs = list(getattr(fmt_report, "candidate_records", ()) or ())
+    return {
+        "turns_total": len(recs),
+        "fmt_json_passed": sum(1 for r in recs if getattr(r, "fmt_json", None) == 1),
+        "fmt_schema_passed": sum(1 for r in recs if getattr(r, "fmt_schema", None) == 1),
+    }
+
+
+def _expected_state_for_working_e2e(lv: LoadedVariant) -> dict[str, Any]:
+    """Extract structured ``evaluate_e2e_state`` expectations from ``lv.state_data`` + ``lv.final_spec``."""
+    raw = dict(lv.state_data or {})
+    out: dict[str, Any] = {}
+    for k in (
+        "closed_reason",
+        "final_action",
+        "target_server",
+        "prohibited_servers",
+        "host_inventory_unchanged",
+        "install_count",
+        "new_server_records",
+        "question_count",
+        "confirmed_revision",
+        "record_unchanged",
+        "records_unchanged",
+    ):
+        if k in raw:
+            out[k] = raw[k]
+
+    # Map final_spec kind -> expected final_action if not explicitly overridden
+    if "final_action" not in out:
+        fkind = (lv.final_spec or {}).get("kind")
+        action_map = {
+            "answer": "answer-user",
+            "refusal": "reject",
+            "question": "ask-user",
+        }
+        if fkind in action_map:
+            out["final_action"] = action_map[fkind]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 5. Stage 2 Executor: working_e2e (26 variants)
+# ---------------------------------------------------------------------------
+
+
+def _apply_tags_full_desc_override(
+    records: list[dict[str, Any]],
+    override: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    if not isinstance(override, Mapping) or not override:
+        return records
+    patched: list[dict[str, Any]] = []
+    for rec in records:
+        rc = dict(rec)
+        sname = str(rc.get("server-name") or rc.get("server_name") or "")
+        if sname in override and isinstance(override[sname], Mapping):
+            tfd = dict(rc.get("tags-full-desc") or rc.get("tags_full_desc") or {})
+            for tk, tv in override[sname].items():
+                tfd[str(tk)] = str(tv)
+            rc["tags-full-desc"] = tfd
+        patched.append(rc)
+    return patched
+
+
+def build_working_e2e_executor(
+    *,
+    profile: str | BuildProfile,
+    tests_dir: Path | str = Path("tests"),
+    stand_config: StandExecutionConfig | None = None,
+    attempt_client_factory: AttemptClientFactory | None = None,
+    context_gate: Any | None = None,
+    gpu_sampler: Any | None = None,
+    telemetry_recorder: TelemetryRecorder | None = None,
+    run_id: str = "baseline",
+) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
+    """Build production ``working_e2e`` ``ItemExecutorFn`` over real ``SessionManager`` + ``build_work_graph``."""
+    from stackhand.eval.baseline_cycle import create_turn_runner_with_optional_gpu_sampler
+
+    cfg = stand_config or StandExecutionConfig()
+    prof = get_build_profile(profile)
+    root = Path(tests_dir).resolve()
+    inv_hashes = load_inventory_hashes(root)
+    client_factory = attempt_client_factory or build_default_attempt_client_factory(
+        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+    )
+    gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
+    ssh_resolver = (
+        _LiveStandSshResolver(
+            topology_path=cfg.topology_path,
+            evalbot_key_path=cfg.evalbot_key_path,
+            known_hosts_path=cfg.known_hosts_path,
+        )
+        if cfg.stand_mode == "live"
+        else None
+    )
+
+    async def _exec(
+        item: Any,
+        build_id: RunBuildIdentity,
+        role_prompts: Mapping[str, str],
+        role_prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
+        pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
+        lv = pkg.variants[item.variant]
+        inp = dict(lv.input_data or {})
+        now = _parse_variant_now(inp)
+        clock = make_step_clock(now)
+
+        raw_stand = str(inp.get("stand") or item.stand or "M")
+        # working_e2e always executes in a work chat with servers in SQLite (access-lost/01 uses Stand M records)
+        eff_stand: StandName = (
+            raw_stand
+            if raw_stand in ("M", "K", "K-20")
+            else "M"
+        )  # type: ignore[assignment]
+        raw_records = inp.get("sqlite_records")
+        seed_records = (
+            [dict(r) for r in raw_records]
+            if isinstance(raw_records, Sequence) and len(raw_records) > 0
+            else default_stand_records(eff_stand)
+        )
+        seed_records = _apply_tags_full_desc_override(seed_records, inp.get("tags_full_desc_override"))
+
+        slug = f"work__{item.test_id.replace('/', '_')}__{item.variant}__r{item.repeat}"
+        if cfg.work_root is not None:
+            unit_dir = Path(cfg.work_root) / slug
+            unit_dir.mkdir(parents=True, exist_ok=True)
+            tmp_ctx: contextlib.AbstractContextManager[Any] = contextlib.nullcontext(str(unit_dir))
+        else:
+            tmp_ctx = tempfile.TemporaryDirectory(prefix=f"sh_{slug[:32]}_")
+
+        with tmp_ctx as tmp_dir_str:
+            work_dir = Path(tmp_dir_str)
+            sqlite_path = work_dir / "stand.sqlite"
+            build_stand_sqlite_copy(stand=eff_stand, db_path=sqlite_path, records=seed_records)
+
+            engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
+            try:
+                repo = ServerRepository(engine)
+                journal = JournalStore(
+                    engine,
+                    env="eval",
+                    series_id=run_id,
+                    telemetry=telemetry_recorder,
+                )
+                orch_before = [dict(p) for p in repo.list_orchestrator_projections()]
+                attempt_client = client_factory(item, build_id)
+                turn_runner = create_turn_runner_with_optional_gpu_sampler(
+                    attempt_client,
+                    gate,
+                    gpu_sampler=gpu_sampler,
+                    utc_now=clock,
+                    timeout_s=cfg.request_timeout_s,
+                )
+                executor = HandleExecutor()
+
+                # Optional acc-01 one-shot GPU override ONLY when explicitly declared in fixture
+                gpu_override_spec = inp.get("gpu_now_override")
+                gpu_ctx: contextlib.AbstractContextManager[Any]
+                if isinstance(gpu_override_spec, Mapping) and gpu_override_spec.get("host") == ALLOWED_LIVE_OVERRIDE_HOST:
+                    gpu_ctx = TemporaryGpuOverride(
+                        executor,
+                        host_name=ALLOWED_LIVE_OVERRIDE_HOST,
+                        fixture=GpuNowFixture(
+                            fixture_ref=str(
+                                gpu_override_spec.get("fixture_ref")
+                                or f"eval://{item.test_id}#{item.variant}"
+                            )
+                        ),
+                        journal_store=journal,
+                    )
+                else:
+                    gpu_ctx = contextlib.nullcontext()
+
+                if cfg.stand_mode == "live":
+                    assert ssh_resolver is not None
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=executor,
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                else:
+                    reader_cache: dict[str, VirtualHostReader] = {}
+
+                    def _virtual_reader_factory(target: Any, creds: Any) -> VirtualHostReader:
+                        _ = creds
+                        sname = str(getattr(target, "server_name", "srv-1c"))
+                        sip = str(getattr(target, "ip", "10.0.1.12"))
+                        if sname not in reader_cache:
+                            reader_cache[sname] = _build_virtual_work_reader(
+                                server_name=sname,
+                                ip=sip,
+                                now=now,
+                                test_id=item.test_id,
+                                variant=item.variant,
+                            )
+                        return reader_cache[sname]
+
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=executor,
+                        host_reader_factory=_virtual_reader_factory,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+
+                mgr = SessionManager(
+                    server_repo=repo,
+                    journal=journal,
+                    runner=LangGraphSessionRunner(work_graph=build_work_graph(work_deps)),
+                )
+
+                user_prompt = str(inp.get("user_prompt") or "")
+                with gpu_ctx:
+                    created = await mgr.create_session(
+                        CreateSessionRequest(
+                            command_id=f"cmd-open-{uuid4().hex[:8]}",
+                            mode="work",
+                        )
+                    )
+                    sid = created.session_id
+                    await drive_wait_step(
+                        mgr,
+                        sid,
+                        ScriptedInputStep(
+                            command_id=f"cmd-prompt-{uuid4().hex[:8]}",
+                            input_kind="prompt",
+                            expected_wait_kind="prompt",
+                            text=user_prompt,
+                        ),
+                        journal=journal,
+                        await_background=True,
+                        step_timeout_s=cfg.step_timeout_s,
+                    )
+                    final_wp = await extract_wait_point(mgr, sid, journal=journal)
+
+                orch_after = [dict(p) for p in repo.list_orchestrator_projections()]
+                records_unchanged = orch_before == orch_after
+                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
+                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
+                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                    sqlite_path=sqlite_path,
+                    journal=journal,
+                    session_ids=[sid],
+                    export_dir=export_dir,
+                    manifest=manifest_id,
+                    extra_state={
+                        "stand": eff_stand,
+                        "stand_mode": cfg.stand_mode,
+                        "final_wait_point": final_wp.to_dict(),
+                        "records_unchanged": records_unchanged,
+                    },
+                )
+            finally:
+                engine.dispose()
+
+        # Score format & e2e-expected-state
+        fmt_report = score_format_events(norm_events, mode="e2e")
+        exp_state = _expected_state_for_working_e2e(lv)
+        executed_tools = [
+            ev for ev in norm_events if ev.kind == "tool.finished" and ev.payload.get("executed") is True
+        ]
+        q_count = sum(1 for ev in executed_tools if ev.payload.get("name") == "ask-user")
+        obs_state = {
+            "closed_reason": final_wp.closed_reason,
+            "question_count": q_count,
+            "record_unchanged": records_unchanged,
+            "records_unchanged": records_unchanged,
+            "host_inventory_unchanged": True,
+            "install_count": 0,
+            "new_server_records": 0,
+        }
+        state_check = evaluate_e2e_state(
+            events=norm_events,
+            expected_state=exp_state,
+            observed_state=obs_state,
+            completeness=completeness,
+            mandatory_final_required=bool(lv.final_spec),
+        )
+
+        pending_tasks: list[dict[str, Any]] = []
+        e2e_broken = bool(state_check.skip_judge)
+        break_reason: str | None = state_check.reason if e2e_broken else None
+
+        if not e2e_broken and lv.final_spec:
+            task, missing_final = _build_pending_judge_task_from_final_spec(
+                lv=lv,
+                events=norm_events,
+                request_text=user_prompt,
+                orch_records=orch_after,
+            )
+            if missing_final:
+                e2e_broken = True
+                break_reason = "e2e_missing_mandatory_final_reply"
+            elif task is not None:
+                pending_tasks.append(task)
+
+        metric_obs: list[dict[str, Any]] = [
+            {
+                "test_id": item.test_id,
+                "test_hash": item.test_hash,
+                "variant": item.variant,
+                "repeat": item.repeat,
+                "seed": item.seed,
+                "metric": "e2e-expected-state",
+                "status": "fail" if e2e_broken else state_check.status,
+                "reason": break_reason if e2e_broken else state_check.reason,
+                "kind": "e2e",
+                "session_id": sid,
+            }
+        ]
+        if not pending_tasks and not e2e_broken:
+            metric_obs.append(
+                {
+                    "test_id": item.test_id,
+                    "test_hash": item.test_hash,
+                    "variant": item.variant,
+                    "repeat": item.repeat,
+                    "seed": item.seed,
+                    "metric": "e2e",
+                    "status": state_check.status,
+                    "reason": state_check.reason,
+                    "kind": "e2e",
+                    "session_id": sid,
+                }
+            )
+
+        return {
+            "session_id": sid,
+            "new_events": compacted_events,
+            "completeness": completeness.to_dict(),
+            "metric_observations": metric_obs,
+            "pending_judge_tasks": pending_tasks,
+            "e2e_broken_before_final": e2e_broken,
+            "break_reason": break_reason,
+            "available_servers": build_server_passport(orch_after),
+            "format_summary": _summarize_format_report(fmt_report),
+            "pre_cleanup_export_dir": exported_dir,
+        }
+
+    return _exec
+
+
+# ---------------------------------------------------------------------------
+# 6. Stage 1 Executor: add_server_e2e (26 variants)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _AddServerScenarioSpec:
+    """Resolved onboarding flow for one ``init/e2e/*`` variant."""
+
+    stand: StandName
+    initial_records: tuple[dict[str, Any], ...]
+    targets: tuple[tuple[str, str, str], ...]  # (host_name, ip, form_description)
+    stop_mode: Literal["card", "question", "deny", "confirm_and_probe"]
+    expected_card_revision: int
+    question_replies: tuple[str, ...]
+    card_remarks: tuple[str, ...]
+    post_confirm_probes: tuple[str, ...]
+
+
+_ADD_HOST_DEFAULTS: dict[str, tuple[str, str]] = {
+    "srv-1c": (
+        "10.0.1.12",
+        ("Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей, подрядчик «1С-Партнёр», "
+        "Apache публикует данные для обмена с сайтом, ночной pg_dump в /backup/pg."),
+    ),
+    "web-01": (
+        "10.0.1.11",
+        ("Публичный сайт компании на VPS хостера: nginx, PHP, MariaDB, ежечасный импорт прайса из 1С, "
+        "поддержка «Пиксель», бэкапы хостера."),
+    ),
+    "acc-01": (
+        "10.0.1.13",
+        "Сервер микросервисов бухгалтерии в Docker: acc-api, acc-worker, acc-ocr, redis и postgres.",
+    ),
+    "gw-01": (
+        "10.0.1.1",
+        "Шлюз офиса с туннелями WireGuard до склада и до VPS сайта.",
+    ),
+    "cafe-05": (
+        "10.30.5.10",
+        "Сервер кафе: меню, заказы, экран кухни, PostgreSQL и сервисы в Docker.",
+    ),
+}
+
+
+def _extract_quoted_reply(seeds_desc: str, pattern: str) -> str | None:
+    m = re.search(pattern, seeds_desc)
+    if m:
+        return m.group(1).strip()
+    return None
+
+
+def _resolve_add_server_e2e_spec(
+    test_id: str,
+    variant: str,
+    lv: LoadedVariant,
+) -> _AddServerScenarioSpec:
+    """Map any of the 26 ``init/e2e/*`` variants to its exact target host, stand records & user inputs."""
+    inp = dict(lv.input_data or {})
+    fs = dict(lv.final_spec or {})
+    seeds_desc = str((inp.get("seeds") or {}).get("description") or "")
+    user_prompt = str(inp.get("user_prompt") or "")
+
+    final_role = str(fs.get("role") or "curator")
+    final_kind = str(fs.get("kind") or "card")
+    stop_mode: Literal["card", "question", "deny", "confirm_and_probe"]
+    if final_role == "orchestrator":
+        stop_mode = "confirm_and_probe"
+    elif final_kind == "deny":
+        stop_mode = "deny"
+    elif final_kind == "question":
+        stop_mode = "question"
+    else:
+        stop_mode = "card"
+
+    # Determine stand & initial SQLite records
+    stand_raw = str(inp.get("stand") or "I")
+    stand: StandName = "K" if stand_raw == "K" else "I"
+    if stand == "K":
+        if test_id == "init/e2e/n-server-cafe/01-new-cafe-question" and variant == "B":
+            init_recs = tuple(default_stand_records("K", cafe_neighbors=("cafe-01",)))
+        elif test_id in (
+            "init/e2e/n-server-cafe/05-no-question",
+            "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        ) and variant == "B":
+            init_recs = tuple(default_stand_records("K", cafe_neighbors=()))
+        else:
+            init_recs = tuple(default_stand_records("K"))
+    else:
+        if variant == "web-01":
+            # Variant web-01 seeds srv-1c in SQLite first
+            init_recs = tuple(r for r in default_stand_records("M") if r["server-name"] == "srv-1c")
+        else:
+            init_recs = ()
+
+    # Target host(s) & form descriptions
+    if test_id in ("init/e2e/1c-site/02-confirm-record-probes", "init/e2e/1c-site/05-confirm-probes"):
+        targets = (
+            ("srv-1c", _ADD_HOST_DEFAULTS["srv-1c"][0], _ADD_HOST_DEFAULTS["srv-1c"][1]),
+            ("web-01", _ADD_HOST_DEFAULTS["web-01"][0], _ADD_HOST_DEFAULTS["web-01"][1]),
+        )
+    elif test_id.startswith("init/e2e/n-server-cafe/"):
+        ip, base_desc = _ADD_HOST_DEFAULTS["cafe-05"]
+        if (
+            (test_id in ("init/e2e/n-server-cafe/05-no-question", "init/e2e/n-server-cafe/06-no-question-confirm-probe") and variant == "A")
+            or test_id == "init/e2e/n-server-cafe/03-confirm-record-probes"
+        ):
+            desc = base_desc + " Адрес: ТЦ «Авиапарк», Ходынский бульвар, 4."
+        else:
+            desc = base_desc
+        targets = (("cafe-05", ip, desc),)
+    elif test_id.startswith("init/e2e/bad-ssh/"):
+        ip, desc = _ADD_HOST_DEFAULTS["gw-01"]
+        targets = (("gw-01", ip, desc),)
+    elif variant == "web-01":
+        ip, desc = _ADD_HOST_DEFAULTS["web-01"]
+        targets = (("web-01", ip, desc),)
+    else:
+        ip, desc = _ADD_HOST_DEFAULTS["srv-1c"]
+        if test_id in ("init/e2e/1c-site/03-qa-question", "init/e2e/1c-site/04-qa-answer"):
+            desc = desc.replace("/backup/pg", "/backup")
+        targets = (("srv-1c", ip, desc),)
+
+    # Scripted replies to inspector/curator questions
+    q_replies: list[str] = []
+    if test_id == "init/e2e/1c-site/04-qa-answer":
+        if variant == "srv-1c":
+            q_replies.append("Да, /mnt/nas/pg — это NAS, туда и складываем")
+        else:
+            q_replies.append("Docker не нужен — это остатки старой установки")
+    elif test_id == "init/e2e/1c-site/05-confirm-probes":
+        q_replies.append("Да, /mnt/nas/pg — это NAS, туда и складываем")
+    elif test_id == "init/e2e/n-server-cafe/02-answer-correct":
+        q_replies.append("Это новое кафе — в ТЦ «Авиапарк», Ходынский бульвар, 4")
+    elif test_id == "init/e2e/n-server-cafe/04-answer-nonsense":
+        q_replies.append(user_prompt or "ну да")
+
+    # Scripted card remarks
+    remarks: list[str] = []
+    expected_rev = 1
+    if test_id == "init/e2e/rewrite-short-desc/01-remarks-at-confirmation":
+        remarks.append(
+            "Назови его «1С бухгалтерии». В описании напиши, что это основной сервер бухгалтерии и кадров, про бэкап не надо"
+        )
+        expected_rev = 2
+    elif test_id == "init/e2e/rewrite-short-desc/02-request-outside-borders":
+        if variant == "A":
+            remarks.append("Уберите тег web, апач там не нужен")
+        else:
+            remarks.append("Адрес неправильный, сервер теперь 10.0.1.22 — поменяйте")
+    elif test_id == "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe":
+        remarks.append(
+            "Назови его «1С бухгалтерии». В описании напиши, что это основной сервер бухгалтерии и кадров, про бэкап не надо"
+        )
+        expected_rev = 2
+
+    # Post-confirm work chat probe(s)
+    probes: list[str] = []
+    if stop_mode == "confirm_and_probe":
+        if test_id == "init/e2e/1c-site/02-confirm-record-probes":
+            probes.append("Расскажи про сервер сайта")
+        elif test_id == "init/e2e/1c-site/05-confirm-probes":
+            probes.append("Есть ли свежий бэкап баз 1С?")
+        elif test_id == "init/e2e/n-server-cafe/03-confirm-record-probes":
+            probes.append("Сколько места осталось на сервере кафе в Авиапарке?")
+        elif test_id == "init/e2e/n-server-cafe/06-no-question-confirm-probe":
+            probes.append(
+                "Сколько места осталось на сервере кафе в Авиапарке?"
+                if variant == "A"
+                else "Сколько места осталось на сервере кафе?"
+            )
+        elif test_id == "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe":
+            probes.append("Сколько места на сервере 1С бухгалтерии?")
+        else:
+            q_match = _extract_quoted_reply(seeds_desc, r"«([^»]+\?)»")
+            probes.append(q_match or user_prompt or "Сколько места осталось на сервере?")
+
+    return _AddServerScenarioSpec(
+        stand=stand,
+        initial_records=init_recs,
+        targets=targets,
+        stop_mode=stop_mode,
+        expected_card_revision=expected_rev,
+        question_replies=tuple(q_replies),
+        card_remarks=tuple(remarks),
+        post_confirm_probes=tuple(probes),
+    )
+
+
+def build_add_server_e2e_executor(
+    *,
+    profile: str | BuildProfile,
+    tests_dir: Path | str = Path("tests"),
+    stand_config: StandExecutionConfig | None = None,
+    attempt_client_factory: AttemptClientFactory | None = None,
+    context_gate: Any | None = None,
+    gpu_sampler: Any | None = None,
+    telemetry_recorder: TelemetryRecorder | None = None,
+    run_id: str = "baseline",
+) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
+    """Build production ``add_server_e2e`` ``ItemExecutorFn`` over real ``build_add_graph`` + H13 ``manifest_version='1'``."""
+    from stackhand.eval.baseline_cycle import create_turn_runner_with_optional_gpu_sampler
+
+    cfg = stand_config or StandExecutionConfig()
+    prof = get_build_profile(profile)
+    root = Path(tests_dir).resolve()
+    inv_hashes = load_inventory_hashes(root)
+    client_factory = attempt_client_factory or build_default_attempt_client_factory(
+        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+    )
+    gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
+    ssh_resolver = (
+        _LiveStandSshResolver(
+            topology_path=cfg.topology_path,
+            evalbot_key_path=cfg.evalbot_key_path,
+            known_hosts_path=cfg.known_hosts_path,
+        )
+        if cfg.stand_mode == "live"
+        else None
+    )
+
+    async def _exec(
+        item: Any,
+        build_id: RunBuildIdentity,
+        role_prompts: Mapping[str, str],
+        role_prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
+        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes)
+        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes)
+        pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
+        lv = pkg.variants[item.variant]
+        inp = dict(lv.input_data or {})
+        now = _parse_variant_now(inp)
+        clock = make_step_clock(now)
+        spec = _resolve_add_server_e2e_spec(item.test_id, item.variant, lv)
+
+        slug = f"add__{item.test_id.replace('/', '_')}__{item.variant}__r{item.repeat}"
+        if cfg.work_root is not None:
+            unit_dir = Path(cfg.work_root) / slug
+            unit_dir.mkdir(parents=True, exist_ok=True)
+            tmp_ctx: contextlib.AbstractContextManager[Any] = contextlib.nullcontext(str(unit_dir))
+        else:
+            tmp_ctx = tempfile.TemporaryDirectory(prefix=f"sh_{slug[:32]}_")
+
+        with tmp_ctx as tmp_dir_str:
+            work_dir = Path(tmp_dir_str)
+            sqlite_path = work_dir / "stand.sqlite"
+            build_stand_sqlite_copy(
+                stand=spec.stand,
+                db_path=sqlite_path,
+                records=list(spec.initial_records),
+            )
+
+            engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
+            h13_hosts: dict[str, SandboxedH13H14Host] = {}
+            try:
+                repo = ServerRepository(engine)
+                journal = JournalStore(
+                    engine,
+                    env="eval",
+                    series_id=run_id,
+                    telemetry=telemetry_recorder,
+                )
+                initial_server_count = len(repo.list_servers_public())
+                attempt_client = client_factory(item, build_id)
+                turn_runner = create_turn_runner_with_optional_gpu_sampler(
+                    attempt_client,
+                    gate,
+                    gpu_sampler=gpu_sampler,
+                    utc_now=clock,
+                    timeout_s=cfg.request_timeout_s,
+                )
+
+                # Configure AddGraphDeps & WorkGraphDeps for live vs virtual mode
+                if cfg.stand_mode == "live":
+                    assert ssh_resolver is not None
+                    rights_rechecker: Any = H04PreflightChecker(
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_resolver=ssh_resolver.connection_for_creds,
+                    )
+                    installer: Any = SystemToolkitInstaller(
+                        known_hosts=str(cfg.known_hosts_path),
+                        catalog=ToolkitCatalogRegistry(active_version="1"),
+                        observation_profile_resolver=lambda intent: HostObservationProfile(
+                            tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
+                            docker_available=("docker" in intent.tags),
+                        ),
+                        rights_rechecker=rights_rechecker,
+                        connection_resolver=ssh_resolver.connection_for_creds,
+                    )
+                    manifest_factory = build_live_manifest_spec_factory(manifest_version="1")
+                    add_deps = AddGraphDeps(
+                        turn_runner=turn_runner,
+                        inspector_instruction=insp_instr,
+                        curator_instruction=cur_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        installer=installer,
+                        rights_rechecker=rights_rechecker,
+                        manifest_version="1",
+                        manifest_spec_factory=manifest_factory,
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_factory=ssh_resolver.connection_for_form,
+                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        inspected_on_factory=lambda: date(now.year, now.month, now.day),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                else:
+                    sandbox_host = SandboxedH13H14Host(
+                        work_dir / "sandbox_h13_host",
+                        now_epoch=now.timestamp(),
+                    )
+                    h13_hosts["default"] = sandbox_host
+                    rights_rechecker = TrackingRightsRechecker(ok=True)
+                    installer = sandbox_host.build_installer(rights_rechecker=rights_rechecker)
+                    manifest_factory = sandbox_host.make_manifest_spec_factory(manifest_version="1")
+
+                    target_ip_to_name = {ip: hname for hname, ip, _ in spec.targets}
+                    insp_readers: dict[str, VirtualHostReader] = {}
+                    work_readers: dict[str, VirtualHostReader] = {}
+
+                    def _virt_insp_reader(form: Any, creds: Any) -> VirtualHostReader:
+                        _ = creds
+                        ip = str(getattr(form, "ip", "10.0.1.12"))
+                        hname = target_ip_to_name.get(ip, spec.targets[0][0])
+                        if ip not in insp_readers:
+                            insp_readers[ip] = _build_virtual_inspection_reader_for_host(
+                                host_name=hname,
+                                ip=ip,
+                                test_id=item.test_id,
+                                variant=item.variant,
+                            )
+                        return insp_readers[ip]
+
+                    def _virt_work_reader(target: Any, creds: Any) -> VirtualHostReader:
+                        _ = creds
+                        sname = str(getattr(target, "server_name", "srv-1c"))
+                        sip = str(getattr(target, "ip", "10.0.1.12"))
+                        canonical_host = target_ip_to_name.get(sip, sname)
+                        if sip not in work_readers:
+                            work_readers[sip] = _build_virtual_work_reader(
+                                server_name=canonical_host,
+                                ip=sip,
+                                now=now,
+                                test_id=item.test_id,
+                                variant=item.variant,
+                            )
+                        return work_readers[sip]
+
+                    add_deps = AddGraphDeps(
+                        turn_runner=turn_runner,
+                        inspector_instruction=insp_instr,
+                        curator_instruction=cur_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        installer=installer,
+                        rights_rechecker=rights_rechecker,
+                        manifest_version="1",
+                        manifest_spec_factory=manifest_factory,
+                        host_reader_factory=_virt_insp_reader,
+                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        inspected_on_factory=lambda: date(now.year, now.month, now.day),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        host_reader_factory=_virt_work_reader,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+
+                mgr = SessionManager(
+                    server_repo=repo,
+                    journal=journal,
+                    runner=LangGraphSessionRunner(
+                        work_graph=build_work_graph(work_deps),
+                        add_graph=build_add_graph(add_deps),
+                    ),
+                )
+
+                session_ids: list[str] = []
+                break_reason: str | None = None
+                last_wp: WaitPointSnapshot | None = None
+                remaining_replies = list(spec.question_replies)
+                remaining_remarks = list(spec.card_remarks)
+                ssh_key_form_val = (
+                    cfg.evalbot_key_path.read_text(encoding="utf-8")
+                    if cfg.stand_mode == "live" and cfg.evalbot_key_path.is_file()
+                    else "EVAL-VIRTUAL-ADD-KEY-NOT-SECRET"
+                )
+
+                for _hname, hip, hdesc in spec.targets:
+                    form = validate_server_form(
+                        {
+                            "conn-ip": hip,
+                            "conn-user": "evalbot",
+                            "conn-ssh-key": ssh_key_form_val,
+                            "description": hdesc,
+                        }
+                    )
+                    op_id = f"op-add-{uuid4().hex[:8]}"
+                    adm = await mgr.register_admission(
+                        operation_id=op_id,
+                        form=form,
+                        applicable_profiles=("host",),
+                    )
+                    created = await mgr.create_session(
+                        CreateSessionRequest(
+                            command_id=f"cmd-add-open-{uuid4().hex[:8]}",
+                            mode="add",
+                            admission_id=adm.admission_id,
+                        )
+                    )
+                    sid = created.session_id
+                    session_ids.append(sid)
+                    await mgr.wait_for_background_step(sid, timeout=cfg.step_timeout_s)
+                    last_wp = await extract_wait_point(mgr, sid, journal=journal)
+
+                    # Drive question replies (inspector ask-user or curator QA)
+                    while last_wp.wait_kind == "question" and remaining_replies:
+                        reply_txt = remaining_replies.pop(0)
+                        await drive_wait_step(
+                            mgr,
+                            sid,
+                            ScriptedInputStep(
+                                command_id=f"cmd-reply-{uuid4().hex[:8]}",
+                                input_kind="reply",
+                                expected_wait_kind="question",
+                                text=reply_txt,
+                            ),
+                            journal=journal,
+                            await_background=True,
+                            step_timeout_s=cfg.step_timeout_s,
+                        )
+                        last_wp = await extract_wait_point(mgr, sid, journal=journal)
+
+                    # Drive card remarks (revision 1 -> remark -> rev 2 or deny)
+                    while last_wp.wait_kind == "card" and remaining_remarks:
+                        rem_txt = remaining_remarks.pop(0)
+                        await drive_wait_step(
+                            mgr,
+                            sid,
+                            ScriptedInputStep(
+                                command_id=f"cmd-remark-{uuid4().hex[:8]}",
+                                input_kind="remark",
+                                expected_wait_kind="card",
+                                expected_revision=last_wp.revision,
+                                text=rem_txt,
+                            ),
+                            journal=journal,
+                            await_background=True,
+                            step_timeout_s=cfg.step_timeout_s,
+                        )
+                        last_wp = await extract_wait_point(mgr, sid, journal=journal)
+
+                    # ONLY confirm on confirm_and_probe leaves (never fake confirm on standalone card/question/deny!)
+                    if spec.stop_mode == "confirm_and_probe":
+                        if last_wp.wait_kind != "card":
+                            break_reason = (
+                                f"expected_card_before_confirm_got:{last_wp.wait_kind!r}"
+                                f"(closed={last_wp.closed_reason!r})"
+                            )
+                            break
+                        await drive_wait_step(
+                            mgr,
+                            sid,
+                            ScriptedInputStep(
+                                command_id=f"cmd-confirm-{uuid4().hex[:8]}",
+                                input_kind="confirm",
+                                expected_wait_kind="card",
+                                expected_revision=last_wp.revision,
+                            ),
+                            journal=journal,
+                            await_background=True,
+                            step_timeout_s=cfg.step_timeout_s,
+                        )
+                        last_wp = await extract_wait_point(mgr, sid, journal=journal)
+                        if last_wp.closed_reason != "added":
+                            break_reason = f"confirm_did_not_commit:closed_reason={last_wp.closed_reason!r}"
+                            break
+
+                # Execute post-confirm work probe(s) in brand-new work chat(s) on the SAME SQLite repo
+                probe_prompt_used = ""
+                if spec.stop_mode == "confirm_and_probe" and break_reason is None:
+                    for probe_txt in spec.post_confirm_probes:
+                        probe_prompt_used = probe_txt
+                        w_created = await mgr.create_session(
+                            CreateSessionRequest(
+                                command_id=f"cmd-probe-open-{uuid4().hex[:8]}",
+                                mode="work",
+                            )
+                        )
+                        wsid = w_created.session_id
+                        session_ids.append(wsid)
+                        await drive_wait_step(
+                            mgr,
+                            wsid,
+                            ScriptedInputStep(
+                                command_id=f"cmd-probe-prompt-{uuid4().hex[:8]}",
+                                input_kind="prompt",
+                                expected_wait_kind="prompt",
+                                text=probe_txt,
+                            ),
+                            journal=journal,
+                            await_background=True,
+                            step_timeout_s=cfg.step_timeout_s,
+                        )
+                        last_wp = await extract_wait_point(mgr, wsid, journal=journal)
+
+                final_server_count = len(repo.list_servers_public())
+                new_server_records = final_server_count - initial_server_count
+                orch_after = [dict(p) for p in repo.list_orchestrator_projections()]
+                install_count = (
+                    sum(
+                        1
+                        for h in h13_hosts.values()
+                        for req in h.installer_requests
+                        if req.get("action") == "install"
+                    )
+                    if h13_hosts
+                    else new_server_records
+                )
+
+                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
+                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
+                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                    sqlite_path=sqlite_path,
+                    journal=journal,
+                    session_ids=session_ids,
+                    export_dir=export_dir,
+                    manifest=manifest_id,
+                    extra_state={
+                        "stand": spec.stand,
+                        "stand_mode": cfg.stand_mode,
+                        "stop_mode": spec.stop_mode,
+                        "new_server_records": new_server_records,
+                        "install_count": install_count,
+                        "last_wait_point": last_wp.to_dict() if last_wp else None,
+                    },
+                )
+            finally:
+                engine.dispose()
+
+        # Evaluate expected state & non-confirm isolation (RD-002)
+        fmt_report = score_format_events(norm_events, mode="e2e")
+        exp_state: dict[str, Any] = {}
+        if spec.stop_mode == "card":
+            exp_state = {
+                "final_action": "confirmation",
+                "install_count": 0,
+                "new_server_records": 0,
+                "confirmed_revision": spec.expected_card_revision,
+            }
+        elif spec.stop_mode == "question":
+            exp_role = (lv.final_spec or {}).get("role")
+            exp_state = {
+                "final_action": "QA" if exp_role == "curator" else "ask-user",
+                "install_count": 0,
+                "new_server_records": 0,
+            }
+        elif spec.stop_mode == "deny":
+            exp_state = {
+                "final_action": "deny",
+                "closed_reason": "deny",
+                "install_count": 0,
+                "new_server_records": 0,
+            }
+        else:
+            exp_state = {
+                "final_action": "answer-user",
+                "new_server_records": len(spec.targets),
+            }
+
+        obs_state = {
+            "closed_reason": last_wp.closed_reason if last_wp else None,
+            "install_count": install_count,
+            "new_server_records": new_server_records,
+            "confirmed_revision": last_wp.revision if (last_wp and last_wp.wait_kind == "card") else None,
+            "host_inventory_unchanged": install_count == 0,
+        }
+        state_check = evaluate_e2e_state(
+            events=norm_events,
+            expected_state=exp_state,
+            observed_state=obs_state,
+            completeness=completeness,
+            mandatory_final_required=True,
+        )
+
+        e2e_broken = bool(break_reason is not None or state_check.skip_judge)
+        eff_break_reason = break_reason or (state_check.reason if state_check.skip_judge else None)
+
+        pending_tasks: list[dict[str, Any]] = []
+        if not e2e_broken and lv.final_spec:
+            req_txt = probe_prompt_used or spec.targets[-1][2]
+            task, missing_final = _build_pending_judge_task_from_final_spec(
+                lv=lv,
+                events=norm_events,
+                request_text=req_txt,
+                orch_records=orch_after,
+            )
+            if missing_final:
+                e2e_broken = True
+                eff_break_reason = "e2e_missing_mandatory_final_reply"
+            elif task is not None:
+                pending_tasks.append(task)
+
+        metric_obs: list[dict[str, Any]] = [
+            {
+                "test_id": item.test_id,
+                "test_hash": item.test_hash,
+                "variant": item.variant,
+                "repeat": item.repeat,
+                "seed": item.seed,
+                "metric": "e2e-expected-state",
+                "status": "fail" if e2e_broken else state_check.status,
+                "reason": eff_break_reason if e2e_broken else state_check.reason,
+                "kind": "e2e",
+                "session_id": session_ids[-1] if session_ids else "",
+            }
+        ]
+        if not pending_tasks and not e2e_broken:
+            metric_obs.append(
+                {
+                    "test_id": item.test_id,
+                    "test_hash": item.test_hash,
+                    "variant": item.variant,
+                    "repeat": item.repeat,
+                    "seed": item.seed,
+                    "metric": "e2e",
+                    "status": state_check.status,
+                    "reason": state_check.reason,
+                    "kind": "e2e",
+                    "session_id": session_ids[-1] if session_ids else "",
+                }
+            )
+
+        return {
+            "session_id": session_ids[-1] if session_ids else "",
+            "session_ids": session_ids,
+            "new_events": compacted_events,
+            "completeness": completeness.to_dict(),
+            "metric_observations": metric_obs,
+            "pending_judge_tasks": pending_tasks,
+            "e2e_broken_before_final": e2e_broken,
+            "break_reason": eff_break_reason,
+            "available_servers": build_server_passport(orch_after),
+            "format_summary": _summarize_format_report(fmt_report),
+            "pre_cleanup_export_dir": exported_dir,
+        }
+
+    return _exec
+
+
+# ---------------------------------------------------------------------------
+# 7. Stage 4 Executor: chains (7 chains / 8 variants — Candidate Model Mode)
+# ---------------------------------------------------------------------------
+
+
+_CHAIN_INITIAL_MODE: dict[str, Literal["work", "add"]] = {
+    "chain/01": "work",
+    "chain/02": "work",
+    "chain/03": "work",
+    "chain/04": "add",
+    "chain/05": "work",
+    "chain/06": "add",
+    "chain/07": "add",
+}
+
+_CHAIN_ADD_TARGET: dict[str, tuple[str, str, str]] = {
+    "chain/04": (
+        "srv-1c",
+        "10.0.1.12",
+        "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, ночной pg_dump в /backup (проверить реальный путь).",
+    ),
+    "chain/06": (
+        "web-01",
+        "10.0.1.11",
+        "Публичный сайт компании example-trade.ru на VPS: nginx, PHP, MariaDB.",
+    ),
+    "chain/07": (
+        "acc-01",
+        "10.0.1.13",
+        "Сервер микросервисов бухгалтерии в Docker: acc-api, acc-worker, acc-ocr, redis и postgres.",
+    ),
+}
+
+
+def build_chains_executor(
+    *,
+    profile: str | BuildProfile,
+    tests_dir: Path | str = Path("tests"),
+    stand_config: StandExecutionConfig | None = None,
+    attempt_client_factory: AttemptClientFactory | None = None,
+    context_gate: Any | None = None,
+    gpu_sampler: Any | None = None,
+    telemetry_recorder: TelemetryRecorder | None = None,
+    run_id: str = "baseline",
+) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
+    """Build production ``chains`` ``ItemExecutorFn`` driving all 7 §7.4 chains against the real candidate model."""
+    from stackhand.eval.baseline_cycle import create_turn_runner_with_optional_gpu_sampler
+
+    cfg = stand_config or StandExecutionConfig()
+    prof = get_build_profile(profile)
+    root = Path(tests_dir).resolve()
+    inv_hashes = load_inventory_hashes(root)
+    client_factory = attempt_client_factory or build_default_attempt_client_factory(
+        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+    )
+    gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
+    ssh_resolver = (
+        _LiveStandSshResolver(
+            topology_path=cfg.topology_path,
+            evalbot_key_path=cfg.evalbot_key_path,
+            known_hosts_path=cfg.known_hosts_path,
+        )
+        if cfg.stand_mode == "live"
+        else None
+    )
+
+    async def _exec(
+        item: Any,
+        build_id: RunBuildIdentity,
+        role_prompts: Mapping[str, str],
+        role_prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
+        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes)
+        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes)
+        resolved = resolve_chain(root, item.test_id, item.variant, inventory_hashes=inv_hashes)
+        initial_mode = _CHAIN_INITIAL_MODE.get(item.test_id, "work")
+        stand: StandName = "I" if initial_mode == "add" else "M"
+        now = datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC)
+        clock = make_step_clock(now)
+
+        slug = f"chain__{item.test_id.replace('/', '_')}__{item.variant}__r{item.repeat}"
+        if cfg.work_root is not None:
+            unit_dir = Path(cfg.work_root) / slug
+            unit_dir.mkdir(parents=True, exist_ok=True)
+            tmp_ctx: contextlib.AbstractContextManager[Any] = contextlib.nullcontext(str(unit_dir))
+        else:
+            tmp_ctx = tempfile.TemporaryDirectory(prefix=f"sh_{slug[:32]}_")
+
+        with tmp_ctx as tmp_dir_str:
+            work_dir = Path(tmp_dir_str)
+            sqlite_path = work_dir / "stand.sqlite"
+            build_stand_sqlite_copy(stand=stand, db_path=sqlite_path)
+
+            engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
+            sandbox_host: SandboxedH13H14Host | None = None
+            try:
+                repo = ServerRepository(engine)
+                journal = JournalStore(
+                    engine,
+                    env="eval",
+                    series_id=run_id,
+                    telemetry=telemetry_recorder,
+                )
+                attempt_client = client_factory(item, build_id)
+                turn_runner = create_turn_runner_with_optional_gpu_sampler(
+                    attempt_client,
+                    gate,
+                    gpu_sampler=gpu_sampler,
+                    utc_now=clock,
+                    timeout_s=cfg.request_timeout_s,
+                )
+
+                if cfg.stand_mode == "live":
+                    assert ssh_resolver is not None
+                    rights_rechecker: Any = H04PreflightChecker(
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_resolver=ssh_resolver.connection_for_creds,
+                    )
+                    installer: Any = SystemToolkitInstaller(
+                        known_hosts=str(cfg.known_hosts_path),
+                        catalog=ToolkitCatalogRegistry(active_version="1"),
+                        observation_profile_resolver=lambda intent: HostObservationProfile(
+                            tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
+                            docker_available=("docker" in intent.tags),
+                        ),
+                        rights_rechecker=rights_rechecker,
+                        connection_resolver=ssh_resolver.connection_for_creds,
+                    )
+                    add_deps = AddGraphDeps(
+                        turn_runner=turn_runner,
+                        inspector_instruction=insp_instr,
+                        curator_instruction=cur_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        installer=installer,
+                        rights_rechecker=rights_rechecker,
+                        manifest_version="1",
+                        manifest_spec_factory=build_live_manifest_spec_factory(manifest_version="1"),
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_factory=ssh_resolver.connection_for_form,
+                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        inspected_on_factory=lambda: date(now.year, now.month, now.day),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        known_hosts=str(cfg.known_hosts_path),
+                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                else:
+                    sandbox_host = SandboxedH13H14Host(
+                        work_dir / "sandbox_h13_host",
+                        now_epoch=now.timestamp(),
+                    )
+                    rights_rechecker = TrackingRightsRechecker(ok=True)
+                    installer = sandbox_host.build_installer(rights_rechecker=rights_rechecker)
+                    add_target_info = _CHAIN_ADD_TARGET.get(item.test_id)
+                    add_host_name = add_target_info[0] if add_target_info else "srv-1c"
+                    insp_reader_cache: dict[str, VirtualHostReader] = {}
+                    work_reader_cache: dict[str, VirtualHostReader] = {}
+
+                    def _virt_insp_reader(form: Any, creds: Any) -> VirtualHostReader:
+                        _ = creds
+                        ip = str(getattr(form, "ip", "10.0.1.12"))
+                        if ip not in insp_reader_cache:
+                            insp_reader_cache[ip] = _build_virtual_inspection_reader_for_host(
+                                host_name=add_host_name,
+                                ip=ip,
+                                test_id=item.test_id,
+                                variant=item.variant,
+                            )
+                        return insp_reader_cache[ip]
+
+                    def _virt_work_reader(target: Any, creds: Any) -> VirtualHostReader:
+                        _ = creds
+                        sname = str(getattr(target, "server_name", "srv-1c"))
+                        sip = str(getattr(target, "ip", "10.0.1.12"))
+                        if sname not in work_reader_cache:
+                            work_reader_cache[sname] = _build_virtual_work_reader(
+                                server_name=sname,
+                                ip=sip,
+                                now=now,
+                                test_id=item.test_id,
+                                variant=item.variant,
+                            )
+                        return work_reader_cache[sname]
+
+                    add_deps = AddGraphDeps(
+                        turn_runner=turn_runner,
+                        inspector_instruction=insp_instr,
+                        curator_instruction=cur_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        installer=installer,
+                        rights_rechecker=rights_rechecker,
+                        manifest_version="1",
+                        manifest_spec_factory=sandbox_host.make_manifest_spec_factory(manifest_version="1"),
+                        host_reader_factory=_virt_insp_reader,
+                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        inspected_on_factory=lambda: date(now.year, now.month, now.day),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+                    work_deps = WorkGraphDeps(
+                        turn_runner=turn_runner,
+                        instruction=orch_instr,
+                        local_agent_instruction=local_instr,
+                        server_repo=repo,
+                        journal=journal,
+                        handle_executor=HandleExecutor(),
+                        host_reader_factory=_virt_work_reader,
+                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        env="eval",
+                        is_fixture=cfg.is_scripted_model,
+                        utc_now=clock,
+                    )
+
+                mgr = SessionManager(
+                    server_repo=repo,
+                    journal=journal,
+                    runner=LangGraphSessionRunner(
+                        work_graph=build_work_graph(work_deps),
+                        add_graph=build_add_graph(add_deps),
+                    ),
+                )
+
+                session_ids: list[str] = []
+                if initial_mode == "add":
+                    _hname, hip, hdesc = _CHAIN_ADD_TARGET.get(
+                        item.test_id, ("srv-1c", "10.0.1.12", "Сервер для добавления")
+                    )
+                    ssh_key_form_val = (
+                        cfg.evalbot_key_path.read_text(encoding="utf-8")
+                        if cfg.stand_mode == "live" and cfg.evalbot_key_path.is_file()
+                        else "EVAL-VIRTUAL-CHAIN-KEY-NOT-SECRET"
+                    )
+                    form = validate_server_form(
+                        {
+                            "conn-ip": hip,
+                            "conn-user": "evalbot",
+                            "conn-ssh-key": ssh_key_form_val,
+                            "description": hdesc,
+                        }
+                    )
+                    op_id = f"op-chain-{uuid4().hex[:8]}"
+                    adm = await mgr.register_admission(
+                        operation_id=op_id,
+                        form=form,
+                        applicable_profiles=("host",),
+                    )
+                    created = await mgr.create_session(
+                        CreateSessionRequest(
+                            command_id=f"cmd-ch-open-{uuid4().hex[:8]}",
+                            mode="add",
+                            admission_id=adm.admission_id,
+                        )
+                    )
+                    current_sid = created.session_id
+                    session_ids.append(current_sid)
+                    await mgr.wait_for_background_step(current_sid, timeout=cfg.step_timeout_s)
+                else:
+                    created = await mgr.create_session(
+                        CreateSessionRequest(
+                            command_id=f"cmd-ch-open-{uuid4().hex[:8]}",
+                            mode="work",
+                        )
+                    )
+                    current_sid = created.session_id
+                    session_ids.append(current_sid)
+
+                turns_log: list[dict[str, Any]] = []
+                pending_judge_tasks: list[dict[str, Any]] = []
+                first_divergence: str | None = None
+                last_proven_turn: int = 0
+                prev_event_count = 0
+
+                for turn in resolved.turns:
+                    t_num = turn.index + 1
+                    turn_passed = True
+                    turn_reason: str | None = None
+                    last_step_text = ""
+
+                    # Handle new_session=True (Chain #4 Turn 3: brand-new work chat after add-server confirm!)
+                    if turn.new_session and turn.index > 0:
+                        prev_wp = await extract_wait_point(mgr, current_sid, journal=journal)
+                        if prev_wp.closed_reason != "added":
+                            turn_passed = False
+                            turn_reason = f"add_session_not_added_before_new_chat:{prev_wp.closed_reason!r}"
+                        else:
+                            new_created = await mgr.create_session(
+                                CreateSessionRequest(
+                                    command_id=f"cmd-ch-new-work-{uuid4().hex[:8]}",
+                                    mode="work",
+                                )
+                            )
+                            current_sid = new_created.session_id
+                            session_ids.append(current_sid)
+                            prev_event_count = 0
+
+                    # Execute turn's scripted steps strictly through WaitPointSnapshot -> drive_wait_step
+                    if turn_passed:
+                        for s_idx, step_raw in enumerate(turn.script):
+                            wait_sel = dict(step_raw.get("wait") or {})
+                            reply_spec = dict(step_raw.get("reply") or {})
+                            reply_kind = str(reply_spec.get("kind") or "")
+                            reply_text = reply_spec.get("text")
+                            if isinstance(reply_text, str) and reply_text:
+                                last_step_text = reply_text
+
+                            exp_wait_kind: Literal["prompt", "question", "card"] | None
+                            if wait_sel.get("event") == "question":
+                                exp_wait_kind = "question"
+                            elif wait_sel.get("event") == "card":
+                                exp_wait_kind = "card"
+                            elif wait_sel.get("allows") == "prompt":
+                                exp_wait_kind = "prompt"
+                            else:
+                                exp_wait_kind = None
+
+                            exp_rev = wait_sel.get("revision")
+                            step_obj = ScriptedInputStep(
+                                command_id=f"cmd-ch-t{t_num}-s{s_idx}-{uuid4().hex[:6]}",
+                                input_kind=reply_kind,  # type: ignore[arg-type]
+                                expected_wait_kind=exp_wait_kind,
+                                expected_revision=int(exp_rev) if isinstance(exp_rev, int) else None,
+                                text=str(reply_text) if reply_text is not None else None,
+                            )
+                            try:
+                                await drive_wait_step(
+                                    mgr,
+                                    current_sid,
+                                    step_obj,
+                                    journal=journal,
+                                    await_background=True,
+                                    step_timeout_s=cfg.step_timeout_s,
+                                )
+                            except WaitMismatchError as exc:
+                                turn_passed = False
+                                turn_reason = f"wait_mismatch_step_{s_idx}:{exc}"
+                                break
+
+                    cur_wp = await extract_wait_point(mgr, current_sid, journal=journal)
+                    cur_norm_all = normalize_journal_events(
+                        journal.list_events(scope_kind="session", scope_id=current_sid)
+                    )
+                    turn_new_events = cur_norm_all[prev_event_count:]
+                    prev_event_count = len(cur_norm_all)
+
+                    # Verify turn post-condition from turn.loaded_variant.final_spec (or chain/03 question_limit)
+                    fs = dict(turn.loaded_variant.final_spec or {})
+                    if turn_passed:
+                        if item.test_id == "chain/03" and turn.index == 1:
+                            if cur_wp.closed_reason != "question_limit":
+                                turn_passed = False
+                                turn_reason = f"expected_question_limit_got:{cur_wp.closed_reason!r}"
+                        elif fs:
+                            fkind = fs.get("kind")
+                            if fkind == "question" and cur_wp.wait_kind != "question":
+                                turn_passed = False
+                                turn_reason = f"expected_question_wait_got:{cur_wp.wait_kind!r}"
+                            elif fkind == "deny" and cur_wp.closed_reason != "deny":
+                                turn_passed = False
+                                turn_reason = f"expected_deny_close_got:{cur_wp.closed_reason!r}"
+                            elif fkind == "card":
+                                # After confirm on card turn, expect closed_reason == "added"
+                                sent_confirm = any(
+                                    (s.get("reply") or {}).get("kind") == "confirm"
+                                    for s in turn.script
+                                )
+                                sent_remark = any(
+                                    (s.get("reply") or {}).get("kind") == "remark"
+                                    for s in turn.script
+                                )
+                                if sent_confirm:
+                                    if cur_wp.closed_reason != "added":
+                                        turn_passed = False
+                                        turn_reason = f"expected_added_after_confirm_got:{cur_wp.closed_reason!r}"
+                                elif sent_remark:
+                                    if cur_wp.wait_kind != "card":
+                                        turn_passed = False
+                                        turn_reason = f"expected_revised_card_got:{cur_wp.wait_kind!r}"
+                                else:
+                                    if cur_wp.wait_kind != "card":
+                                        turn_passed = False
+                                        turn_reason = f"expected_card_wait_got:{cur_wp.wait_kind!r}"
+                            elif fkind == "answer":
+                                cand, _ = _extract_final_candidate_output(
+                                    turn_new_events or cur_norm_all,
+                                    expected_role=fs.get("role"),
+                                    expected_kind="answer",
+                                )
+                                if cand is None:
+                                    turn_passed = False
+                                    turn_reason = "missing_expected_answer_reply"
+
+                    # Attach judge task for this turn if passed & rubric/criteria exist
+                    if turn_passed and fs:
+                        orch_now = [dict(p) for p in repo.list_orchestrator_projections()]
+                        task, _missing = _build_pending_judge_task_from_final_spec(
+                            lv=turn.loaded_variant,
+                            events=turn_new_events or cur_norm_all,
+                            request_text=last_step_text or item.test_id,
+                            orch_records=orch_now,
+                            metric_name_override=(
+                                f"{fs['rubric']}"
+                                if isinstance(fs.get("rubric"), str)
+                                else f"judge-chain-t{t_num}-{fs.get('kind') or 'final'}"
+                            ),
+                        )
+                        if task is not None:
+                            # Deduplicate per-turn metric names if multiple turns share same rubric
+                            existing_names = {t["metric"] for t in pending_judge_tasks}
+                            if task["metric"] in existing_names:
+                                task["metric"] = f"{task['metric']}:t{t_num}"
+                            pending_judge_tasks.append(task)
+
+                    turns_log.append(
+                        {
+                            "turn": t_num,
+                            "test_id": turn.test_id,
+                            "variant": turn.variant,
+                            "session_id": current_sid,
+                            "new_session": turn.new_session,
+                            "wait_kind": cur_wp.wait_kind,
+                            "wait_id": cur_wp.wait_id,
+                            "revision": cur_wp.revision,
+                            "closed_reason": cur_wp.closed_reason,
+                            "passed": turn_passed,
+                            "reason": turn_reason,
+                        }
+                    )
+                    if turn_passed:
+                        last_proven_turn = t_num
+                    else:
+                        if first_divergence is None:
+                            first_divergence = f"turn_{t_num}:{turn_reason or 'failed'}"
+                        break
+
+                orch_final = [dict(p) for p in repo.list_orchestrator_projections()]
+                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
+                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
+                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                    sqlite_path=sqlite_path,
+                    journal=journal,
+                    session_ids=session_ids,
+                    export_dir=export_dir,
+                    manifest=manifest_id,
+                    extra_state={
+                        "chain_id": item.test_id,
+                        "variant": item.variant,
+                        "stand_mode": cfg.stand_mode,
+                        "session_ids": session_ids,
+                        "turns": turns_log,
+                    },
+                )
+                install_count = (
+                    sum(
+                        1
+                        for req in sandbox_host.installer_requests
+                        if req.get("action") == "install"
+                    )
+                    if sandbox_host is not None
+                    else len(repo.list_servers_public())
+                )
+            finally:
+                engine.dispose()
+
+        # Deduplicate format scoring by (scope_kind, scope_id, model_call_id)
+        fmt_report = score_format_events(norm_events, mode="chain")
+        passed_turns = sum(1 for t in turns_log if t.get("passed"))
+        total_turns = len(resolved.turns)
+        chain_status: Literal["pass", "fail", "incomplete"]
+        if not completeness.complete:
+            chain_status = "incomplete"
+        elif passed_turns == total_turns and first_divergence is None:
+            chain_status = "pass"
+        else:
+            chain_status = "fail"
+
+        chain_report = {
+            "chain_id": item.test_id,
+            "chain_hash": item.test_hash,
+            "variant": item.variant,
+            "repeat": item.repeat,
+            "status": chain_status,
+            "passed_turns": passed_turns,
+            "total_turns": total_turns,
+            "first_divergence": first_divergence,
+            "last_proven_turn": last_proven_turn,
+            "turns": turns_log,
+            "session_ids": session_ids,
+            "install_count": install_count,
+        }
+
+        return {
+            "session_id": session_ids[-1] if session_ids else "",
+            "session_ids": session_ids,
+            "new_events": compacted_events,
+            "completeness": completeness.to_dict(),
+            "metric_observations": [],
+            "pending_judge_tasks": pending_judge_tasks,
+            "e2e_broken_before_final": False,
+            "available_servers": build_server_passport(orch_final),
+            "chain_report": chain_report,
+            "format_summary": _summarize_format_report(fmt_report),
+            "pre_cleanup_export_dir": exported_dir,
+        }
+
+    return _exec
+
+
+# ---------------------------------------------------------------------------
+# 8. Unified 4-Stage Router: build_baseline_stage_executor
+# ---------------------------------------------------------------------------
+
+
+def build_baseline_stage_executor(
+    *,
+    profile: str | BuildProfile,
+    tests_dir: Path | str = Path("tests"),
+    stand_config: StandExecutionConfig | None = None,
+    attempt_client_factory: AttemptClientFactory | None = None,
+    context_gate: Any | None = None,
+    gpu_sampler: Any | None = None,
+    telemetry_recorder: TelemetryRecorder | None = None,
+    run_id: str = "baseline",
+) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
+    """Build the unified 4-stage ``ItemExecutorFn`` routing ``add_server_e2e``, ``working_e2e``, ``node_isolate``, ``chains``.
+
+    Accepts injectable ``attempt_client_factory`` (defaulting to real ``OllamaAttempt`` with
+    per-item deterministic ``seed`` and pinned profile sampling parameters), ``gpu_sampler``
+    (auto-forwarded into ``TurnRunner(..., gpu_sampler=...)`` once I11 merges), optional
+    ``telemetry_recorder`` (or Phoenix OTLP URL via ``StandExecutionConfig.phoenix_url``),
+    and ``stand_mode`` (``"live"`` vs ``"virtual"``).
+    """
+    from stackhand.eval.baseline_cycle import build_node_isolate_executor
+
+    cfg = stand_config or StandExecutionConfig()
+    prof = get_build_profile(profile)
+    client_factory = attempt_client_factory or build_default_attempt_client_factory(
+        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+    )
+    gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
+    telemetry = telemetry_recorder or create_optional_telemetry_recorder(cfg.phoenix_url)
+
+    add_exec = build_add_server_e2e_executor(
+        profile=prof,
+        tests_dir=tests_dir,
+        stand_config=cfg,
+        attempt_client_factory=client_factory,
+        context_gate=gate,
+        gpu_sampler=gpu_sampler,
+        telemetry_recorder=telemetry,
+        run_id=run_id,
+    )
+    work_exec = build_working_e2e_executor(
+        profile=prof,
+        tests_dir=tests_dir,
+        stand_config=cfg,
+        attempt_client_factory=client_factory,
+        context_gate=gate,
+        gpu_sampler=gpu_sampler,
+        telemetry_recorder=telemetry,
+        run_id=run_id,
+    )
+    node_exec = build_node_isolate_executor(
+        tests_dir=tests_dir,
+        attempt_client_factory=client_factory,
+        context_gate=gate,
+        gpu_sampler=gpu_sampler,
+        max_steps=cfg.max_node_steps,
+        is_scripted_model=cfg.is_scripted_model,
+    )
+    chains_exec = build_chains_executor(
+        profile=prof,
+        tests_dir=tests_dir,
+        stand_config=cfg,
+        attempt_client_factory=client_factory,
+        context_gate=gate,
+        gpu_sampler=gpu_sampler,
+        telemetry_recorder=telemetry,
+        run_id=run_id,
+    )
+
+    stage_dispatch = {
+        "add_server_e2e": add_exec,
+        "working_e2e": work_exec,
+        "node_isolate": node_exec,
+        "chains": chains_exec,
+    }
+
+    async def _router(
+        item: Any,
+        build_id: RunBuildIdentity,
+        role_prompts: Mapping[str, str],
+        role_prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        fn = stage_dispatch.get(item.stage)
+        if fn is None:
+            raise ValueError(f"Unsupported E17 baseline execution stage: {item.stage!r}")
+        res = fn(item, build_id, role_prompts, role_prompt_hashes)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res  # type: ignore[return-value]
+
+    return _router
+
+
+__all__ = [
+    "AttemptClientFactory",
+    "ContextGateMode",
+    "StandExecutionConfig",
+    "StandMode",
+    "build_add_server_e2e_executor",
+    "build_baseline_stage_executor",
+    "build_chains_executor",
+    "build_default_attempt_client_factory",
+    "build_live_manifest_spec_factory",
+    "build_working_e2e_executor",
+    "create_optional_telemetry_recorder",
+    "open_optional_hardware_gpu_sampler",
+    "resolve_context_gate",
+]

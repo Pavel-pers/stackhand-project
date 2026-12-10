@@ -31,6 +31,7 @@ import contextlib
 import inspect
 import json
 import os
+import sys
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -40,6 +41,21 @@ from time import monotonic_ns
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.eval.baseline_executors import (
+    AttemptClientFactory,
+    ContextGateMode,
+    StandExecutionConfig,
+    StandMode,
+    build_add_server_e2e_executor,
+    build_baseline_stage_executor,
+    build_chains_executor,
+    build_default_attempt_client_factory,
+    build_live_manifest_spec_factory,
+    build_working_e2e_executor,
+    create_optional_telemetry_recorder,
+    open_optional_hardware_gpu_sampler,
+    resolve_context_gate,
+)
 from stackhand.eval.inventory import load_inventory
 from stackhand.eval.judge import (
     ALL_RUBRICS,
@@ -97,6 +113,7 @@ from stackhand.inference.baseline import (
 )
 
 DEFAULT_STAND_REPORTS_DIR = Path("models/inference/stand_reports")
+DEFAULT_TOPOLOGY_JSON_PATH = Path("infra/topology.json")
 CANONICAL_BASELINE_CANDIDATES: tuple[str, str] = ("qwen38-27b", "qwen36-35b-a3b-r38")
 BASELINE_PLANNED_REPEATS: int = 5
 I10_BOUNDARY_OK_TOKENS: int = 57344
@@ -140,16 +157,89 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def load_forbidden_public_ip_map(
+    topology_path: Path | str = DEFAULT_TOPOLOGY_JSON_PATH,
+) -> dict[str, str]:
+    """Load mapping ``{real_public_ip: safe_stand_overlay_or_label}`` from ``infra/topology.json`` (Seam B)."""
+    p = Path(topology_path)
+    if not p.is_file():
+        return {}
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    mapping: dict[str, str] = {}
+    gpu = doc.get("gpu_host")
+    if isinstance(gpu, Mapping) and isinstance(gpu.get("public_ip"), str) and gpu["public_ip"].strip():
+        mapping[gpu["public_ip"].strip()] = str(gpu.get("name") or "gpu-l40")
+    vps = doc.get("vps_hosts")
+    if isinstance(vps, Mapping):
+        for name, entry in vps.items():
+            if not isinstance(entry, Mapping):
+                continue
+            pub = entry.get("public_ip")
+            if isinstance(pub, str) and pub.strip():
+                mapping[pub.strip()] = str(entry.get("stand_ip") or name)
+    return mapping
+
+
+def scrub_public_ips(obj: Any, ip_map: Mapping[str, str]) -> Any:
+    """Replace any accidental real DigitalOcean/GPU public IP occurrences with stand overlay IPs."""
+    if not ip_map:
+        return obj
+    if isinstance(obj, str):
+        out = obj
+        for pub, repl in ip_map.items():
+            if pub in out:
+                out = out.replace(pub, repl)
+        return out
+    if isinstance(obj, list):
+        return [scrub_public_ips(x, ip_map) for x in obj]
+    if isinstance(obj, tuple):
+        return [scrub_public_ips(x, ip_map) for x in obj]
+    if isinstance(obj, Mapping):
+        return {str(k): scrub_public_ips(v, ip_map) for k, v in obj.items()}
+    return obj
+
+
+def assert_no_public_ips_or_secrets(
+    payload: Any,
+    *,
+    forbidden_public_ips: Iterable[str] | None = None,
+    topology_path: Path | str = DEFAULT_TOPOLOGY_JSON_PATH,
+    path: str = "$",
+) -> None:
+    """Enforce Seam B: ZERO secrets AND ZERO real DigitalOcean/GPU public IPs in persisted E17 artifacts."""
+    assert_no_secrets(payload, path=path)
+    forbidden = (
+        tuple(str(ip).strip() for ip in forbidden_public_ips if str(ip).strip())
+        if forbidden_public_ips is not None
+        else tuple(load_forbidden_public_ip_map(topology_path).keys())
+    )
+    if not forbidden:
+        return
+    serialized = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+    for pub_ip in forbidden:
+        if pub_ip in serialized:
+            raise ValueError(
+                f"Forbidden real public IP {pub_ip!r} leaked into persisted E17 artifact ({path})!"
+            )
+
+
 def _atomic_write_json(path: Path, payload: Any) -> Path:
-    assert_no_secrets(payload, path=f"$.{path.name}")
-    _atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    ip_map = load_forbidden_public_ip_map()
+    cleaned = scrub_public_ips(payload, ip_map)
+    assert_no_public_ips_or_secrets(cleaned, forbidden_public_ips=ip_map.keys(), path=f"$.{path.name}")
+    _atomic_write_text(path, json.dumps(cleaned, ensure_ascii=False, indent=2) + "\n")
     return path
 
 
 def _append_jsonl_crash_safe(path: Path, record: Mapping[str, Any]) -> None:
-    assert_no_secrets(record, path="$.observation")
+    ip_map = load_forbidden_public_ip_map()
+    cleaned = scrub_public_ips(dict(record), ip_map)
+    assert_no_public_ips_or_secrets(cleaned, forbidden_public_ips=ip_map.keys(), path="$.observation")
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = json.dumps(dict(record), ensure_ascii=False, separators=(",", ":")) + "\n"
+    line = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":")) + "\n"
     with path.open("a", encoding="utf-8") as fh:
         fh.write(line)
         fh.flush()
@@ -1593,7 +1683,8 @@ def export_first_pass_manual_verification_ledger(
     disagree_cnt = sum(1 for e in entries if e["manual_review_status"] == "verified_disagree")
     pending_cnt = len(entries) - reviewed_cnt
     all_have_facts = all(
-        e["facts_and_material"] is not None and isinstance(e["candidate_reply"], str)
+        e["facts_and_material"] is not None
+        and isinstance(e["candidate_reply"], (str, Mapping))
         for e in entries
     )
 
@@ -1616,7 +1707,11 @@ def export_first_pass_manual_verification_ledger(
         "judge_config": manifest.get("judge"),
         "entries": entries,
     }
-    assert_no_secrets(ledger, path="$.judge_spot_check_r1")
+    ip_map = load_forbidden_public_ip_map()
+    ledger = scrub_public_ips(ledger, ip_map)
+    assert_no_public_ips_or_secrets(
+        ledger, forbidden_public_ips=ip_map.keys(), path="$.judge_spot_check_r1"
+    )
     write_sanitized_json(root / "judge-spot-check-r1.json", ledger)
 
     md_lines: list[str] = [
@@ -1628,6 +1723,12 @@ def export_first_pass_manual_verification_ledger(
         "",
     ]
     for idx, entry in enumerate(entries, start=1):
+        cand_rep = entry["candidate_reply"]
+        cand_str = (
+            json.dumps(cand_rep, ensure_ascii=False)
+            if isinstance(cand_rep, Mapping)
+            else str(cand_rep)
+        )
         md_lines.extend(
             [
                 f"## {idx}. `{entry['item_id']}`",
@@ -1636,7 +1737,7 @@ def export_first_pass_manual_verification_ledger(
                 + (f" ({entry['reason']})" if entry.get("reason") else ""),
                 f"- **Статус ручной сверки:** `{entry['manual_review_status']}`",
                 f"- **Запрос:** {entry['request']}",
-                f"- **Реплика кандидата:** {entry['candidate_reply']}",
+                f"- **Реплика кандидата:** {cand_str}",
                 "- **Факты и материал:**",
                 "```json",
                 json.dumps(entry["facts_and_material"], ensure_ascii=False, indent=2),
@@ -1649,7 +1750,11 @@ def export_first_pass_manual_verification_ledger(
             md_lines.append(f"  - №{crit.get('number')}: **{dec}** — {crit.get('basis', '')}")
         md_lines.append("")
 
-    _atomic_write_text(root / "judge-spot-check-r1.md", "\n".join(md_lines) + "\n")
+    md_text = scrub_public_ips("\n".join(md_lines) + "\n", ip_map)
+    assert_no_public_ips_or_secrets(
+        md_text, forbidden_public_ips=ip_map.keys(), path="$.judge_spot_check_r1_md"
+    )
+    _atomic_write_text(root / "judge-spot-check-r1.md", md_text)
     return ledger
 
 
@@ -1696,7 +1801,7 @@ def audit_first_pass_manual_verification(
     all_facts = all(
         isinstance(e, Mapping)
         and e.get("facts_and_material") is not None
-        and isinstance(e.get("candidate_reply"), str)
+        and isinstance(e.get("candidate_reply"), (str, Mapping))
         and "manual_review_status" in e
         for e in entries
     )
@@ -1751,6 +1856,7 @@ class BaselineCycleConfig:
     require_compatible_low_mode: bool = True
     is_canary: bool = False
     include_chains: bool = True
+    stand_config: StandExecutionConfig | None = None
 
     @property
     def run_dir(self) -> Path:
@@ -2298,6 +2404,11 @@ class BaselineCycleOrchestrator:
         manifest["provenance_gate"] = prov.to_dict()
         manifest["i10_verification"] = i10.to_dict()
         manifest["gpu_sampler_attached"] = self._gpu_hook.attached
+        if self.config.stand_config is not None:
+            manifest["stand_mode"] = self.config.stand_config.stand_mode
+            manifest["context_gate_mode"] = self.config.stand_config.context_gate_mode
+            manifest["phoenix_configured"] = bool(self.config.stand_config.phoenix_url)
+            manifest["gpu_ssh_target_configured"] = bool(self.config.stand_config.gpu_ssh_target)
         return manifest
 
     async def arun(self) -> dict[str, Any]:
@@ -2373,119 +2484,143 @@ class BaselineCycleOrchestrator:
 
         # --- PHASE 1: INFER ---
         if self.config.phase in ("infer", "all"):
-            if self._item_executor is None:
+            if self._item_executor is None and self.config.stand_config is None:
                 raise RuntimeError(
                     "No item_executor configured for --phase infer. Provide an item_executor "
-                    "(live runner or deterministic offline executor)."
+                    "(live runner or deterministic offline executor) or stand_config."
                 )
 
-            seen_stage_repeats: set[tuple[ExecutionStage, int]] = set()
-            for item in plan_stage.items:
-                if item.unit_key in completed_keys:
-                    skipped_on_resume.append(
-                        {"test_id": item.test_id, "variant": item.variant, "repeat": item.repeat}
-                    )
-                    continue
-
+            stand_cfg = self.config.stand_config
+            auto_gpu_cm = (
+                open_optional_hardware_gpu_sampler(
+                    ssh_target=stand_cfg.gpu_ssh_target,
+                    ssh_key=stand_cfg.gpu_ssh_key,
+                    interval_ms=stand_cfg.gpu_interval_ms,
+                )
                 if (
-                    self._stand_reset_hook is not None
-                    and item.stage in ("add_server_e2e", "working_e2e", "chains")
-                    and (item.stage, item.repeat) not in seen_stage_repeats
-                ):
-                    seen_stage_repeats.add((item.stage, item.repeat))
-                    hook_res = self._stand_reset_hook(item.stage, item.repeat, run_dir)
-                    if inspect.isawaitable(hook_res):
-                        hook_res = await hook_res
-                    stand_resets.append(dict(hook_res))
-
-                item_build = build_id.with_seed(item.seed)
-                with self._gpu_hook.measure_interval_context() as gpu_box:
-                    raw_res = self._item_executor(item, item_build, role_prompts, prompt_hashes)
-                    if inspect.isawaitable(raw_res):
-                        raw_res = await raw_res
-
-                raw_events = list(raw_res.get("new_events") or raw_res.get("events") or ())
-                enriched_events, gpu_meas = self._gpu_hook.enrich_model_events(
-                    raw_events,
-                    gpu_box[0] if gpu_box else None,
+                    stand_cfg is not None
+                    and self._gpu_hook.sampler is None
+                    and stand_cfg.gpu_ssh_target
                 )
-
-                e2e_broken = bool(raw_res.get("e2e_broken_before_final", False))
-                raw_pending = list(raw_res.get("pending_judge_tasks") or ())
-                raw_avail_servers = raw_res.get("available_servers")
-                avail_servers = (
-                    build_server_passport(raw_avail_servers)
-                    if raw_avail_servers is not None
-                    else None
-                )
-                metric_obs = [
-                    dict(mo)
-                    for mo in (raw_res.get("metric_observations") or ())
-                    if isinstance(mo, Mapping)
-                ]
-
-                sanitized_pending: list[dict[str, Any]] = []
-                if e2e_broken:
-                    # Hard canon rule (eval-results.md): broken e2e before final reply -> NO judge call!
-                    judge_status = "skipped_broken_e2e"
-                    has_state = any(mo.get("metric") == "e2e-expected-state" for mo in metric_obs)
-                    if not has_state:
-                        metric_obs.append(
-                            {
-                                "test_id": item.test_id,
-                                "test_hash": item.test_hash,
-                                "variant": item.variant,
-                                "repeat": item.repeat,
-                                "seed": item.seed,
-                                "metric": "e2e-expected-state",
-                                "status": "fail",
-                                "reason": str(raw_res.get("break_reason") or "e2e_broken_before_final_reply"),
-                                "kind": "e2e",
-                                "session_id": raw_res.get("session_id"),
-                            }
-                        )
-                    metric_obs = [mo for mo in metric_obs if mo.get("metric") != "e2e"]
-                    metric_obs.append(
-                        {
-                            "test_id": item.test_id,
-                            "test_hash": item.test_hash,
-                            "variant": item.variant,
-                            "repeat": item.repeat,
-                            "seed": item.seed,
-                            "metric": "e2e",
-                            "status": "fail",
-                            "reason": str(raw_res.get("break_reason") or "e2e_broken_before_final_reply"),
-                            "kind": "e2e",
-                            "session_id": raw_res.get("session_id"),
-                        }
+                else contextlib.nullcontext(None)
+            )
+            async with auto_gpu_cm as auto_sampler:
+                prev_sampler = self._gpu_hook.sampler
+                if auto_sampler is not None and self._gpu_hook.sampler is None:
+                    self._gpu_hook.sampler = auto_sampler
+                active_executor = (
+                    self._item_executor
+                    if self._item_executor is not None
+                    else build_baseline_stage_executor(
+                        profile=profile,
+                        tests_dir=self.config.tests_dir,
+                        stand_config=stand_cfg,
+                        gpu_sampler=self._gpu_hook.sampler,
+                        run_id=self.config.run_id,
                     )
-                elif raw_pending:
-                    judge_status = "pending_judge"
-                    for t in raw_pending:
-                        if not isinstance(t, Mapping):
+                )
+                try:
+                    seen_stage_repeats: set[tuple[ExecutionStage, int]] = set()
+                    total_items = len(plan_stage.items)
+                    live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
+                    for item_idx, item in enumerate(plan_stage.items, start=1):
+                        if item.unit_key in completed_keys:
+                            skipped_on_resume.append(
+                                {"test_id": item.test_id, "variant": item.variant, "repeat": item.repeat}
+                            )
                             continue
-                        t_copy = dict(t)
-                        rubric = str(t_copy.get("rubric") or t_copy.get("metric") or "")
-                        metric_name = str(t_copy.get("metric") or rubric)
-                        t_raw_servers = (
-                            t_copy.get("available_servers")
-                            if t_copy.get("available_servers") is not None
-                            else raw_avail_servers
+
+                        if (
+                            self._stand_reset_hook is not None
+                            and item.stage in ("add_server_e2e", "working_e2e", "chains")
+                            and (item.stage, item.repeat) not in seen_stage_repeats
+                        ):
+                            seen_stage_repeats.add((item.stage, item.repeat))
+                            hook_res = self._stand_reset_hook(item.stage, item.repeat, run_dir)
+                            if inspect.isawaitable(hook_res):
+                                hook_res = await hook_res
+                            stand_resets.append(dict(hook_res))
+
+                        item_build = build_id.with_seed(item.seed)
+                        t_item_start = monotonic_ns()
+                        with self._gpu_hook.measure_interval_context() as gpu_box:
+                            try:
+                                raw_res = active_executor(item, item_build, role_prompts, prompt_hashes)
+                                if inspect.isawaitable(raw_res):
+                                    raw_res = await raw_res
+                            except Exception as exc:
+                                if not live_catch:
+                                    raise
+                                err_msg = f"runtime_exception:{type(exc).__name__}:{exc}"
+                                sys.stderr.write(
+                                    f"[infer {item_idx}/{total_items}] ERROR {item.stage} "
+                                    f"{item.test_id}[{item.variant}] r={item.repeat}: {err_msg}\n"
+                                )
+                                sys.stderr.flush()
+                                raw_res = {
+                                    "session_id": f"err-{item.order_index}",
+                                    "new_events": [],
+                                    "completeness": {"complete": False, "reason": err_msg},
+                                    "metric_observations": [
+                                        {
+                                            "test_id": item.test_id,
+                                            "test_hash": item.test_hash,
+                                            "variant": item.variant,
+                                            "repeat": item.repeat,
+                                            "seed": item.seed,
+                                            "metric": "e2e-expected-state" if item.kind == "e2e" else "runtime",
+                                            "status": "incomplete",
+                                            "reason": err_msg,
+                                            "kind": item.kind,
+                                        }
+                                    ],
+                                    "pending_judge_tasks": [],
+                                    "e2e_broken_before_final": False,
+                                    "runtime_error": err_msg,
+                                }
+                        wall_s = (monotonic_ns() - t_item_start) / 1e9
+
+                        raw_events = list(raw_res.get("new_events") or raw_res.get("events") or ())
+                        enriched_events, gpu_meas = self._gpu_hook.enrich_model_events(
+                            raw_events,
+                            gpu_box[0] if gpu_box else None,
                         )
-                        t_passport = (
-                            build_server_passport(t_raw_servers)
-                            if t_raw_servers is not None
+
+                        e2e_broken = bool(raw_res.get("e2e_broken_before_final", False))
+                        raw_pending = list(raw_res.get("pending_judge_tasks") or ())
+                        raw_avail_servers = raw_res.get("available_servers")
+                        avail_servers = (
+                            build_server_passport(raw_avail_servers)
+                            if raw_avail_servers is not None
                             else None
                         )
-                        if t_passport is not None:
-                            t_copy["available_servers"] = t_passport
-                        if rubric == "judge-orch-report" and t_passport is not None:
-                            t_copy["material"] = attach_server_passport_to_material(
-                                t_copy.get("material"),
-                                t_passport,
-                            )
-                        sanitized_pending.append(t_copy)
-                        if not any(mo.get("metric") == metric_name for mo in metric_obs):
+                        metric_obs = [
+                            dict(mo)
+                            for mo in (raw_res.get("metric_observations") or ())
+                            if isinstance(mo, Mapping)
+                        ]
+
+                        sanitized_pending: list[dict[str, Any]] = []
+                        if e2e_broken:
+                            # Hard canon rule (eval-results.md): broken e2e before final reply -> NO judge call!
+                            judge_status = "skipped_broken_e2e"
+                            has_state = any(mo.get("metric") == "e2e-expected-state" for mo in metric_obs)
+                            if not has_state:
+                                metric_obs.append(
+                                    {
+                                        "test_id": item.test_id,
+                                        "test_hash": item.test_hash,
+                                        "variant": item.variant,
+                                        "repeat": item.repeat,
+                                        "seed": item.seed,
+                                        "metric": "e2e-expected-state",
+                                        "status": "fail",
+                                        "reason": str(raw_res.get("break_reason") or "e2e_broken_before_final_reply"),
+                                        "kind": "e2e",
+                                        "session_id": raw_res.get("session_id"),
+                                    }
+                                )
+                            metric_obs = [mo for mo in metric_obs if mo.get("metric") != "e2e"]
                             metric_obs.append(
                                 {
                                     "test_id": item.test_id,
@@ -2493,55 +2628,116 @@ class BaselineCycleOrchestrator:
                                     "variant": item.variant,
                                     "repeat": item.repeat,
                                     "seed": item.seed,
-                                    "metric": metric_name,
-                                    "status": "incomplete",
-                                    "reason": "pending_judge",
-                                    "kind": item.kind,
+                                    "metric": "e2e",
+                                    "status": "fail",
+                                    "reason": str(raw_res.get("break_reason") or "e2e_broken_before_final_reply"),
+                                    "kind": "e2e",
                                     "session_id": raw_res.get("session_id"),
                                 }
                             )
-                else:
-                    judge_status = "not_required"
+                        elif raw_pending:
+                            judge_status = "pending_judge"
+                            for t in raw_pending:
+                                if not isinstance(t, Mapping):
+                                    continue
+                                t_copy = dict(t)
+                                rubric = str(t_copy.get("rubric") or t_copy.get("metric") or "")
+                                metric_name = str(t_copy.get("metric") or rubric)
+                                t_raw_servers = (
+                                    t_copy.get("available_servers")
+                                    if t_copy.get("available_servers") is not None
+                                    else raw_avail_servers
+                                )
+                                t_passport = (
+                                    build_server_passport(t_raw_servers)
+                                    if t_raw_servers is not None
+                                    else None
+                                )
+                                if t_passport is not None:
+                                    t_copy["available_servers"] = t_passport
+                                if rubric == "judge-orch-report" and t_passport is not None:
+                                    t_copy["material"] = attach_server_passport_to_material(
+                                        t_copy.get("material"),
+                                        t_passport,
+                                    )
+                                sanitized_pending.append(t_copy)
+                                if not any(mo.get("metric") == metric_name for mo in metric_obs):
+                                    metric_obs.append(
+                                        {
+                                            "test_id": item.test_id,
+                                            "test_hash": item.test_hash,
+                                            "variant": item.variant,
+                                            "repeat": item.repeat,
+                                            "seed": item.seed,
+                                            "metric": metric_name,
+                                            "status": "incomplete",
+                                            "reason": "pending_judge",
+                                            "kind": item.kind,
+                                            "session_id": raw_res.get("session_id"),
+                                        }
+                                    )
+                        else:
+                            judge_status = "not_required"
 
-                obs_record: dict[str, Any] = {
-                    "test_id": item.test_id,
-                    "test_hash": item.test_hash,
-                    "variant": item.variant,
-                    "repeat": item.repeat,
-                    "seed": item.seed,
-                    "stage": item.stage,
-                    "order_index": item.order_index,
-                    "kind": item.kind,
-                    "stand": item.stand,
-                    "session_id": raw_res.get("session_id") or f"eval-{item.order_index}",
-                    "model": item_build.manifest_dict(),
-                    "runtime_tag_digest": item_build.runtime_tag_digest,
-                    "new_events": enriched_events,
-                    "completeness": dict(raw_res.get("completeness") or {"complete": True}),
-                    "metric_observations": metric_obs,
-                    "rb_results": dict(raw_res.get("rb_results") or {}),
-                    "judge_status": judge_status,
-                    "pending_judge_tasks": sanitized_pending,
-                    "judge_results": dict(raw_res.get("judge_results") or {}),
-                    "available_servers": avail_servers,
-                    "chain_report": raw_res.get("chain_report"),
-                    "system_outcome": raw_res.get("system_outcome"),
-                    "gpu_measurement": gpu_meas.to_dict(),
-                    "executed_at_utc": datetime.now(UTC).isoformat(),
-                }
-                _append_jsonl_crash_safe(obs_path, obs_record)
-                existing_records.append(obs_record)
-                completed_keys.add(item.unit_key)
-                executed_this_run.append(
-                    {
-                        "test_id": item.test_id,
-                        "variant": item.variant,
-                        "repeat": item.repeat,
-                        "stage": item.stage,
-                        "seed": item.seed,
-                        "judge_status": judge_status,
-                    }
-                )
+                        obs_record: dict[str, Any] = {
+                            "test_id": item.test_id,
+                            "test_hash": item.test_hash,
+                            "variant": item.variant,
+                            "repeat": item.repeat,
+                            "seed": item.seed,
+                            "stage": item.stage,
+                            "order_index": item.order_index,
+                            "kind": item.kind,
+                            "stand": item.stand,
+                            "session_id": raw_res.get("session_id") or f"eval-{item.order_index}",
+                            "model": item_build.manifest_dict(),
+                            "runtime_tag_digest": item_build.runtime_tag_digest,
+                            "new_events": enriched_events,
+                            "completeness": dict(raw_res.get("completeness") or {"complete": True}),
+                            "metric_observations": metric_obs,
+                            "rb_results": dict(raw_res.get("rb_results") or {}),
+                            "judge_status": judge_status,
+                            "pending_judge_tasks": sanitized_pending,
+                            "judge_results": dict(raw_res.get("judge_results") or {}),
+                            "available_servers": avail_servers,
+                            "chain_report": raw_res.get("chain_report"),
+                            "system_outcome": raw_res.get("system_outcome"),
+                            "gpu_measurement": gpu_meas.to_dict(),
+                            "executed_at_utc": datetime.now(UTC).isoformat(),
+                        }
+                        if raw_res.get("session_ids") is not None:
+                            obs_record["session_ids"] = list(raw_res["session_ids"])
+                        if raw_res.get("pre_cleanup_export_dir") is not None:
+                            obs_record["pre_cleanup_export_dir"] = str(raw_res["pre_cleanup_export_dir"])
+                        if raw_res.get("runtime_error") is not None:
+                            obs_record["runtime_error"] = str(raw_res["runtime_error"])
+                        _append_jsonl_crash_safe(obs_path, obs_record)
+                        existing_records.append(obs_record)
+                        completed_keys.add(item.unit_key)
+                        executed_this_run.append(
+                            {
+                                "test_id": item.test_id,
+                                "variant": item.variant,
+                                "repeat": item.repeat,
+                                "stage": item.stage,
+                                "seed": item.seed,
+                                "judge_status": judge_status,
+                            }
+                        )
+                        if stand_cfg is not None and stand_cfg.stand_mode == "live":
+                            gpu_str = (
+                                f"{gpu_meas.gpu_seconds:.2f}s"
+                                if gpu_meas.gpu_seconds is not None
+                                else "unknown"
+                            )
+                            sys.stderr.write(
+                                f"[infer {item_idx}/{total_items}] {item.stage} "
+                                f"{item.test_id}[{item.variant}] r={item.repeat} "
+                                f"judge={judge_status} gpu={gpu_str} wall={wall_s:.1f}s\n"
+                            )
+                            sys.stderr.flush()
+                finally:
+                    self._gpu_hook.sampler = prev_sampler
 
         # --- PHASE 2: PARALLEL JUDGE (STRICTLY ZERO GPU CALLS) ---
         judged_count = 0
@@ -2561,17 +2757,30 @@ class BaselineCycleOrchestrator:
                         pool.submit(_evaluate_pending_judge_record, existing_records[idx], j_client): idx
                         for idx in pending_indices
                     }
+                    total_pending = len(pending_indices)
                     for fut in as_completed(future_map):
                         idx = future_map[fut]
                         existing_records[idx] = fut.result()
                         judged_count += 1
+                        if self._judge_client is None:
+                            jrec = existing_records[idx]
+                            sys.stderr.write(
+                                f"[judge {judged_count}/{total_pending}] "
+                                f"{jrec.get('test_id')}[{jrec.get('variant')}] r={jrec.get('repeat')} "
+                                f"status={jrec.get('judge_status')}\n"
+                            )
+                            sys.stderr.flush()
 
                 # Atomically rewrite observations.jsonl with completed judge verdicts
+                ip_map = load_forbidden_public_ip_map()
+                existing_records = [scrub_public_ips(rec, ip_map) for rec in existing_records]
+                assert_no_public_ips_or_secrets(
+                    existing_records, forbidden_public_ips=ip_map.keys(), path="$.observations"
+                )
                 lines = [
                     json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
                     for rec in existing_records
                 ]
-                assert_no_secrets(existing_records, path="$.observations")
                 _atomic_write_text(obs_path, ("\n".join(lines) + "\n") if lines else "")
 
         # Update manifest with honest coverage tracking and actual judge config
@@ -2644,11 +2853,13 @@ __all__ = [
     "I10_BOUNDARY_OK_TOKENS",
     "I10_BOUNDARY_OVERFLOW_TOKENS",
     "STAGE_EXECUTION_ORDER",
+    "AttemptClientFactory",
     "BaselineCycleConfig",
     "BaselineCycleOrchestrator",
     "BaselineCyclePlan",
     "BaselineExecutionItem",
     "CompatibilityBlockedError",
+    "ContextGateMode",
     "CoverageStatus",
     "CyclePhaseMode",
     "ExecutionStage",
@@ -2665,18 +2876,32 @@ __all__ = [
     "ProvenanceCompatibilityReport",
     "ResumeCompatibilityError",
     "SeriesDigestIntegrityResult",
+    "StandExecutionConfig",
+    "StandMode",
     "StandResetHookFn",
     "StaticFakeGpuSampler",
+    "assert_no_public_ips_or_secrets",
     "audit_first_pass_manual_verification",
+    "build_add_server_e2e_executor",
     "build_baseline_cycle_plan",
+    "build_baseline_stage_executor",
+    "build_chains_executor",
+    "build_default_attempt_client_factory",
+    "build_live_manifest_spec_factory",
     "build_node_isolate_executor",
+    "build_working_e2e_executor",
     "check_pair_compatibility_for_low_mode",
     "check_single_digest_series_integrity",
+    "create_optional_telemetry_recorder",
     "create_turn_runner_with_optional_gpu_sampler",
     "deterministic_seed",
     "discover_hardware_gpu_sampler",
     "export_first_pass_manual_verification_ledger",
+    "load_forbidden_public_ip_map",
+    "open_optional_hardware_gpu_sampler",
+    "resolve_context_gate",
     "resolve_default_stand_report_path",
+    "scrub_public_ips",
     "turn_runner_supports_gpu_sampler",
     "verify_candidate_provenance",
     "verify_i10_long_context",

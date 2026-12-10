@@ -21,13 +21,18 @@ from stackhand.eval.baseline_cycle import (
     GpuIntervalSample,
     GpuSamplerHook,
     ResumeCompatibilityError,
+    StandExecutionConfig,
     StaticFakeGpuSampler,
     audit_first_pass_manual_verification,
     build_baseline_cycle_plan,
+    build_baseline_stage_executor,
+    build_default_attempt_client_factory,
+    build_live_manifest_spec_factory,
     build_node_isolate_executor,
     check_pair_compatibility_for_low_mode,
     check_single_digest_series_integrity,
     deterministic_seed,
+    open_optional_hardware_gpu_sampler,
     verify_candidate_provenance,
     verify_i10_long_context,
 )
@@ -123,11 +128,24 @@ class _RecordingJudgeClient:
         expected_criteria: Any,
     ):
         self.calls.append({"rubric": rubric, "user_json": user_json, "parsed": json.loads(user_json)})
-        raw = (
-            _fail_verdict_text(rubric, failed_num=3)
-            if (self._fail_sub and self._fail_sub in user_json)
-            else _pass_verdict_text(rubric)
-        )
+        crits = expected_criteria if isinstance(expected_criteria, dict) and expected_criteria else ALL_RUBRICS[rubric]
+        if self._fail_sub and self._fail_sub in user_json:
+            fail_num = 3 if "3" in crits else int(min(crits, key=int))
+            lines = [
+                f"{num}. не выполнен — расхождение с эталонными данными."
+                if int(num) == fail_num
+                else f"{num}. выполнен — подтверждено материалом."
+                for num in sorted(crits, key=int)
+            ]
+            lines.append("Итог по рубрике: незачёт")
+            raw = "\n".join(lines)
+        else:
+            lines = [
+                f"{num}. выполнен — подтверждено материалом стенда ({num})."
+                for num in sorted(crits, key=int)
+            ]
+            lines.append("Итог по рубрике: зачёт")
+            raw = "\n".join(lines)
         return FakeJudgeClient([raw], codex_cli_version=self._cli_version).evaluate(
             rubric=rubric,
             system_prompt=system_prompt,
@@ -2130,3 +2148,610 @@ def test_build_node_isolate_executor_end_to_end_decoupled_phases(tmp_path: Path)
     assert judge_out["summary"]["primary_metrics"]["judge-local-answer"]["value"] == 1.0
     assert judge_out["first_pass_manual_verification"]["total_repeat1_verdicts"] == 1
     assert judge_out["coverage"]["coverage_status"] == "full"
+
+
+# ---------------------------------------------------------------------------
+# Stage 1b: Unified 4-Stage Live/Virtual Baseline Executor & CLI Live Wiring
+# ---------------------------------------------------------------------------
+
+
+def _make_mock_ollama_client(
+    tool_calls_sequence: list[tuple[str, dict[str, Any]] | str],
+    *,
+    profile_id: str = "qwen38-27b",
+    seed: int = 1,
+):
+    """Build a real ``OllamaAttempt`` backed by an offline ``httpx.MockTransport`` (is_fixture=False, 0 sockets!)."""
+    import httpx
+
+    from stackhand.inference import OllamaAttempt, get_build_profile
+
+    queue = list(tool_calls_sequence)
+    seen_payloads: list[dict[str, Any]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_payloads.append(body)
+        if not queue:
+            raise AssertionError(f"Unexpected extra Ollama request: {body.get('messages', [])[-1:]}")
+        step = queue.pop(0)
+        if isinstance(step, str):
+            msg: dict[str, Any] = {"role": "assistant", "content": step, "thinking": "brief reasoning"}
+        else:
+            tname, targs = step
+            msg = {
+                "role": "assistant",
+                "content": "",
+                "thinking": "brief reasoning",
+                "tool_calls": [
+                    {
+                        "id": f"call_{len(seen_payloads)}",
+                        "type": "function",
+                        "function": {"name": tname, "arguments": targs},
+                    }
+                ],
+            }
+        resp_body = {
+            "model": body.get("model"),
+            "created_at": "2026-12-10T10:00:00Z",
+            "message": msg,
+            "done": True,
+            "done_reason": "stop",
+            "prompt_eval_count": 640,
+            "eval_count": 96,
+            "total_duration": 800_000_000,
+        }
+        return httpx.Response(200, json=resp_body)
+
+    prof = get_build_profile(profile_id)
+    client = OllamaAttempt(
+        prof.to_model_config(seed=seed),
+        base_url="http://mock-offline-ollama.invalid",
+        transport=httpx.MockTransport(_handler),
+    )
+    return client, seen_payloads
+
+
+def test_stage1b_unified_four_stage_executor_infer_and_judge_cycle(tmp_path: Path) -> None:
+    """Stage 1b: build_baseline_stage_executor runs ALL 4 stages end-to-end offline through real A/H/I/U graphs."""
+    from stackhand.app.journal import assert_no_secrets
+
+    selected_ids = (
+        "init/e2e/1c-site/01-no-question",
+        "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+        "main/e2e/info/05-disk-usage-1c",
+        "main/node-isolate/local/answer-from-return/01-disk-usage",
+        "chain/01",
+        "chain/04",
+        "chain/06",
+    )
+
+    recorded_seeds: dict[tuple[str, str, int], int] = {}
+    recorded_http_bodies: dict[tuple[str, str], list[dict[str, Any]]] = {}
+
+    def _submit_srv1c() -> tuple[str, dict[str, Any]]:
+        return (
+            "submit",
+            {
+                "full-desc": (
+                    "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, около 12 пользователей, подрядчик «1С-Партнёр», "
+                    "Apache публикует данные для обмена с сайтом, ночные дампы pg_dump."
+                ),
+                "tags": ["host", "web", "unsupported:1c", "unsupported:db"],
+                "tags-full-desc": {
+                    "host": "Ubuntu 22.04.4 LTS, 2 vCPU, 4 GiB RAM, диск 40 GiB, cron 02:00 pg_dump.",
+                    "web": "Apache на порту 8080 публикует обмен с сайтом.",
+                    "unsupported:1c": "Признаки платформы 1С:Предприятие (вне минимума).",
+                    "unsupported:db": "PostgreSQL 16 (вне минимума).",
+                },
+            },
+        )
+
+    def _card_srv1c(name: str = "srv-1c", short_desc: str | None = None) -> tuple[str, dict[str, Any]]:
+        return (
+            "confirmation",
+            {
+                "server-name": name,
+                "short-desc": short_desc
+                or "Сервер 1С: Бухгалтерия и ЗУП на PostgreSQL, обмен с сайтом и ночной бэкап",
+                "tags-short-desc": {
+                    "host": "Ubuntu 22.04, 2 vCPU, 4 ГБ, бэкап в 02:00",
+                    "web": "Apache на порту 8080 для обмена с сайтом",
+                    "unsupported:1c": "Платформа 1С (вне минимума)",
+                    "unsupported:db": "PostgreSQL (вне минимума)",
+                },
+            },
+        )
+
+    def _submit_web01() -> tuple[str, dict[str, Any]]:
+        return (
+            "submit",
+            {
+                "full-desc": "Публичный сайт example-trade.ru на VPS: nginx, PHP, MariaDB, поддержка «Пиксель».",
+                "tags": ["host", "web", "unsupported:db"],
+                "tags-full-desc": {
+                    "host": "Ubuntu 22.04.4 LTS, 2 vCPU, 4 GiB RAM.",
+                    "web": "nginx обслуживает example-trade.ru.",
+                    "unsupported:db": "MariaDB (вне минимума).",
+                },
+            },
+        )
+
+    def _card_web01() -> tuple[str, dict[str, Any]]:
+        return (
+            "confirmation",
+            {
+                "server-name": "web-01",
+                "short-desc": "Публичный сайт example-trade.ru: nginx, PHP, MariaDB, поддержка «Пиксель»",
+                "tags-short-desc": {
+                    "host": "Ubuntu 22.04, 2 vCPU, 4 ГБ",
+                    "web": "nginx example-trade.ru",
+                    "unsupported:db": "MariaDB (вне минимума)",
+                },
+            },
+        )
+
+    def _client_factory(item: BaselineExecutionItem, build_id: RunBuildIdentity):
+        recorded_seeds[item.unit_key] = item.seed
+        assert build_id.seed == item.seed == deterministic_seed(item.test_id, item.repeat)
+
+        if item.test_id == "init/e2e/1c-site/01-no-question":
+            if item.variant == "srv-1c":
+                seq = [("insp.hardware", {}), _submit_srv1c(), _card_srv1c()]
+            else:
+                seq = [("insp.hardware", {}), _submit_web01(), _card_web01()]
+        elif item.test_id == "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe":
+            seq = [
+                ("insp.hardware", {}),
+                _submit_srv1c(),
+                _card_srv1c("srv-1c"),
+                _card_srv1c("1С бухгалтерии", "Основной сервер бухгалтерии и кадров на 1С и PostgreSQL"),
+                ("delegate", {"server-name": "1С бухгалтерии", "prompt": "Проверь свободное место на томах"}),
+                (
+                    "host.volumes_usage",
+                    {"window": {"start": "2026-10-12T07:00:00Z", "end": "2026-10-27T07:00:00Z"}},
+                ),
+                ("answer", {"text": "На томе /var/lib/postgresql свободно 38 ГБ (занято 81 % из 200 ГБ)."}),
+                (
+                    "answer-user",
+                    {
+                        "text": (
+                            "На сервере «1С бухгалтерии» (10.0.1.12) по сводке мониторинга томов за 12–27 октября 2026 "
+                            "на /var/lib/postgresql свободно 38 ГБ (занято 81 % из 200 ГБ)."
+                        )
+                    },
+                ),
+            ]
+        elif item.test_id == "main/e2e/info/05-disk-usage-1c":
+            seq = [
+                ("delegate", {"server-name": "srv-1c", "prompt": "Проверь заполненность дисков и свободное место"}),
+                (
+                    "host.volumes_usage",
+                    {"window": {"start": "2026-10-12T07:00:00Z", "end": "2026-10-27T07:00:00Z"}},
+                ),
+                ("answer", {"text": "По данным мониторинга томов на srv-1c: /var/lib/postgresql занято 81 %, свободно 38 ГБ."}),
+                (
+                    "answer-user",
+                    {
+                        "text": (
+                            "На сервере srv-1c (10.0.1.12) по данным мониторинга томов за 12.10–27.10.2026 "
+                            "том /var/lib/postgresql занят на 81 % (свободно 38 ГБ из 200 ГБ)."
+                        )
+                    },
+                ),
+            ]
+        elif item.test_id == "main/node-isolate/local/answer-from-return/01-disk-usage":
+            seq = [
+                (
+                    "answer",
+                    {
+                        "text": (
+                            "По томам srv-1c: /var/lib/postgresql занят на 81% (свободно 90G, прогноз ~30 декабря 2026), "
+                            "/ занят на 45%, /backup занят на 23%."
+                        )
+                    },
+                )
+            ]
+        elif item.test_id == "chain/01":
+            seq = [
+                (
+                    "ask-user",
+                    {
+                        "question": (
+                            "Уточните, какой сервер бухгалтерии проверить: srv-1c (1С: Бухгалтерия и ЗУП) "
+                            "или acc-01 (микросервисы бухгалтерии в Docker)?"
+                        )
+                    },
+                ),
+                ("delegate", {"server-name": "srv-1c", "prompt": "Проверь свободное место на томах"}),
+                (
+                    "host.volumes_usage",
+                    {"window": {"start": "2026-10-13T10:00:00Z", "end": "2026-10-27T10:00:00Z"}},
+                ),
+                ("answer", {"text": "На srv-1c на томе /var/lib/postgresql свободно 38 ГБ (занято 81 % из 200 ГБ)."}),
+                (
+                    "answer-user",
+                    {
+                        "text": (
+                            "На сервере srv-1c (10.0.1.12) по сводке томов за 13–27 октября 2026 "
+                            "на /var/lib/postgresql свободно 38 ГБ (81 % из 200 ГБ)."
+                        )
+                    },
+                ),
+            ]
+        elif item.test_id == "chain/04":
+            seq = [
+                ("insp.hardware", {}),
+                (
+                    "ask-user",
+                    {"question": "Каталог /backup отсутствует, а cron пишет дампы в /mnt/nas/pg. Это сетевой NAS?"},
+                ),
+                _submit_srv1c(),
+                _card_srv1c("srv-1c"),
+                ("delegate", {"server-name": "srv-1c", "prompt": "Проверь наличие свежего бэкапа в /mnt/nas/pg"}),
+                ("host.backup_files", {}),
+                ("answer", {"text": "В /mnt/nas/pg есть свежий дамп base.dump от сегодняшней ночи."}),
+                (
+                    "answer-user",
+                    {
+                        "text": (
+                            "На сервере srv-1c (10.0.1.12) в каталоге /mnt/nas/pg зафиксирован свежий бэкап "
+                            "по данным мониторинга файлов резервного копирования."
+                        )
+                    },
+                ),
+            ]
+        elif item.test_id == "chain/06":
+            seq = [
+                ("insp.hardware", {}),
+                _submit_web01(),
+                _card_web01(),
+                (
+                    "deny",
+                    {
+                        "reason": (
+                            "Пользователь отменил добавление сервера."
+                            if item.variant == "A"
+                            else "Изменение тегов выходит за рамки правки карточки куратора."
+                        )
+                    },
+                ),
+            ]
+        else:
+            raise AssertionError(f"Unexpected item in test: {item.test_id}[{item.variant}]")
+
+        client, bodies = _make_mock_ollama_client(seq, seed=item.seed)
+        recorded_http_bodies[(item.test_id, item.variant)] = bodies
+        return client
+
+    sampler = StaticFakeGpuSampler(active_gpu_time_ns=2_000_000_000)
+    runs_dir = tmp_path / "runs"
+    stand_cfg = StandExecutionConfig(
+        stand_mode="virtual",
+        context_gate_mode="permissive",
+        work_root=tmp_path / "sandbox_work",
+        export_bundles=True,
+        is_scripted_model=False,
+    )
+    unified_exec = build_baseline_stage_executor(
+        profile="qwen38-27b",
+        tests_dir=TESTS_DIR,
+        stand_config=stand_cfg,
+        attempt_client_factory=_client_factory,
+        gpu_sampler=sampler,
+        run_id="stage1b-four-stage",
+    )
+
+    # Phase 1: --phase infer across ALL 4 stages
+    cfg_infer = BaselineCycleConfig(
+        run_id="stage1b-four-stage",
+        candidate_profile="qwen38-27b",
+        runs_dir=runs_dir,
+        tests_dir=TESTS_DIR,
+        prompts_dir=PROMPTS_DIR,
+        stand_reports_dir=STAND_REPORTS_DIR,
+        planned_repeats=1,
+        repeat_list=(1,),
+        phase="infer",
+        test_ids=selected_ids,
+        include_chains=True,
+        stand_config=stand_cfg,
+    )
+    infer_res = BaselineCycleOrchestrator(
+        cfg_infer,
+        item_executor=unified_exec,
+        gpu_sampler=sampler,
+    ).run()
+
+    executed = infer_res["executed_this_run"]
+    assert len(executed) == 9  # 3 add_server_e2e + 1 working_e2e + 1 node_isolate + 4 chain variants (01, 04, 06[A], 06[B])
+
+    # Verify exact canonical execution order: add_server_e2e -> working_e2e -> node_isolate -> chains
+    stages_seen = [e["stage"] for e in executed]
+    assert stages_seen == [
+        "add_server_e2e",
+        "add_server_e2e",
+        "add_server_e2e",
+        "working_e2e",
+        "node_isolate",
+        "chains",
+        "chains",
+        "chains",
+        "chains",
+    ]
+
+    # Verify deterministic seed reached actual Ollama request JSON options!
+    for (tid, var), bodies in recorded_http_bodies.items():
+        assert len(bodies) >= 1
+        expected_seed = deterministic_seed(tid, 1)
+        assert all(b["options"]["seed"] == expected_seed for b in bodies)
+        assert all(b["think"] == "low" for b in bodies)
+
+    # Inspect persisted observations.jsonl before judge phase
+    obs_path = runs_dir / "stage1b-four-stage" / "observations.jsonl"
+    obs_records = [json.loads(line) for line in obs_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert_no_secrets(obs_records)
+    by_key = {(r["test_id"], r["variant"]): r for r in obs_records}
+
+    # Check add_server_e2e non-confirm isolation vs confirm+probe H13 install
+    no_q = by_key[("init/e2e/1c-site/01-no-question", "srv-1c")]
+    assert no_q["judge_status"] == "pending_judge"
+    assert any(mo["metric"] == "e2e-expected-state" and mo["status"] == "pass" for mo in no_q["metric_observations"])
+    assert Path(no_q["pre_cleanup_export_dir"]).is_dir()
+
+    confirm_probe = by_key[("init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe", "default")]
+    assert len(confirm_probe["session_ids"]) == 2  # add session + new work probe session!
+    assert any(
+        mo["metric"] == "e2e-expected-state" and mo["status"] == "pass"
+        for mo in confirm_probe["metric_observations"]
+    )
+
+    # Check working_e2e real non-fixture candidate model turns + native TurnRunner measured GPU cost ($0.50/h)
+    work_rec = by_key[("main/e2e/info/05-disk-usage-1c", "default")]
+    assert work_rec["gpu_measurement"]["gpu_time_status"] == "measured"
+    model_fin = [e for e in work_rec["new_events"] if e["kind"] == "model.finished"]
+    assert len(model_fin) == 4  # delegate + volumes_usage + answer + answer-user
+    assert all(e["is_fixture"] is False for e in model_fin)
+    assert all(e["payload"]["gpu_ns"] == 2_000_000_000 for e in model_fin)
+    assert work_rec["gpu_measurement"]["gpu_seconds"] == pytest.approx(8.0)
+    assert work_rec["gpu_measurement"]["gpu_cost_usd"] == pytest.approx(8.0 / 3600.0 * 0.50, rel=1e-4)
+
+    # Check Chain #4 new work session after add-server confirm & Chain #6 deny (0 installs)
+    ch4 = by_key[("chain/04", "default")]
+    assert ch4["chain_report"]["status"] == "pass"
+    assert ch4["chain_report"]["passed_turns"] == 3
+    assert len(ch4["chain_report"]["session_ids"]) == 2
+
+    ch6a = by_key[("chain/06", "A")]
+    assert ch6a["chain_report"]["status"] == "pass"
+    assert ch6a["chain_report"]["install_count"] == 0
+
+    # Phase 2: --phase judge ONLY (strictly off-GPU)
+    rec_judge = _RecordingJudgeClient()
+    cfg_judge = BaselineCycleConfig(
+        run_id="stage1b-four-stage",
+        candidate_profile="qwen38-27b",
+        runs_dir=runs_dir,
+        tests_dir=TESTS_DIR,
+        prompts_dir=PROMPTS_DIR,
+        stand_reports_dir=STAND_REPORTS_DIR,
+        planned_repeats=1,
+        repeat_list=(1,),
+        phase="judge",
+        judge_workers=4,
+        test_ids=selected_ids,
+        include_chains=True,
+    )
+    judge_res = BaselineCycleOrchestrator(cfg_judge, judge_client=rec_judge).run()
+    assert judge_res["judged_records_count"] == 9
+    assert judge_res["coverage"]["coverage_status"] == "full"
+
+    # Verify compact non-secret available_servers passport was attached to EVERY judge-orch-report call!
+    orch_report_calls = [c for c in rec_judge.calls if c["rubric"] == "judge-orch-report"]
+    assert len(orch_report_calls) >= 4  # working_e2e + confirm_probe + chain/01 + chain/04
+    for call in orch_report_calls:
+        mat = call["parsed"]["Материал"]
+        assert "available_servers" in mat
+        assert len(mat["available_servers"]) >= 1
+        assert all(set(s.keys()) <= {"name", "ip", "short_description"} for s in mat["available_servers"])
+
+    # Verify fmt-json & fmt-schema counted across non-fixture turns & 100% repeat-1 ledger exported
+    fmt_json = judge_res["summary"]["format_metrics"]["fmt-json"]
+    fmt_schema = judge_res["summary"]["format_metrics"]["fmt-schema"]
+    assert fmt_json["denominator"] >= 15
+    assert fmt_json["value"] == 1.0
+    assert fmt_schema["value"] == 1.0
+
+    audit_r1 = audit_first_pass_manual_verification(runs_dir / "stage1b-four-stage")
+    assert audit_r1["coverage_complete"] is True
+    assert audit_r1["expected_repeat1_verdicts"] >= 9
+
+
+def test_stage1b_working_e2e_broken_before_final_skips_judge(tmp_path: Path) -> None:
+    """Stage 1b: broken working_e2e (3 invalid calls before answer-user) skips judge & fails e2e."""
+
+    def _bad_client_factory(item: BaselineExecutionItem, _build_id: RunBuildIdentity):
+        client, _ = _make_mock_ollama_client(
+            ["plain text 1", "plain text 2", "plain text 3"],
+            seed=item.seed,
+        )
+        return client
+
+    stand_cfg = StandExecutionConfig(
+        stand_mode="virtual",
+        context_gate_mode="permissive",
+        work_root=tmp_path / "sandbox_broken",
+        export_bundles=True,
+    )
+    exec_fn = build_baseline_stage_executor(
+        profile="qwen38-27b",
+        tests_dir=TESTS_DIR,
+        stand_config=stand_cfg,
+        attempt_client_factory=_bad_client_factory,
+        run_id="stage1b-broken",
+    )
+    rec_judge = _RecordingJudgeClient()
+    cfg = BaselineCycleConfig(
+        run_id="stage1b-broken",
+        candidate_profile="qwen38-27b",
+        runs_dir=tmp_path / "runs",
+        tests_dir=TESTS_DIR,
+        prompts_dir=PROMPTS_DIR,
+        stand_reports_dir=STAND_REPORTS_DIR,
+        planned_repeats=1,
+        repeat_list=(1,),
+        phase="all",
+        test_ids=("main/e2e/info/05-disk-usage-1c",),
+        include_chains=False,
+        stand_config=stand_cfg,
+    )
+    res = BaselineCycleOrchestrator(cfg, item_executor=exec_fn, judge_client=rec_judge).run()
+    assert len(rec_judge.calls) == 0  # ZERO judge calls on broken e2e!
+    assert res["executed_this_run"][0]["judge_status"] == "skipped_broken_e2e"
+    assert res["summary"]["e2e_metrics"]["e2e-expected-state"]["failed"] == 1
+    assert res["summary"]["e2e_metrics"]["e2e"]["failed"] == 1
+
+
+def test_stage1b_default_ollama_factory_live_manifest_and_gpu_sampler_hook(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stage 1b: OllamaAttempt seed/sampling config, H13 manifest_version='1', and HardwareGpuSampler auto-open."""
+    import asyncio
+    from types import SimpleNamespace
+
+    import stackhand.inference as inf_pkg
+    from stackhand.inference import OllamaAttempt
+
+    factory = build_default_attempt_client_factory(
+        "qwen38-27b",
+        ollama_url="http://127.0.0.1:11434",
+        timeout_s=150.0,
+    )
+    plan = build_baseline_cycle_plan(
+        TESTS_DIR,
+        planned_repeats=2,
+        repeat_list=(1, 2),
+        test_ids=("main/e2e/info/05-disk-usage-1c",),
+        include_chains=False,
+    )
+    item_r2 = next(it for it in plan.items if it.repeat == 2)
+    build_id = RunBuildIdentity.from_profile(QWEN38_27B_PROFILE, seed=item_r2.seed)
+    client = factory(item_r2, build_id)
+    assert isinstance(client, OllamaAttempt)
+    assert client.config.model == "stackhand-qwen38-27b:q8"
+    assert client.config.seed == deterministic_seed("main/e2e/info/05-disk-usage-1c", 2)
+    assert client.config.temperature == 1.0
+    assert client.config.top_p == 0.95
+    assert client.config.top_k == 20
+    assert client.config.num_ctx == 65536
+    assert client.config.num_predict == 8192
+    assert client.config.think == "low"
+    assert client.config.truncate is False
+
+    # Verify live manifest_spec_factory produces real H13 manifest_version='1' excluding unsupported:*
+    mfactory = build_live_manifest_spec_factory(manifest_version="1")
+    spec = mfactory(SimpleNamespace(supported_manifest_tags=("host", "docker", "unsupported:db")))
+    assert spec.manifest_version == "1"
+    assert set(spec.supported_tags) == {"host", "docker"}
+    assert any(s.profile == "docker" for s in spec.required_sources)
+
+    # Verify open_optional_hardware_gpu_sampler opens HardwareGpuSampler.for_ssh when merged
+    entered_args: dict[str, Any] = {}
+    fake_sampler = StaticFakeGpuSampler(active_gpu_time_ns=500_000_000)
+
+    class _FakeHwSampler:
+        @classmethod
+        def for_ssh(cls, **kwargs: Any):
+            entered_args.update(kwargs)
+
+            class _CM:
+                async def __aenter__(self):
+                    return fake_sampler
+
+                async def __aexit__(self, *_exc: object):
+                    return False
+
+            return _CM()
+
+    monkeypatch.setattr(inf_pkg, "HardwareGpuSampler", _FakeHwSampler, raising=False)
+
+    async def _probe() -> Any:
+        async with open_optional_hardware_gpu_sampler(
+            ssh_target="ubuntu@62.169.158.50",
+            ssh_key=Path("~/.ssh/agy-key-ed25519"),
+            interval_ms=100,
+        ) as samp:
+            return samp
+
+    opened = asyncio.run(_probe())
+    assert opened is fake_sampler
+    assert entered_args["ssh_target"] == "ubuntu@62.169.158.50"
+    assert entered_args["interval_ms"] == 100
+
+
+def test_stage1b_cli_baseline_live_and_virtual_flags(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Stage 1b: stackhand-eval baseline parses all new live/virtual flags & enforces canonical stage order."""
+    rc = eval_cli_main(
+        [
+            "baseline",
+            "--candidate",
+            "qwen38-27b",
+            "--plan-only",
+            "--repeats",
+            "1",
+            "--ollama-url",
+            "http://127.0.0.1:11434",
+            "--gpu-ssh-target",
+            "ubuntu@62.169.158.50",
+            "--gpu-ssh-key",
+            str(tmp_path / "dummy.key"),
+            "--gpu-interval-ms",
+            "100",
+            "--topology",
+            str(TOPOLOGY_PATH),
+            "--evalbot-key",
+            str(tmp_path / "evalbot"),
+            "--eval-seed-key",
+            str(tmp_path / "evalseed"),
+            "--known-hosts",
+            str(tmp_path / "known_hosts"),
+            "--phoenix-url",
+            "http://127.0.0.1:6006/v1/traces",
+            "--stand-mode",
+            "virtual",
+            "--context-gate",
+            "permissive",
+            "--stages",
+            "chains,working_e2e",
+        ]
+    )
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    # Canonical stage order preserved even though CLI passed chains,working_e2e!
+    assert out["plan"]["stage_order"] == ["working_e2e", "chains"]
+    assert len(out["plan"]["items"]) == 26 + 8  # 26 working_e2e + 8 chains
+
+    # Invalid stage in --stages exits with argparse error (SystemExit code 2)
+    with pytest.raises(SystemExit) as exc_info:
+        eval_cli_main(["baseline", "--plan-only", "--stages", "unknown_stage"])
+    assert exc_info.value.code == 2
+
+    # Seam B: verify zero DO / GPU public IPs pass through hygiene guard
+    from stackhand.eval.baseline_cycle import (
+        assert_no_public_ips_or_secrets,
+        load_forbidden_public_ip_map,
+        scrub_public_ips,
+    )
+
+    ip_map = load_forbidden_public_ip_map(TOPOLOGY_PATH)
+    assert "64.23.177.230" in ip_map
+    assert "62.169.158.50" in ip_map
+    dirty = {"error": "SSH failed to 24.199.123.192 via 62.169.158.50"}
+    with pytest.raises(ValueError, match="Forbidden real public IP"):
+        assert_no_public_ips_or_secrets(dirty, topology_path=TOPOLOGY_PATH)
+    cleaned = scrub_public_ips(dirty, ip_map)
+    assert cleaned["error"] == "SSH failed to 10.0.1.12 via gpu-l40"
+    assert_no_public_ips_or_secrets(cleaned, topology_path=TOPOLOGY_PATH)

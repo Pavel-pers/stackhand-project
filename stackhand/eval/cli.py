@@ -24,6 +24,8 @@ from stackhand.eval.baseline_cycle import (
     STAGE_EXECUTION_ORDER,
     BaselineCycleConfig,
     BaselineCycleOrchestrator,
+    ExecutionStage,
+    StandExecutionConfig,
     build_baseline_cycle_plan,
     check_pair_compatibility_for_low_mode,
     resolve_default_stand_report_path,
@@ -413,6 +415,54 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument("--judge-workers", type=int, default=DEFAULT_JUDGE_WORKERS)
     p_base.add_argument("--codex-bin", default="codex")
     p_base.add_argument("--gpu-rate", type=float, default=DEFAULT_GPU_HOURLY_RATE_USD)
+    p_base.add_argument(
+        "--ollama-url",
+        default="http://127.0.0.1:11434",
+        help="Local Ollama API base URL (default: http://127.0.0.1:11434).",
+    )
+    p_base.add_argument(
+        "--gpu-ssh-target",
+        default=None,
+        help="Optional SSH target for Group I HardwareGpuSampler.for_ssh (e.g. ubuntu@62.169.158.50).",
+    )
+    p_base.add_argument(
+        "--gpu-ssh-key",
+        type=Path,
+        default=None,
+        help="Optional SSH private key path for HardwareGpuSampler.for_ssh.",
+    )
+    p_base.add_argument(
+        "--gpu-interval-ms",
+        type=int,
+        default=100,
+        help="GPU sampling interval in ms for HardwareGpuSampler (default: 100).",
+    )
+    p_base.add_argument("--topology", type=Path, default=DEFAULT_TOPOLOGY_PATH)
+    p_base.add_argument("--evalbot-key", type=Path, default=DEFAULT_EVALBOT_KEY_PATH)
+    p_base.add_argument("--eval-seed-key", type=Path, default=DEFAULT_EVAL_SEED_KEY_PATH)
+    p_base.add_argument("--known-hosts", type=Path, default=DEFAULT_KNOWN_HOSTS_PATH)
+    p_base.add_argument(
+        "--phoenix-url",
+        default=None,
+        help="Optional Arize Phoenix OTLP HTTP endpoint for eval trace correlation.",
+    )
+    p_base.add_argument(
+        "--stand-mode",
+        choices=("live", "virtual"),
+        default="live",
+        help="Execution backend for stand hosts: live (6 VPSes) or virtual (offline sandbox).",
+    )
+    p_base.add_argument(
+        "--stages",
+        default=None,
+        help="Optional comma-separated stages subset (canonical order: add_server_e2e,working_e2e,node_isolate,chains).",
+    )
+    p_base.add_argument(
+        "--context-gate",
+        choices=("real", "permissive"),
+        default="real",
+        help="Context budget gate mode: real (Group I ContextBudgetGate) or permissive.",
+    )
     p_base.add_argument("--stage", action="append", choices=STAGE_EXECUTION_ORDER, default=[])
     p_base.add_argument("--test-id", action="append", default=[])
     p_base.add_argument("--canary", action="store_true", help="Mark cycle as dedicated release canary.")
@@ -775,6 +825,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             rep_tuple = tuple(range(1, int(args.repeats) + 1))
 
+        selected_stages: list[ExecutionStage] = []
+        if args.stages:
+            for tok in str(args.stages).split(","):
+                cleaned = tok.strip()
+                if not cleaned:
+                    continue
+                if cleaned not in STAGE_EXECUTION_ORDER:
+                    parser.error(
+                        f"Invalid stage {cleaned!r} in --stages; expected subset of {','.join(STAGE_EXECUTION_ORDER)}"
+                    )
+                if cleaned not in selected_stages:
+                    selected_stages.append(cleaned)  # type: ignore[arg-type]
+        for st in args.stage:
+            if st not in selected_stages:
+                selected_stages.append(st)
+        stages_tuple: tuple[ExecutionStage, ...] | None = (
+            tuple(s for s in STAGE_EXECUTION_ORDER if s in selected_stages)
+            if selected_stages
+            else None
+        )
+
         if args.plan_only:
             sr_path = (
                 args.stand_report
@@ -793,7 +864,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.tests_dir,
                 planned_repeats=int(args.planned_repeats),
                 repeat_list=rep_tuple,
-                stages=tuple(args.stage) if args.stage else None,
+                stages=stages_tuple,
                 test_ids=tuple(args.test_id) if args.test_id else None,
             )
             out: dict[str, object] = {
@@ -814,6 +885,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if pair_ok else 1
 
         run_id = str(args.run_id or f"baseline-{args.candidate}")
+        stand_cfg = StandExecutionConfig(
+            stand_mode=args.stand_mode,
+            ollama_url=str(args.ollama_url),
+            topology_path=args.topology,
+            evalbot_key_path=args.evalbot_key,
+            eval_seed_key_path=args.eval_seed_key,
+            known_hosts_path=args.known_hosts,
+            phoenix_url=args.phoenix_url,
+            context_gate_mode=args.context_gate,
+            gpu_ssh_target=args.gpu_ssh_target,
+            gpu_ssh_key=args.gpu_ssh_key,
+            gpu_interval_ms=int(args.gpu_interval_ms),
+            work_root=args.runs_dir / run_id / "sandbox_work",
+        )
         cfg = BaselineCycleConfig(
             run_id=run_id,
             candidate_profile=str(args.candidate),
@@ -828,10 +913,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             resume=bool(args.resume),
             judge_workers=int(args.judge_workers),
             gpu_hourly_rate_usd=float(args.gpu_rate),
+            ollama_url=str(args.ollama_url),
             codex_bin=str(args.codex_bin),
-            stages=tuple(args.stage) if args.stage else None,
+            stages=stages_tuple,
             test_ids=tuple(args.test_id),
             is_canary=bool(args.canary),
+            stand_config=stand_cfg,
         )
         orch = BaselineCycleOrchestrator(cfg)
         res = orch.run()
