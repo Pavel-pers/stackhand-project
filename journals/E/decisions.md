@@ -87,6 +87,30 @@
   - Record and escalate real-world live stand finding: DigitalOcean Ubuntu 22.04 creates `/etc/ssh/sshd_config.d/50-cloud-init.conf` mode `0600 root:root`, causing non-root `evalbot` live `host.ssh_access` calls to return `infra/permission-denied` — flagged to Root & Senior H for resolution before `E-F07`.
 - **Rationale:** Guarantees all 40 system variants and all 7 multi-turn chains execute production code paths end-to-end with zero systemic failures (`admitted=true`) while transparently surfacing real stand permission edges before baseline cycles.
 
+## ED-010 · Staged Crash-Safe `E17` Baseline Orchestrator, Strict `batch=1` HW GPU Sampling & `E18` Release Gate
+- **Date:** 2026-12-10
+- **Phase:** `E-F07` (`336281a` -> `ae8e3f9` -> `2d004e2` -> `2446ead`)
+- **Decision:**
+  - Close both CP2/CP3 findings with regression tests: (1) enforce `chmod 0644 /etc/ssh/sshd_config.d/50-cloud-init.conf` in `stackhand/eval/stand_provision.py` across all 6 stand hosts, and (2) attach a compact non-secret `available_servers` passport (`name`, `ip`, `short_description`, overlay IPs only) to `judge-orch-report` `Материал` across `judge.py`, `runner.py`, `chains_runner.py`, `replay.py`, and `baseline_cycle.py`.
+  - Implement crash-safe, resumable `E17` orchestration in `stackhand/eval/baseline_cycle.py` & `baseline_executors.py` covering all 4 stages (`add_server_e2e`, `working_e2e`, `node_isolate`, `chains`) with incremental `flush+fsync` `observations.jsonl`, `--resume` manifest/digest compatibility guard (`ResumeCompatibilityError`), decoupled `--phase infer | judge | all` with off-GPU `ThreadPoolExecutor` Codex CLI judging, and honest `planned_repeats=5` / `coverage_status="partial"|"full"` tracking.
+  - Guarantee strict `batch=1` hardware GPU attribution (`nvidia_smi_l40_100ms`, `$0.50/h` `RD-003`) by passing one shared `asyncio.Lock()` (`shared_gpu_slot`) into `TurnRunner(..., gpu_sampler=HardwareGpuSampler.for_ssh(...), slot=gpu_slot)` with `use_unit_interval_fallback=False`, `WorkGraphDeps(journal=journal, observer=None)` (avoiding nested `CompositeTurnObserver` duplication), and `max_gap_ns=5s` (eliminating WAN SSH jitter gaps -> `1,060/1,060` 100% HW GPU coverage, zero client `elapsed` substitution).
+  - Enforce zero-secret and zero-DO/GPU-public-IP hygiene (`assert_no_public_ips_or_secrets`) across all persisted `runs/e17-*` & `runs/e18-*` files, using stand overlay IPs (`10.0.1.x` / `10.30.5.10`) everywhere above the SSH transport layer, and serialize `small_class_breakdown[metric]["by_leaf"]` in `stackhand/eval/release_gate.py` as a list of `{"test_id": ..., "repeats": ...}` records so canon leaf paths containing `"ssh-key"` never collide with secret-key audits.
+- **Rationale:** Enables reproducible, zero-idle-GPU pipelined live baseline runs (`E17`) and deterministic `E18` release/ADR-008/KT-4/§8.2 verification with 100% hardware GPU fidelity and spotless secret/IP hygiene (`53.04 MB` raw / `7.36 MB` gz).
+
+## ED-011 · First-Pass Manual Audit Remediations & Surgical Re-Run Protocol (`E-F07` Stage 2)
+- **Date:** 2026-12-10
+- **Phase:** `E-F07` (`745fed6`, `3c6d8a8`, `73e3e5b`)
+- **Decision:**
+  - Act on Root Agent's mandatory first-pass manual audit (`F07-T04`) + read-only CPU diagnostics to fix 4 genuine harness/scorer bugs without softening any genuine model failure or Codex judge criterion:
+    1. Hydrate `delegate_result`, `wait_resolution`, and `user_context` `history` entries (`44` `node-isolate` leaves) across `_build_orchestrator_state`, `_build_curator_state`, and `_build_inspector_state` in `runner.py` (including pre-baseline `JournalStore` escalation links for `orch-clarify-B/C`).
+    2. Raise inspector `max_node_steps` from `8` to `25` (within `design_doc.md`'s 40-handle limit) so `insp-fields` is not truncated before `submit`.
+    3. Include actual accepted `delegate` (`server-name`, `prompt`) + matching server record in `judge-orch-task` `facts_and_material` and populate non-empty `facts_and_material` on all `chains` entries (`0/133` & `0/33` empty materials).
+    4. Support `server-name ∈ {a, b}` set notation in `scoring.py` `orch-agent-choice`.
+  - Apply fixes cleanly to BOTH candidates with zero duplicate records: reload `e17-qwen38-27b` before `node_isolate` (Step A, running whole-leaf metric-stratified round-robin `--p4-first --infer-concurrency 1` after observing dense-27B `5.7×` slowdown on `#1 add_server_e2e`: `398.26 s` vs `70.30 s`) and surgically re-run ONLY the `45` affected `node_isolate` items on `e17-qwen36-35b-a3b-r38` (Step B) with identical `seed = f(test_id, 1)`.
+  - Preserve `tests/` dataset immutability (`test_hash` 100% unchanged) and document the 3 frozen v0.5 generated leaves with empty `"history": []` (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) transparently in `runs/e18-release/adr008-evidence.md`.
+- **Rationale:** Proves the value of `F07-T04` first-pass manual auditing by eliminating harness distortion across all 22 primary metrics while keeping candidate quality findings (`fmt-json` `94.8%` vs `82.6%` on intersection, `2.5–5.7×` speed trade-off, `< 99%` §8.2 constrained-decoding trigger) 100% unvarnished and apples-to-apples.
+
+
 
 
 
