@@ -1878,6 +1878,7 @@ class BaselineCycleConfig:
     include_chains: bool = True
     stratified_order: bool = False
     option1_order: bool = False
+    p4_first_order: bool = False
     skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
@@ -2065,6 +2066,34 @@ def reorder_plan_items_option1(
         ordered.extend(p2)
         ordered.extend(p4)
         ordered.extend(p3)
+    return tuple(ordered)
+
+
+def reorder_plan_items_p4_first(
+    items: Sequence[BaselineExecutionItem],
+    *,
+    priority_add_variants: Sequence[tuple[str, str]] = STRATIFIED_PRIORITY_ADD_VARIANTS,
+) -> tuple[BaselineExecutionItem, ...]:
+    """Execute whole-leaf metric round-robin ``node_isolate`` first, then ``working_e2e``, ``chains``, ``add_server_e2e``."""
+    prio_rank = {pair: idx for idx, pair in enumerate(priority_add_variants)}
+    by_repeat: dict[int, list[BaselineExecutionItem]] = {}
+    for it in items:
+        by_repeat.setdefault(it.repeat, []).append(it)
+
+    ordered: list[BaselineExecutionItem] = []
+    for rep in sorted(by_repeat.keys()):
+        rep_items = by_repeat[rep]
+        p4 = list(reorder_node_isolate_round_robin_by_metric([it for it in rep_items if it.stage == "node_isolate"]))
+        p2 = [it for it in rep_items if it.stage == "working_e2e"]
+        p3 = [it for it in rep_items if it.stage == "chains"]
+        p1 = sorted(
+            [it for it in rep_items if it.stage == "add_server_e2e" and (it.test_id, it.variant) in prio_rank],
+            key=lambda it: prio_rank[(it.test_id, it.variant)],
+        )
+        ordered.extend(p4)
+        ordered.extend(p2)
+        ordered.extend(p3)
+        ordered.extend(p1)
     return tuple(ordered)
 
 
@@ -2765,15 +2794,19 @@ class BaselineCycleOrchestrator:
                 try:
                     last_stand_stage: tuple[ExecutionStage, int] | None = None
                     exec_items = (
-                        reorder_plan_items_option1(plan_stage.items)
-                        if self.config.option1_order
+                        reorder_plan_items_p4_first(plan_stage.items)
+                        if self.config.p4_first_order
                         else (
-                            reorder_plan_items_stratified(
-                                plan_stage.items,
-                                include_p5=not self.config.skip_stratified_p5,
+                            reorder_plan_items_option1(plan_stage.items)
+                            if self.config.option1_order
+                            else (
+                                reorder_plan_items_stratified(
+                                    plan_stage.items,
+                                    include_p5=not self.config.skip_stratified_p5,
+                                )
+                                if self.config.stratified_order
+                                else plan_stage.items
                             )
-                            if self.config.stratified_order
-                            else plan_stage.items
                         )
                     )
                     total_items = len(exec_items)

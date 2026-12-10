@@ -492,6 +492,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Root-approved Option 1 order: P1 (6 add) -> P2 (26 working_e2e) -> P4 (155 whole-leaf metric round-robin node_isolate) -> P3 (8 chains).",
     )
     p_base.add_argument(
+        "--p4-first",
+        action="store_true",
+        help="Execute whole-leaf metric round-robin P4 (node_isolate) first, then P2 (working_e2e), P3 (chains), P1 (add_server_e2e).",
+    )
+    p_base.add_argument(
         "--deadline-utc",
         default=None,
         help="Optional hard UTC ISO-8601 cutoff (e.g. 2026-12-10T14:15:00Z); stops cleanly on checkpoint.",
@@ -955,6 +960,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             is_canary=bool(args.canary),
             stratified_order=bool(args.stratified_order),
             option1_order=bool(args.option1_order),
+            p4_first_order=bool(args.p4_first),
             skip_stratified_p5=bool(args.skip_p5),
             deadline_utc=args.deadline_utc,
             stand_config=stand_cfg,
