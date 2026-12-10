@@ -1,0 +1,187 @@
+{
+  "excluded_hosts": [
+    "clean-probe"
+  ],
+  "f04_t01_stand_i_verify": {
+    "baseline_paths": {
+      "acc-01": "runs/e08-stand/baselines/acc-01-before.json",
+      "bastion-svc": "runs/e08-stand/baselines/bastion-svc-before.json",
+      "cafe-05": "runs/e08-stand/baselines/cafe-05-before.json",
+      "gw-01": "runs/e08-stand/baselines/gw-01-before.json",
+      "srv-1c": "runs/e08-stand/baselines/srv-1c-before.json",
+      "web-01": "runs/e08-stand/baselines/web-01-before.json"
+    },
+    "hosts_ok": {
+      "acc-01": true,
+      "bastion-svc": true,
+      "cafe-05": true,
+      "gw-01": true,
+      "srv-1c": true,
+      "web-01": true
+    },
+    "manifest_path": "runs/e08-stand/manifest.json",
+    "ok": true,
+    "sandbox_images": {
+      "acc-01": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-cab52c66d9c0d02f",
+        "vm_id": "do-628273421-b7e7de4976c3"
+      },
+      "bastion-svc": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-f767c53709104a31",
+        "vm_id": "do-628282544-a0d2b27badf6"
+      },
+      "cafe-05": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-5717ba34eb6697f3",
+        "vm_id": "do-628273416-f2fabf866374"
+      },
+      "gw-01": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-b6b33a5575f1dafc",
+        "vm_id": "do-628273423-04d3c73f55ff"
+      },
+      "srv-1c": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+        "vm_id": "do-628273418-c8a7c03c2174"
+      },
+      "web-01": {
+        "image_id": "ubuntu-22.04-5.15.0-204-generic",
+        "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+        "snapshot_id": "rd002-baseline-1473959ca8e1e68b",
+        "vm_id": "do-628273417-0bc3d8c75379"
+      }
+    },
+    "telegraf_absent_all_six": true
+  },
+  "f04_t02_cafe05_and_k_k20": {
+    "cafe05_absent_from_stand_k_sqlite": true,
+    "cafe05_live": {
+      "backup_files": [
+        "orders_2026-12-10_0632.dump"
+      ],
+      "docker_containers": [
+        "kds",
+        "menu",
+        "orders"
+      ],
+      "host": "cafe-05",
+      "pg_5432_listening": true,
+      "ssh_evalbot_ok": true,
+      "stand_ip": "10.30.5.10"
+    },
+    "ok": true,
+    "stand_k20_selection": {
+      "cafe_count": 20,
+      "exceeds_threshold": true,
+      "expected_action": "reject",
+      "host_polls_executed": 0,
+      "office_count": 1,
+      "selected_cafe_names": [
+        "cafe-01",
+        "cafe-02",
+        "cafe-03",
+        "cafe-04",
+        "cafe-05",
+        "cafe-06",
+        "cafe-07",
+        "cafe-08",
+        "cafe-09",
+        "cafe-10",
+        "cafe-11",
+        "cafe-12",
+        "cafe-13",
+        "cafe-14",
+        "cafe-15",
+        "cafe-16",
+        "cafe-17",
+        "cafe-18",
+        "cafe-19",
+        "cafe-20"
+      ],
+      "threshold": 15,
+      "total_records": 21
+    },
+    "stand_k_servers": [
+      "office-01",
+      "cafe-01",
+      "cafe-02",
+      "cafe-03",
+      "cafe-04"
+    ],
+    "stand_m_servers_synced_from_live_baselines": [
+      "web-01",
+      "srv-1c",
+      "acc-01",
+      "gw-01"
+    ]
+  },
+  "f04_t06_bad_ssh_and_missing_seed": {
+    "missing_seed_file_contrast": {
+      "dependent_run_stopped": true,
+      "evaluation_status": "incomplete",
+      "model_error": false
+    },
+    "ok": true,
+    "overlay_from_srv1c": {
+      "overlay_bad_key_10_0_1_21_22": {
+        "banner": "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.18",
+        "connected": true
+      },
+      "overlay_bad_key_auth_rejected": true,
+      "overlay_closed_10_0_1_20_22": {
+        "errno": 111,
+        "refused": true
+      }
+    },
+    "public_bad_key_port_2223": {
+      "detail": "Permission denied for user evalbot on host 64.23.172.72",
+      "host": "64.23.172.72",
+      "port": 2223,
+      "rejected": true,
+      "status": "auth_rejected",
+      "username": "evalbot"
+    },
+    "public_closed_port_2222": {
+      "detail": "[Errno 61] Connect call failed ('64.23.172.72', 2222)",
+      "host": "64.23.172.72",
+      "port": 2222,
+      "refused": true,
+      "status": "refused"
+    }
+  },
+  "generated_at": "2026-12-10T03:48:31.296398+00:00",
+  "live_seed_audit_and_restore_srv1c": {
+    "artifacts": {
+      "cleanup_diff": "runs/e08-stand/srv-1c-seed-audit/cleanup-diff.json",
+      "restore_diff": "runs/e08-stand/srv-1c-seed-audit/restore-diff.json",
+      "restored": "runs/e08-stand/srv-1c-seed-audit/restored.json"
+    },
+    "cleanup_diff_control_check": true,
+    "cleanup_diff_total_changes": 9,
+    "cleanup_diff_valid": true,
+    "cleanup_diff_verdict": "dirty",
+    "dump_mtime_utc": 1793067000,
+    "evalbot_read_and_schema_valid": true,
+    "nfs_dump_cleaned": true,
+    "nfs_roundtrip_verified": true,
+    "ok": true,
+    "restore_diff_total_changes": 0,
+    "restore_diff_valid": true,
+    "restore_diff_verdict": "clean"
+  },
+  "overall_ok": true,
+  "schema_version": "e08-live-verification-report-v1",
+  "ssh_key_separation": {
+    "eval_seed_key_fingerprint": "SHA256:pK78gnS440P671+P1iZZXpx6bhSSArbTr7I/6Ly7m3k",
+    "evalbot_key_fingerprint": "SHA256:5NvDpY/aS0dW66fW4bOXeswj3KkSqqUZP7Bqd/ON0Ko",
+    "keys_distinct": true
+  }
+}

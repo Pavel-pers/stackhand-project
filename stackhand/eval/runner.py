@@ -85,6 +85,13 @@ from stackhand.eval.package import (
     load_test_package,
     resolve_chain,
 )
+from stackhand.eval.sandbox import (
+    IsolationUnitKey,
+    PreparedSandboxUnit,
+    SandboxManager,
+    StandName,
+    StandPrepIncompleteError,
+)
 from stackhand.eval.scoring import (
     DIAGNOSTIC_METRICS,
     ChainReportRecord,
@@ -2046,6 +2053,7 @@ def build_run_manifest(
     judge_config: JudgeManifestConfig,
     build_profile: BuildProfile | None = None,
     build_identity: RunBuildIdentity | None = None,
+    sandbox_images: Mapping[str, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Assemble reproducible ``runs/<id>/manifest.json`` covering Inv 5 & RD-001."""
     seeds: dict[str, dict[str, int]] = {}
@@ -2113,6 +2121,11 @@ def build_run_manifest(
         "model": model_block,
         "judge": judge_config.to_dict(),
     }
+    if sandbox_images is not None:
+        manifest["sandbox_images"] = {
+            str(host): {str(k): str(v) for k, v in meta.items()}
+            for host, meta in sorted(sandbox_images.items())
+        }
     assert_no_secrets(manifest)
     return manifest
 
@@ -2263,6 +2276,13 @@ def execute_eval_run(
     attempt_client_factory: Callable[[str, int, BuildProfile], AttemptClient] | None = None,
     context_gate: ContextGateProtocol | None = None,
     judge_client: JudgeClientProtocol | None = None,
+    sandbox_manager: SandboxManager | None = None,
+    sandbox_images: Mapping[str, Mapping[str, str]] | None = None,
+    stand_unit_executor: Callable[
+        [SelectedTarget, LoadedVariant, int, PreparedSandboxUnit],
+        Any,
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     """Execute a complete evaluation run according to ``EvalRunConfig`` and persist ``runs/<id>/``."""
     return asyncio.run(
@@ -2271,6 +2291,9 @@ def execute_eval_run(
             attempt_client_factory=attempt_client_factory,
             context_gate=context_gate,
             judge_client=judge_client,
+            sandbox_manager=sandbox_manager,
+            sandbox_images=sandbox_images,
+            stand_unit_executor=stand_unit_executor,
         )
     )
 
@@ -2281,6 +2304,13 @@ async def aexecute_eval_run(
     attempt_client_factory: Callable[[str, int, BuildProfile], AttemptClient] | None = None,
     context_gate: ContextGateProtocol | None = None,
     judge_client: JudgeClientProtocol | None = None,
+    sandbox_manager: SandboxManager | None = None,
+    sandbox_images: Mapping[str, Mapping[str, str]] | None = None,
+    stand_unit_executor: Callable[
+        [SelectedTarget, LoadedVariant, int, PreparedSandboxUnit],
+        Any,
+    ]
+    | None = None,
 ) -> dict[str, Any]:
     """Async entrypoint for unified eval execution."""
     run_id = config.resolved_run_id()
@@ -2309,6 +2339,7 @@ async def aexecute_eval_run(
         role_prompt_hashes=role_prompt_hashes,
         judge_config=judge_manifest,
         build_profile=profile,
+        sandbox_images=sandbox_images,
     )
 
     if config.dry_run:
@@ -2461,6 +2492,116 @@ async def aexecute_eval_run(
                             "diagnostics": res.diagnostics,
                         }
                     )
+                elif sandbox_manager is not None:
+                    raw_input: dict[str, Any] = dict(lvar.input_data or {})
+                    stand_raw = str(raw_input.get("stand") or "I")
+                    stand_name: StandName = (
+                        stand_raw if stand_raw in ("M", "I", "K", "K-20") else "I"  # type: ignore[assignment]
+                    )
+                    sqlite_recs = raw_input.get("sqlite_records")
+                    unit_mode: Literal["e2e", "system", "chain"] = (
+                        "chain"
+                        if target.is_chain
+                        else ("system" if target.kind == "system" else "e2e")
+                    )
+                    unit_key = IsolationUnitKey(
+                        test_id=target.test_id,
+                        variant=vkey,
+                        repeat=rep,
+                        mode=unit_mode,
+                        chain_id=target.test_id if target.is_chain else None,
+                    )
+                    try:
+                        prepared_unit = await sandbox_manager.prepare_unit(
+                            unit_key,
+                            stand=stand_name,
+                            sqlite_records=sqlite_recs if isinstance(sqlite_recs, list) else None,
+                            check_phase=False,
+                        )
+                    except StandPrepIncompleteError as exc:
+                        obs_records.append(
+                            {
+                                "test_id": target.test_id,
+                                "test_hash": target.effective_test_hash,
+                                "variant": vkey,
+                                "repeat": rep,
+                                "seed": seed,
+                                "kind": target.kind,
+                                "step": target.step,
+                                "codes": list(target.codes),
+                                "skipped": True,
+                                "skip_reason": "stand_prep_mismatch",
+                                "stand_prep_mismatch": True,
+                                "model_error": False,
+                                "mismatch_reasons": list(exc.report.mismatch_reasons),
+                                "completeness": JournalCompleteness(
+                                    complete=False,
+                                    reason="stand_prep_mismatch",
+                                ).to_dict(),
+                                "new_events": [],
+                                "metric_observations": [],
+                                "diagnostics": [],
+                            }
+                        )
+                        continue
+
+                    aborted = False
+                    exec_payload: dict[str, Any] = {}
+                    try:
+                        if stand_unit_executor is not None:
+                            exec_payload = await stand_unit_executor(target, lvar, rep, prepared_unit)
+                    except BaseException:
+                        aborted = True
+                        raise
+                    finally:
+                        fin = await sandbox_manager.finalize_unit(
+                            prepared_unit,
+                            aborted=aborted,
+                            test_hash=target.effective_test_hash,
+                            scenario_code=target.codes[0] if target.codes else None,
+                        )
+
+                    if stand_unit_executor is not None:
+                        obs_records.append(
+                            {
+                                "test_id": target.test_id,
+                                "test_hash": target.effective_test_hash,
+                                "variant": vkey,
+                                "repeat": rep,
+                                "seed": seed,
+                                "kind": target.kind,
+                                "step": target.step,
+                                "codes": list(target.codes),
+                                "stand": stand_name,
+                                "pre_cleanup_export_dir": fin.pre_cleanup_export_dir,
+                                "gpu_override_removed": fin.gpu_override_removed,
+                                **exec_payload,
+                            }
+                        )
+                    else:
+                        obs_records.append(
+                            {
+                                "test_id": target.test_id,
+                                "test_hash": target.effective_test_hash,
+                                "variant": vkey,
+                                "repeat": rep,
+                                "seed": seed,
+                                "kind": target.kind,
+                                "step": target.step,
+                                "codes": list(target.codes),
+                                "stand": stand_name,
+                                "sandbox_prepared": True,
+                                "skipped": True,
+                                "skip_reason": "stand_unit_executor_not_configured",
+                                "completeness": JournalCompleteness(
+                                    complete=False,
+                                    reason="stand_unit_executor_not_configured",
+                                ).to_dict(),
+                                "new_events": [],
+                                "metric_observations": [],
+                                "diagnostics": [],
+                            }
+                        )
                 else:
                     # Live stand e2e / system / chain placeholder record when invoked without live stand driver
                     obs_records.append(
