@@ -6,9 +6,9 @@
 
 ## Контекст
 
-- В [дизайне v0.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) прочитать §2, §5.1–5.4 и §9.5 об ответе, вызовах, стенде и воспроизведении. Сверить [опись H15](https://chatgpt.com/space/page_22550e105d6081918196b7f77cf2e7d4) с [путём от вопроса до факта](https://chatgpt.com/space/page_b3b8f64c9c548191a6155edc0686b1dc).
-- По [профилям](https://chatgpt.com/space/page_4258ba0e4df481918025747e6df3e47a) и [формату наблюдений](https://chatgpt.com/space/page_0eab7ddbb6f08191896217819307c929) проверить записи, по [алгоритмам](https://chatgpt.com/space/page_920e83bd99ac8191b759bbd700f10a86) и [контракту ручек](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633) — расчёты. Взять [эталоны E](https://chatgpt.com/space/page_69fce84d9a648191b5542dd5d5028e65) и [порядок подготовки и сброса стенда](https://chatgpt.com/space/page_5a42ef1dcaa081919c8c89b762daa032).
-- Сопоставить [допуск](https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714) и [диагностику A](https://chatgpt.com/space/page_5720d070438c8191b7ae8e2d6ed2b839) с [ошибками H](https://chatgpt.com/space/page_bad3f4e7f8688191840aa318c3ac4091), [передачей результата I](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe) и [журналом U](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c). Различать [приём согласия](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3), [исход установки](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c) и [фиксацию записи U](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88).
+- В [дизайне v0.4](../../design_doc.md) прочитать §2, §5.1–5.4 и §9.5 об ответе, вызовах, стенде и воспроизведении. Сверить [опись H15](../decomposition.md#handle-inventory) с [путём от вопроса до факта](../../canon/architecture/handles.md).
+- По [профилям](../../canon/design/telegraf-profiles.md) и [формату наблюдений](../../canon/contracts/observation-source.md) проверить записи, по [алгоритмам](../../canon/design/handle-implementations.md) и [контракту ручек](../../canon/contracts/handles.md) — расчёты. Взять [эталоны E](../../canon/contracts/eval-case.md) и [порядок подготовки и сброса стенда](../../canon/design/sandbox.md).
+- Сопоставить [допуск](../../canon/contracts/tool-dispatch.md) и [диагностику A](../../canon/design/validation-feedback.md) с [ошибками H](../../canon/design/handle-argument-errors.md), [передачей результата I](../../canon/contracts/inference-client.md) и [журналом U](../../canon/contracts/journal.md). Различать [приём согласия](../../canon/contracts/session-api.md), [исход установки](../../canon/contracts/toolkit-lifecycle.md) и [фиксацию записи U](../../canon/contracts/server-record.md).
 
 ## Инварианты
 
@@ -24,8 +24,8 @@
 ## Зависимости
 
 - Нужны каталог H-P1, SSH и осмотр H-P2, решение авторов по H-P3, манифесты H-P4, сводки H-P5, установщик и удаление H-P6.
-- Контрольный профиль E07 относится к пробе H05. Для H15 нужны реальные хосты [E-F04](https://chatgpt.com/space/page_8e34f114873c8191bc8a9ee6d7a24dac) по сценариям §5.4 и постановкам E, исходные описи, SSH, засев и восстановление.
-- Размер подтверждает [счётчик I-2](https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c) для выбранной сборки. Для совместного прогона нужны [диспетчер и оба графа A-02–A-06](https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96), клиент I с проверенным рендером, [запись U01, события U02, полная трасса U05, сессии U03–U04, фиксация и удаление U09–U10](https://chatgpt.com/space/page_30f0322ae7008191afe05bd462df46b9), сбор наблюдений E.
+- Контрольный профиль E07 относится к пробе H05. Для H15 нужны реальные хосты [E-F04](../E/E-F04.md) по сценариям §5.4 и постановкам E, исходные описи, SSH, засев и восстановление.
+- Размер подтверждает [счётчик I-2](../I/I-2-context.md) для выбранной сборки. Для совместного прогона нужны [диспетчер и оба графа A-02–A-06](../A/README.md), клиент I с проверенным рендером, [запись U01, события U02, полная трасса U05, сессии U03–U04, фиксация и удаление U09–U10](../decomposition.md#u), сбор наблюдений E.
 
 ## Ориентир
 

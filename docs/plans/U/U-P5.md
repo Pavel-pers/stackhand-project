@@ -6,9 +6,9 @@
 
 ## Контекст
 
-По [дизайну v0.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) сверить путь добавления и исходы (§2.1–2.3, §4.2–4.3), по [карте канона](https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a) — границы U. Сверить [карточку и архив](https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383) с [правилами состояния вкладки](https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0) и [сценариями S04, S06, S07](https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82) из `stackhand-mockups-v1.zip`.
+По [дизайну v0.4](../../design_doc.md) сверить путь добавления и исходы (§2.1–2.3, §4.2–4.3), по [карте канона](../../canon/README.md) — границы U. Сверить [карточку и архив](../../canon/design/frontend-servers.md) с [правилами состояния вкладки](../../canon/design/frontend-state.md) и [сценариями S04, S06, S07](../../canon/design/frontend-scenarios.md) из [каталога макетов](../../mockups/README.md).
 
-Сопоставить [ввод U03](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3) с [переходами A](https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40). Для разбора отказов изучить [квитанции H](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c), [правила записи U01](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88), [границы транзакций](https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0) и [события U02](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c).
+Сопоставить [ввод U03](../../canon/contracts/session-api.md) с [переходами A](../../canon/contracts/graph-session.md). Для разбора отказов изучить [квитанции H](../../canon/contracts/toolkit-lifecycle.md), [правила записи U01](../../canon/contracts/server-record.md), [границы транзакций](../../canon/design/operations.md) и [события U02](../../canon/contracts/journal.md).
 
 ## Инварианты
 
@@ -23,8 +23,8 @@
 ## Зависимости
 
 - Из U-P1–U-P4 нужны реальные SQLite и SQLAlchemy, журнал, фоновая сессия FastAPI, REST/SSE, клиент с типами OpenAPI, допущенная форма и список.
-- [A-05 и A-06](https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96) дают вопросы и проверенную карточку, затем переходы A12. Передать A-06 интерфейс U09 и примеры исходов в начале фазы.
-- Локально допустимы двойники A и H по контрактам. Для интеграции нужны граф A, установка H13 и штатная очистка H14 из [H-P6](https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b). Для установки нужны утверждённый по H05 таймаут и выделенная восстанавливаемая ВМ [E07 из E-F01](https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053) с доступом и исходной описью.
+- [A-05 и A-06](../A/README.md) дают вопросы и проверенную карточку, затем переходы A12. Передать A-06 интерфейс U09 и примеры исходов в начале фазы.
+- Локально допустимы двойники A и H по контрактам. Для интеграции нужны граф A, установка H13 и штатная очистка H14 из [H-P6](../H/H-P6.md). Для установки нужны утверждённый по H05 таймаут и выделенная восстанавливаемая ВМ [E07 из E-F01](../E/E-F01.md) с доступом и исходной описью.
 
 ## Работы
 

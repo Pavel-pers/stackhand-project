@@ -3,66 +3,55 @@
   "space": "stackhand",
   "revision": "dfce642a24a194bd2b0660eec7950277f1cf0d28",
   "links": {
-    "https://chatgpt.com/space/page_6b171fc67e708191af9f721f706698da": "chat/readme.md",
-    "https://chatgpt.com/space/page_b4807610c5988191a4e1994d98be0d85": "chat/handover.md",
-    "https://chatgpt.com/space/page_30f0322ae7008191afe05bd462df46b9": "chat/U/index.md",
-    "https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a": "refactor/index.md",
-    "https://chatgpt.com/space/page_22550e105d6081918196b7f77cf2e7d4": "chat/H/index.md",
-    "https://chatgpt.com/space/page_57ad47c7ca5481918e7b87bb909ce14b": "chat/E/index.md",
-    "https://chatgpt.com/space/page_070f9446845c8191b330dd718724eb3e": "chat/A/index.md",
-    "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c": "plans/I/index.md",
-    "https://chatgpt.com/space/page_2758ce5bb05c8191a76212785f4215cc": "chat/requests/index.md",
-    "https://chatgpt.com/space/page_298ad6bbc970819183362000c74d499d": "refactor/TRACE.md",
-    "https://chatgpt.com/space/page_9d333d3a2c0c8191996f9161a8ee852f": "refactor/decisions.md",
-    "https://chatgpt.com/space/page_4198395a159c8191972f86948db932be": "chat/U/documentation-plan.md",
-    "https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0": "refactor/design/frontend-state.md",
-    "https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3": "refactor/contracts/session-api.md",
-    "https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82": "refactor/design/frontend-scenarios.md",
-    "https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383": "refactor/design/frontend-servers.md",
-    "https://chatgpt.com/space/page_84ea81a9541881919563e4ea6ebcdf9a": "refactor/design/frontend-chat.md",
-    "https://chatgpt.com/space/page_2b7065402ddc81918ade5592c5a183f9": "refactor/design/frontend-shell.md",
-    "https://chatgpt.com/space/page_c862dff252e88191aab8ee8529f14ecf": "refactor/arch-interface-obs.md",
-    "https://chatgpt.com/space/page_55844032c6288191bf73da0110701af5": "refactor/design/screens.md",
-    "https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0": "refactor/design/operations.md",
-    "https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88": "refactor/contracts/server-record.md",
-    "https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c": "refactor/contracts/journal.md",
-    "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b": "plans/H/index.md",
-    "https://chatgpt.com/space/page_bad3f4e7f8688191840aa318c3ac4091": "refactor/design/handle-argument-errors.md",
-    "https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633": "refactor/contracts/handles.md",
-    "https://chatgpt.com/space/page_680ddb85205881918c2b0fc80dbfdaed": "chat/H/materials.md",
-    "https://chatgpt.com/space/page_920e83bd99ac8191b759bbd700f10a86": "refactor/design/handle-implementations.md",
-    "https://chatgpt.com/space/page_b3b8f64c9c548191a6155edc0686b1dc": "refactor/arch-handles.md",
-    "https://chatgpt.com/space/page_4258ba0e4df481918025747e6df3e47a": "refactor/design/telegraf-profiles.md",
-    "https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c": "refactor/contracts/toolkit-lifecycle.md",
-    "https://chatgpt.com/space/page_0eab7ddbb6f08191896217819307c929": "refactor/contracts/observation-source.md",
-    "https://chatgpt.com/space/page_87e554b5a6088191af8310db8e886a21": "refactor/design/prompts/handle-descriptions.md",
-    "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053": "plans/E/index.md",
-    "https://chatgpt.com/space/page_6d1a5c814e148191b2f7546ab0ed3fef": "chat/E/materials.md",
-    "https://chatgpt.com/space/page_3f8c0c788bb081919ad36a9f6016c46d": "refactor/eval-catalog/index.md",
-    "https://chatgpt.com/space/page_fe3aa3a2ffa08191a2a8e0c26cca137e": "refactor/design/runner.md",
-    "https://chatgpt.com/space/page_b0e24b4385148191bf991986af966e53": "refactor/arch-eval.md",
-    "https://chatgpt.com/space/page_5a42ef1dcaa081919c8c89b762daa032": "refactor/design/sandbox.md",
-    "https://chatgpt.com/space/page_114edbd3be0c8191bba2ac8674231659": "refactor/design/scoring.md",
-    "https://chatgpt.com/space/page_6db08905cf708191ae12e6cb1b7bd6aa": "refactor/design/prompts/judge.md",
-    "https://chatgpt.com/space/page_622159eeb7948191a6dd9926074de475": "refactor/contracts/eval-results.md",
-    "https://chatgpt.com/space/page_69fce84d9a648191b5542dd5d5028e65": "refactor/contracts/eval-case.md",
-    "https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96": "plans/A/index.md",
-    "https://chatgpt.com/space/page_631762ead350819187063de353c1eab5": "chat/A/materials.md",
-    "https://chatgpt.com/space/page_038850c603648191989b4affb402b594": "refactor/design/graphs.md",
-    "https://chatgpt.com/space/page_b853e9b57b9481918377243f4b80db92": "refactor/design/context-assembly.md",
-    "https://chatgpt.com/space/page_5720d070438c8191b7ae8e2d6ed2b839": "refactor/design/validation-feedback.md",
-    "https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714": "refactor/contracts/tool-dispatch.md",
-    "https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e": "refactor/contracts/roles-context.md",
-    "https://chatgpt.com/space/page_b81fbe4b5f2881919bb655fbb1213dd1": "refactor/design/retry-loop.md",
-    "https://chatgpt.com/space/page_8623eaafc2108191b19dcb35465722b7": "refactor/arch-agents.md",
-    "https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40": "refactor/contracts/graph-session.md",
-    "https://chatgpt.com/space/page_18bea6a37d448191ab292a83c0bca48f": "refactor/design/prompts/orchestrator.md",
-    "https://chatgpt.com/space/page_00e0d1ed82c481919f6fe551458b61fd": "refactor/design/prompts/curator.md",
-    "https://chatgpt.com/space/page_cc29edb7929081918f98e783f88e0dad": "refactor/design/prompts/local-agent.md",
-    "https://chatgpt.com/space/page_32359198ba1481919612c78ff49ea785": "refactor/design/prompts/inspector.md",
-    "https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe": "refactor/contracts/inference-client.md",
-    "https://chatgpt.com/space/page_58849c1d865081918041b1b468edfef0": "refactor/design/ollama-baseline.md",
-    "https://chatgpt.com/space/page_18d85ae82e2481918358d58773c329f1": "refactor/arch-inference.md",
+    "https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a": "canon/README.md",
+    "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c": "plans/I/README.md",
+    "https://chatgpt.com/space/page_298ad6bbc970819183362000c74d499d": "canon/traceability.md",
+    "https://chatgpt.com/space/page_9d333d3a2c0c8191996f9161a8ee852f": "canon/decisions.md",
+    "https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0": "canon/design/frontend-state.md",
+    "https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3": "canon/contracts/session-api.md",
+    "https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82": "canon/design/frontend-scenarios.md",
+    "https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383": "canon/design/frontend-servers.md",
+    "https://chatgpt.com/space/page_84ea81a9541881919563e4ea6ebcdf9a": "canon/design/frontend-chat.md",
+    "https://chatgpt.com/space/page_2b7065402ddc81918ade5592c5a183f9": "canon/design/frontend-shell.md",
+    "https://chatgpt.com/space/page_c862dff252e88191aab8ee8529f14ecf": "canon/architecture/interface-observability.md",
+    "https://chatgpt.com/space/page_55844032c6288191bf73da0110701af5": "canon/design/screens.md",
+    "https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0": "canon/design/operations.md",
+    "https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88": "canon/contracts/server-record.md",
+    "https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c": "canon/contracts/journal.md",
+    "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b": "plans/H/README.md",
+    "https://chatgpt.com/space/page_bad3f4e7f8688191840aa318c3ac4091": "canon/design/handle-argument-errors.md",
+    "https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633": "canon/contracts/handles.md",
+    "https://chatgpt.com/space/page_920e83bd99ac8191b759bbd700f10a86": "canon/design/handle-implementations.md",
+    "https://chatgpt.com/space/page_b3b8f64c9c548191a6155edc0686b1dc": "canon/architecture/handles.md",
+    "https://chatgpt.com/space/page_4258ba0e4df481918025747e6df3e47a": "canon/design/telegraf-profiles.md",
+    "https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c": "canon/contracts/toolkit-lifecycle.md",
+    "https://chatgpt.com/space/page_0eab7ddbb6f08191896217819307c929": "canon/contracts/observation-source.md",
+    "https://chatgpt.com/space/page_87e554b5a6088191af8310db8e886a21": "canon/prompts/handle-descriptions.md",
+    "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053": "plans/E/README.md",
+    "https://chatgpt.com/space/page_3f8c0c788bb081919ad36a9f6016c46d": "evaluation/README.md",
+    "https://chatgpt.com/space/page_fe3aa3a2ffa08191a2a8e0c26cca137e": "canon/design/runner.md",
+    "https://chatgpt.com/space/page_b0e24b4385148191bf991986af966e53": "canon/architecture/evaluation.md",
+    "https://chatgpt.com/space/page_5a42ef1dcaa081919c8c89b762daa032": "canon/design/sandbox.md",
+    "https://chatgpt.com/space/page_114edbd3be0c8191bba2ac8674231659": "canon/design/scoring.md",
+    "https://chatgpt.com/space/page_6db08905cf708191ae12e6cb1b7bd6aa": "canon/prompts/judge.md",
+    "https://chatgpt.com/space/page_622159eeb7948191a6dd9926074de475": "canon/contracts/eval-results.md",
+    "https://chatgpt.com/space/page_69fce84d9a648191b5542dd5d5028e65": "canon/contracts/eval-case.md",
+    "https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96": "plans/A/README.md",
+    "https://chatgpt.com/space/page_038850c603648191989b4affb402b594": "canon/design/graphs.md",
+    "https://chatgpt.com/space/page_b853e9b57b9481918377243f4b80db92": "canon/design/context-assembly.md",
+    "https://chatgpt.com/space/page_5720d070438c8191b7ae8e2d6ed2b839": "canon/design/validation-feedback.md",
+    "https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714": "canon/contracts/tool-dispatch.md",
+    "https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e": "canon/contracts/roles-context.md",
+    "https://chatgpt.com/space/page_b81fbe4b5f2881919bb655fbb1213dd1": "canon/design/retry-loop.md",
+    "https://chatgpt.com/space/page_8623eaafc2108191b19dcb35465722b7": "canon/architecture/agents.md",
+    "https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40": "canon/contracts/graph-session.md",
+    "https://chatgpt.com/space/page_18bea6a37d448191ab292a83c0bca48f": "canon/prompts/orchestrator.md",
+    "https://chatgpt.com/space/page_00e0d1ed82c481919f6fe551458b61fd": "canon/prompts/curator.md",
+    "https://chatgpt.com/space/page_cc29edb7929081918f98e783f88e0dad": "canon/prompts/local-agent.md",
+    "https://chatgpt.com/space/page_32359198ba1481919612c78ff49ea785": "canon/prompts/inspector.md",
+    "https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe": "canon/contracts/inference-client.md",
+    "https://chatgpt.com/space/page_58849c1d865081918041b1b468edfef0": "canon/design/ollama-baseline.md",
+    "https://chatgpt.com/space/page_18d85ae82e2481918358d58773c329f1": "canon/architecture/inference.md",
     "https://chatgpt.com/space/page_b5b69b11efac8191bb16ce7f63332bc2": "sources/pages/H/H-P7.md",
     "https://chatgpt.com/space/page_ee8b858f7fac8191a2cc3b79a154886b": "sources/pages/H/H-P6.md",
     "https://chatgpt.com/space/page_99f2742c82988191b76e3059e91bc9dd": "sources/pages/H/H-P5.md",
@@ -77,17 +66,17 @@
     "https://chatgpt.com/space/page_b8f2822071dc819192a8bd6854f37278": "sources/pages/E/E-F03.md",
     "https://chatgpt.com/space/page_240175d62fdc81919be1e25ff75bd04f": "sources/pages/E/E-F01.md",
     "https://chatgpt.com/space/page_a770b93344d88191a325ac351e55a45b": "sources/pages/E/E-F02.md",
-    "https://chatgpt.com/space/page_19e091d4bf588191a5047cdc78027448": "refactor/eval-catalog/curator.md",
-    "https://chatgpt.com/space/page_fe2cbf2787a48191892490fb0fe30430": "refactor/eval-catalog/chains.md",
-    "https://chatgpt.com/space/page_fd381fdc3fc48191af7e066c5bec83ef": "refactor/eval-catalog/v05-e2e-system.md",
-    "https://chatgpt.com/space/page_53be82ae17e081918502b9ae2a471fb0": "refactor/eval-catalog/v05-nodes.md",
-    "https://chatgpt.com/space/page_fe176465d4f081919cc8eaf3474d08f1": "refactor/eval-catalog/system.md",
-    "https://chatgpt.com/space/page_d82e2fb716f481918acb2e7e877b5eed": "refactor/eval-catalog/e2e-init.md",
-    "https://chatgpt.com/space/page_887842bd6bb0819188140b60b7dd7a30": "refactor/eval-catalog/e2e-main.md",
-    "https://chatgpt.com/space/page_53255fd873c88191b7590b5f066194e9": "refactor/eval-catalog/inspector.md",
-    "https://chatgpt.com/space/page_134172f363ec81918655e7b2df79f2f1": "refactor/eval-catalog/local-agent.md",
-    "https://chatgpt.com/space/page_48e0dee741b48191b1191067888690c6": "refactor/eval-catalog/orchestrator-reports.md",
-    "https://chatgpt.com/space/page_773ddeb861fc8191ae7ce9b7e20c3ca1": "refactor/eval-catalog/orchestrator-actions.md",
+    "https://chatgpt.com/space/page_19e091d4bf588191a5047cdc78027448": "evaluation/curator.md",
+    "https://chatgpt.com/space/page_fe2cbf2787a48191892490fb0fe30430": "evaluation/chains.md",
+    "https://chatgpt.com/space/page_fd381fdc3fc48191af7e066c5bec83ef": "evaluation/v05-e2e-system.md",
+    "https://chatgpt.com/space/page_53be82ae17e081918502b9ae2a471fb0": "evaluation/v05-nodes.md",
+    "https://chatgpt.com/space/page_fe176465d4f081919cc8eaf3474d08f1": "evaluation/system.md",
+    "https://chatgpt.com/space/page_d82e2fb716f481918acb2e7e877b5eed": "evaluation/e2e-init.md",
+    "https://chatgpt.com/space/page_887842bd6bb0819188140b60b7dd7a30": "evaluation/e2e-main.md",
+    "https://chatgpt.com/space/page_53255fd873c88191b7590b5f066194e9": "evaluation/inspector.md",
+    "https://chatgpt.com/space/page_134172f363ec81918655e7b2df79f2f1": "evaluation/local-agent.md",
+    "https://chatgpt.com/space/page_48e0dee741b48191b1191067888690c6": "evaluation/orchestrator-reports.md",
+    "https://chatgpt.com/space/page_773ddeb861fc8191ae7ce9b7e20c3ca1": "evaluation/orchestrator-actions.md",
     "https://chatgpt.com/space/page_fd3e5a5405688191bf3439bcd62ae904": "plans/A/A-07.md",
     "https://chatgpt.com/space/page_fa94b4bd45408191b949dd4487a5f150": "plans/A/A-02.md",
     "https://chatgpt.com/space/page_0dbce2d784308191b2a6a3d97e793563": "plans/A/A-04.md",
@@ -487,13 +476,13 @@
     "https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/tests/init/e2e/bad-ssh/03-refill-with-correct-key/readme.md": "sources/github/tests/init/e2e/bad-ssh/03-refill-with-correct-key/readme.md",
     "https://github.com/Pavel-pers/stackhand-project/tree/dfce642a24a194bd2b0660eec7950277f1cf0d28/tests": "sources/github/tests",
     "https://github.com/Pavel-pers/stackhand-project/tree/dfce642a24a194bd2b0660eec7950277f1cf0d28": "sources/github",
-    "library-file:fde1_bGliZmlsZV92M1JjWXllaEptRzk4bHNzS3Q3VFFR_FileDrive_c857b53d1cf0819181afdadf41884940": "stackhand-decomposition.md",
+    "library-file:fde1_bGliZmlsZV92M1JjWXllaEptRzk4bHNzS3Q3VFFR_FileDrive_c857b53d1cf0819181afdadf41884940": "plans/decomposition.md",
     "library-file:fde1_bGliZmlsZV9IMWVhZDNQLUxhYmFwbVNpUkhDQUVR_FileDrive_c857b53d1cf0819181afdadf41884940": "sources/attachments/U/u01_a02_projections.py",
     "library-file:fde1_bGliZmlsZV9GWUJvNG5keThIMmFJRGNaRktmRDJn_FileDrive_c857b53d1cf0819181afdadf41884940": "sources/attachments/U/replay_fixture.py",
     "library-file:fde1_bGliZmlsZV9saHRKS2VYQ19zTXQ5M0NabFVFcUJn_FileDrive_c857b53d1cf0819181afdadf41884940": "sources/attachments/U/replay_fixture.jsonl",
     "library-file:fde1_bGliZmlsZV9ZdVpmUkU4OXJZOTFtOHhRNG10dHNn_FileDrive_c857b53d1cf0819181afdadf41884940": "sources/attachments/E/scoring.md",
     "library-file:fde1_bGliZmlsZV9WLXpmVDRBbVJPSjVEZzhraG5aMWV3_FileDrive_c857b53d1cf0819181afdadf41884940": "sources/attachments/E/sandbox.md",
-    "library-file:fde1_bGliZmlsZV92TnA2YXZZZUlRWXhKaFUyNEk3VUZR_FileDrive_c857b53d1cf0819181afdadf41884940": "refactor/eval-catalog.md",
+    "library-file:fde1_bGliZmlsZV92TnA2YXZZZUlRWXhKaFUyNEk3VUZR_FileDrive_c857b53d1cf0819181afdadf41884940": "evaluation/eval-catalog.md",
     "library-file:fde1_bGliZmlsZV91d1EyUF9SMmlUS050eXZjbE9MTTZn_FileDrive_c857b53d1cf0819181afdadf41884940": "plans/I/I-1-native.md",
     "library-file:fde1_bGliZmlsZV9qRVdtYlNxLUZKVTNuTy1kTy1zMTdB_FileDrive_c857b53d1cf0819181afdadf41884940": "plans/I/I-2-context.md",
     "library-file:fde1_bGliZmlsZV9vajVza3MwX3RzeUVXVENVclNiV1dB_FileDrive_c857b53d1cf0819181afdadf41884940": "plans/I/I-3-turn.md",
@@ -538,73 +527,15 @@
   },
   "pages": [
     {
-      "page_id": "page_6b171fc67e708191af9f721f706698da",
-      "title": "stackhand",
-      "url": "https://chatgpt.com/space/page_6b171fc67e708191af9f721f706698da",
-      "updated_at": "2026-12-08T23:05:53.108244Z",
-      "current_sequence": 4,
-      "path": "chat/readme.md",
-      "sha256": "7658677c53ae47a406039883cf6d62e2ca61577412f1f0f7c03ca6879b9eac43"
-    },
-    {
-      "page_id": "page_b4807610c5988191a4e1994d98be0d85",
-      "title": "Передача работы между чатами",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_b4807610c5988191a4e1994d98be0d85",
-      "updated_at": "2026-12-10T00:10:07.964273Z",
-      "current_sequence": 38,
-      "path": "chat/handover.md",
-      "sha256": "17e51ac9e66bcb3d6e4754f60fb1cc52beccbbbd362ce74c7a01831305a22b30"
-    },
-    {
-      "page_id": "page_30f0322ae7008191afe05bd462df46b9",
-      "title": "U · Интерфейс и наблюдаемость",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_30f0322ae7008191afe05bd462df46b9",
-      "updated_at": "2026-12-10T00:10:18.686550Z",
-      "current_sequence": 17,
-      "path": "chat/U/index.md",
-      "sha256": "4c770f9215283d4a81fb00434f90d52265f3017ad9fe4fa0b9ccbf9bd52f4f18"
-    },
-    {
       "page_id": "page_6b188d014fcc81919fe1f11312c61d6a",
-      "title": "refactor/index.md",
+      "title": "canon/README.md",
       "parent": "page_6b171fc67e708191af9f721f706698da",
       "url": "https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a",
       "updated_at": "2026-12-09T22:22:01.010917Z",
       "current_sequence": 7,
-      "path": "refactor/index.md",
-      "sha256": "e8df18020a30400abf43a8dcdc603870fcd039bc720ec0e40d356322751114a1"
-    },
-    {
-      "page_id": "page_22550e105d6081918196b7f77cf2e7d4",
-      "title": "H · Ручки и тулкиты",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_22550e105d6081918196b7f77cf2e7d4",
-      "updated_at": "2026-12-09T22:15:32.143831Z",
-      "current_sequence": 12,
-      "path": "chat/H/index.md",
-      "sha256": "da0b7337bb4522ce8528dc82d084ef729bcb9743b70b21212dcbf617735737ea"
-    },
-    {
-      "page_id": "page_57ad47c7ca5481918e7b87bb909ce14b",
-      "title": "E · Eval и песочницы",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_57ad47c7ca5481918e7b87bb909ce14b",
-      "updated_at": "2026-12-09T22:07:42.764511Z",
-      "current_sequence": 12,
-      "path": "chat/E/index.md",
-      "sha256": "7dff487c36131cc1a9cbdcba04354cb2be242db45a02ad090e1bea8d9cfcd578"
-    },
-    {
-      "page_id": "page_070f9446845c8191b330dd718724eb3e",
-      "title": "A · Агенты и оркестрация",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_070f9446845c8191b330dd718724eb3e",
-      "updated_at": "2026-12-09T22:05:51.023190Z",
-      "current_sequence": 8,
-      "path": "chat/A/index.md",
-      "sha256": "d92b3c09da81e363a954bd61b03709f5b8b3319784584e75bf682e8161f96050"
+      "path": "canon/README.md",
+      "sha256": "632ce68f2e057f6efb2b731f3d80c30ea3969c9b97993e0308f07fd7fe202e9c",
+      "source_sha256": "e8df18020a30400abf43a8dcdc603870fcd039bc720ec0e40d356322751114a1"
     },
     {
       "page_id": "page_805981f0a640819191c95eecd4e5995c",
@@ -613,28 +544,20 @@
       "url": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "updated_at": "2026-12-09T22:03:18.275686Z",
       "current_sequence": 9,
-      "path": "plans/I/index.md",
-      "sha256": "ce0f048f27f799fd597ddc6783bbb1bb100b85ff3b169cf656eae826e25494e8"
-    },
-    {
-      "page_id": "page_2758ce5bb05c8191a76212785f4215cc",
-      "title": "Запросы между секциями",
-      "parent": "page_6b171fc67e708191af9f721f706698da",
-      "url": "https://chatgpt.com/space/page_2758ce5bb05c8191a76212785f4215cc",
-      "updated_at": "2026-12-08T23:32:03.709829Z",
-      "current_sequence": 19,
-      "path": "chat/requests/index.md",
-      "sha256": "763433b305fed5a5c1111028cd2f016d73dcd1f7609acefa34eaeec699d70a68"
+      "path": "plans/I/README.md",
+      "sha256": "6a970d6ea733cdf43f65600ae30b4a78b8242079c5385b14be03a35cf52157a4",
+      "source_sha256": "ce0f048f27f799fd597ddc6783bbb1bb100b85ff3b169cf656eae826e25494e8"
     },
     {
       "page_id": "page_298ad6bbc970819183362000c74d499d",
-      "title": "TRACE.md",
+      "title": "traceability.md",
       "parent": "page_b4807610c5988191a4e1994d98be0d85",
       "url": "https://chatgpt.com/space/page_298ad6bbc970819183362000c74d499d",
       "updated_at": "2026-12-09T22:29:37.192078Z",
       "current_sequence": 22,
-      "path": "refactor/TRACE.md",
-      "sha256": "6c7c3b88e24e9ccfc6be92a13db8a767ce55f3d4199da662fdaebe11103f635b"
+      "path": "canon/traceability.md",
+      "sha256": "f4f697567877163eff600f6b15077698ecc75bce94344c795cd427a17784c390",
+      "source_sha256": "6c7c3b88e24e9ccfc6be92a13db8a767ce55f3d4199da662fdaebe11103f635b"
     },
     {
       "page_id": "page_9d333d3a2c0c8191996f9161a8ee852f",
@@ -643,18 +566,9 @@
       "url": "https://chatgpt.com/space/page_9d333d3a2c0c8191996f9161a8ee852f",
       "updated_at": "2026-12-09T16:46:48.748794Z",
       "current_sequence": 21,
-      "path": "refactor/decisions.md",
-      "sha256": "3ee8a371f78fa7b7660254be865894145011a21d838b74b4f81376dc33e360c2"
-    },
-    {
-      "page_id": "page_4198395a159c8191972f86948db932be",
-      "title": "План написания канон-документов группы U",
-      "parent": "page_30f0322ae7008191afe05bd462df46b9",
-      "url": "https://chatgpt.com/space/page_4198395a159c8191972f86948db932be",
-      "updated_at": "2026-12-09T22:29:28.423378Z",
-      "current_sequence": 8,
-      "path": "chat/U/documentation-plan.md",
-      "sha256": "ecf30b3d06888000fc1ba4a945f4a0c080a31c4eaf12802bc90498c7e9aac8d6"
+      "path": "canon/decisions.md",
+      "sha256": "1010948d4d1f734bb77ac38eec588772f4be548f3f4a22ff07914aaded921c77",
+      "source_sha256": "3ee8a371f78fa7b7660254be865894145011a21d838b74b4f81376dc33e360c2"
     },
     {
       "page_id": "page_b81d3674f66881919a6e98d1f49c9ea0",
@@ -663,8 +577,9 @@
       "url": "https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0",
       "updated_at": "2026-12-09T22:27:33.776540Z",
       "current_sequence": 3,
-      "path": "refactor/design/frontend-state.md",
-      "sha256": "dae3aef6cdc2a9a7a60500e3ab8940f386089cced0dfd77f2c03f1216d36cdb6"
+      "path": "canon/design/frontend-state.md",
+      "sha256": "8d580dce2a1b847457a9ce4675e649d1562661464fa3f94c5f8550e2d8e18ff4",
+      "source_sha256": "dae3aef6cdc2a9a7a60500e3ab8940f386089cced0dfd77f2c03f1216d36cdb6"
     },
     {
       "page_id": "page_e3b0ebc15e248191b59f22bf51d6dcb3",
@@ -673,8 +588,9 @@
       "url": "https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3",
       "updated_at": "2026-12-09T22:27:23.655215Z",
       "current_sequence": 17,
-      "path": "refactor/contracts/session-api.md",
-      "sha256": "e3ddf8108b8bcee388c5efb14e1a9cfb4e9749ab201964c75c741d65035a0906"
+      "path": "canon/contracts/session-api.md",
+      "sha256": "7697808a4cf8b958084ebb5fb0c17041d3e7c3df9f07651ef17f9165b051fb93",
+      "source_sha256": "e3ddf8108b8bcee388c5efb14e1a9cfb4e9749ab201964c75c741d65035a0906"
     },
     {
       "page_id": "page_427bea0c68c88191810ca7dd2fbb6d82",
@@ -683,8 +599,9 @@
       "url": "https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82",
       "updated_at": "2026-12-09T22:27:15.827190Z",
       "current_sequence": 3,
-      "path": "refactor/design/frontend-scenarios.md",
-      "sha256": "5f82037365d268357016b7f6a26598c5f7a63fe15f2e3a2319be8ae4f86167a2"
+      "path": "canon/design/frontend-scenarios.md",
+      "sha256": "aedf1303fce6f1160ddb4d8eb4e2b9694eb20a6fb21778e40e2787779f97a5c1",
+      "source_sha256": "5f82037365d268357016b7f6a26598c5f7a63fe15f2e3a2319be8ae4f86167a2"
     },
     {
       "page_id": "page_9aeb7aaf55a48191a1ea528894d40383",
@@ -693,8 +610,9 @@
       "url": "https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383",
       "updated_at": "2026-12-09T22:26:26.462524Z",
       "current_sequence": 2,
-      "path": "refactor/design/frontend-servers.md",
-      "sha256": "6440571f5ccba83aeaf97db4e75bdf8b48334379b84b0ce5264aa44a1cd92ad1"
+      "path": "canon/design/frontend-servers.md",
+      "sha256": "4f593571bed8c26f07fd2923326e03c36af2c12658533c665cdf48dd24ba0dcb",
+      "source_sha256": "6440571f5ccba83aeaf97db4e75bdf8b48334379b84b0ce5264aa44a1cd92ad1"
     },
     {
       "page_id": "page_84ea81a9541881919563e4ea6ebcdf9a",
@@ -703,8 +621,9 @@
       "url": "https://chatgpt.com/space/page_84ea81a9541881919563e4ea6ebcdf9a",
       "updated_at": "2026-12-09T22:26:06.334388Z",
       "current_sequence": 2,
-      "path": "refactor/design/frontend-chat.md",
-      "sha256": "8f6d400f6a0359b40557f4005705bd022425ac283ed9bae98c2d5c094cb1889a"
+      "path": "canon/design/frontend-chat.md",
+      "sha256": "e8f8e553bb2f4c528055c7a994dc4fe844debf5fffa9422e768e0e8b3c5a9b90",
+      "source_sha256": "8f6d400f6a0359b40557f4005705bd022425ac283ed9bae98c2d5c094cb1889a"
     },
     {
       "page_id": "page_2b7065402ddc81918ade5592c5a183f9",
@@ -713,18 +632,20 @@
       "url": "https://chatgpt.com/space/page_2b7065402ddc81918ade5592c5a183f9",
       "updated_at": "2026-12-09T22:25:54.419559Z",
       "current_sequence": 2,
-      "path": "refactor/design/frontend-shell.md",
-      "sha256": "cba2c8646fa12885d1ec35148cb8b193ee48ebb0133fee84db33d113b812f892"
+      "path": "canon/design/frontend-shell.md",
+      "sha256": "d0d4b3e5f0822d962420f6706cd16dd0648719c2ef6a8f6ee23872ed594258b5",
+      "source_sha256": "cba2c8646fa12885d1ec35148cb8b193ee48ebb0133fee84db33d113b812f892"
     },
     {
       "page_id": "page_c862dff252e88191aab8ee8529f14ecf",
-      "title": "arch-interface-obs.md",
+      "title": "architecture/interface-observability.md",
       "parent": "page_30f0322ae7008191afe05bd462df46b9",
       "url": "https://chatgpt.com/space/page_c862dff252e88191aab8ee8529f14ecf",
       "updated_at": "2026-12-09T22:21:50.848449Z",
       "current_sequence": 9,
-      "path": "refactor/arch-interface-obs.md",
-      "sha256": "8abd60d7a4faf9bf8f032891262b58b79fc33813e3068325baf7140a48a09722"
+      "path": "canon/architecture/interface-observability.md",
+      "sha256": "2ddddc837cc44114ece5a582b4f333b8f82d4dbe096145fc0cc6389acc5d8161",
+      "source_sha256": "8abd60d7a4faf9bf8f032891262b58b79fc33813e3068325baf7140a48a09722"
     },
     {
       "page_id": "page_55844032c6288191bf73da0110701af5",
@@ -733,8 +654,9 @@
       "url": "https://chatgpt.com/space/page_55844032c6288191bf73da0110701af5",
       "updated_at": "2026-12-09T22:21:39.652408Z",
       "current_sequence": 8,
-      "path": "refactor/design/screens.md",
-      "sha256": "b80580b4b1ce58e8f4d14bc8d863675b2124fd700fc949340225a32c96704f8c"
+      "path": "canon/design/screens.md",
+      "sha256": "bd66b6899e076c7e1a5545f9199d02a000f1c2b60760539b2b8630152b10540c",
+      "source_sha256": "b80580b4b1ce58e8f4d14bc8d863675b2124fd700fc949340225a32c96704f8c"
     },
     {
       "page_id": "page_b5aa4eeed7a08191a4cdeabd306ef6e0",
@@ -743,8 +665,9 @@
       "url": "https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0",
       "updated_at": "2026-12-09T19:59:57.588756Z",
       "current_sequence": 7,
-      "path": "refactor/design/operations.md",
-      "sha256": "7056970c094977054f8c89a61cb85a29a85ccfd55da1ac82988dd0b3a9356f4f"
+      "path": "canon/design/operations.md",
+      "sha256": "713cc8a7133156029cc2616daceb8668b27867d565c7b4250863b5fcce44a907",
+      "source_sha256": "7056970c094977054f8c89a61cb85a29a85ccfd55da1ac82988dd0b3a9356f4f"
     },
     {
       "page_id": "page_18f130c982ac8191bd3f693947b89a88",
@@ -753,8 +676,9 @@
       "url": "https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88",
       "updated_at": "2026-12-09T19:57:20.720749Z",
       "current_sequence": 11,
-      "path": "refactor/contracts/server-record.md",
-      "sha256": "401a964f421e2d79c6c928526c4a3eb9c34f585bd44ca362e8c47906f5d2206c"
+      "path": "canon/contracts/server-record.md",
+      "sha256": "fec37c2c8633d82db51f5f74af510f0c3202fd4f745e59d8a7c199fa2f4943b3",
+      "source_sha256": "401a964f421e2d79c6c928526c4a3eb9c34f585bd44ca362e8c47906f5d2206c"
     },
     {
       "page_id": "page_ea71267957c48191beae45fd38a73a5c",
@@ -763,8 +687,9 @@
       "url": "https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c",
       "updated_at": "2026-12-08T23:47:58.934793Z",
       "current_sequence": 10,
-      "path": "refactor/contracts/journal.md",
-      "sha256": "ea0ef758e82ae63b252fedd055cb70a560b3a67959f628cab0c3ef8f1327bc5d"
+      "path": "canon/contracts/journal.md",
+      "sha256": "fb2ca5f2c835ed91eeaa3af65d0b5553b8293bde24be9cbb9ad117f4684a01da",
+      "source_sha256": "ea0ef758e82ae63b252fedd055cb70a560b3a67959f628cab0c3ef8f1327bc5d"
     },
     {
       "page_id": "page_c9ef54ad0fc48191b86226a32213493b",
@@ -773,8 +698,9 @@
       "url": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "updated_at": "2026-12-09T22:14:51.357063Z",
       "current_sequence": 1,
-      "path": "plans/H/index.md",
-      "sha256": "7409ca3189a098d10a2609da1411805f425f1d932b882f353b8df2dca7b75b03"
+      "path": "plans/H/README.md",
+      "sha256": "07208d01dd4b3851e3a18f66047cb89b88fdb903f6ca26f1de4eb457cb6923d6",
+      "source_sha256": "7409ca3189a098d10a2609da1411805f425f1d932b882f353b8df2dca7b75b03"
     },
     {
       "page_id": "page_bad3f4e7f8688191840aa318c3ac4091",
@@ -783,8 +709,9 @@
       "url": "https://chatgpt.com/space/page_bad3f4e7f8688191840aa318c3ac4091",
       "updated_at": "2026-12-09T16:41:15.538088Z",
       "current_sequence": 3,
-      "path": "refactor/design/handle-argument-errors.md",
-      "sha256": "c47d9caca7469df12ab40f77ecf44d727c7a810a434464fea32dcf5b2bf9d5ee"
+      "path": "canon/design/handle-argument-errors.md",
+      "sha256": "0957f418bd028e874f83de2cbac462010588304ded8b9d14f93e5bb2f12d66ec",
+      "source_sha256": "c47d9caca7469df12ab40f77ecf44d727c7a810a434464fea32dcf5b2bf9d5ee"
     },
     {
       "page_id": "page_05935cdd5fcc81918bb37a05342fc633",
@@ -793,18 +720,9 @@
       "url": "https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633",
       "updated_at": "2026-12-09T16:38:50.810031Z",
       "current_sequence": 13,
-      "path": "refactor/contracts/handles.md",
-      "sha256": "4a6f265d95a646296633b7814a0d4448ec02d3ff470fa6263d05ea58652d5f18"
-    },
-    {
-      "page_id": "page_680ddb85205881918c2b0fc80dbfdaed",
-      "title": "Рабочие материалы группы H",
-      "parent": "page_22550e105d6081918196b7f77cf2e7d4",
-      "url": "https://chatgpt.com/space/page_680ddb85205881918c2b0fc80dbfdaed",
-      "updated_at": "2026-12-09T16:38:36.022423Z",
-      "current_sequence": 2,
-      "path": "chat/H/materials.md",
-      "sha256": "691be1d619186d877a5460a936b6828566fe6c60665bfdde0350a2f9289aa599"
+      "path": "canon/contracts/handles.md",
+      "sha256": "b4744ad9ca15d9b7b039718422955e6555fe48e84dc0a189a04b8453eeddbc7a",
+      "source_sha256": "4a6f265d95a646296633b7814a0d4448ec02d3ff470fa6263d05ea58652d5f18"
     },
     {
       "page_id": "page_920e83bd99ac8191b759bbd700f10a86",
@@ -813,18 +731,20 @@
       "url": "https://chatgpt.com/space/page_920e83bd99ac8191b759bbd700f10a86",
       "updated_at": "2026-12-09T16:38:21.693212Z",
       "current_sequence": 13,
-      "path": "refactor/design/handle-implementations.md",
-      "sha256": "10a00ed0789d33864493da9ccfb2cf5ab00ea1e4d85d517500b6cbc8703ad292"
+      "path": "canon/design/handle-implementations.md",
+      "sha256": "67b3f0b00137edc97c36d132be39b64509977c112e318be8b316cb284b8fd78e",
+      "source_sha256": "10a00ed0789d33864493da9ccfb2cf5ab00ea1e4d85d517500b6cbc8703ad292"
     },
     {
       "page_id": "page_b3b8f64c9c548191a6155edc0686b1dc",
-      "title": "arch-handles.md",
+      "title": "architecture/handles.md",
       "parent": "page_22550e105d6081918196b7f77cf2e7d4",
       "url": "https://chatgpt.com/space/page_b3b8f64c9c548191a6155edc0686b1dc",
       "updated_at": "2026-12-08T23:50:33.020358Z",
       "current_sequence": 8,
-      "path": "refactor/arch-handles.md",
-      "sha256": "5f8d179a6ed9d9e881a26c05f90b5a41a9682ea520e7ae0a89e6d28144898a7a"
+      "path": "canon/architecture/handles.md",
+      "sha256": "20c5e85b96243272f972e61cb4cda5e550b971e7356cddececcd79acb62e3aef",
+      "source_sha256": "5f8d179a6ed9d9e881a26c05f90b5a41a9682ea520e7ae0a89e6d28144898a7a"
     },
     {
       "page_id": "page_4258ba0e4df481918025747e6df3e47a",
@@ -833,8 +753,9 @@
       "url": "https://chatgpt.com/space/page_4258ba0e4df481918025747e6df3e47a",
       "updated_at": "2026-12-08T23:50:20.856262Z",
       "current_sequence": 10,
-      "path": "refactor/design/telegraf-profiles.md",
-      "sha256": "a4bd18a05e051aed4a260dbbb8b12a2ed1a878634368e0dc5c3be4c5a4647f02"
+      "path": "canon/design/telegraf-profiles.md",
+      "sha256": "980b50fc733ae1bd540bee31bee9e7be7fa66f6ce050ad16c6639c0343cb9011",
+      "source_sha256": "a4bd18a05e051aed4a260dbbb8b12a2ed1a878634368e0dc5c3be4c5a4647f02"
     },
     {
       "page_id": "page_bb01cf7c88748191a326f2537065323c",
@@ -843,8 +764,9 @@
       "url": "https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c",
       "updated_at": "2026-12-08T23:50:11.476636Z",
       "current_sequence": 14,
-      "path": "refactor/contracts/toolkit-lifecycle.md",
-      "sha256": "bcad4a73520fdfd1b4abfd7e90205d5b3801c132bd0050021b0bdd744c851f39"
+      "path": "canon/contracts/toolkit-lifecycle.md",
+      "sha256": "868db904afa54286d4eff6a02ed6bdb5cd16fc92d3024791100cf0d8e09ffeaa",
+      "source_sha256": "bcad4a73520fdfd1b4abfd7e90205d5b3801c132bd0050021b0bdd744c851f39"
     },
     {
       "page_id": "page_0eab7ddbb6f08191896217819307c929",
@@ -853,8 +775,9 @@
       "url": "https://chatgpt.com/space/page_0eab7ddbb6f08191896217819307c929",
       "updated_at": "2026-12-08T23:48:21.871459Z",
       "current_sequence": 2,
-      "path": "refactor/contracts/observation-source.md",
-      "sha256": "2dae0e1db532ab69658890c91f3788e092631390b2a5dc52b28a844e1591cd81"
+      "path": "canon/contracts/observation-source.md",
+      "sha256": "de27cae2ce853000bfb7b123f4c0d9832e9937eaf73be592a36f29497e7b17c4",
+      "source_sha256": "2dae0e1db532ab69658890c91f3788e092631390b2a5dc52b28a844e1591cd81"
     },
     {
       "page_id": "page_87e554b5a6088191af8310db8e886a21",
@@ -863,8 +786,9 @@
       "url": "https://chatgpt.com/space/page_87e554b5a6088191af8310db8e886a21",
       "updated_at": "2026-12-08T23:22:30.833045Z",
       "current_sequence": 5,
-      "path": "refactor/design/prompts/handle-descriptions.md",
-      "sha256": "2f244c152c923babfc3793db826290a08df668d6a78950f336ae7444e69776b7"
+      "path": "canon/prompts/handle-descriptions.md",
+      "sha256": "2bf20ed8878282f52a05a5b055e4e74cb8a275cb2a528430ae50347f49625f10",
+      "source_sha256": "2f244c152c923babfc3793db826290a08df668d6a78950f336ae7444e69776b7"
     },
     {
       "page_id": "page_3631c485fe348191851b6d96f98ab053",
@@ -873,18 +797,9 @@
       "url": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "updated_at": "2026-12-09T22:07:55.816194Z",
       "current_sequence": 1,
-      "path": "plans/E/index.md",
-      "sha256": "181fd7898adf5c1dce9e6b77f490ca29562f7d5815a464699611e8729930c3a0"
-    },
-    {
-      "page_id": "page_6d1a5c814e148191b2f7546ab0ed3fef",
-      "title": "Рабочие материалы и решения группы E",
-      "parent": "page_57ad47c7ca5481918e7b87bb909ce14b",
-      "url": "https://chatgpt.com/space/page_6d1a5c814e148191b2f7546ab0ed3fef",
-      "updated_at": "2026-12-09T16:40:19.300106Z",
-      "current_sequence": 4,
-      "path": "chat/E/materials.md",
-      "sha256": "d7cbbb0996fffec2f0ca6eede78dbb466665bcffd7a9cd22ae77c79dce24e426"
+      "path": "plans/E/README.md",
+      "sha256": "99f09fd3654457f96b3416cc2a7db319c80827d17a05a379d30b8afcf90d7c65",
+      "source_sha256": "181fd7898adf5c1dce9e6b77f490ca29562f7d5815a464699611e8729930c3a0"
     },
     {
       "page_id": "page_3f8c0c788bb081919ad36a9f6016c46d",
@@ -893,8 +808,9 @@
       "url": "https://chatgpt.com/space/page_3f8c0c788bb081919ad36a9f6016c46d",
       "updated_at": "2026-12-09T16:40:04.312494Z",
       "current_sequence": 2,
-      "path": "refactor/eval-catalog/index.md",
-      "sha256": "8813f3637bfeb03268d86b47c1e0653586de9ad495236709e5fd1b2ca1835b36"
+      "path": "evaluation/README.md",
+      "sha256": "edbb9be5d6d7d90790704b7090a7dedac51e8acfcb8cfe7fe8cd7d3cd092da54",
+      "source_sha256": "8813f3637bfeb03268d86b47c1e0653586de9ad495236709e5fd1b2ca1835b36"
     },
     {
       "page_id": "page_fe3aa3a2ffa08191a2a8e0c26cca137e",
@@ -903,18 +819,20 @@
       "url": "https://chatgpt.com/space/page_fe3aa3a2ffa08191a2a8e0c26cca137e",
       "updated_at": "2026-12-09T16:39:41.378529Z",
       "current_sequence": 12,
-      "path": "refactor/design/runner.md",
-      "sha256": "9709de23165045f6455de13a007e0cca72d0276b3f9a03cb639b3f1a2e38044c"
+      "path": "canon/design/runner.md",
+      "sha256": "983e3b67ff0042dbe7af17b84acf14f83ed2edeea929626979f5b3257a637c87",
+      "source_sha256": "9709de23165045f6455de13a007e0cca72d0276b3f9a03cb639b3f1a2e38044c"
     },
     {
       "page_id": "page_b0e24b4385148191bf991986af966e53",
-      "title": "arch-eval.md",
+      "title": "architecture/evaluation.md",
       "parent": "page_57ad47c7ca5481918e7b87bb909ce14b",
       "url": "https://chatgpt.com/space/page_b0e24b4385148191bf991986af966e53",
       "updated_at": "2026-12-09T16:39:26.862684Z",
       "current_sequence": 10,
-      "path": "refactor/arch-eval.md",
-      "sha256": "1cfca87ecc6e92fed47799a575953899bc177e6fcee5f2d47c96e7f1d5337338"
+      "path": "canon/architecture/evaluation.md",
+      "sha256": "5d9e47018c0059f0c58971456869221d9c972d8efb912d08f80022db8aec2fa0",
+      "source_sha256": "1cfca87ecc6e92fed47799a575953899bc177e6fcee5f2d47c96e7f1d5337338"
     },
     {
       "page_id": "page_5a42ef1dcaa081919c8c89b762daa032",
@@ -923,8 +841,9 @@
       "url": "https://chatgpt.com/space/page_5a42ef1dcaa081919c8c89b762daa032",
       "updated_at": "2026-12-09T16:37:51.594207Z",
       "current_sequence": 12,
-      "path": "refactor/design/sandbox.md",
-      "sha256": "f9fc2da8350b76f16a94246c25ea1eff0cad0cf111226117bd93d3a00defc78b"
+      "path": "canon/design/sandbox.md",
+      "sha256": "abe543f77d5684daf1315836aac22f781c7cb54d03ec275703771f8f26080de3",
+      "source_sha256": "f9fc2da8350b76f16a94246c25ea1eff0cad0cf111226117bd93d3a00defc78b"
     },
     {
       "page_id": "page_114edbd3be0c8191bba2ac8674231659",
@@ -933,8 +852,9 @@
       "url": "https://chatgpt.com/space/page_114edbd3be0c8191bba2ac8674231659",
       "updated_at": "2026-12-09T16:36:40.488357Z",
       "current_sequence": 0,
-      "path": "refactor/design/scoring.md",
-      "sha256": "6c8eca29cf294eefc064cc9c69f439142cf62110ca09b003197aebc70113a117"
+      "path": "canon/design/scoring.md",
+      "sha256": "03c50dc51c183bbf7dc2908db936c7d501cb596a541fe48ca2afd37909c370df",
+      "source_sha256": "6c8eca29cf294eefc064cc9c69f439142cf62110ca09b003197aebc70113a117"
     },
     {
       "page_id": "page_6db08905cf708191ae12e6cb1b7bd6aa",
@@ -943,8 +863,9 @@
       "url": "https://chatgpt.com/space/page_6db08905cf708191ae12e6cb1b7bd6aa",
       "updated_at": "2026-12-09T15:02:17.007641Z",
       "current_sequence": 7,
-      "path": "refactor/design/prompts/judge.md",
-      "sha256": "c0d6b2e7019b52770bfc1ab75538fda501cd12c3172f8dab4f37e805fd0c03ba"
+      "path": "canon/prompts/judge.md",
+      "sha256": "9729b7f3141c0c41eb1ac52c2fd9c1a8b70fcd165a9c764cb6af1d26a2ea227b",
+      "source_sha256": "c0d6b2e7019b52770bfc1ab75538fda501cd12c3172f8dab4f37e805fd0c03ba"
     },
     {
       "page_id": "page_622159eeb7948191a6dd9926074de475",
@@ -953,8 +874,9 @@
       "url": "https://chatgpt.com/space/page_622159eeb7948191a6dd9926074de475",
       "updated_at": "2026-12-09T15:02:02.033478Z",
       "current_sequence": 12,
-      "path": "refactor/contracts/eval-results.md",
-      "sha256": "5c1f6a39765996d0d6ecfe1aac951e673fd7f36eff74c9c52a7b8722e47f5ec5"
+      "path": "canon/contracts/eval-results.md",
+      "sha256": "e0fd71a48ae55e4b94abe4d4d68c76d2fddc6b719a826411b926bec06905710e",
+      "source_sha256": "5c1f6a39765996d0d6ecfe1aac951e673fd7f36eff74c9c52a7b8722e47f5ec5"
     },
     {
       "page_id": "page_69fce84d9a648191b5542dd5d5028e65",
@@ -963,8 +885,9 @@
       "url": "https://chatgpt.com/space/page_69fce84d9a648191b5542dd5d5028e65",
       "updated_at": "2026-12-09T15:01:32.352866Z",
       "current_sequence": 16,
-      "path": "refactor/contracts/eval-case.md",
-      "sha256": "37a2feb5c6d0c65672698d4432fe44ac99b739c85b1b6aa699cc4aedae872f3d"
+      "path": "canon/contracts/eval-case.md",
+      "sha256": "72b358fb52317de0dc8206d6623ca5e2f300252d89b031621ac44f0dc6f6a372",
+      "source_sha256": "37a2feb5c6d0c65672698d4432fe44ac99b739c85b1b6aa699cc4aedae872f3d"
     },
     {
       "page_id": "page_faded438104481918ed1740ad34d2d96",
@@ -973,18 +896,9 @@
       "url": "https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96",
       "updated_at": "2026-12-09T22:05:40.643645Z",
       "current_sequence": 1,
-      "path": "plans/A/index.md",
-      "sha256": "f4f97ae943ae9c21be61c22b8750241150b9d5ff7cf9697e6ff36a730d3c37d9"
-    },
-    {
-      "page_id": "page_631762ead350819187063de353c1eab5",
-      "title": "Рабочие материалы группы A · решения и проверки",
-      "parent": "page_070f9446845c8191b330dd718724eb3e",
-      "url": "https://chatgpt.com/space/page_631762ead350819187063de353c1eab5",
-      "updated_at": "2026-12-09T15:24:36.372593Z",
-      "current_sequence": 3,
-      "path": "chat/A/materials.md",
-      "sha256": "8cfd997b805dc022db155c4a855c774ebe5488d5cba3e9601774222bb4cf8d8b"
+      "path": "plans/A/README.md",
+      "sha256": "872d5a6b0f230da8f24c82717dfbdadc53046655722ec91f179a750d60ecbeef",
+      "source_sha256": "f4f97ae943ae9c21be61c22b8750241150b9d5ff7cf9697e6ff36a730d3c37d9"
     },
     {
       "page_id": "page_038850c603648191989b4affb402b594",
@@ -993,8 +907,9 @@
       "url": "https://chatgpt.com/space/page_038850c603648191989b4affb402b594",
       "updated_at": "2026-12-09T15:22:55.231521Z",
       "current_sequence": 14,
-      "path": "refactor/design/graphs.md",
-      "sha256": "b6d33f768dc61504f1ba1740ef14dc628f016b39b6546aa7790e1aeb014b4975"
+      "path": "canon/design/graphs.md",
+      "sha256": "00a1f8b6b626b81418d5683e4b30aa4fddf3e931275b56d1a6d7c67998862ffb",
+      "source_sha256": "b6d33f768dc61504f1ba1740ef14dc628f016b39b6546aa7790e1aeb014b4975"
     },
     {
       "page_id": "page_b853e9b57b9481918377243f4b80db92",
@@ -1003,8 +918,9 @@
       "url": "https://chatgpt.com/space/page_b853e9b57b9481918377243f4b80db92",
       "updated_at": "2026-12-09T15:22:56.367873Z",
       "current_sequence": 2,
-      "path": "refactor/design/context-assembly.md",
-      "sha256": "7824edf53e82eb01141045c28275ea83974e82a776aa30f181f3dccf1c7bb803"
+      "path": "canon/design/context-assembly.md",
+      "sha256": "cc6726f6278b79994610ab941cceed8c9ac0473139d073d2f8761ace26b0d58c",
+      "source_sha256": "7824edf53e82eb01141045c28275ea83974e82a776aa30f181f3dccf1c7bb803"
     },
     {
       "page_id": "page_5720d070438c8191b7ae8e2d6ed2b839",
@@ -1013,8 +929,9 @@
       "url": "https://chatgpt.com/space/page_5720d070438c8191b7ae8e2d6ed2b839",
       "updated_at": "2026-12-09T15:22:42.858619Z",
       "current_sequence": 2,
-      "path": "refactor/design/validation-feedback.md",
-      "sha256": "ed90de9d8d6ab3458aae411ce1074273954b47dd2e1092b4f281a62637775432"
+      "path": "canon/design/validation-feedback.md",
+      "sha256": "e5e067504a3bea63b11bc79c55da63163f5bd3d5c2345ceac2a4605848ef86fe",
+      "source_sha256": "ed90de9d8d6ab3458aae411ce1074273954b47dd2e1092b4f281a62637775432"
     },
     {
       "page_id": "page_b8ba402f0f84819199435798d948b714",
@@ -1023,8 +940,9 @@
       "url": "https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714",
       "updated_at": "2026-12-09T15:22:35.517704Z",
       "current_sequence": 17,
-      "path": "refactor/contracts/tool-dispatch.md",
-      "sha256": "ef85af656adf0df95ee680a11400c6deeec95273be0b8f8ec04b1326a3b8978b"
+      "path": "canon/contracts/tool-dispatch.md",
+      "sha256": "7444bf8bbab0c737d5ce5bc366685cb7da56debb58fd2969e54e7e8f62817a3c",
+      "source_sha256": "ef85af656adf0df95ee680a11400c6deeec95273be0b8f8ec04b1326a3b8978b"
     },
     {
       "page_id": "page_13d5f7013b308191b154220936bcad9e",
@@ -1033,8 +951,9 @@
       "url": "https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e",
       "updated_at": "2026-12-09T15:22:04.090084Z",
       "current_sequence": 18,
-      "path": "refactor/contracts/roles-context.md",
-      "sha256": "c9aecefffa6342ab0bfba0bd010ff0b0bba60f385bcc373e44407f60fc1772a2"
+      "path": "canon/contracts/roles-context.md",
+      "sha256": "acbde2530a8d335588ef290f2110111cee22ea127d3f1362c25f2d77e08bba2e",
+      "source_sha256": "c9aecefffa6342ab0bfba0bd010ff0b0bba60f385bcc373e44407f60fc1772a2"
     },
     {
       "page_id": "page_b81fbe4b5f2881919bb655fbb1213dd1",
@@ -1043,18 +962,20 @@
       "url": "https://chatgpt.com/space/page_b81fbe4b5f2881919bb655fbb1213dd1",
       "updated_at": "2026-12-09T15:20:58.760526Z",
       "current_sequence": 1,
-      "path": "refactor/design/retry-loop.md",
-      "sha256": "2e4b0684df854409162506798ebe87216b89802d5c2aeb8b78d4a2e739c5c677"
+      "path": "canon/design/retry-loop.md",
+      "sha256": "a92e7cd826554ea3f8b05a90d8a6dabeee260caa8dbe142043575bcc2202f5ab",
+      "source_sha256": "2e4b0684df854409162506798ebe87216b89802d5c2aeb8b78d4a2e739c5c677"
     },
     {
       "page_id": "page_8623eaafc2108191b19dcb35465722b7",
-      "title": "arch-agents.md",
+      "title": "architecture/agents.md",
       "parent": "page_070f9446845c8191b330dd718724eb3e",
       "url": "https://chatgpt.com/space/page_8623eaafc2108191b19dcb35465722b7",
       "updated_at": "2026-12-08T23:47:50.364355Z",
       "current_sequence": 9,
-      "path": "refactor/arch-agents.md",
-      "sha256": "d486a8b8077be371f707c921edaba62671bbfd869e533d9ce28014fc15aa7b1f"
+      "path": "canon/architecture/agents.md",
+      "sha256": "321c1233cc468143e41b3d599391914d6fed8109807bb43ab5e70b003c3bd9d6",
+      "source_sha256": "d486a8b8077be371f707c921edaba62671bbfd869e533d9ce28014fc15aa7b1f"
     },
     {
       "page_id": "page_3cbf07c7e60c8191bf71b9e9b7b25d40",
@@ -1063,8 +984,9 @@
       "url": "https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40",
       "updated_at": "2026-12-08T23:47:14.219437Z",
       "current_sequence": 2,
-      "path": "refactor/contracts/graph-session.md",
-      "sha256": "56aac883fe7d83bf4d06a92b612b547220006623cd5f02cd5b5beb71b9eed926"
+      "path": "canon/contracts/graph-session.md",
+      "sha256": "389e453f9334a173dd6c464e398b073e0e6bc213e99f78c458dcee9348a1b89c",
+      "source_sha256": "56aac883fe7d83bf4d06a92b612b547220006623cd5f02cd5b5beb71b9eed926"
     },
     {
       "page_id": "page_18bea6a37d448191ab292a83c0bca48f",
@@ -1073,8 +995,9 @@
       "url": "https://chatgpt.com/space/page_18bea6a37d448191ab292a83c0bca48f",
       "updated_at": "2026-12-08T23:41:54.962644Z",
       "current_sequence": 8,
-      "path": "refactor/design/prompts/orchestrator.md",
-      "sha256": "1653993ea03c4605e9f3aa6ed6be306a0e8034c99f43b9eb7a7c2923d8f281af"
+      "path": "canon/prompts/orchestrator.md",
+      "sha256": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e",
+      "source_sha256": "1653993ea03c4605e9f3aa6ed6be306a0e8034c99f43b9eb7a7c2923d8f281af"
     },
     {
       "page_id": "page_00e0d1ed82c481919f6fe551458b61fd",
@@ -1083,8 +1006,9 @@
       "url": "https://chatgpt.com/space/page_00e0d1ed82c481919f6fe551458b61fd",
       "updated_at": "2026-12-08T23:23:35.256774Z",
       "current_sequence": 5,
-      "path": "refactor/design/prompts/curator.md",
-      "sha256": "c3b1a8d5dd3b4b8d5f8fc803a5ceae2048c469d74d2e58f91a115f0e5347dc8b"
+      "path": "canon/prompts/curator.md",
+      "sha256": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+      "source_sha256": "c3b1a8d5dd3b4b8d5f8fc803a5ceae2048c469d74d2e58f91a115f0e5347dc8b"
     },
     {
       "page_id": "page_cc29edb7929081918f98e783f88e0dad",
@@ -1093,8 +1017,9 @@
       "url": "https://chatgpt.com/space/page_cc29edb7929081918f98e783f88e0dad",
       "updated_at": "2026-12-08T23:20:59.088118Z",
       "current_sequence": 5,
-      "path": "refactor/design/prompts/local-agent.md",
-      "sha256": "3003f8c5649b6befd7adf3e394b829aa7d102ce1ccd68c06320b370a9356af08"
+      "path": "canon/prompts/local-agent.md",
+      "sha256": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+      "source_sha256": "3003f8c5649b6befd7adf3e394b829aa7d102ce1ccd68c06320b370a9356af08"
     },
     {
       "page_id": "page_32359198ba1481919612c78ff49ea785",
@@ -1103,8 +1028,9 @@
       "url": "https://chatgpt.com/space/page_32359198ba1481919612c78ff49ea785",
       "updated_at": "2026-12-08T23:20:51.727624Z",
       "current_sequence": 2,
-      "path": "refactor/design/prompts/inspector.md",
-      "sha256": "82427d4eaf020e2224dcaaba267a25197dadc035b88a3c5213890c832d884326"
+      "path": "canon/prompts/inspector.md",
+      "sha256": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+      "source_sha256": "82427d4eaf020e2224dcaaba267a25197dadc035b88a3c5213890c832d884326"
     },
     {
       "page_id": "page_875cbe083e988191af3f957a461abdbe",
@@ -1113,8 +1039,9 @@
       "url": "https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe",
       "updated_at": "2026-12-08T23:50:18.168773Z",
       "current_sequence": 13,
-      "path": "refactor/contracts/inference-client.md",
-      "sha256": "6fb2059c0c53948ab1abd685b08f0f4ce0bdd820f370c704512542fe02f2f120"
+      "path": "canon/contracts/inference-client.md",
+      "sha256": "ba5fb909508bae3db0dded9a2509bdafd20c8b5876a27533e7c04c7ef99bf2e7",
+      "source_sha256": "6fb2059c0c53948ab1abd685b08f0f4ce0bdd820f370c704512542fe02f2f120"
     },
     {
       "page_id": "page_58849c1d865081918041b1b468edfef0",
@@ -1123,18 +1050,20 @@
       "url": "https://chatgpt.com/space/page_58849c1d865081918041b1b468edfef0",
       "updated_at": "2026-12-08T23:49:42.778871Z",
       "current_sequence": 8,
-      "path": "refactor/design/ollama-baseline.md",
-      "sha256": "cafce10880dcaa95619ea7adf812637a795adf65fb43dbd77bdab00dabf4132d"
+      "path": "canon/design/ollama-baseline.md",
+      "sha256": "bb59602774ae42e8f2ed79dfa4fad437717046f6f2567d5d278b3e1952e95e2c",
+      "source_sha256": "cafce10880dcaa95619ea7adf812637a795adf65fb43dbd77bdab00dabf4132d"
     },
     {
       "page_id": "page_18d85ae82e2481918358d58773c329f1",
-      "title": "arch-inference.md",
+      "title": "architecture/inference.md",
       "parent": "page_805981f0a640819191c95eecd4e5995c",
       "url": "https://chatgpt.com/space/page_18d85ae82e2481918358d58773c329f1",
       "updated_at": "2026-12-08T23:44:02.122568Z",
       "current_sequence": 6,
-      "path": "refactor/arch-inference.md",
-      "sha256": "dfb80a71a5471a2ee5f28d8c00e670b6ae74b990c93d6de3e8970ca38ea9dc58"
+      "path": "canon/architecture/inference.md",
+      "sha256": "db24ab9d26959933268c3355da91ebfdbe9d7f768a63f90f7982525b10a4119c",
+      "source_sha256": "dfb80a71a5471a2ee5f28d8c00e670b6ae74b990c93d6de3e8970ca38ea9dc58"
     },
     {
       "page_id": "page_b5b69b11efac8191bb16ce7f63332bc2",
@@ -1283,8 +1212,9 @@
       "url": "https://chatgpt.com/space/page_19e091d4bf588191a5047cdc78027448",
       "updated_at": "2026-12-09T16:39:07.439265Z",
       "current_sequence": 1,
-      "path": "refactor/eval-catalog/curator.md",
-      "sha256": "b25ca7dffb817dde610e492431d294235b377fdf6bdf6a72485a4ef7715c3c0c"
+      "path": "evaluation/curator.md",
+      "sha256": "ad197d02f37fbd9dbe16aa8963d4f782591b6fba67ab8165e4a7388d99e46513",
+      "source_sha256": "b25ca7dffb817dde610e492431d294235b377fdf6bdf6a72485a4ef7715c3c0c"
     },
     {
       "page_id": "page_fe2cbf2787a48191892490fb0fe30430",
@@ -1293,8 +1223,9 @@
       "url": "https://chatgpt.com/space/page_fe2cbf2787a48191892490fb0fe30430",
       "updated_at": "2026-12-09T14:57:49.367872Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/chains.md",
-      "sha256": "acf46ef59b4da5f5ec151f2396b909d734580a26420f3c9f81dc0dcd966b98b3"
+      "path": "evaluation/chains.md",
+      "sha256": "7572a68d95732b8b3181e126d799de482659a263cfb0bb10aef144d25485a7a5",
+      "source_sha256": "acf46ef59b4da5f5ec151f2396b909d734580a26420f3c9f81dc0dcd966b98b3"
     },
     {
       "page_id": "page_fd381fdc3fc48191af7e066c5bec83ef",
@@ -1303,8 +1234,9 @@
       "url": "https://chatgpt.com/space/page_fd381fdc3fc48191af7e066c5bec83ef",
       "updated_at": "2026-12-09T14:57:44.217081Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/v05-e2e-system.md",
-      "sha256": "b9372da10f42ddbcd07aa823c2dba39497cfb4718280fc4fe5e3fab0021135a7"
+      "path": "evaluation/v05-e2e-system.md",
+      "sha256": "7a0cd93f0d95b9aba4b34d1e138b28f2b571dcd7abf165c6d550c9353bf47e01",
+      "source_sha256": "b9372da10f42ddbcd07aa823c2dba39497cfb4718280fc4fe5e3fab0021135a7"
     },
     {
       "page_id": "page_53be82ae17e081918502b9ae2a471fb0",
@@ -1313,8 +1245,9 @@
       "url": "https://chatgpt.com/space/page_53be82ae17e081918502b9ae2a471fb0",
       "updated_at": "2026-12-09T14:57:39.661393Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/v05-nodes.md",
-      "sha256": "583a8bc13a62813109b3029af7f4ce881e081fa941847eb05463526b09b540ad"
+      "path": "evaluation/v05-nodes.md",
+      "sha256": "bfc68bce8572147c0a11dde826a791e0038b8f0c75dc158c77d221c37335da41",
+      "source_sha256": "583a8bc13a62813109b3029af7f4ce881e081fa941847eb05463526b09b540ad"
     },
     {
       "page_id": "page_fe176465d4f081919cc8eaf3474d08f1",
@@ -1323,8 +1256,9 @@
       "url": "https://chatgpt.com/space/page_fe176465d4f081919cc8eaf3474d08f1",
       "updated_at": "2026-12-09T14:57:34.838542Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/system.md",
-      "sha256": "a5d28c65f23d74ec7653129eaa5864503d0f97a9be7be9ff5539febd94e82732"
+      "path": "evaluation/system.md",
+      "sha256": "f53a125aaa4711276a4632a7c3324787ff6c0a89dc041b89b71262a20053bd2f",
+      "source_sha256": "a5d28c65f23d74ec7653129eaa5864503d0f97a9be7be9ff5539febd94e82732"
     },
     {
       "page_id": "page_d82e2fb716f481918acb2e7e877b5eed",
@@ -1333,8 +1267,9 @@
       "url": "https://chatgpt.com/space/page_d82e2fb716f481918acb2e7e877b5eed",
       "updated_at": "2026-12-09T14:57:28.613440Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/e2e-init.md",
-      "sha256": "6fb6f9e2d6af39a27259292ab5c55b3f85c73e6bc986d618e5a8fc531409d097"
+      "path": "evaluation/e2e-init.md",
+      "sha256": "19f172f492cd7784363f560838d87bb8bfeb1f53353e8c838cf84c8c1906d9fb",
+      "source_sha256": "6fb6f9e2d6af39a27259292ab5c55b3f85c73e6bc986d618e5a8fc531409d097"
     },
     {
       "page_id": "page_887842bd6bb0819188140b60b7dd7a30",
@@ -1343,8 +1278,9 @@
       "url": "https://chatgpt.com/space/page_887842bd6bb0819188140b60b7dd7a30",
       "updated_at": "2026-12-09T14:57:22.805442Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/e2e-main.md",
-      "sha256": "31e79793964015139bb8420c17197c1757cab1d37e3079baef9b8cc0b8adc38b"
+      "path": "evaluation/e2e-main.md",
+      "sha256": "8796fa4af251cad33fe86e017ad8d88644d87050df3c1cf17e9f4ba1b7199d09",
+      "source_sha256": "31e79793964015139bb8420c17197c1757cab1d37e3079baef9b8cc0b8adc38b"
     },
     {
       "page_id": "page_53255fd873c88191b7590b5f066194e9",
@@ -1353,8 +1289,9 @@
       "url": "https://chatgpt.com/space/page_53255fd873c88191b7590b5f066194e9",
       "updated_at": "2026-12-09T14:57:12.030597Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/inspector.md",
-      "sha256": "8f1d286a886e98f0940694bde4272e46c8c95e6adabc9df9d7c8c9326600150d"
+      "path": "evaluation/inspector.md",
+      "sha256": "1e0777d439def0717d2afdb26de93c153c6401194fe4a6bc8794fcb723125253",
+      "source_sha256": "8f1d286a886e98f0940694bde4272e46c8c95e6adabc9df9d7c8c9326600150d"
     },
     {
       "page_id": "page_134172f363ec81918655e7b2df79f2f1",
@@ -1363,8 +1300,9 @@
       "url": "https://chatgpt.com/space/page_134172f363ec81918655e7b2df79f2f1",
       "updated_at": "2026-12-09T14:57:06.193490Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/local-agent.md",
-      "sha256": "ae39e4e284fa46fb2a2cd62a9f7d0a773cf24e26cac91f263df9e48461af6df7"
+      "path": "evaluation/local-agent.md",
+      "sha256": "ef30dff2de5e1b4bb2522a5ef5c0f31ae45e34b42efcf89b8311747113711f8f",
+      "source_sha256": "ae39e4e284fa46fb2a2cd62a9f7d0a773cf24e26cac91f263df9e48461af6df7"
     },
     {
       "page_id": "page_48e0dee741b48191b1191067888690c6",
@@ -1373,8 +1311,9 @@
       "url": "https://chatgpt.com/space/page_48e0dee741b48191b1191067888690c6",
       "updated_at": "2026-12-09T14:57:00.849325Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/orchestrator-reports.md",
-      "sha256": "afab74c4d7a0954a4720ca64d1ab29682e92ba630f2fd772eeceb9812bf9d5a4"
+      "path": "evaluation/orchestrator-reports.md",
+      "sha256": "45fc3b1ffb710dfe58cabcdb52129db36fa211c33c35bf1c4bfe4652b59a9ad0",
+      "source_sha256": "afab74c4d7a0954a4720ca64d1ab29682e92ba630f2fd772eeceb9812bf9d5a4"
     },
     {
       "page_id": "page_773ddeb861fc8191ae7ce9b7e20c3ca1",
@@ -1383,8 +1322,9 @@
       "url": "https://chatgpt.com/space/page_773ddeb861fc8191ae7ce9b7e20c3ca1",
       "updated_at": "2026-12-09T14:56:33.197872Z",
       "current_sequence": 0,
-      "path": "refactor/eval-catalog/orchestrator-actions.md",
-      "sha256": "55af8725fe41938ac52d8e04ef2b564a50e4ff91c79d99882d1a97fd81d9100d"
+      "path": "evaluation/orchestrator-actions.md",
+      "sha256": "02fbac3c44f2ada346ecd6a098bfc2d1696183ce30b7a4dd7013030617e61e8b",
+      "source_sha256": "55af8725fe41938ac52d8e04ef2b564a50e4ff91c79d99882d1a97fd81d9100d"
     },
     {
       "page_id": "page_fd3e5a5405688191bf3439bcd62ae904",
@@ -1394,7 +1334,8 @@
       "updated_at": "2026-12-09T22:03:54.149098Z",
       "current_sequence": 0,
       "path": "plans/A/A-07.md",
-      "sha256": "dbc04dc0f1ac73d92b30cab721112792100840ade4a50bd018717f510c019b22"
+      "sha256": "48c88b07a5125fbfaafa4e094d52fb5516c61abd388faa58e6d926d087a08f31",
+      "source_sha256": "dbc04dc0f1ac73d92b30cab721112792100840ade4a50bd018717f510c019b22"
     },
     {
       "page_id": "page_fa94b4bd45408191b949dd4487a5f150",
@@ -1404,7 +1345,8 @@
       "updated_at": "2026-12-09T22:03:49.383346Z",
       "current_sequence": 0,
       "path": "plans/A/A-02.md",
-      "sha256": "c52ecb8f481527bafe3156ad76ce56514d7f0fd797ea5313ac6ae0f99aa4f4e8"
+      "sha256": "e7fca0bffce4cfabfc76a9b9034ac3da3d4555a9acb6077ac95f81b772e9d009",
+      "source_sha256": "c52ecb8f481527bafe3156ad76ce56514d7f0fd797ea5313ac6ae0f99aa4f4e8"
     },
     {
       "page_id": "page_0dbce2d784308191b2a6a3d97e793563",
@@ -1414,7 +1356,8 @@
       "updated_at": "2026-12-09T22:03:45.076152Z",
       "current_sequence": 0,
       "path": "plans/A/A-04.md",
-      "sha256": "92e510da0d772292d11160dd02b9052976b87caa7c6f49135dd32e7e018d169c"
+      "sha256": "045af711bb4a89c18a4504bf9f49aebe2bcabdf7ef1e59e4ba1bdbebc34872af",
+      "source_sha256": "92e510da0d772292d11160dd02b9052976b87caa7c6f49135dd32e7e018d169c"
     },
     {
       "page_id": "page_5ea62aa14d348191a779d11b9d88b094",
@@ -1424,7 +1367,8 @@
       "updated_at": "2026-12-09T22:03:41.216364Z",
       "current_sequence": 0,
       "path": "plans/A/A-06.md",
-      "sha256": "7c5ecda70047c5e63f660eee10096f9d801e2fd1649db406306cff1598322e06"
+      "sha256": "d9a322f3b6f73b9f59190afb0bfec78aa058ae361b3b3a6fe549d9f7aec63aef",
+      "source_sha256": "7c5ecda70047c5e63f660eee10096f9d801e2fd1649db406306cff1598322e06"
     },
     {
       "page_id": "page_2631439e80708191a32aa5ed54c3598f",
@@ -1434,7 +1378,8 @@
       "updated_at": "2026-12-09T22:03:37.184984Z",
       "current_sequence": 0,
       "path": "plans/A/A-03.md",
-      "sha256": "ba9cf6bfb86663fd653be027975971f8f046eb12913b660365c1f5a0dfabb34b"
+      "sha256": "68bb329c01cc476cc7c7e3942fb1211d251e7fc7046f68b33f2d4eef35409e74",
+      "source_sha256": "ba9cf6bfb86663fd653be027975971f8f046eb12913b660365c1f5a0dfabb34b"
     },
     {
       "page_id": "page_6f10e27ab81c819188ba4eb02982cc9f",
@@ -1444,7 +1389,8 @@
       "updated_at": "2026-12-09T22:03:32.875484Z",
       "current_sequence": 0,
       "path": "plans/A/A-05.md",
-      "sha256": "c11fac8f0daa6bf71c97c13b7ac62e62f98726ab82e2e864b6937dc203779cad"
+      "sha256": "56fa1b9707566a8e8ba484e687be79d04cfae79a9bceb5b2494f170dc8523e27",
+      "source_sha256": "c11fac8f0daa6bf71c97c13b7ac62e62f98726ab82e2e864b6937dc203779cad"
     },
     {
       "page_id": "page_a26c7a75ae5081919d6038c587c15851",
@@ -1454,7 +1400,8 @@
       "updated_at": "2026-12-09T22:03:27.932613Z",
       "current_sequence": 0,
       "path": "plans/A/A-01.md",
-      "sha256": "3cadce6e1e40f8c9b637daefa1b9e34cfcb74303d6aba95a5a6d874e268333e4"
+      "sha256": "3b6f478f428abdd7a3cbcacc89fdb4e815b39a39c27862d97f2338a9592cec71",
+      "source_sha256": "3cadce6e1e40f8c9b637daefa1b9e34cfcb74303d6aba95a5a6d874e268333e4"
     },
     {
       "page_id": "page_72d3f075f3d08191be87f8e3bc976e1a",
@@ -1542,9 +1489,11 @@
       "label": "stackhand-decomposition.md",
       "url": "library-file:fde1_bGliZmlsZV92M1JjWXllaEptRzk4bHNzS3Q3VFFR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_6b171fc67e708191af9f721f706698da",
-      "path": "stackhand-decomposition.md",
-      "size": 118169,
-      "sha256": "ae636bbbf8f771a962a825d007eba142d6a1312e96e7e09df4b6cec9b9043dd0"
+      "path": "plans/decomposition.md",
+      "size": 117590,
+      "sha256": "b4e2932ad78ad868453f6692e27d2546eebbb31f81fe152b21a7f5d66c4e8863",
+      "source_sha256": "ae636bbbf8f771a962a825d007eba142d6a1312e96e7e09df4b6cec9b9043dd0",
+      "source_size": 118169
     },
     {
       "label": "stackhand-refactor-v0.4.zip",
@@ -1646,57 +1595,71 @@
       "label": "eval-catalog.md",
       "url": "library-file:fde1_bGliZmlsZV92TnA2YXZZZUlRWXhKaFUyNEk3VUZR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3f8c0c788bb081919ad36a9f6016c46d",
-      "path": "refactor/eval-catalog.md",
-      "size": 975575,
-      "sha256": "6832d22eaa59bdf9c34d3dc950c08f049db85348172b44375bd128dfe30b913c"
+      "path": "evaluation/eval-catalog.md",
+      "size": 974102,
+      "sha256": "1ad4a8b9dc17ee801a8ab8f247eb5a642beeb369bfbebabc90751ca3bde371f1",
+      "source_sha256": "6832d22eaa59bdf9c34d3dc950c08f049db85348172b44375bd128dfe30b913c",
+      "source_size": 975575
     },
     {
       "label": "I-1-native.md",
       "url": "library-file:fde1_bGliZmlsZV91d1EyUF9SMmlUS050eXZjbE9MTTZn_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-1-native.md",
-      "size": 9800,
-      "sha256": "191a16cb89f0a19a1abbd57c0e0d3137ad258bef0d6d71cd474142ed7d2f2f94"
+      "size": 9527,
+      "sha256": "6ce7215b497f199d58a4d29a10aa78dc159424604b01341d8bb923d4e831533c",
+      "source_sha256": "191a16cb89f0a19a1abbd57c0e0d3137ad258bef0d6d71cd474142ed7d2f2f94",
+      "source_size": 9800
     },
     {
       "label": "I-2-context.md",
       "url": "library-file:fde1_bGliZmlsZV9qRVdtYlNxLUZKVTNuTy1kTy1zMTdB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-2-context.md",
-      "size": 9596,
-      "sha256": "72c24be23b4fa069293bbcefcd9b7c1d252066ccdb1a105a4cb0a223ba2d4b3b"
+      "size": 9373,
+      "sha256": "fcfbc01e251c2f470511fa0b7a2fcac9480a83e1cbc0c296cd70045238a3c7b8",
+      "source_sha256": "72c24be23b4fa069293bbcefcd9b7c1d252066ccdb1a105a4cb0a223ba2d4b3b",
+      "source_size": 9596
     },
     {
       "label": "I-3-turn.md",
       "url": "library-file:fde1_bGliZmlsZV9vajVza3MwX3RzeUVXVENVclNiV1dB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-3-turn.md",
-      "size": 10354,
-      "sha256": "140f850f1570acb503f809f65f9f7b359a3854d1d432a37d4644bb2b9a55c980"
+      "size": 10224,
+      "sha256": "2d2c6c42d5724942d85ec92cea4b18632dec08c8f7fd3ddfcfdbf4643b8ee01f",
+      "source_sha256": "140f850f1570acb503f809f65f9f7b359a3854d1d432a37d4644bb2b9a55c980",
+      "source_size": 10354
     },
     {
       "label": "I-4-scripted.md",
       "url": "library-file:fde1_bGliZmlsZV9HZUFjenp5SGIySXZnYjIyZmVycGpn_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-4-scripted.md",
-      "size": 13302,
-      "sha256": "bde86d71201ce0909f365aa74832ae24e25a1844fcb87f0f310ae5f844413c1e"
+      "size": 12906,
+      "sha256": "3b14601d713b093768b759e4d5d0ae82e5b4787ecd86d1db38e1e5c601b559b7",
+      "source_sha256": "bde86d71201ce0909f365aa74832ae24e25a1844fcb87f0f310ae5f844413c1e",
+      "source_size": 13302
     },
     {
       "label": "I-5-stand.md",
       "url": "library-file:fde1_bGliZmlsZV8xM0QzZnpyUHJTbEFVeHlDODZfNTB3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-5-stand.md",
-      "size": 11668,
-      "sha256": "a7809ae6a52986037b7346eda94c89754d47e9db9bbada57e7522c8e12ddcc2c"
+      "size": 11332,
+      "sha256": "dc006b135979f613e881e85f61285a9459cca472908c73fc1675b82e6e49fadb",
+      "source_sha256": "a7809ae6a52986037b7346eda94c89754d47e9db9bbada57e7522c8e12ddcc2c",
+      "source_size": 11668
     },
     {
       "label": "I-6-baseline.md",
       "url": "library-file:fde1_bGliZmlsZV9KWWY2ODU5aW1CcFFsdTdYMzdxUEJR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c",
       "path": "plans/I/I-6-baseline.md",
-      "size": 10770,
-      "sha256": "1c43008742808714e1fb333a94e14b8d812d8557b906f61e324acfe7dd8a8a87"
+      "size": 10480,
+      "sha256": "2b0f723516c9e375a73d502eb304a13187649caaac40212b78e454773284dd17",
+      "source_sha256": "1c43008742808714e1fb333a94e14b8d812d8557b906f61e324acfe7dd8a8a87",
+      "source_size": 10770
     },
     {
       "label": "stackhand-group-i.patch",
@@ -1735,56 +1698,70 @@
       "url": "library-file:fde1_bGliZmlsZV9wb2xMSUhKUWJNSGs1TDloME5aRjZn_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P1.md",
-      "size": 10709,
-      "sha256": "5d532a8c5fa6b585e6ef85293c5646926f5766f76fe9517abcada0a96f94bb50"
+      "size": 10299,
+      "sha256": "38a7ab68bc7114b2da1d7b2c87329ef3f1edbbaf2997e252ea89b3e084516e8a",
+      "source_sha256": "5d532a8c5fa6b585e6ef85293c5646926f5766f76fe9517abcada0a96f94bb50",
+      "source_size": 10709
     },
     {
       "label": "H-P2.md",
       "url": "library-file:fde1_bGliZmlsZV9DUGotYnZwSHpvT0s3OUEwMzYwOWx3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P2.md",
-      "size": 10122,
-      "sha256": "3ffa1f3aaa226d1a5fc66bf6d752fa836e7809da4bf5ebc36f3ea808f4c8af12"
+      "size": 9736,
+      "sha256": "d8e43fef7975f1b85ba271944043729e06d1b23d39a1f12484ed113cac6eee78",
+      "source_sha256": "3ffa1f3aaa226d1a5fc66bf6d752fa836e7809da4bf5ebc36f3ea808f4c8af12",
+      "source_size": 10122
     },
     {
       "label": "H-P3.md",
       "url": "library-file:fde1_bGliZmlsZV8tV3RucVFXY1pjVGFRdDd3WVk5TklR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P3.md",
-      "size": 9363,
-      "sha256": "fc68002bda853e3344f34aa85b3343611a14e26381836f786572e363eeed57f4"
+      "size": 9158,
+      "sha256": "d33f78a63ab9bb1938306cf9b99bab27c6fd4f8d0ec990cf01466768a7be3ae8",
+      "source_sha256": "fc68002bda853e3344f34aa85b3343611a14e26381836f786572e363eeed57f4",
+      "source_size": 9363
     },
     {
       "label": "H-P4.md",
       "url": "library-file:fde1_bGliZmlsZV9RQ2pXaVBwQW1lZUc1NWJ4VXRtZ1RR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P4.md",
-      "size": 10108,
-      "sha256": "70e548e70b3a03d3d3b18ef5b2ed6315d871452496fcd4c7a4dd81a99c8037c0"
+      "size": 9866,
+      "sha256": "1be9889cb78c48e4f8b38e1817845b6d8eaea16a21342b73bd623ffbe416a77a",
+      "source_sha256": "70e548e70b3a03d3d3b18ef5b2ed6315d871452496fcd4c7a4dd81a99c8037c0",
+      "source_size": 10108
     },
     {
       "label": "H-P5.md",
       "url": "library-file:fde1_bGliZmlsZV9NSlQ4alRTa2dDQm1ZMGdSeTJpRnVB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P5.md",
-      "size": 11801,
-      "sha256": "873ea3d2cdd1b264931d1e9e70e413ffaadeacb5ec1e225dfcccd59db42873ab"
+      "size": 11410,
+      "sha256": "b339be618e1a1cd2cccd84391c590020b74ad32685fb6a0e631f8da1f73b567b",
+      "source_sha256": "873ea3d2cdd1b264931d1e9e70e413ffaadeacb5ec1e225dfcccd59db42873ab",
+      "source_size": 11801
     },
     {
       "label": "H-P6.md",
       "url": "library-file:fde1_bGliZmlsZV9tbGF0bHV6eFNQNnBESWxzSjBJTmVR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P6.md",
-      "size": 11336,
-      "sha256": "7b07cd0c3eb5ea64a852e58a4b8cc35dd6cfa2184979d743b57778c402ee2422"
+      "size": 10986,
+      "sha256": "dc2ef2d62b1fd96f2a8495094c87287f6b08c5cc66e069a576993318c58a21e3",
+      "source_sha256": "7b07cd0c3eb5ea64a852e58a4b8cc35dd6cfa2184979d743b57778c402ee2422",
+      "source_size": 11336
     },
     {
       "label": "H-P7.md",
       "url": "library-file:fde1_bGliZmlsZV9GNmdDVmJDbVY1Mk81X2FaTnNZcTB3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b",
       "path": "plans/H/H-P7.md",
-      "size": 11513,
-      "sha256": "aeec9132829dd309647a360bf7b2b1b44ee1863ca3b1cea1278685c1522f36ee"
+      "size": 10831,
+      "sha256": "33b0523a6e679391fe20d53f39f6f3e3e8cf4bd9608a1b381ed1804a454a2233",
+      "source_sha256": "aeec9132829dd309647a360bf7b2b1b44ee1863ca3b1cea1278685c1522f36ee",
+      "source_size": 11513
     },
     {
       "label": "stackhand-H05-probe-argv.json",
@@ -1831,56 +1808,70 @@
       "url": "library-file:fde1_bGliZmlsZV9VSUNlY3d2aEd2aTB0UFJRQndkbWFR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F01.md",
-      "size": 12598,
-      "sha256": "52796883ad46fe16ef6402c2920a64763d11a0b18be6aead606d16175c267ed6"
+      "size": 12349,
+      "sha256": "cca8085e23fa9f669f274ba334df306f82a06bf9d6e52d2cda4235e4da3affa8",
+      "source_sha256": "52796883ad46fe16ef6402c2920a64763d11a0b18be6aead606d16175c267ed6",
+      "source_size": 12598
     },
     {
       "label": "E-F02.md",
       "url": "library-file:fde1_bGliZmlsZV9OUHAtQWF6WkFhelhaYWZDaTNwbFp3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F02.md",
-      "size": 16338,
-      "sha256": "a96cf1c4793b56f2bf769808f3676090378f34446dd557ee626638851c178712"
+      "size": 15823,
+      "sha256": "e72afe672e5a94da0611516ce82bf0aa9da2b2fdaac4c60d36f843b875c65a26",
+      "source_sha256": "a96cf1c4793b56f2bf769808f3676090378f34446dd557ee626638851c178712",
+      "source_size": 16338
     },
     {
       "label": "E-F03.md",
       "url": "library-file:fde1_bGliZmlsZV9BVzZkMEZtWWpQbHhPT2xPeUFudEdB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F03.md",
-      "size": 14910,
-      "sha256": "4bb98d22057ba156aac019379b77d64a906868cc435fd82ca0da3334fa58a36a"
+      "size": 14363,
+      "sha256": "f33683db27e6e790b4e280ae54c6090b6e45e53b86087364b8c401c90b9c091c",
+      "source_sha256": "4bb98d22057ba156aac019379b77d64a906868cc435fd82ca0da3334fa58a36a",
+      "source_size": 14910
     },
     {
       "label": "E-F04.md",
       "url": "library-file:fde1_bGliZmlsZV9ZMkh1akgzVjhLc2kzOEpWeGVENTRB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F04.md",
-      "size": 14364,
-      "sha256": "2a8ca2150bcd1b9bf33bbc7305f318ba0d2f03d3976a3b6457052b62b7ac6974"
+      "size": 13948,
+      "sha256": "bf616300428b59d9f4d1bc1a7770e46b5d23697fca8462169ef758f11a3eb432",
+      "source_sha256": "2a8ca2150bcd1b9bf33bbc7305f318ba0d2f03d3976a3b6457052b62b7ac6974",
+      "source_size": 14364
     },
     {
       "label": "E-F05.md",
       "url": "library-file:fde1_bGliZmlsZV9QQzFweWtfbVpDMmVDaUdfWGhublN3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F05.md",
-      "size": 15873,
-      "sha256": "722ddfb0b60da647859dd2b344305856b1548b4a26127f2543ed7cccc8dad2cc"
+      "size": 15474,
+      "sha256": "06edd645e464f421e96a6f232575842730e4d8bcc0f8514f0e46a52b0a6ef504",
+      "source_sha256": "722ddfb0b60da647859dd2b344305856b1548b4a26127f2543ed7cccc8dad2cc",
+      "source_size": 15873
     },
     {
       "label": "E-F06.md",
       "url": "library-file:fde1_bGliZmlsZV9LMy1za2J4NkplT2VaMlpWd1JBSFZB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F06.md",
-      "size": 21781,
-      "sha256": "18e4cc66130bf70d570f4ce6d22fa557061343143f727e2212c8ce6092d0dcfa"
+      "size": 21225,
+      "sha256": "6f9a5f304baf94fc562df8d24145cb8d09c3647b6657d21b241e8356299c86f4",
+      "source_sha256": "18e4cc66130bf70d570f4ce6d22fa557061343143f727e2212c8ce6092d0dcfa",
+      "source_size": 21781
     },
     {
       "label": "E-F07.md",
       "url": "library-file:fde1_bGliZmlsZV82NnJfOU44aDJhR2JNNTF6TWJQeGFB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_3631c485fe348191851b6d96f98ab053",
       "path": "plans/E/E-F07.md",
-      "size": 16696,
-      "sha256": "aebac7736cb61613b7c46b688e3782fc73a926e1759787753a9b087e0cee332c"
+      "size": 16169,
+      "sha256": "425c03c71cdf7771d5fe053700510b8ed8f2601871d9b61dd6561dff93623495",
+      "source_sha256": "aebac7736cb61613b7c46b688e3782fc73a926e1759787753a9b087e0cee332c",
+      "source_size": 16696
     },
     {
       "label": "Архивный поиск · Stackhand-E.html",
@@ -1967,56 +1958,70 @@
       "url": "library-file:fde1_bGliZmlsZV83X1lDa2plQVVRMnJKeFBQa0I5WlN3_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P1.md",
-      "size": 14016,
-      "sha256": "93728b9637d1227a43b358de8f8c2834c3a370cd68bbac5d3efd249aa8ccd498"
+      "size": 13638,
+      "sha256": "3b89f41a7f801849a87ff3596aabf42426ae5d310c5b16b931e4fd8354b2638d",
+      "source_sha256": "93728b9637d1227a43b358de8f8c2834c3a370cd68bbac5d3efd249aa8ccd498",
+      "source_size": 14016
     },
     {
       "label": "U-P2.md",
       "url": "library-file:fde1_bGliZmlsZV93ZnYxSWxIWXMxZlNMUjBmRkxqNmZR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P2.md",
-      "size": 14237,
-      "sha256": "af714b2a6589f8acbddd0aa4d8cc4a36e7cb2577c354fd5e190938bb3ff329a2"
+      "size": 13842,
+      "sha256": "459daf4212f77cec507485c26aeaff72c7e0de1f8d9810aa1ecbcf4bd244d9a9",
+      "source_sha256": "af714b2a6589f8acbddd0aa4d8cc4a36e7cb2577c354fd5e190938bb3ff329a2",
+      "source_size": 14237
     },
     {
       "label": "U-P3.md",
       "url": "library-file:fde1_bGliZmlsZV9yRHduczc5cHVCLWNmb3pMRUNmMTRR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P3.md",
-      "size": 13244,
-      "sha256": "406eb848124bfe550beec71cccf18be959c9113fc0011af7123068643e6f210e"
+      "size": 12861,
+      "sha256": "2c4c812a6fa5ab4866d1370c6e355b82e42659469f642f970d1f57da9de3825b",
+      "source_sha256": "406eb848124bfe550beec71cccf18be959c9113fc0011af7123068643e6f210e",
+      "source_size": 13244
     },
     {
       "label": "U-P4.md",
       "url": "library-file:fde1_bGliZmlsZV8yMFhiOU02M0ZuandjRkstWVJPV0lB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P4.md",
-      "size": 14273,
-      "sha256": "cc22ee7b6fc53d47d0467fa595c75fd0bf9863d2a0fdc43fbfa4201449cbfcde"
+      "size": 13792,
+      "sha256": "1df1574be02d0150ab507acced7907204326fffdd6d343aeab1f96cc129b4f02",
+      "source_sha256": "cc22ee7b6fc53d47d0467fa595c75fd0bf9863d2a0fdc43fbfa4201449cbfcde",
+      "source_size": 14273
     },
     {
       "label": "U-P5.md",
       "url": "library-file:fde1_bGliZmlsZV9XamM4NFp0MVlBTzRURndMa0pCLXJR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P5.md",
-      "size": 14837,
-      "sha256": "f2ef27653f4696b27d80091448e5461ee3fc1662a3f0b6f14924f82ce9f9f3e2"
+      "size": 14349,
+      "sha256": "8c8ff82c129c9bb58c0eeb41ee69a35fea77f35a036d87d43bec9c4dbcdc0e6c",
+      "source_sha256": "f2ef27653f4696b27d80091448e5461ee3fc1662a3f0b6f14924f82ce9f9f3e2",
+      "source_size": 14837
     },
     {
       "label": "U-P6.md",
       "url": "library-file:fde1_bGliZmlsZV9reEFxRk9sN0RjdDlOYVUxT29RRWNB_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P6.md",
-      "size": 14924,
-      "sha256": "4a2a50a9b916d831e3398fbdb8c1a91d8f415e2e5ef855c3021c2ca304fee11a"
+      "size": 14480,
+      "sha256": "df8d23c332bfa7af8779cdc8e71ba94a45f9ba2b8e3248176c9fb4ac4161646b",
+      "source_sha256": "4a2a50a9b916d831e3398fbdb8c1a91d8f415e2e5ef855c3021c2ca304fee11a",
+      "source_size": 14924
     },
     {
       "label": "U-P7.md",
       "url": "library-file:fde1_bGliZmlsZV9zWEFWYTdyS2wwVjMwOFFkdWZnTnJR_FileDrive_c857b53d1cf0819181afdadf41884940",
       "on": "https://chatgpt.com/space/page_72d3f075f3d08191be87f8e3bc976e1a",
       "path": "plans/U/U-P7.md",
-      "size": 15558,
-      "sha256": "e000ec5e2633db134da4cb3515a501168058035dc8e20847171ddcd90fbad257"
+      "size": 14913,
+      "sha256": "928d65ea23dd472aeb839687c96d153524e8b87c26b162c0fb51c80109a246d2",
+      "source_sha256": "e000ec5e2633db134da4cb3515a501168058035dc8e20847171ddcd90fbad257",
+      "source_size": 15558
     }
   ],
   "phases": {
@@ -2067,76 +2072,91 @@
   },
   "specifications": {
     "A": [
-      "refactor/arch-agents.md",
-      "refactor/contracts/graph-session.md",
-      "refactor/contracts/roles-context.md",
-      "refactor/contracts/tool-dispatch.md",
-      "refactor/design/context-assembly.md",
-      "refactor/design/graphs.md",
-      "refactor/design/prompts/curator.md",
-      "refactor/design/prompts/inspector.md",
-      "refactor/design/prompts/local-agent.md",
-      "refactor/design/prompts/orchestrator.md",
-      "refactor/design/retry-loop.md",
-      "refactor/design/validation-feedback.md"
+      "canon/architecture/agents.md",
+      "canon/contracts/graph-session.md",
+      "canon/contracts/roles-context.md",
+      "canon/contracts/tool-dispatch.md",
+      "canon/design/context-assembly.md",
+      "canon/design/graphs.md",
+      "canon/design/retry-loop.md",
+      "canon/design/validation-feedback.md",
+      "canon/prompts/curator.md",
+      "canon/prompts/inspector.md",
+      "canon/prompts/local-agent.md",
+      "canon/prompts/orchestrator.md"
     ],
     "H": [
-      "refactor/arch-handles.md",
-      "refactor/contracts/handles.md",
-      "refactor/contracts/observation-source.md",
-      "refactor/contracts/toolkit-lifecycle.md",
-      "refactor/design/handle-argument-errors.md",
-      "refactor/design/handle-implementations.md",
-      "refactor/design/prompts/handle-descriptions.md",
-      "refactor/design/telegraf-profiles.md"
+      "canon/architecture/handles.md",
+      "canon/contracts/handles.md",
+      "canon/contracts/observation-source.md",
+      "canon/contracts/toolkit-lifecycle.md",
+      "canon/design/handle-argument-errors.md",
+      "canon/design/handle-implementations.md",
+      "canon/design/telegraf-profiles.md",
+      "canon/prompts/handle-descriptions.md"
     ],
     "I": [
-      "refactor/arch-inference.md",
-      "refactor/contracts/inference-client.md",
-      "refactor/design/ollama-baseline.md"
+      "canon/architecture/inference.md",
+      "canon/contracts/inference-client.md",
+      "canon/design/ollama-baseline.md"
     ],
     "U": [
-      "refactor/arch-interface-obs.md",
-      "refactor/contracts/journal.md",
-      "refactor/contracts/server-record.md",
-      "refactor/contracts/session-api.md",
-      "refactor/design/frontend-chat.md",
-      "refactor/design/frontend-scenarios.md",
-      "refactor/design/frontend-servers.md",
-      "refactor/design/frontend-shell.md",
-      "refactor/design/frontend-state.md",
-      "refactor/design/operations.md",
-      "refactor/design/screens.md"
+      "canon/architecture/interface-observability.md",
+      "canon/contracts/journal.md",
+      "canon/contracts/server-record.md",
+      "canon/contracts/session-api.md",
+      "canon/design/frontend-chat.md",
+      "canon/design/frontend-scenarios.md",
+      "canon/design/frontend-servers.md",
+      "canon/design/frontend-shell.md",
+      "canon/design/frontend-state.md",
+      "canon/design/operations.md",
+      "canon/design/screens.md"
     ],
     "E": [
-      "refactor/arch-eval.md",
-      "refactor/contracts/eval-case.md",
-      "refactor/contracts/eval-results.md",
-      "refactor/design/prompts/judge.md",
-      "refactor/design/runner.md",
-      "refactor/design/sandbox.md",
-      "refactor/design/scoring.md"
+      "canon/architecture/evaluation.md",
+      "canon/contracts/eval-case.md",
+      "canon/contracts/eval-results.md",
+      "canon/design/runner.md",
+      "canon/design/sandbox.md",
+      "canon/design/scoring.md",
+      "canon/prompts/judge.md"
     ]
   },
   "mockups": [
-    "stackhand-mockups-v1/Stackhand-S00-Overview.html",
-    "stackhand-mockups-v1/Stackhand-S01-Server.html",
-    "stackhand-mockups-v1/Stackhand-S02-Partial.html",
-    "stackhand-mockups-v1/Stackhand-S03-Limit.html",
-    "stackhand-mockups-v1/Stackhand-S04-Backup.html",
-    "stackhand-mockups-v1/Stackhand-S05-Period.html",
-    "stackhand-mockups-v1/Stackhand-S06-Cancel.html",
-    "stackhand-mockups-v1/Stackhand-S07-Revision.html"
+    "mockups/Stackhand-S00-Overview.html",
+    "mockups/Stackhand-S01-Server.html",
+    "mockups/Stackhand-S02-Partial.html",
+    "mockups/Stackhand-S03-Limit.html",
+    "mockups/Stackhand-S04-Backup.html",
+    "mockups/Stackhand-S05-Period.html",
+    "mockups/Stackhand-S06-Cancel.html",
+    "mockups/Stackhand-S07-Revision.html"
   ],
   "navigation": [
+    "README.md",
     "START.md",
+    "AGENTS.md",
+    "sample.md",
+    "design_doc.md",
+    "canon/README.md",
+    "canon/decisions.md",
+    "canon/traceability.md",
+    "plans/README.md",
+    "plans/decomposition.md",
+    "plans/A/README.md",
+    "plans/H/README.md",
+    "plans/I/README.md",
+    "plans/U/README.md",
+    "plans/E/README.md",
+    "evaluation/README.md",
+    "evaluation/installation-probe.md",
+    "mockups/README.md",
+    "sources/README.md",
     "SOURCES.json",
-    "ATTACHMENTS.md",
-    "chat/groups.md",
     "adr/ADR-013-orchestrator-server-agent.md",
     "adr/ADR-014-add-server-pipeline.md",
-    "adr/ADR-015-storage.md",
-    "plans/U/index.md"
+    "adr/ADR-015-storage.md"
   ],
   "supplied_files": [
     {
@@ -2149,18 +2169,22 @@
       "size": 1418630,
       "sha256": "bc14a019c3152f4191597147d3a9877ba44361eb7b27a1f45e421d07d647d41a",
       "extracted": [
-        "stackhand-mockups-v1/Stackhand-S00-Overview.html",
-        "stackhand-mockups-v1/Stackhand-S01-Server.html",
-        "stackhand-mockups-v1/Stackhand-S02-Partial.html",
-        "stackhand-mockups-v1/Stackhand-S03-Limit.html",
-        "stackhand-mockups-v1/Stackhand-S04-Backup.html",
-        "stackhand-mockups-v1/Stackhand-S05-Period.html",
-        "stackhand-mockups-v1/Stackhand-S06-Cancel.html",
-        "stackhand-mockups-v1/Stackhand-S07-Revision.html"
+        "mockups/Stackhand-S00-Overview.html",
+        "mockups/Stackhand-S01-Server.html",
+        "mockups/Stackhand-S02-Partial.html",
+        "mockups/Stackhand-S03-Limit.html",
+        "mockups/Stackhand-S04-Backup.html",
+        "mockups/Stackhand-S05-Period.html",
+        "mockups/Stackhand-S06-Cancel.html",
+        "mockups/Stackhand-S07-Revision.html"
       ]
     }
   ],
   "local_plan": {
-    "U": "plans/U/index.md"
+    "A": "plans/A/README.md",
+    "H": "plans/H/README.md",
+    "I": "plans/I/README.md",
+    "U": "plans/U/README.md",
+    "E": "plans/E/README.md"
   }
 }

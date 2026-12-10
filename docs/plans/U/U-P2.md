@@ -6,9 +6,9 @@
 
 ## Контекст
 
-1. Сверить границы U по [карте проекта](https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a) и [дизайну v0.4, §2, §4.1–4.2, §4.5–4.6, §6.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md).
-2. Взять маршруты, схемы, ошибки и причины закрытия из [session-api.md](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3), последовательность запросов из [frontend-state.md](https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0).
-3. Сверить проекции и допуск с [server-record.md](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88), публичную историю с [journal.md](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c). Разделить ответственность за [переходы графа](https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40) и [фоновую задачу](https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0).
+1. Сверить границы U по [карте проекта](../../canon/README.md) и [дизайну v0.4, §2, §4.1–4.2, §4.5–4.6, §6.4](../../design_doc.md).
+2. Взять маршруты, схемы, ошибки и причины закрытия из [session-api.md](../../canon/contracts/session-api.md), последовательность запросов из [frontend-state.md](../../canon/design/frontend-state.md).
+3. Сверить проекции и допуск с [server-record.md](../../canon/contracts/server-record.md), публичную историю с [journal.md](../../canon/contracts/journal.md). Разделить ответственность за [переходы графа](../../canon/contracts/graph-session.md) и [фоновую задачу](../../canon/design/operations.md).
 
 ## Инварианты
 
@@ -23,8 +23,8 @@
 ## Зависимости
 
 - После U-P1 использовать реальные проекции U01, журнал U02 и историю U05. Сверить маршруты, тесты и версии зависимостей в полученной ревизии.
-- Достаточно контракта A01 из [плана A, фаза A-01](https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96). Проверить адаптер на сценарном графе LangGraph с подменой ответов [I](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe). Передать схемы A до готовности A-03–A-06.
-- [Проверку доступа, установку и очистку H](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c) изолированно заменить заданными исходами. Подключить H04 с формой в U-P4, H13 и фиксацию U09 в U-P5, H14 и удаление U10 в U-P6.
+- Достаточно контракта A01 из [плана A, фаза A-01](../A/A-01.md). Проверить адаптер на сценарном графе LangGraph с подменой ответов [I](../../canon/contracts/inference-client.md). Передать схемы A до готовности A-03–A-06.
+- [Проверку доступа, установку и очистку H](../../canon/contracts/toolkit-lifecycle.md) изолированно заменить заданными исходами. Подключить H04 с формой в U-P4, H13 и фиксацию U09 в U-P5, H14 и удаление U10 в U-P6.
 
 ## Работы
 

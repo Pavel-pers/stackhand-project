@@ -6,10 +6,10 @@
 
 ## Контекст
 
-- [Роль инференса](https://chatgpt.com/space/page_18d85ae82e2481918358d58773c329f1) и [дизайн v0.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md), §3.2, §4.4, §6.2–6.3, §8 и ADR 009 задают окно и историю четырёх ролей.
-- [Методика baseline](https://chatgpt.com/space/page_58849c1d865081918041b1b468edfef0) даёт эталоны GGUF и порядок проверки совместимости. [Контракт клиента](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe) определяет допуск, наблюдения и идентичность сборки.
-- [Вход роли](https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e), [проверка фактического входа](https://chatgpt.com/space/page_b853e9b57b9481918377243f4b80db92) и [каталог ручек](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633) задают историю, случаи отказа, схемы и сводки.
-- [Установка и стенд](https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0) и [журнал](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c) определяют подключение и связь попытки с результатом.
+- [Роль инференса](../../canon/architecture/inference.md) и [дизайн v0.4](../../design_doc.md), §3.2, §4.4, §6.2–6.3, §8 и ADR 009 задают окно и историю четырёх ролей.
+- [Методика baseline](../../canon/design/ollama-baseline.md) даёт эталоны GGUF и порядок проверки совместимости. [Контракт клиента](../../canon/contracts/inference-client.md) определяет допуск, наблюдения и идентичность сборки.
+- [Вход роли](../../canon/contracts/roles-context.md), [проверка фактического входа](../../canon/design/context-assembly.md) и [каталог ручек](../../canon/contracts/handles.md) задают историю, случаи отказа, схемы и сводки.
+- [Установка и стенд](../../canon/design/operations.md) и [журнал](../../canon/contracts/journal.md) определяют подключение и связь попытки с результатом.
 
 ## Инварианты
 
@@ -54,7 +54,7 @@
 
 ## Потребители результата
 
-A и U получают сверку истории и границы через журнал. I-6 и E16/E17 получают конфигурации и ссылки на попытки по [контракту результатов](https://chatgpt.com/space/page_622159eeb7948191a6dd9926074de475) через `model_call_id` и `attempt_no`.
+A и U получают сверку истории и границы через журнал. I-6 и E16/E17 получают конфигурации и ссылки на попытки по [контракту результатов](../../canon/contracts/eval-results.md) через `model_call_id` и `attempt_no`.
 
 ## Ориентир
 

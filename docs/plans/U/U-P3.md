@@ -6,9 +6,9 @@
 
 ## Контекст
 
-Сверить размещение компонентов и границы данных с [дизайном v0.4, §3.2–3.5, 4.5–4.6, 9, 10.3 и А.2](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) и [архитектурой U](https://chatgpt.com/space/page_c862dff252e88191aab8ee8529f14ecf). Взять SQL и контрольную неделю из [operations.md](https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0), связи событий из [journal.md](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c), допустимые причины закрытия из [session-api.md](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3).
+Сверить размещение компонентов и границы данных с [дизайном v0.4, §3.2–3.5, 4.5–4.6, 9, 10.3 и А.2](../../design_doc.md) и [архитектурой U](../../canon/architecture/interface-observability.md). Взять SQL и контрольную неделю из [operations.md](../../canon/design/operations.md), связи событий из [journal.md](../../canon/contracts/journal.md), допустимые причины закрытия из [session-api.md](../../canon/contracts/session-api.md).
 
-Для разбора хода сопоставить [попытки I](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe), [валидацию A](https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714) и [возвраты H](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633). Правила передачи и повторного запуска задают [eval-results.md](https://chatgpt.com/space/page_622159eeb7948191a6dd9926074de475) и [runner.md](https://chatgpt.com/space/page_fe3aa3a2ffa08191a2a8e0c26cca137e).
+Для разбора хода сопоставить [попытки I](../../canon/contracts/inference-client.md), [валидацию A](../../canon/contracts/tool-dispatch.md) и [возвраты H](../../canon/contracts/handles.md). Правила передачи и повторного запуска задают [eval-results.md](../../canon/contracts/eval-results.md) и [runner.md](../../canon/design/runner.md).
 
 ## Инварианты
 
@@ -37,7 +37,7 @@
 
 ## Проверки
 
-Для стендового прохода и отдельной диагностики использовать [E-F05, проверки T08–T11](https://chatgpt.com/space/page_0ca8d5f510e88191a82915798e11362f). При отсутствии реального чтения выполнить предусмотренную там отдельную пробу с собственным ID.
+Для стендового прохода и отдельной диагностики использовать [E-F05, проверки T08–T11](../E/E-F05.md). При отсутствии реального чтения выполнить предусмотренную там отдельную пробу с собственным ID.
 
 | ID | Условия и действие | Ожидаемый результат |
 |---|---|---|

@@ -6,9 +6,9 @@
 
 ## Контекст
 
-1. Сверить [требования U06–U07](https://chatgpt.com/space/page_30f0322ae7008191afe05bd462df46b9) с [дизайном v0.4, §2, §4.2, §4.5 и §10.3](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) и [экранами](https://chatgpt.com/space/page_55844032c6288191bf73da0110701af5).
-2. Для переноса макетов изучить [оболочку](https://chatgpt.com/space/page_2b7065402ddc81918ade5592c5a183f9), [рабочий чат](https://chatgpt.com/space/page_84ea81a9541881919563e4ea6ebcdf9a), [серверы и форму](https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383). По [сценариям](https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82) открыть HTML из `stackhand-mockups-v1.zip`, начиная со `Stackhand-S00-Overview.html`.
-3. Связать [состояние вкладки](https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0) с [REST и SSE](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3), [проекциями записи](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88) и [проверкой прав до чата](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c).
+1. Сверить [требования U06–U07](../decomposition.md#u06) с [дизайном v0.4, §2, §4.2, §4.5 и §10.3](../../design_doc.md) и [экранами](../../canon/design/screens.md).
+2. Для переноса макетов изучить [оболочку](../../canon/design/frontend-shell.md), [рабочий чат](../../canon/design/frontend-chat.md), [серверы и форму](../../canon/design/frontend-servers.md). По [сценариям](../../canon/design/frontend-scenarios.md) открыть HTML из [каталога макетов](../../mockups/README.md), начиная со `Stackhand-S00-Overview.html`.
+3. Связать [состояние вкладки](../../canon/design/frontend-state.md) с [REST и SSE](../../canon/contracts/session-api.md), [проекциями записи](../../canon/contracts/server-record.md) и [проверкой прав до чата](../../canon/contracts/toolkit-lifecycle.md).
 
 ## Инварианты
 
@@ -23,8 +23,8 @@
 ## Зависимости
 
 - Из U-P1 нужны SQLite, U01 и история U05, из U-P2 — FastAPI, типы из OpenAPI U03 и сессии U04, из U-P3 — раздача сборки U12.
-- Для изолированных тестов допустимы сценарные ответы U03 и двойник H04. Подключить H04 из [H-P2](https://chatgpt.com/space/page_c9ef54ad0fc48191b86226a32213493b) на разрешённом SSH-стенде.
-- При готовности [A-03 и A-04](https://chatgpt.com/space/page_faded438104481918ed1740ad34d2d96) пройти диалог с графом, [сценарным клиентом I-4](https://chatgpt.com/space/page_805981f0a640819191c95eecd4e5995c) и чтениями H-P2 либо H-P5 по сценарию. Для старта достаточно контрактов.
+- Для изолированных тестов допустимы сценарные ответы U03 и двойник H04. Подключить H04 из [H-P2](../H/H-P2.md) на разрешённом SSH-стенде.
+- При готовности [A-03 и A-04](../A/README.md) пройти диалог с графом, [сценарным клиентом I-4](../I/I-4-scripted.md) и чтениями H-P2 либо H-P5 по сценарию. Для старта достаточно контрактов.
 
 ## Работы
 

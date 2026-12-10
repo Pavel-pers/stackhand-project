@@ -6,10 +6,10 @@ I01–I03. Подготовить запрос и выполнить одну п
 
 ## Контекст
 
-- [Дизайн §4.4–4.5, §5.2](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) и [архитектура I](https://chatgpt.com/space/page_18d85ae82e2481918358d58773c329f1), «Граница клиента модели» — общая сборка для рабочего чата и добавления сервера.
-- [inference-client.md](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe), разделы о входе, передаче вызова и наблюдении — типы и исходные данные попытки.
-- [ollama-baseline.md](https://chatgpt.com/space/page_58849c1d865081918041b1b468edfef0), «Адаптер Ollama и изолированная проверка сборки» — проверка библиотеки на уровне HTTP.
-- [Вход роли](https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e), [запись хода](https://chatgpt.com/space/page_b853e9b57b9481918377243f4b80db92), [допуск действия](https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714) и [результат и ошибки ручки](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633) — образцы истории до и после проверки A03.
+- [Дизайн §4.4–4.5, §5.2](../../design_doc.md) и [архитектура I](../../canon/architecture/inference.md), «Граница клиента модели» — общая сборка для рабочего чата и добавления сервера.
+- [inference-client.md](../../canon/contracts/inference-client.md), разделы о входе, передаче вызова и наблюдении — типы и исходные данные попытки.
+- [ollama-baseline.md](../../canon/design/ollama-baseline.md), «Адаптер Ollama и изолированная проверка сборки» — проверка библиотеки на уровне HTTP.
+- [Вход роли](../../canon/contracts/roles-context.md), [запись хода](../../canon/design/context-assembly.md), [допуск действия](../../canon/contracts/tool-dispatch.md) и [результат и ошибки ручки](../../canon/contracts/handles.md) — образцы истории до и после проверки A03.
 
 ## Инварианты
 

@@ -6,9 +6,9 @@
 
 ## Контекст
 
-- Сверить §2 и §5.1–5.2 [дизайна v0.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) и [опись H](https://chatgpt.com/space/page_22550e105d6081918196b7f77cf2e7d4) с [каталогом, окнами и результатами](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633).
-- По [профилям Telegraf](https://chatgpt.com/space/page_4258ba0e4df481918025747e6df3e47a) и [формату наблюдения](https://chatgpt.com/space/page_0eab7ddbb6f08191896217819307c929) проверить единицы, ротацию и свидетельства охвата. Для каждой ручки сверить [алгоритм и численные примеры](https://chatgpt.com/space/page_920e83bd99ac8191b759bbd700f10a86) и [пограничные случаи](https://chatgpt.com/space/page_bad3f4e7f8688191840aa318c3ac4091).
-- Из [эталонов E](https://chatgpt.com/space/page_69fce84d9a648191b5542dd5d5028e65) взять границы выводов по H12, из [контракта I](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe) — способ измерения размера результата.
+- Сверить §2 и §5.1–5.2 [дизайна v0.4](../../design_doc.md) и [опись H](../decomposition.md#handle-inventory) с [каталогом, окнами и результатами](../../canon/contracts/handles.md).
+- По [профилям Telegraf](../../canon/design/telegraf-profiles.md) и [формату наблюдения](../../canon/contracts/observation-source.md) проверить единицы, ротацию и свидетельства охвата. Для каждой ручки сверить [алгоритм и численные примеры](../../canon/design/handle-implementations.md) и [пограничные случаи](../../canon/design/handle-argument-errors.md).
+- Из [эталонов E](../../canon/contracts/eval-case.md) взять границы выводов по H12, из [контракта I](../../canon/contracts/inference-client.md) — способ измерения размера результата.
 
 ## Инварианты
 
@@ -58,4 +58,4 @@
 
 ## Кто и как использует результат
 
-[A-04](https://chatgpt.com/space/page_0dbce2d784308191b2a6a3d97e793563) получает рабочие чтения по тегам. Для включения дополнений H12 в продуктовый каталог нужна [проверка на стенде H15](https://chatgpt.com/space/page_680ddb85205881918c2b0fc80dbfdaed). H-P6 проверяет исключение прежней истории при повторном добавлении. H-P7 и E сверяют реальные результаты с контрольными сводками.
+[A-04](../A/A-04.md) получает рабочие чтения по тегам. Для включения дополнений H12 в продуктовый каталог нужна [проверка на стенде H15](H-P7.md). H-P6 проверяет исключение прежней истории при повторном добавлении. H-P7 и E сверяют реальные результаты с контрольными сводками.

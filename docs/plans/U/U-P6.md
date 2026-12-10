@@ -6,9 +6,9 @@
 
 ## Контекст
 
-По [карте канона](https://chatgpt.com/space/page_6b188d014fcc81919fe1f11312c61d6a) найти владельцев стыков. Из [дизайна v0.4](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) взять сценарии §2.2 и границы памяти §6.4. Сопоставить [запись](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88), [жизненный цикл тулкита](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c), [входы ролей](https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e) и [события удаления](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c).
+По [карте канона](../../canon/README.md) найти владельцев стыков. Из [дизайна v0.4](../../design_doc.md) взять сценарии §2.2 и границы памяти §6.4. Сопоставить [запись](../../canon/contracts/server-record.md), [жизненный цикл тулкита](../../canon/contracts/toolkit-lifecycle.md), [входы ролей](../../canon/contracts/roles-context.md) и [события удаления](../../canon/contracts/journal.md).
 
-Проследить [результат графа](https://chatgpt.com/space/page_3cbf07c7e60c8191bf71b9e9b7b25d40) через [U03](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3) до [экрана](https://chatgpt.com/space/page_55844032c6288191bf73da0110701af5). Сверить [реестр](https://chatgpt.com/space/page_9aeb7aaf55a48191a1ea528894d40383), [чат](https://chatgpt.com/space/page_84ea81a9541881919563e4ea6ebcdf9a) и [состояние вкладки](https://chatgpt.com/space/page_b81d3674f66881919a6e98d1f49c9ea0) по [проходам S00–S07](https://chatgpt.com/space/page_427bea0c68c88191810ca7dd2fbb6d82). Начать с удаления в `Stackhand-S00-Overview.html` из `stackhand-mockups-v1.zip`.
+Проследить [результат графа](../../canon/contracts/graph-session.md) через [U03](../../canon/contracts/session-api.md) до [экрана](../../canon/design/screens.md). Сверить [реестр](../../canon/design/frontend-servers.md), [чат](../../canon/design/frontend-chat.md) и [состояние вкладки](../../canon/design/frontend-state.md) по [проходам S00–S07](../../canon/design/frontend-scenarios.md). Начать с удаления в `Stackhand-S00-Overview.html` из [каталога макетов](../../mockups/README.md).
 
 ## Инварианты
 
@@ -55,7 +55,7 @@
 | U-P6-T15 | Остановить работу и добавление до согласия. Отдельно подтвердить замену. | `stopped` или `new_chat`. Во время установки обе команды недоступны. |
 | U-P6-T16 | При доступной БД вызвать сетевой отказ движка после разрешённого повтора. Отдельно проверить исключение узла или ручки, переполнение окна и три невалидных вызова подряд. | Каждый сбой даёт `internal_error` и «Внутренняя ошибка, попробуйте снова». После восстановления движка новый чат работает без перезапуска. |
 | U-P6-T17 | Для каждого штатного закрытия повторить доставку SSE и открыть архив. | Заключительная реплика предшествует `closed`, видна один раз. Причина совпадает со снимком и журналом. Нет ввода, статусов, thinking и технических ID. |
-| U-P6-T18 | В отдельном проходе [E-F06, T07](https://chatgpt.com/space/page_ae189d91b8488191bd953b4f6ded74fb) сделать SQLite недоступной до обработки запроса. Восстановить доступ и открыть новый чат без перезапуска бэкенда. | При сбое нет обращений к модели и делегаций. Чат закрыт с `internal_error`, инженер видит внутреннюю ошибку, в JSON-логе приложения есть шаг и причина. После восстановления получен штатный ответ. |
+| U-P6-T18 | В отдельном проходе [E-F06, T07](../E/E-F06.md) сделать SQLite недоступной до обработки запроса. Восстановить доступ и открыть новый чат без перезапуска бэкенда. | При сбое нет обращений к модели и делегаций. Чат закрыт с `internal_error`, инженер видит внутреннюю ошибку, в JSON-логе приложения есть шаг и причина. После восстановления получен штатный ответ. |
 
 ## Ожидаемое состояние
 

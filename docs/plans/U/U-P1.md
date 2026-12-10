@@ -6,7 +6,7 @@
 
 ## Контекст
 
-Сверить сроки жизни данных по [дизайну v0.4, §4.2–4.3, §6, §9, §10.3](https://github.com/Pavel-pers/stackhand-project/blob/dfce642a24a194bd2b0660eec7950277f1cf0d28/docs/design_doc.md) и [архитектуре U](https://chatgpt.com/space/page_c862dff252e88191aab8ee8529f14ecf). Из [контракта записи](https://chatgpt.com/space/page_18f130c982ac8191bd3f693947b89a88) взять состав полей и проекций, из [API сессии](https://chatgpt.com/space/page_e3b0ebc15e248191b59f22bf51d6dcb3) — публичные имена, заголовки чатов и хронологию. По [журналу](https://chatgpt.com/space/page_ea71267957c48191beae45fd38a73a5c) реализовать события и корреляцию, по [правилам эксплуатации](https://chatgpt.com/space/page_b5aa4eeed7a08191a4cdeabd306ef6e0) проверить транзакции и исходные данные для SQL.
+Сверить сроки жизни данных по [дизайну v0.4, §4.2–4.3, §6, §9, §10.3](../../design_doc.md) и [архитектуре U](../../canon/architecture/interface-observability.md). Из [контракта записи](../../canon/contracts/server-record.md) взять состав полей и проекций, из [API сессии](../../canon/contracts/session-api.md) — публичные имена, заголовки чатов и хронологию. По [журналу](../../canon/contracts/journal.md) реализовать события и корреляцию, по [правилам эксплуатации](../../canon/design/operations.md) проверить транзакции и исходные данные для SQL.
 
 ## Инварианты
 
@@ -20,7 +20,7 @@
 ## Зависимости
 
 - Для старта нужны ревизия приложения, её окружение и тестовая SQLite через SQLAlchemy. Проверить реальные транзакции через независимые соединения.
-- До готовности A, H и I достаточно примеров по контрактам [ролей](https://chatgpt.com/space/page_13d5f7013b308191b154220936bcad9e), [диспетчера](https://chatgpt.com/space/page_b8ba402f0f84819199435798d948b714), [ручек](https://chatgpt.com/space/page_05935cdd5fcc81918bb37a05342fc633), [установщика](https://chatgpt.com/space/page_bb01cf7c88748191a326f2537065323c) и [инференса](https://chatgpt.com/space/page_875cbe083e988191af3f957a461abdbe). Для E сверить извлечение наблюдения с [правилами воспроизведения](https://chatgpt.com/space/page_fe3aa3a2ffa08191a2a8e0c26cca137e).
+- До готовности A, H и I достаточно примеров по контрактам [ролей](../../canon/contracts/roles-context.md), [диспетчера](../../canon/contracts/tool-dispatch.md), [ручек](../../canon/contracts/handles.md), [установщика](../../canon/contracts/toolkit-lifecycle.md) и [инференса](../../canon/contracts/inference-client.md). Для E сверить извлечение наблюдения с [правилами воспроизведения](../../canon/design/runner.md).
 - Локально использовать тестовую форму, согласованную редакцию, квитанции H и события A/I. Хосты, Ollama и Phoenix не требуются.
 
 ## Работы
