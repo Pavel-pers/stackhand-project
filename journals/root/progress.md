@@ -14,7 +14,7 @@
 | A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-02 (starting) | `ba45d5c` | **A-01 merged** (47 new / 151 total passed, live H-P1 + I-1 verified, ruff/mypy clean) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P2 (in progress) | `f63bf72` | **H-P1 merged** (40 tests); Coder running H-P2 |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-2 (in progress) | `d665a72` | **I-1 merged** (45 tests); Coder running I-2 with verified GGUF metadata |
-| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P2 (prepping npm) | `e954a4b` | **U-P1 merged** (19 tests, ruff/mypy clean); installing `frontend/` npm deps for U-P2 |
+| U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P2 (starting) | `e954a4b` | **U-P1 merged** (19 tests); `frontend/` npm deps ready (`95e82f0`) |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F01 (live probe) | `89cda70` | `clean-probe` (`164.92.107.75`) provisioned; running live `F01-T06/T07` |
 
 ## Merged Phase Log
