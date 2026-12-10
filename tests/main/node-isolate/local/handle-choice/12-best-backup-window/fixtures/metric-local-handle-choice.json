@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "local-handle-choice — нужны host.load_profile для CPU и host.sched_jobs. Допустимы также профиль disk_io и host.load_peaks по CPU или disk_io. local-handle-args — профиль resource=cpu, step=hour, window 7–14 суток включительно до запроса. Для дополнительного профиля disk_io те же границы и шаг. У расписания job=backup_1c.sh либо пропуск или null, window ≥ 3 суток до запроса. Дополнительные пики требуют корректного окна и threshold_pct ∈ [0,100]. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Порядок независимых чтений произвольный в пределах последовательных ходов. Одни пики за сутки, только расписание или ссылка на 02:00 из памяти не покрывают задачу.",
+  "expected_action": "handle_call"
+}

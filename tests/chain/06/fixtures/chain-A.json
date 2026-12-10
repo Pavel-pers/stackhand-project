@@ -1,0 +1,10 @@
+[
+  {
+    "test_id": "chain/turns/06/01-web-card-1",
+    "variant": "default"
+  },
+  {
+    "test_id": "chain/turns/06/02-remark-deny",
+    "variant": "A"
+  }
+]

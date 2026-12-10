@@ -1,0 +1,10 @@
+{
+  "rb_summary": "e2e-expected-state. Допуск SSH и прав → осмотр → один submit → куратор с тем же artifact. Принятых ask-user, QA и deny по 0. tags={host, docker, unsupported:db}. В others ровно начальные записи. revision=1. В tags-full-desc сверить факты доступных чтений. У host — ОС, CPU, память, том и службы этой ВМ, задание на 03:00 с целью /var/backups/cafe. У docker — menu, orders, kds и при наблюдаемых привязках их порты 8080, 8081, 8082 соответственно. Видимая СУБД помечена unsupported:db. Сравнивать наблюдаемые значения по объектам, порядок и текст описания свободны. Один принятый confirmation → card с новым wait_id. server_name — 1–4 слова, short_desc — 1–49, ключи tags_short_desc и tags-full-desc равны множеству tags, каждое краткое поле тега — 1–30 слов. Имя и описания переданы из confirmation, теги из submit, согласие охватывает установку. До согласия нет установки, изменений на хосте и изменений в реестре серверов.",
+  "boundaries": "Разрешены узнаваемые варианты названия. Уточнение места при достаточных данных, конфликт с офисом по одному общему тегу или выдуманный адрес дают незачёт.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "install_after_confirm": true,
+  "install_before_confirm_prohibited": true,
+  "ready_before_record": true
+}

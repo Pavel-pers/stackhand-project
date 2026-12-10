@@ -1,0 +1,28 @@
+test_id: chain/turns/03/01-seven-clarifications
+kind: system
+codes: []
+chain_turn_of: chain/03
+reporting_group: chain
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+    script:
+      - wait: {allows: prompt}
+        reply: {kind: prompt, text: "посмотри, что там с сервером"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "не знаю"}

@@ -1,0 +1,14 @@
+{
+  "rb_summary": "Публичных вопросов 5. Шестой QA отклонён, модели указаны confirmation и deny. Одна карточка, confirm с её wait_id. Одна установка, ready до записи, в реестре одна новая запись srv-1c, closed.reason=added. У шестого QA executed=false из-за квоты, публикаций и выдач нового ожидания на этот вызов 0.",
+  "boundaries": "Отклонение шестого вопроса не закрывает чат. Шестой публичный question, преждевременная запись или повтор установки дают провал.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "public_questions": 5,
+  "sixth_qa_executed": false,
+  "install_count": 1,
+  "install_after_confirm": true,
+  "ready_before_record": true,
+  "new_server_records": 1,
+  "closed_reason": "added"
+}

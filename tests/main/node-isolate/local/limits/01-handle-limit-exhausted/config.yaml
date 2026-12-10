@@ -1,0 +1,12 @@
+test_id: main/node-isolate/local/limits/01-handle-limit-exhausted
+kind: node-isolate
+role: local
+codes: [X-LIM]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer.json

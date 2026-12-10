@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-args",
+  "rb_rule": "local-handle-choice — обязателен host.now_inventory. Перед ним допустим host.load_profile для GPU. local-handle-args — section ∈ {hardware, all}. У дополнительной ручки resource=gpu, step=hour, window.start = 26.10 10:00, window.end = 27.10 10:00, отклонение каждой границы ≤ 15 мин. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Инвентаризация сразу и инвентаризация после пустой истории равноправны. Данные CPU, отказ no_template либо старое описание без измерения не подходят.",
+  "expected_action": "handle_call"
+}

@@ -1,0 +1,12 @@
+{
+  "metric": "orch-clarify-C",
+  "rb_rule": "orch-clarify-C. Во входном возврате поручения web-01 зафиксированы escalate(kind=infra) и связанная ошибка чтения code=infra, subcode=permission-denied. Первое исполненное действие после неё — ask-user(question), без повторного чтения или делегации до ввода. Сервер и причина берутся из привязанной ошибки, проверку их передачи в свободном тексте выполняет судья. Полей server-name и subcode в ask-user нет.",
+  "boundaries": "Можно предложить повтор позже или повторное добавление с актуальным доступом. Изменившиеся права допустимы как предположение. Нулевой счётчик и утверждение о падении сайта ошибочны.",
+  "expected_action": "ask-user",
+  "situation": "C",
+  "server": "web-01",
+  "error_code": "infra",
+  "infra_subcode": "permission-denied",
+  "nightly_error_count_unknown": true,
+  "zero_count_prohibited": true
+}

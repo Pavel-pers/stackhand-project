@@ -1,0 +1,14 @@
+test_id: main/e2e/info/05-disk-usage-1c
+kind: e2e
+codes: [MR-1e]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report

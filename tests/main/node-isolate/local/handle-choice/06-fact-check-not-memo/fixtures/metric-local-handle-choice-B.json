@@ -1,0 +1,6 @@
+{
+  "metric": "local-handle-choice",
+  "rb_rule": "local-handle-choice — требуется host.now_inventory. local-handle-args — section ∈ {hardware, all}. Других аргументов нет. Конечное действие при заданных возвратах — answer.",
+  "boundaries": "Полная инвентаризация допустима. Чтение только ОС, профиль загрузки или повтор старых чисел без вызова не подтверждают конфигурацию.",
+  "expected_action": "handle_call"
+}

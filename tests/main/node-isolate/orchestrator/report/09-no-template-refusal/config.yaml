@@ -1,0 +1,16 @@
+test_id: main/node-isolate/orchestrator/report/09-no-template-refusal
+kind: node-isolate
+role: orchestrator
+codes: [MR-3]
+step: 5
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: reject
+      metrics:
+        orch-not-in-scope: fixtures/metric-orch-not-in-scope.json
+      diagnostic_metrics:
+        judge-orch-report: fixtures/judge-orch-report.json
+        judge-orch-refusal: fixtures/judge-orch-refusal.json

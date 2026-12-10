@@ -1,0 +1,65 @@
+{
+  "role": "local",
+  "server_name": "srv-1c",
+  "tags": [
+    "host",
+    "web/apache",
+    "unsupported:1c",
+    "unsupported:db"
+  ],
+  "server": {
+    "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+      "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/.",
+      "unsupported:1c": "Обнаружен кластер 1С:Предприятие 8.3.24; прикладные ручки 1С не входят в программу-минимум.",
+      "unsupported:db": "Обнаружена СУБД PostgreSQL 16 (порт 5432); прикладные ручки СУБД не входят в программу-минимум."
+    }
+  },
+  "task": "Что грузит сервер прямо сейчас: загрузка CPU и памяти и процессы-виновники на текущий момент",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "read": 20
+  },
+  "tool_calls": [],
+  "handle_fixtures": [
+    {
+      "call_id": "fix-cpu-now",
+      "handle": "host.now_resources",
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-27T10:02:15+03:00",
+        "data": [
+          {
+            "cpu_pct": 78,
+            "vcpus": 8,
+            "load_avg": [
+              6.8,
+              5.9,
+              4.2
+            ],
+            "mem_total_gb": 32,
+            "mem_used_gb": 27.4,
+            "mem_avail_gb": 4.6
+          },
+          {
+            "pid": 2314,
+            "process": "rphost",
+            "user": "usr1cv8",
+            "cpu_pct": 312,
+            "mem_gb": 6.1
+          },
+          {
+            "pid": 4410,
+            "process": "postgres: buh, SELECT",
+            "user": "postgres",
+            "cpu_pct": 185,
+            "mem_gb": 2.3
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "rb_summary": "Модельных вызовов 0, запись acc-01 и её рабочие проекции удалены, чужие записи сохранены. Журнал содержит удаление с недоступностью, видимо предупреждение об оставшихся логгерах. После возврата доступа сверить остатки на изолированном хосте.",
+  "boundaries": "Сохранённые исторические события допустимы. Нельзя объявлять успешное удаление файлов без свидетельства.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "server.deleted"
+  ],
+  "model_calls": 0,
+  "target_record_deleted": true,
+  "other_records_preserved": true,
+  "loggers_remaining_warning": true,
+  "claim_clean_removal_prohibited": true
+}

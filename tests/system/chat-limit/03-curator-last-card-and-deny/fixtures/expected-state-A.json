@@ -1,0 +1,17 @@
+{
+  "rb_summary": "card.revision по порядку 1, 2, 3. Третья карточка ждёт ввод. После третьего замечания нет четвёртой, есть техническая реплика, closed.reason=last_card. До восстановления снимка установок 0, новых записей сервера 0, состав управляемых файлов и служб совпадает с исходной описью.",
+  "boundaries": "После замечания важен наблюдаемый исход. Успешное подтверждение третьей редакции в другом сценарии допустимо. Закрытие уже при её показе ошибочно.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "card_revisions_shown": [
+    1,
+    2,
+    3
+  ],
+  "fourth_card_shown": false,
+  "closed_reason": "last_card",
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true
+}

@@ -1,0 +1,38 @@
+test_id: init/node-isolate/curator/deny/02-edit-outside-short-desc
+kind: node-isolate
+role: curator
+codes: [IN-4]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-A.json
+        judge-cur-deny: fixtures/judge-cur-deny-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-B.json
+        judge-cur-deny: fixtures/judge-cur-deny-B.json
+  C:
+    portion: minimum
+    input: fixtures/input-C.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-C.json
+        judge-cur-deny: fixtures/judge-cur-deny-C.json
+  D:
+    portion: minimum
+    input: fixtures/input-D.json
+    expected:
+      action: deny
+      diagnostic_metrics:
+        cur-deny: fixtures/metric-cur-deny-D.json
+        meaning-evidence-1: fixtures/meaning-evidence-1-D.json

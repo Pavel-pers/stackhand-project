@@ -1,0 +1,15 @@
+test_id: main/node-isolate/orchestrator/delegated/01-disk-usage-1c
+kind: node-isolate
+role: orchestrator
+codes: [MR-1e]
+step: 1
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice.json
+        orch-no-delegation: fixtures/metric-orch-no-delegation.json
+        judge-orch-task: fixtures/judge-orch-task.json

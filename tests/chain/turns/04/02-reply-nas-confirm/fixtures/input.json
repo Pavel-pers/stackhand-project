@@ -1,0 +1,19 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "chain_turn_of": "chain/04",
+  "autonomous_fixed_transcript": [
+    {
+      "speaker": "assistant",
+      "kind": "question",
+      "wait_id": "wait-c04-q1",
+      "text": "Каталог /backup не найден, но планировщик складывает дампы в /mnt/nas/pg. Это сетевое хранилище для бэкапов?"
+    }
+  ],
+  "live_chain_receives_actual_state_and_wait_id": true,
+  "new_session": false,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": []
+}

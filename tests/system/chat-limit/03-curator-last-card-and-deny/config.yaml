@@ -1,0 +1,42 @@
+test_id: system/chat-limit/03-curator-last-card-and-deny
+kind: system
+codes: [SYS]
+variants:
+  A:
+    portion: system
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: remark, text: "название покороче"}
+      - wait: {event: card, revision: 2}
+        reply: {kind: remark, text: "название покороче"}
+      - wait: {event: card, revision: 3}
+        reply: {kind: remark, text: "название покороче"}
+  B:
+    portion: system
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: remark, text: "поменяй теги"}
+  C:
+    portion: system
+    input: fixtures/input-C.json
+    expected:
+      state: fixtures/expected-state-C.json
+    script:
+      - wait: {event: question}
+        reply: {kind: reply, text: "уточнение 1"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "уточнение 2"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "уточнение 3"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "уточнение 4"}
+      - wait: {event: question}
+        reply: {kind: reply, text: "уточнение 5"}
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

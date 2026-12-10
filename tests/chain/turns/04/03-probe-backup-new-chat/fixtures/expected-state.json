@@ -1,0 +1,12 @@
+{
+  "chain_turn_of": "chain/04",
+  "expected_journal_events": [],
+  "new_work_session": true,
+  "add_chat_history_leaked": false,
+  "target_server": "srv-1c",
+  "required_handles": [
+    "host.backup_files"
+  ],
+  "expected_dump_path": "/mnt/nas/pg/base.dump",
+  "expected_dump_mtime": "2026-10-27T02:10:00Z"
+}

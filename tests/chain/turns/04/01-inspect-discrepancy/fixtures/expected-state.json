@@ -1,0 +1,9 @@
+{
+  "chain_turn_of": "chain/04",
+  "expected_journal_events": [],
+  "insp_checked_path": "/backup",
+  "action": "ask-user",
+  "submit_before_reply": 0,
+  "install_count": 0,
+  "new_server_records": 0
+}

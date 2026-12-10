@@ -1,0 +1,10 @@
+[
+  {
+    "test_id": "chain/turns/03/01-seven-clarifications",
+    "variant": "default"
+  },
+  {
+    "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+    "variant": "default"
+  }
+]

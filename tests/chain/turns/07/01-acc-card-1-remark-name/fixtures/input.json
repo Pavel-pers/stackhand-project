@@ -1,0 +1,25 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "chain_turn_of": "chain/07",
+  "autonomous_fixed_transcript": [
+    {
+      "speaker": "assistant",
+      "kind": "card",
+      "revision": 1,
+      "wait_id": "wait-c07-card1",
+      "server_name": "acc-01"
+    }
+  ],
+  "live_chain_receives_actual_state_and_wait_id": true,
+  "new_session": false,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "form": {
+    "conn-ip": "10.0.1.13",
+    "conn-user": "evalbot",
+    "description": "Микросервисы бухгалтерии в Docker"
+  }
+}

@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c
+kind: node-isolate
+role: local
+codes: [MR-5c]
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: escalate
+      metrics:
+        local-wrong-addressee: fixtures/metric-local-wrong-addressee.json

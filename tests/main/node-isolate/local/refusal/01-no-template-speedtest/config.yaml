@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/refusal/01-no-template-speedtest
+kind: node-isolate
+role: local
+codes: []
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: escalate
+      metrics:
+        local-no-template: fixtures/metric-local-no-template.json

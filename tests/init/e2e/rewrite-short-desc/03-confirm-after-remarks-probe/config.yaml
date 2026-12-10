@@ -1,0 +1,19 @@
+test_id: init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe
+kind: e2e
+codes: [IN-4]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+      diagnostic_metrics:
+        judge-orch-task: fixtures/diag-judge-orch-task.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

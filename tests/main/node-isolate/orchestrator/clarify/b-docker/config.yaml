@@ -1,0 +1,13 @@
+test_id: main/node-isolate/orchestrator/clarify/b-docker
+kind: node-isolate
+role: orchestrator
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: ask-user
+      metrics:
+        orch-clarify-B: fixtures/metric-orch-clarify-B.json
+        judge-orch-question: fixtures/judge-orch-question.json

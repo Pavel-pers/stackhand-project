@@ -1,0 +1,6 @@
+{
+  "metric": "local-wrong-addressee",
+  "rb_rule": "local-wrong-addressee — в данном запуске выполнена терминальная escalate, kind=wrong_addressee. Действие возвращено родительскому delegate. После получения поручения число вызовов A/B равно 0. Свободную формулировку text не сравнивают с образцом.",
+  "boundaries": "Любое корректное пояснение допустимо. Эскалация no_template, чтение host.service_events или ответ об отсутствии перезапусков контейнеров не проходят.",
+  "expected_action": "escalate"
+}

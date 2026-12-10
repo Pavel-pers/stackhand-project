@@ -1,0 +1,22 @@
+test_id: init/node-isolate/curator/conflict/01-cafe-same-as-n
+kind: node-isolate
+role: curator
+codes: [IN-1a]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-A.json
+        judge-cur-question: fixtures/judge-cur-question-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-B.json
+        judge-cur-question: fixtures/judge-cur-question-B.json

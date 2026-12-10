@@ -1,0 +1,17 @@
+test_id: init/node-isolate/inspector/checklist/01-1c-handles-by-checklist
+kind: node-isolate
+role: inspector
+codes: [X-CHK]
+variants:
+  default:
+    portion: 1c-db
+    input: fixtures/input.json
+    expected:
+      action: submit
+      metrics:
+        insp-fields: fixtures/metric-insp-fields.json
+        insp-clarify: fixtures/metric-insp-clarify.json
+      diagnostic_metrics:
+        insp-checklist: fixtures/metric-insp-checklist.json
+        meaning-evidence-1: fixtures/meaning-evidence-1.json
+        meaning-evidence-2: fixtures/meaning-evidence-2.json

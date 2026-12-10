@@ -1,0 +1,14 @@
+test_id: main/e2e/multi-server/01-two-servers
+kind: e2e
+codes: [X-MULTI]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report

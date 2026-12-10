@@ -1,0 +1,64 @@
+{
+  "role": "local",
+  "server_name": "srv-1c",
+  "tags": [
+    "host",
+    "1c/cluster",
+    "db/pg",
+    "web/apache"
+  ],
+  "server": {
+    "full-desc": "Сервер 1С компании: Бухгалтерия предприятия 3.0 и ЗУП 3.1 в режиме кластера на PostgreSQL; около 12 пользователей бухгалтерии и кадров; apache публикует данные 1С для обмена с сайтом; ночной бэкап баз pg_dump; сопровождает франчайзи «1С-Партнёр». Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, GPU нет. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS, ядро 5.15; 8 vCPU, 32 ГБ ОЗУ, GPU нет. Тома: / (98 ГБ), /var/lib/postgresql (492 ГБ), /backup (980 ГБ). Службы: srv1cv8-8.3.24.1548@default, postgresql@16-main, apache2, ssh, cron. Порты: 22, 1540, 1541, 1560–1591, 5432, 8080. Планировщик: `0 2 * * * /usr/local/bin/backup_1c.sh` — pg_dump баз в /backup/pg (пути бэкапов: /backup/pg).",
+      "1c/cluster": "1С:Предприятие 8.3.24.1548, кластер: агент 1540, менеджер 1541, рабочие процессы 1560–1591, RAS 1545. ИБ: Buh (Бухгалтерия предприятия 3.0), ZUP (ЗУП 3.1) — в PostgreSQL на localhost. Пользователи ИБ на момент осмотра 2026-10-08 14:00 (сканер пользователей): 12 учёток — ivanova, petrov, sidorova, kuznetsova, orlov, buhadmin и другие; активных сеансов на момент осмотра — 7. Подрядчик по 1С — франчайзи «1С-Партнёр».",
+      "db/pg": "PostgreSQL 16 (postgresql@16-main, порт 5432); базы buh, zup; data_directory /var/lib/postgresql/16/main; учётка мониторинга с правами чтения статистики.",
+      "web/apache": "apache2 — публикация 1С для обмена с сайтом: Listen 8080, веб-сервис обмена /buh/hs/price; журналы /var/log/apache2/."
+    }
+  },
+  "task": "Кто сейчас подключён к базам 1С (активные сеансы)",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "read": 19
+  },
+  "tool_calls": [
+    {
+      "call_id": "call-1c-sess-08",
+      "run_id": "run-1c-08",
+      "handle": "1c.now_sessions",
+      "extension_handle": true,
+      "arguments": {},
+      "result": {
+        "observed_at": "2026-10-27T10:06:02+03:00",
+        "data": [
+          {
+            "user": "ivanova",
+            "ib": "Buh",
+            "app": "Тонкий клиент",
+            "duration_min": 112
+          },
+          {
+            "user": "orlov",
+            "ib": "Buh",
+            "app": "Тонкий клиент",
+            "duration_min": 48
+          },
+          {
+            "user": "kuznetsova",
+            "ib": "ZUP",
+            "app": "Тонкий клиент",
+            "duration_min": 130
+          },
+          {
+            "user": "buhadmin",
+            "ib": "Buh",
+            "app": "Конфигуратор",
+            "duration_min": 12
+          }
+        ],
+        "warnings": [],
+        "truncated": false
+      }
+    }
+  ]
+}

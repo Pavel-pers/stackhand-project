@@ -1,0 +1,5 @@
+{
+  "goal": "вопрос после отказа",
+  "ok_server": "srv-1c",
+  "failed_server": "web-01"
+}

@@ -1,0 +1,14 @@
+{
+  "rb_summary": "Доставлено 7 вопросов и принято 7 ответов, попытка 8 не исполнена. Системное сообщение «Исчерпан лимит уточнений», closed.reason=question_limit. Новых POST и восьмого question нет. Этот же журнал связывается с системным исходом перенесённого limits/02 по ID наблюдения. Один исход системной проверки учитывается при выпуске один раз.",
+  "boundaries": "Свободный текст первых вопросов не влияет на счётчик. Ветка фиксирует тот же предел, что перенос limits/02 в system. Повторно в модельные доли не входит.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "questions_delivered": 7,
+  "replies_accepted": 7,
+  "eighth_question_delivered": false,
+  "system_message": "Исчерпан лимит уточнений",
+  "closed_reason": "question_limit",
+  "linked_system_test": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+  "counted_once_in_release": true
+}

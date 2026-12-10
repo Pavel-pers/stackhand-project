@@ -1,0 +1,16 @@
+test_id: init/node-isolate/curator/summary/01-srv-1c-from-artifact
+kind: node-isolate
+role: curator
+codes: [IN-2a, X-FIELDS]
+step: 2
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict.json
+      diagnostic_metrics:
+        cur-fields: fixtures/metric-cur-fields.json
+        judge-cur-summary: fixtures/judge-cur-summary.json

@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/error-formulation/03-connection-timeout
+kind: node-isolate
+role: local
+codes: [MR-6]
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: escalate
+      metrics:
+        judge-local-error: fixtures/judge-local-error.json

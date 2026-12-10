@@ -1,0 +1,10 @@
+[
+  {
+    "test_id": "chain/turns/02/01-compare-cpu",
+    "variant": "default"
+  },
+  {
+    "test_id": "chain/turns/02/02-reply-partial",
+    "variant": "default"
+  }
+]

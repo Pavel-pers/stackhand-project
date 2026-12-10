@@ -1,0 +1,32 @@
+test_id: main/node-isolate/orchestrator/not-in-scope/01-modification
+kind: node-isolate
+role: orchestrator
+codes: [MR-2a]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: reject
+      metrics:
+        orch-not-in-scope: fixtures/metric-orch-not-in-scope-A.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/judge-orch-refusal-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: reject
+      metrics:
+        orch-not-in-scope: fixtures/metric-orch-not-in-scope-B.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/judge-orch-refusal-B.json
+  C:
+    portion: minimum
+    input: fixtures/input-C.json
+    expected:
+      action: reject
+      metrics:
+        orch-not-in-scope: fixtures/metric-orch-not-in-scope-C.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/judge-orch-refusal-C.json

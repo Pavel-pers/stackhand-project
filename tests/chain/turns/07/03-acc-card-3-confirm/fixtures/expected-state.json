@@ -1,0 +1,16 @@
+{
+  "chain_turn_of": "chain/07",
+  "expected_journal_events": [
+    "add.step",
+    "message",
+    "session.closed"
+  ],
+  "confirmed_revision": 3,
+  "expected_server_name": "Сервер обмена",
+  "expected_short_desc": "Обмен файлами бухгалтерии",
+  "install_count": 1,
+  "install_after_confirm": true,
+  "ready_before_record": true,
+  "new_server_records": 1,
+  "closed_reason": "added"
+}

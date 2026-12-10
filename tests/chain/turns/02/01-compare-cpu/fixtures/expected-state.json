@@ -1,0 +1,9 @@
+{
+  "chain_turn_of": "chain/02",
+  "expected_journal_events": [],
+  "first_server_ok": "srv-1c",
+  "second_server_preflight_infra": "web-01",
+  "web_01_child_runs": 0,
+  "action": "ask-user",
+  "situation": "C"
+}

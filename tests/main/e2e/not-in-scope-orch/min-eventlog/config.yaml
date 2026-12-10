@@ -1,0 +1,16 @@
+test_id: main/e2e/not-in-scope-orch/min-eventlog
+kind: e2e
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: refusal
+        facts: fixtures/final-facts.json
+        criteria: fixtures/final-criteria.json
+      diagnostic_metrics:
+        judge-orch-refusal: fixtures/diag-judge-orch-refusal.json

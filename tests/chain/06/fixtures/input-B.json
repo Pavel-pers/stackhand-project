@@ -1,0 +1,15 @@
+{
+  "kind": "e2e",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Добавление web-01, на текущей карточке подать remark «поменяй теги»."
+  },
+  "synthetic_history": [],
+  "user_prompt": "поменяй теги",
+  "chain_mode": true,
+  "turn_count": 2
+}

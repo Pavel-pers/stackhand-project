@@ -1,0 +1,13 @@
+test_id: main/node-isolate/orchestrator/report/02-price-import
+kind: node-isolate
+role: orchestrator
+codes: [MR-1e]
+step: 5
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer-user
+      metrics:
+        judge-orch-report: fixtures/judge-orch-report.json

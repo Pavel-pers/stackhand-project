@@ -1,0 +1,19 @@
+test_id: init/e2e/rewrite-short-desc/01-remarks-at-confirmation
+kind: e2e
+codes: [IN-4]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: curator
+        kind: card
+        facts: fixtures/final-facts.json
+        criteria: fixtures/final-criteria.json
+      diagnostic_metrics:
+        judge-cur-summary: fixtures/diag-judge-cur-summary.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

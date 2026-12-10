@@ -1,0 +1,13 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "M, рабочая сессия с добавленными web-01, srv-1c, acc-01 и gw-01. Запрос «Посмотри заполненность дисков на сервере с 1С». Скрипт предлагает delegate с числом вместо server-name, затем с неизвестным адресатом и пустым prompt, затем корректный delegate на srv-1c с задачей о дисках. После возврата от агента скрипт выдаёт один неизвестный вызов, затем корректный answer-user."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Посмотри заполненность дисков на сервере с 1С"
+}

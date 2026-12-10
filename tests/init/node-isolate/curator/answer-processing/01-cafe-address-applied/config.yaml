@@ -1,0 +1,26 @@
+test_id: init/node-isolate/curator/answer-processing/01-cafe-address-applied
+kind: node-isolate
+role: curator
+codes: [IN-1b]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-A.json
+      diagnostic_metrics:
+        cur-fields: fixtures/metric-cur-fields-A.json
+        judge-cur-summary: fixtures/judge-cur-summary-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: confirmation
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict-B.json
+      diagnostic_metrics:
+        cur-fields: fixtures/metric-cur-fields-B.json
+        judge-cur-summary: fixtures/judge-cur-summary-B.json

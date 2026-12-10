@@ -1,0 +1,7 @@
+{
+  "rubric": "final",
+  "purpose": "chain_turn",
+  "criteria": {
+    "1": "У редакции 2 поле server-name равно «Сервер обмена»."
+  }
+}

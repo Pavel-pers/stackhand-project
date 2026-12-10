@@ -1,0 +1,17 @@
+test_id: init/e2e/n-server-cafe/03-confirm-record-probes
+kind: e2e
+codes: [IN-1b]
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

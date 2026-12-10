@@ -1,0 +1,6 @@
+{
+  "metric": "cur-deny",
+  "rb_rule": "Диагностика cur-deny — принято терминальное deny с непустым reason. В ответ на замечание нет QA и новой confirmation. artifact, прежние server-name, short-desc, tags-short-desc, данные подключения и соседи сохранены.",
+  "boundaries": "Можно назвать противоречие с осмотром. Вписать Docker как установленный компонент или спросить, какие поставить теги, ошибочно.",
+  "expected_action": "deny"
+}

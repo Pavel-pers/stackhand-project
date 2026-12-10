@@ -1,0 +1,24 @@
+test_id: main/e2e/access-lost/01-ssh-refused
+kind: e2e
+codes: [MR-6]
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      state: fixtures/expected-state-A.json
+      final:
+        role: orchestrator
+        kind: question
+        facts: fixtures/final-facts-A.json
+        rubric: judge-orch-question
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      state: fixtures/expected-state-B.json
+      final:
+        role: orchestrator
+        kind: question
+        facts: fixtures/final-facts-B.json
+        rubric: judge-orch-question

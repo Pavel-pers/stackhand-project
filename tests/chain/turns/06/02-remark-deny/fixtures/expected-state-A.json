@@ -1,0 +1,9 @@
+{
+  "chain_turn_of": "chain/06",
+  "expected_journal_events": [],
+  "curator_action": "deny",
+  "closed_reason": "deny",
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true
+}

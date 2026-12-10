@@ -1,0 +1,24 @@
+test_id: main/node-isolate/orchestrator/delegated/07-fact-check-cpu
+kind: node-isolate
+role: orchestrator
+codes: [MR-7b]
+step: 1
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-A.json
+        orch-no-delegation: fixtures/metric-orch-no-delegation-A.json
+        judge-orch-task: fixtures/judge-orch-task-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: delegate
+      metrics:
+        orch-agent-choice: fixtures/metric-orch-agent-choice-B.json
+        orch-no-delegation: fixtures/metric-orch-no-delegation-B.json
+        judge-orch-task: fixtures/judge-orch-task-B.json

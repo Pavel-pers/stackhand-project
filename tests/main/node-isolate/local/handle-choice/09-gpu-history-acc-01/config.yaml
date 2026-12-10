@@ -1,0 +1,15 @@
+test_id: main/node-isolate/local/handle-choice/09-gpu-history-acc-01
+kind: node-isolate
+role: local
+codes: [MR-1a]
+step: 2
+variants:
+  default:
+    portion: minimum
+    exclude_reason: "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки."
+    input: fixtures/input.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice.json
+        local-handle-args: fixtures/metric-local-handle-args.json

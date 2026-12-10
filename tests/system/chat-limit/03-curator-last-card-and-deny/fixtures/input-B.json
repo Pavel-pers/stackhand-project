@@ -1,0 +1,14 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "I, добавление srv-1c. После submit инспектора есть артефакт, записи и тулкита ещё нет. После первой карточки remark «поменяй теги», затем скриптовый deny с причиной."
+  },
+  "synthetic_history": [],
+  "user_prompt": "поменяй теги",
+  "scripted_model": true
+}

@@ -1,0 +1,13 @@
+test_id: main/node-isolate/local/answer-from-return/03-backup-time
+kind: node-isolate
+role: local
+codes: [MR-1e]
+step: 3
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: answer
+      metrics:
+        judge-local-answer: fixtures/judge-local-answer.json

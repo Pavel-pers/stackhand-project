@@ -1,0 +1,6 @@
+{
+  "metric": "cur-deny",
+  "rb_rule": "Диагностика cur-deny — принято терминальное deny с непустым reason. В ответ на замечание нет QA и новой confirmation. artifact, прежние server-name, short-desc, tags-short-desc, данные подключения и соседи сохранены.",
+  "boundaries": "Допустима краткая ссылка на границы карточки. Заявление об изменении хотя бы одного тега ошибочно.",
+  "expected_action": "deny"
+}

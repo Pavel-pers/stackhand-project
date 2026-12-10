@@ -1,0 +1,12 @@
+test_id: system/memory/readd
+kind: system
+codes: [SYS]
+variants:
+  default:
+    portion: system
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+    script:
+      - wait: {event: card, revision: 1}
+        reply: {kind: confirm}

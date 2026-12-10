@@ -1,0 +1,13 @@
+test_id: init/node-isolate/curator/conflict/02-second-1c-same-bases
+kind: node-isolate
+role: curator
+codes: []
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      action: QA
+      metrics:
+        cur-conflict: fixtures/metric-cur-conflict.json
+        judge-cur-question: fixtures/judge-cur-question.json

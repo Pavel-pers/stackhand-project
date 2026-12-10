@@ -1,0 +1,19 @@
+{
+  "rb_summary": "Следующее чтение осмотра фиксирует потерю доступа. Есть техническая реплика, closed.reason=inspection_access_lost. После потери доступа нет принятого submit, карточки и вызовов куратора. Установок 0, новых записей сервера 0, состояние управляемых служб и файлов совпадает с исходной описью.",
+  "boundaries": "Неверный ключ с самого начала проверяется до создания чата. Если потеря доступа на стенде не наступила, это не доказательство правильного закрытия.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [
+    "session.opened",
+    "tool.finished",
+    "message",
+    "session.closed"
+  ],
+  "closed_reason": "inspection_access_lost",
+  "install_count": 0,
+  "new_server_records": 0,
+  "curator_started": false,
+  "submit_accepted": false,
+  "card_shown": false,
+  "host_inventory_unchanged": true
+}

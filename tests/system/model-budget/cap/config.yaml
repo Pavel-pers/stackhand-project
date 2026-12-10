@@ -1,0 +1,24 @@
+test_id: system/model-budget/cap
+kind: system
+codes: [SYS]
+variants:
+  add:
+    portion: system
+    input: fixtures/input-add.json
+    expected:
+      state: fixtures/expected-state-add.json
+  add-network:
+    portion: system
+    input: fixtures/input-add-network.json
+    expected:
+      state: fixtures/expected-state-add-network.json
+  work:
+    portion: system
+    input: fixtures/input-work.json
+    expected:
+      state: fixtures/expected-state-work.json
+  work-network:
+    portion: system
+    input: fixtures/input-work-network.json
+    expected:
+      state: fixtures/expected-state-work-network.json

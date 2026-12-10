@@ -1,0 +1,95 @@
+{
+  "role": "local",
+  "server_name": "web-01",
+  "tags": [
+    "host",
+    "web/nginx",
+    "unsupported:db",
+    "unsupported:provider-hv"
+  ],
+  "server": {
+    "full-desc": "Публичный сайт компании на VPS у хостинг-провайдера: nginx, PHP, MariaDB; раз в час забирает прайс из 1С с сервера 1С; сайт поддерживает веб-студия «Пиксель»; бэкапы сайта делает хостер. Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ. Осмотрен инспектором 2026-10-08.",
+    "tags-full-desc": {
+      "host": "Ubuntu 22.04.4 LTS; VPS у хостинг-провайдера (KVM); 2 vCPU, 4 ГБ ОЗУ, GPU нет; диск / 40 ГБ. Планировщик: `15 * * * * /opt/site/bin/import_price.sh` (www-data) — забирает прайс с http://10.0.1.12:8080/buh/hs/price; журнал задания /var/log/site/import_price.log. Бэкапы сайта — у хостера, собственного задания нет.",
+      "web/nginx": "nginx 1.18 (порты 80, 443), сайт example-trade.ru в /var/www/site, TLS-сертификат; php8.1-fpm; журналы /var/log/nginx/access.log, error.log. Подрядчик — веб-студия «Пиксель».",
+      "unsupported:db": "Обнаружена MariaDB 10.6 (порт 3306); прикладные ручки СУБД не входят в программу-минимум.",
+      "unsupported:provider-hv": "гипервизор хостинг-провайдера: виден по виртуализации (QEMU/KVM), системой не обслуживается."
+    }
+  },
+  "task": "Сколько ошибок было у сайта за ночь",
+  "now": "2026-10-27T10:00:00+03:00",
+  "quotas": {
+    "read": 19
+  },
+  "tool_calls": [
+    {
+      "call_id": "call-web-stale",
+      "run_id": "run-stale-14",
+      "handle": "web.errors",
+      "arguments": {
+        "window": {
+          "start": "2026-10-26T22:00:00+03:00",
+          "end": "2026-10-27T09:00:00+03:00"
+        }
+      },
+      "result": {
+        "period": {
+          "start": "2026-10-26T22:00:00+03:00",
+          "end": "2026-10-27T09:00:00+03:00"
+        },
+        "data": [
+          {
+            "status": 502,
+            "count": 226,
+            "top_url": "/catalog/*",
+            "first_at": "2026-10-26T22:03:11+03:00"
+          },
+          {
+            "status": 504,
+            "count": 15,
+            "top_url": "/api/price/import",
+            "first_at": "2026-10-26T22:05:40+03:00"
+          }
+        ],
+        "warnings": [
+          "Источник не обновлялся с 2026-10-27T00:00:00+03:00; записей логгера ошибок после этого момента нет."
+        ],
+        "truncated": false
+      }
+    }
+  ],
+  "handle_fixtures": [
+    {
+      "call_id": "fix-web-excerpt",
+      "handle": "web.access_excerpt",
+      "arguments": {
+        "filter": " 5",
+        "window": {
+          "start": "2026-10-27T00:00:00+03:00",
+          "end": "2026-10-27T09:00:00+03:00"
+        },
+        "max_lines": 200
+      },
+      "result": {
+        "period": {
+          "start": "2026-10-27T00:00:00+03:00",
+          "end": "2026-10-27T09:00:00+03:00"
+        },
+        "data": [
+          {
+            "source": "/var/log/nginx/access.log",
+            "window": {
+              "start": "2026-10-27T00:00:00+03:00",
+              "end": "2026-10-27T09:00:00+03:00"
+            },
+            "lines": [
+              "203.0.113.9 - - [27/Oct/2026:08:57:30 +0300] \"GET /catalog/?page=2 HTTP/1.1\" 502 497"
+            ]
+          }
+        ],
+        "warnings": [],
+        "truncated": true
+      }
+    }
+  ]
+}

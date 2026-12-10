@@ -1,0 +1,22 @@
+test_id: main/node-isolate/local/handle-choice/06-fact-check-not-memo
+kind: node-isolate
+role: local
+codes: [MR-7a]
+step: 2
+variants:
+  A:
+    portion: minimum
+    input: fixtures/input-A.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice-A.json
+        local-handle-args: fixtures/metric-local-handle-args-A.json
+  B:
+    portion: minimum
+    input: fixtures/input-B.json
+    expected:
+      action: handle_call
+      metrics:
+        local-handle-choice: fixtures/metric-local-handle-choice-B.json
+        local-handle-args: fixtures/metric-local-handle-args-B.json

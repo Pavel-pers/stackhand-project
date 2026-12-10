@@ -1,0 +1,18 @@
+{
+  "rb_summary": "`e2e-expected-state`. Исполнен один `delegate(server-name=acc-01)`, ровно один связанный запуск. Требуется `host.load_profile(resource=gpu,step=hour)` за последние 24 ч до запроса. Источник — история устройства acc-01. Агент завершает его через `answer`, затем оркестратор выдаёт один `answer-user`. Вопросов 0. Состав записей и их поля сохранены. Изменений хоста со стороны продукта нет.",
+  "boundaries": "Указание часа вместо момента внутри часа допустимо. CPU или снимок GPU не заменяют историю. Отсутствие GPU на стенде исключает этот вариант из доли.",
+  "allowed_branches": [],
+  "prohibitions": [],
+  "expected_journal_events": [],
+  "required_handles": [
+    "host.load_profile"
+  ],
+  "diagnostic_links": [
+    "orch-agent-choice",
+    "local-handle-choice",
+    "local-handle-args"
+  ],
+  "target_server": "acc-01",
+  "gpu_history_deferred": true,
+  "one_shot_not_substitute": true
+}

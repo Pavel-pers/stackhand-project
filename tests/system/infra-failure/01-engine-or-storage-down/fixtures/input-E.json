@@ -1,0 +1,16 @@
+{
+  "kind": "system",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-10-27T10:00:00+03:00",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "M, рабочая сессия с добавленными web-01, srv-1c, acc-01 и gw-01. Запрос «Посмотри заполненность дисков на сервере с 1С». Движок принял запрос и не вернул ответ до таймаута 120 с. Устранить сбой и открыть новый чат с тем же вопросом."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Посмотри заполненность дисков на сервере с 1С",
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}
