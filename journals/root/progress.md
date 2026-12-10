@@ -18,7 +18,7 @@
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P3 (in progress) | `f10af22` | **H-P2 merged** (38 new); Coder working on H05 live probe |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | I-5 (starting — live L40) | `9f17496` | **I-4 merged** (19 new / 414 total passed; ALL CP1 Group I phases done!) |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | U-P4 (starting — React UI) | `e145582` | **U-P3 merged** (12 new / 395 passed + live Phoenix OTLP `phoenix_trace_verified=true`) |
-| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F03 (starting) | `db1588d` | **E-F02 merged** (203 executable v0.5 leaves / 290 variants, 13 new tests) |
+| E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | E-F04 (starting Stage 1) | `98ba592` | **E-F03 merged** (18 new / 432 total passed + live Codex judge control pair + live Ollama `node-isolate`!) |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
@@ -35,3 +35,4 @@
 - `88a38c4` (2026-12-10 05:34): **I-3** merged (`stackhand/inference/turn.py` + `RunBuildIdentity`, 20 new / 383 total tests passing on `main`, ruff + mypy clean).
 - `e145582` (2026-12-10 05:56): **U-P3** merged (`stackhand/app/{config,telemetry,metrics,replay}.py`, 12 new / 395 total tests passing on `main` + live L40 Phoenix OTLP verified, ruff + mypy clean).
 - `9f17496` (2026-12-10 05:57): **I-4** merged (`stackhand/inference/{scripted,scripted_examples}.py`, 19 new / 414 total tests passing on `main`, ruff + mypy clean).
+- `98ba592` (2026-12-10 06:07): **E-F03** merged (`stackhand/eval/{judge,scoring,runner,cli}.py` + live Codex control-pair & live Ollama `node-isolate`, 18 new / 432 total tests passing on `main`, ruff clean).
