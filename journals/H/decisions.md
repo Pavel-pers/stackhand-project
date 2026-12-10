@@ -54,4 +54,28 @@
   - `executor.py`: `HostRuntimeContext` (backend-supplied target sites/logs/certs/backup paths outside model args), `HandleExecutor` & `execute_handle` registry binding all 22 implemented H-P2 handles (extensible in H-P5 for 14 type A handles) to the single `CATALOG`, enforcing per-handle timeout (default 30s, overridable), post-admission semantic validation, `Observation.bounded(count_tokens, limit=2000)`, `TransportFailure` → `HandleError(code="infra")`, and unfiltered propagation of unexpected Python exceptions as system errors.
 - **Rationale:** Separates transport, inspection reads, one-shot working reads, and catalog-bound execution cleanly for Group U (`preflight`), Group A (`before_delegate` + `execute_handle`), and future phases H-P3..H-P7 without exposing any arbitrary command execution primitive.
 
+## HD-006 · Phase H-P3 Two-Stage Live Probe Design (H05 on `clean-probe`)
+- **Date:** 2026-12-10
+- **Phase:** H-P3
+- **Context:** Phase H-P3 (H05) must measure real InfluxData Telegraf installation, first-record arrival for all mandatory periodic + silent event inputs across all 4 profiles (`host`, `host-web`, `host-docker`, `host-web-docker`), clean rollback, and partial-failure rollback on `clean-probe` (`164.92.107.75`), while strictly respecting `evalbot`'s 12-command `NOPASSWD` sudoers, Root's approval gate for root-owned deployment, and E-F01's pre-restore `cleanup-diff.json` audit contract.
+- **Decision:**
+  1. Execute H-P3 in two gated stages under one phase coder:
+     - **Stage A (Local, zero remote touches):** Implement `stackhand/handles/probe.py` (12 verbatim argv definitions, pre-launch file boundary capture, first-record & distinct-site/input JSONL verifier, monotonic timing runner, cleanup/identity audit integration with `stackhand.eval.probe_host`, timeout recommendation calculator) + `stackhand/handles/h05_probe_script.py` (self-contained root-owned `/usr/local/libexec/stackhand-h05-probe` script installing pinned official InfluxData Telegraf, writing profile Telegraf configs + minimal fixed `execd` coverage-open collectors, recording pre-existing package/user/group/file state before mutating, supporting `eval-seed`-injected fault markers outside `evalbot` argv for `H-P3-T06`, and reversing strictly own changes including probe-created `telegraf` user/group on `rollback`) + comprehensive local unit tests covering `H-P3-T01`..`T08` (`pytests/handles/test_h05_probe.py`).
+     - **Gate:** Escalate to Root Agent for approval of the root-owned `/usr/local/libexec/stackhand-h05-probe` deployment and artifact output directory (`runs/h05-clean-probe/`).
+     - **Stage B (Live on `clean-probe`, `164.92.107.75`):** After Root approval, deploy probe via `eval-seed`, seed per-profile prerequisite services (`nginx` with 2 distinct sites/access logs; `docker` Engine) for `host-web`/`host-docker`/`host-web-docker`, capture each profile's fresh `before.json`, run repeated live timed trials (`H-P3-T02`, `T05`, `T06`, `T07` — always recording `cleanup-diff.json` BEFORE any restore, and restoring `clean-probe` to clean baseline at the end!), and produce the measured H05 timeout proposal for Root's §11 decision (RD-003).
+- **Rationale:** Ensures zero untested mutations on the shared `clean-probe` VM, preserves exact `evalbot` 12-command sudoers compliance (no wildcards or extra flags), prevents `telegraf` deb `useradd` residue in `cleanup-diff.json`, and gives Root full auditability before root-owned script deployment.
+
+## HD-007 · H05 Empirical §11 Toolkit Install Timeout Recommendation & Live Findings
+- **Date:** 2026-12-10
+- **Phase:** H-P3
+- **Context:** 12 cold-cache live trials (`N=3` × 4 profiles) of official InfluxData `telegraf 1.40.4-1` on `clean-probe` (`164.92.107.75`, Ubuntu 22.04.5 LTS, 2 vCPU, 3.82 GiB RAM) measured end-to-end readiness (install start → last mandatory first record on disk incl. 2nd `cpu` sample & `coverage/open`) of `26.00–28.88 s` (`host` max `28.09 s`, `host-web` max `27.95 s`, `host-docker` max `28.88 s`, `host-web-docker` max `26.84 s`), with clean rollback taking `11.78–17.53 s` (`12/12` `0`-diff `cleanup-diff.json`). However, the initial pre-CDN-warm diagnostic run spent `30.21 s` on `install_packages` alone (×2.3 network jitter vs `12.42–13.61 s` steady cold-cache).
+- **Decision / Proposal to Root (§11 / RD-003):** Recommend locking the production toolkit installation timeout to **`90 s` (or conservative `120 s`)** — strictly separate from the `30 s` regular handle timeout, covering ~3×–4× the measured `28.88 s` cold-cache maximum and absorbing cold-mirror apt download jitter, 2nd CPU sample wait (`5 s`), and flush latency on slower client networks without false `unknown` timeouts. Also recommend a separate rollback/uninstall timeout of **`60 s`** (covering ~3.4× the `17.53 s` measured maximum).
+- **Engineering lessons carried directly into H-P4 / H-P6:**
+  1. Keep single-session pipelined SFTP first-record polling (`asyncio.gather` over unconfirmed sources) to cut WAN check latency from ~30s to ~2s.
+  2. Always use non-blocking `select.select` + immediate child `terminate()` in `execd` `journalctl` collectors so `systemctl stop telegraf` never stalls 10s waiting for `SIGKILL`.
+  3. Always pass direct script paths in Telegraf 1.40 `inputs.exec` (avoiding `DeprecationWarning`) and always scope `systemctl reset-failed telegraf.service` strictly to our own unit.
+  4. Keep lazy import of `stackhand.eval.probe_host` inside `probe.py` to avoid `handles -> eval -> agents -> handles` import cycles.
+
+
+
 
