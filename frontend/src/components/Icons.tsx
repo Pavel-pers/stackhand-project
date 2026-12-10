@@ -36,7 +36,6 @@ const ICON_PATHS = {
   archive: "M3 4h18v5H3Zm2 5v11h14V9m-9 4h4",
   corner: "M20 5v7q0 3-3 3H4m5-5-5 5 5 5",
   checkshield: "M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5L12 2ZM8 12l3 3 5-6",
-  refresh: "M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5",
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

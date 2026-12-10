@@ -9,7 +9,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from stackhand.app.graph_adapter import PreflightCheckResult
-from stackhand.app.journal import redact_secrets
+from stackhand.app.journal import scrub_secret_text
 from stackhand.app.servers import TransportCredentials
 from stackhand.handles.catalog import normalize_tags
 from stackhand.handles.ssh import (
@@ -41,19 +41,8 @@ DEFAULT_MIN_INSTALL_POLICIES = ProfileInstallPolicies(
 ReaderFactory = Callable[[Connection, float], HostReader]
 
 
-def _scrub(text: str, *, raw_key: str) -> str:
-    cleaned = str(redact_secrets(text))
-    if raw_key:
-        cleaned = cleaned.replace(raw_key, "[REDACTED]")
-        for line in raw_key.splitlines():
-            stripped = line.strip()
-            if len(stripped) >= 8:
-                cleaned = cleaned.replace(stripped, "[REDACTED]")
-    return cleaned
-
-
 @contextmanager
-def _materialize_known_hosts(
+def materialize_known_hosts(
     known_hosts: str | Path | Sequence[str] | None,
 ) -> Iterator[str | None]:
     """Resolve ``known_hosts`` to a file path without ever disabling host-key checks."""
@@ -99,7 +88,7 @@ def _materialize_known_hosts(
 def _map_transport_failure(exc: TransportFailure, *, raw_key: str) -> PreflightCheckResult:
     err = exc.error
     subcode = err.subcode
-    comment = _scrub(err.comment, raw_key=raw_key)
+    comment = scrub_secret_text(err.comment, raw_secret=raw_key)
 
     if subcode == "unreachable":
         lower = comment.lower()
@@ -227,7 +216,7 @@ class H04PreflightChecker:
         _ = description
         raw_key = credentials.get_ssh_key()
 
-        with _materialize_known_hosts(self.known_hosts) as known_hosts_path:
+        with materialize_known_hosts(self.known_hosts) as known_hosts_path:
             if known_hosts_path is None:
                 return PreflightCheckResult(
                     ok=False,
@@ -250,7 +239,7 @@ class H04PreflightChecker:
                     )
                 )
             except (ValueError, TypeError) as exc:
-                safe_msg = _scrub(str(exc), raw_key=raw_key)
+                safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
                 return PreflightCheckResult(
                     ok=False,
                     code="invalid_preflight_config",
@@ -267,7 +256,7 @@ class H04PreflightChecker:
             except TransportFailure as exc:
                 return _map_transport_failure(exc, raw_key=raw_key)
             except (ValueError, TypeError) as exc:
-                safe_msg = _scrub(str(exc), raw_key=raw_key)
+                safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
                 return PreflightCheckResult(
                     ok=False,
                     code="preflight_failed",
@@ -287,4 +276,5 @@ __all__ = [
     "DEFAULT_WEB_INSTALL_POLICY",
     "H04PreflightChecker",
     "ReaderFactory",
+    "materialize_known_hosts",
 ]

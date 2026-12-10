@@ -63,7 +63,7 @@ function parseIPv6Hextets(text: string): number[] | null {
         }
         out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
       } else {
-        if (!HEXTEST_RE.test(tok)) {
+        if (!HEXTET_RE.test(tok)) {
           return null;
         }
         out.push(Number.parseInt(tok, 16));
@@ -95,8 +95,6 @@ function parseIPv6Hextets(text: string): number[] | null {
   }
   return left;
 }
-
-const HEXTEST_RE = HEXTET_RE;
 
 function formatCanonicalIPv6(hextets: number[]): string {
   // RFC 5952 §4.2: compress longest run of >= 2 consecutive zero hextets (leftmost wins ties).

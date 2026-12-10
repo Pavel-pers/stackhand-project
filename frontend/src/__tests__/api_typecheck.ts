@@ -38,7 +38,7 @@ import {
   encodeSessionPath,
   isProtectedInstallSnapshot,
   parsePublicEventData,
-} from "./types";
+} from "../api/types";
 
 export type ApiResult<T, E> =
   | { ok: true; status: 200; data: T }
