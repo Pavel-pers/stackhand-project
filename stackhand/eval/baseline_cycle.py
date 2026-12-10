@@ -1051,6 +1051,10 @@ class StaticFakeGpuSampler:
         self._queue = list(per_call_ns) if per_call_ns is not None else None
         self.calls: list[tuple[int, int]] = []
 
+    @property
+    def source(self) -> str:
+        return self._source
+
     def measure_interval(self, start_monotonic_ns: int, end_monotonic_ns: int) -> GpuIntervalSample:
         self.calls.append((start_monotonic_ns, end_monotonic_ns))
         wall_ns = max(0, end_monotonic_ns - start_monotonic_ns)
@@ -1269,6 +1273,11 @@ class GpuSamplerHook:
         native_ns_list: list[int] = []
         native_sources: set[str] = set()
         candidate_finished_indices: list[int] = []
+        sampler_src = getattr(self.sampler, "source", None)
+        if not isinstance(sampler_src, str) or not sampler_src.strip():
+            _, discovered_src = discover_hardware_gpu_sampler()
+            sampler_src = discovered_src if self.sampler is not None else None
+        default_native_src = str(sampler_src) if sampler_src else "measured_gpu_ns"
 
         for idx, ev in enumerate(out_events):
             if ev.get("kind") != "model.finished" or ev.get("is_fixture"):
@@ -1278,8 +1287,16 @@ class GpuSamplerHook:
             gns = payload.get("gpu_ns") if _is_non_neg_int(payload.get("gpu_ns")) else payload.get("gpu_time_ns")
             if _is_non_neg_int(gns):
                 native_ns_list.append(int(gns))
-                src = payload.get("gpu_time_source") or payload.get("gpu_measurement_source") or "measured_gpu_ns"
-                native_sources.add(str(src))
+                src = str(
+                    payload.get("gpu_time_source")
+                    or payload.get("gpu_measurement_source")
+                    or default_native_src
+                )
+                payload["gpu_time_source"] = src
+                payload["gpu_measurement_source"] = src
+                ev["payload"] = payload
+                out_events[idx] = ev
+                native_sources.add(src)
 
         # Case 1: Native TurnRunner gpu_sampler already stamped EVERY candidate model.finished event!
         if candidate_finished_indices and len(native_ns_list) == len(candidate_finished_indices):
@@ -2511,6 +2528,12 @@ class BaselineCycleOrchestrator:
                 prev_sampler = self._gpu_hook.sampler
                 if auto_sampler is not None and self._gpu_hook.sampler is None:
                     self._gpu_hook.sampler = auto_sampler
+                infer_concurrency = (
+                    max(1, int(stand_cfg.infer_concurrency))
+                    if stand_cfg is not None and self._item_executor is None
+                    else 1
+                )
+                shared_gpu_slot = asyncio.Lock() if infer_concurrency > 1 else None
                 active_executor = (
                     self._item_executor
                     if self._item_executor is not None
@@ -2519,40 +2542,50 @@ class BaselineCycleOrchestrator:
                         tests_dir=self.config.tests_dir,
                         stand_config=stand_cfg,
                         gpu_sampler=self._gpu_hook.sampler,
+                        gpu_slot=shared_gpu_slot,
                         run_id=self.config.run_id,
                     )
                 )
+                from stackhand.eval.baseline_executors import is_readonly_concurrent_item
+
                 try:
                     seen_stage_repeats: set[tuple[ExecutionStage, int]] = set()
                     total_items = len(plan_stage.items)
                     live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
-                    for item_idx, item in enumerate(plan_stage.items, start=1):
-                        if item.unit_key in completed_keys:
-                            skipped_on_resume.append(
-                                {"test_id": item.test_id, "variant": item.variant, "repeat": item.repeat}
-                            )
-                            continue
+                    write_lock = asyncio.Lock()
 
+                    async def _ensure_stage_reset(stage: ExecutionStage, repeat: int) -> None:
                         if (
                             self._stand_reset_hook is not None
-                            and item.stage in ("add_server_e2e", "working_e2e", "chains")
-                            and (item.stage, item.repeat) not in seen_stage_repeats
+                            and stage in ("add_server_e2e", "working_e2e", "chains")
+                            and (stage, repeat) not in seen_stage_repeats
                         ):
-                            seen_stage_repeats.add((item.stage, item.repeat))
-                            hook_res = self._stand_reset_hook(item.stage, item.repeat, run_dir)
+                            seen_stage_repeats.add((stage, repeat))
+                            hook_res = self._stand_reset_hook(stage, repeat, run_dir)
                             if inspect.isawaitable(hook_res):
                                 hook_res = await hook_res
                             stand_resets.append(dict(hook_res))
                             if live_catch:
                                 sys.stderr.write(
-                                    f"[stand-reset] stage={item.stage} r={item.repeat} "
+                                    f"[stand-reset] stage={stage} r={repeat} "
                                     f"phase={hook_res.get('phase')}\n"
                                 )
                                 sys.stderr.flush()
 
+                    async def _execute_one(
+                        item_idx: int,
+                        item: BaselineExecutionItem,
+                        *,
+                        use_unit_interval_fallback: bool,
+                    ) -> None:
                         item_build = build_id.with_seed(item.seed)
                         t_item_start = monotonic_ns()
-                        with self._gpu_hook.measure_interval_context() as gpu_box:
+                        interval_ctx = (
+                            self._gpu_hook.measure_interval_context()
+                            if use_unit_interval_fallback
+                            else contextlib.nullcontext([])
+                        )
+                        with interval_ctx as gpu_box:
                             try:
                                 raw_res = active_executor(item, item_build, role_prompts, prompt_hashes)
                                 if inspect.isawaitable(raw_res):
@@ -2720,31 +2753,76 @@ class BaselineCycleOrchestrator:
                             obs_record["pre_cleanup_export_dir"] = str(raw_res["pre_cleanup_export_dir"])
                         if raw_res.get("runtime_error") is not None:
                             obs_record["runtime_error"] = str(raw_res["runtime_error"])
-                        _append_jsonl_crash_safe(obs_path, obs_record)
-                        existing_records.append(obs_record)
-                        completed_keys.add(item.unit_key)
-                        executed_this_run.append(
-                            {
-                                "test_id": item.test_id,
-                                "variant": item.variant,
-                                "repeat": item.repeat,
-                                "stage": item.stage,
-                                "seed": item.seed,
-                                "judge_status": judge_status,
-                            }
-                        )
-                        if stand_cfg is not None and stand_cfg.stand_mode == "live":
-                            gpu_str = (
-                                f"{gpu_meas.gpu_seconds:.2f}s"
-                                if gpu_meas.gpu_seconds is not None
-                                else "unknown"
+
+                        async with write_lock:
+                            _append_jsonl_crash_safe(obs_path, obs_record)
+                            existing_records.append(obs_record)
+                            completed_keys.add(item.unit_key)
+                            executed_this_run.append(
+                                {
+                                    "test_id": item.test_id,
+                                    "variant": item.variant,
+                                    "repeat": item.repeat,
+                                    "stage": item.stage,
+                                    "seed": item.seed,
+                                    "judge_status": judge_status,
+                                }
                             )
-                            sys.stderr.write(
-                                f"[infer {item_idx}/{total_items}] {item.stage} "
-                                f"{item.test_id}[{item.variant}] r={item.repeat} "
-                                f"judge={judge_status} gpu={gpu_str} wall={wall_s:.1f}s\n"
+                            if stand_cfg is not None and stand_cfg.stand_mode == "live":
+                                gpu_str = (
+                                    f"{gpu_meas.gpu_seconds:.2f}s"
+                                    if gpu_meas.gpu_seconds is not None
+                                    else "unknown"
+                                )
+                                sys.stderr.write(
+                                    f"[infer {item_idx}/{total_items}] {item.stage} "
+                                    f"{item.test_id}[{item.variant}] r={item.repeat} "
+                                    f"judge={judge_status} gpu={gpu_str} wall={wall_s:.1f}s\n"
+                                )
+                                sys.stderr.flush()
+
+                    # Group pending items into sequential vs safe read-only concurrent batches
+                    pending_indexed: list[tuple[int, BaselineExecutionItem]] = []
+                    for item_idx, item in enumerate(plan_stage.items, start=1):
+                        if item.unit_key in completed_keys:
+                            skipped_on_resume.append(
+                                {"test_id": item.test_id, "variant": item.variant, "repeat": item.repeat}
                             )
-                            sys.stderr.flush()
+                            continue
+                        pending_indexed.append((item_idx, item))
+
+                    cursor = 0
+                    while cursor < len(pending_indexed):
+                        item_idx, item = pending_indexed[cursor]
+                        await _ensure_stage_reset(item.stage, item.repeat)
+                        if infer_concurrency > 1 and is_readonly_concurrent_item(item):
+                            batch: list[tuple[int, BaselineExecutionItem]] = [(item_idx, item)]
+                            cursor += 1
+                            while cursor < len(pending_indexed):
+                                next_idx, next_item = pending_indexed[cursor]
+                                if (
+                                    next_item.stage == item.stage
+                                    and next_item.repeat == item.repeat
+                                    and is_readonly_concurrent_item(next_item)
+                                ):
+                                    batch.append((next_idx, next_item))
+                                    cursor += 1
+                                else:
+                                    break
+                            sem = asyncio.Semaphore(infer_concurrency)
+
+                            async def _bounded_run(
+                                idx_i: int,
+                                it_i: BaselineExecutionItem,
+                                _sem: asyncio.Semaphore = sem,
+                            ) -> None:
+                                async with _sem:
+                                    await _execute_one(idx_i, it_i, use_unit_interval_fallback=False)
+
+                            await asyncio.gather(*(_bounded_run(ix, it) for ix, it in batch))
+                        else:
+                            await _execute_one(item_idx, item, use_unit_interval_fallback=True)
+                            cursor += 1
                 finally:
                     self._gpu_hook.sampler = prev_sampler
 

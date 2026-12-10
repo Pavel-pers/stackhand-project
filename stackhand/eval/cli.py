@@ -464,6 +464,18 @@ def _build_parser() -> argparse.ArgumentParser:
         default="real",
         help="Context budget gate mode: real (Group I ContextBudgetGate) or permissive.",
     )
+    p_base.add_argument(
+        "--infer-concurrency",
+        type=int,
+        default=1,
+        help="Concurrent read-only SSH e2e items while strictly serializing L40 GPU via shared mutex (default: 1).",
+    )
+    p_base.add_argument(
+        "--step-timeout",
+        type=float,
+        default=900.0,
+        help="Per-step wall timeout in seconds for e2e/chain wait points (default: 900.0).",
+    )
     p_base.add_argument("--stage", action="append", choices=STAGE_EXECUTION_ORDER, default=[])
     p_base.add_argument("--test-id", action="append", default=[])
     p_base.add_argument("--canary", action="store_true", help="Mark cycle as dedicated release canary.")
@@ -898,6 +910,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             gpu_ssh_target=args.gpu_ssh_target,
             gpu_ssh_key=args.gpu_ssh_key,
             gpu_interval_ms=int(args.gpu_interval_ms),
+            step_timeout_s=float(args.step_timeout),
+            infer_concurrency=max(1, int(args.infer_concurrency)),
             work_root=args.runs_dir / run_id / "sandbox_work",
         )
         cfg = BaselineCycleConfig(

@@ -113,6 +113,7 @@ from stackhand.handles import (
     Connection,
     HandleExecutor,
     HostObservationProfile,
+    HostReader,
     HostRuntimeContext,
     SystemToolkitInstaller,
     ToolkitCatalogRegistry,
@@ -120,6 +121,7 @@ from stackhand.handles import (
     build_toolkit_manifest,
     manifest_to_install_spec,
 )
+from stackhand.handles.ssh import HostSession
 from stackhand.inference import (
     BuildProfile,
     ContextBudgetGate,
@@ -150,11 +152,97 @@ class StandExecutionConfig:
     gpu_ssh_key: Path | None = None
     gpu_interval_ms: int = 100
     request_timeout_s: float = 180.0
-    step_timeout_s: float = 240.0
+    step_timeout_s: float = 900.0
     max_node_steps: int = 8
+    infer_concurrency: int = 1
     work_root: Path | None = None
     export_bundles: bool = True
     is_scripted_model: bool = False
+
+
+class PooledHostReader(HostReader):
+    """Persistent-connection ``HostReader`` reusing one real ``asyncssh`` + SFTP ``HostSession`` per unit.
+
+    Eliminates repeated TCP+SSH+SFTP handshakes across the 12 ``insp.*`` calls in a single
+    inspection while keeping 100% real SSH commands, real allowlist enforcement, and real
+    ``known_hosts`` verification. Must be closed via ``await aclose()`` in ``finally:``.
+    """
+
+    def __init__(self, connection: Connection, *, retry_delay_s: float = 5.0) -> None:
+        super().__init__(connection, retry_delay_s=retry_delay_s)
+        self._lock = asyncio.Lock()
+        self._conn: Any | None = None
+        self._session: HostSession | None = None
+
+    @contextlib.asynccontextmanager
+    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[HostSession]:
+        timeout_val = float(timeout_s)
+        async with self._lock:
+            timeout_cm = asyncio.timeout(timeout_val)
+            try:
+                async with timeout_cm:
+                    if self._conn is None or self._conn.is_closed() or self._session is None:
+                        await self._drop_unlocked()
+                        connect_s = max(0.1, (timeout_val - self.retry_delay_s) / 2.0) if timeout_val > self.retry_delay_s else max(0.05, timeout_val)
+                        self._conn = await self._connect(connect_s)
+                        self._session = HostSession(self._conn)
+                    try:
+                        yield self._session
+                    except TransportFailure as tf_exc:
+                        if tf_exc.error.subcode in ("unreachable", "timeout", "auth-rejected"):
+                            await self._drop_unlocked()
+                        raise
+                    except Exception:
+                        await self._drop_unlocked()
+                        raise
+            except TransportFailure:
+                raise
+            except TimeoutError:
+                await self._drop_unlocked()
+                if timeout_cm.expired():
+                    raise TransportFailure(
+                        "timeout",
+                        "Время выполнения операции по SSH истекло.",
+                        "Операция чтения не завершилась за отведённый таймаут.",
+                    ) from None
+                raise
+
+    async def _drop_unlocked(self) -> None:
+        if self._session is not None:
+            with contextlib.suppress(Exception):
+                await self._session.close()
+            self._session = None
+        if self._conn is not None:
+            with contextlib.suppress(Exception):
+                self._conn.close()
+                await self._conn.wait_closed()
+            self._conn = None
+
+    async def aclose(self) -> None:
+        async with self._lock:
+            await self._drop_unlocked()
+
+
+_MUTATING_ADD_E2E_IDS: frozenset[str] = frozenset(
+    {
+        "init/e2e/1c-site/02-confirm-record-probes",
+        "init/e2e/1c-site/05-confirm-probes",
+        "init/e2e/n-server-cafe/03-confirm-record-probes",
+        "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+    }
+)
+
+
+def is_readonly_concurrent_item(item: Any) -> bool:
+    """Return True ONLY for read-only SSH items safe to overlap while L40 GPU is serialized by ``gpu_slot``."""
+    stage = str(getattr(item, "stage", "") or "")
+    tid = str(getattr(item, "test_id", "") or "")
+    if stage == "working_e2e":
+        return tid != "main/e2e/access-lost/02-log-access-lost"
+    if stage == "add_server_e2e":
+        return tid not in _MUTATING_ADD_E2E_IDS
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -167,14 +255,20 @@ def build_default_attempt_client_factory(
     *,
     ollama_url: str = "http://127.0.0.1:11434",
     timeout_s: float = 180.0,
+    gpu_slot: asyncio.Lock | None = None,
 ) -> AttemptClientFactory:
-    """Build real ``OllamaAttempt`` factory wiring pinned profile sampling + per-item ``seed``."""
+    """Build real ``OllamaAttempt`` factory wiring pinned profile sampling + per-item ``seed`` + optional GPU slot."""
     prof = get_build_profile(profile)
 
     def _factory(item: Any, build_id: RunBuildIdentity) -> OllamaAttempt:
         item_seed = int(getattr(item, "seed", build_id.seed))
         model_cfg = prof.to_model_config(seed=item_seed)
-        return OllamaAttempt(model_cfg, base_url=ollama_url, timeout_s=timeout_s)
+        return OllamaAttempt(
+            model_cfg,
+            base_url=ollama_url,
+            timeout_s=timeout_s,
+            slot=gpu_slot,
+        )
 
     return _factory
 
@@ -1347,6 +1441,7 @@ def build_working_e2e_executor(
     attempt_client_factory: AttemptClientFactory | None = None,
     context_gate: Any | None = None,
     gpu_sampler: Any | None = None,
+    gpu_slot: asyncio.Lock | None = None,
     telemetry_recorder: TelemetryRecorder | None = None,
     run_id: str = "baseline",
 ) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
@@ -1358,7 +1453,10 @@ def build_working_e2e_executor(
     root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(root)
     client_factory = attempt_client_factory or build_default_attempt_client_factory(
-        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+        prof,
+        ollama_url=cfg.ollama_url,
+        timeout_s=cfg.request_timeout_s,
+        gpu_slot=gpu_slot,
     )
     gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
     ssh_resolver = (
@@ -1415,6 +1513,7 @@ def build_working_e2e_executor(
             build_stand_sqlite_copy(stand=eff_stand, db_path=sqlite_path, records=seed_records)
 
             engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
+            pooled_readers: dict[tuple[str, int, str], PooledHostReader] = {}
             try:
                 repo = ServerRepository(engine)
                 journal = JournalStore(
@@ -1429,6 +1528,7 @@ def build_working_e2e_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
                 )
@@ -1454,23 +1554,50 @@ def build_working_e2e_executor(
 
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
-                    work_deps = WorkGraphDeps(
-                        turn_runner=turn_runner,
-                        instruction=orch_instr,
-                        local_agent_instruction=local_instr,
-                        server_repo=repo,
-                        journal=journal,
-                        handle_executor=executor,
-                        known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.make_delegate_connection_factory(
-                            test_id=item.test_id,
-                            variant=item.variant,
-                        ),
-                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
-                        env="eval",
-                        is_fixture=cfg.is_scripted_model,
-                        utc_now=clock,
+                    conn_factory = ssh_resolver.make_delegate_connection_factory(
+                        test_id=item.test_id,
+                        variant=item.variant,
                     )
+                    if item.test_id == "main/e2e/access-lost/01-ssh-refused":
+                        work_deps = WorkGraphDeps(
+                            turn_runner=turn_runner,
+                            instruction=orch_instr,
+                            local_agent_instruction=local_instr,
+                            server_repo=repo,
+                            journal=journal,
+                            handle_executor=executor,
+                            known_hosts=str(cfg.known_hosts_path),
+                            connection_factory=conn_factory,
+                            host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                            env="eval",
+                            is_fixture=cfg.is_scripted_model,
+                            utc_now=clock,
+                        )
+                    else:
+
+                        def _live_pooled_work_reader(target: Any, creds: Any) -> HostReader:
+                            conn = conn_factory(target, creds)
+                            rkey = (conn.host, conn.port, conn.user)
+                            reader = pooled_readers.get(rkey)
+                            if reader is None:
+                                reader = PooledHostReader(conn)
+                                pooled_readers[rkey] = reader
+                            return reader
+
+                        work_deps = WorkGraphDeps(
+                            turn_runner=turn_runner,
+                            instruction=orch_instr,
+                            local_agent_instruction=local_instr,
+                            server_repo=repo,
+                            journal=journal,
+                            handle_executor=executor,
+                            known_hosts=str(cfg.known_hosts_path),
+                            host_reader_factory=_live_pooled_work_reader,
+                            host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                            env="eval",
+                            is_fixture=cfg.is_scripted_model,
+                            utc_now=clock,
+                        )
                 else:
                     reader_cache: dict[str, VirtualHostReader] = {}
 
@@ -1550,6 +1677,8 @@ def build_working_e2e_executor(
                     },
                 )
             finally:
+                for reader in pooled_readers.values():
+                    await reader.aclose()
                 engine.dispose()
 
         # Score format & e2e-expected-state
@@ -1836,6 +1965,7 @@ def build_add_server_e2e_executor(
     attempt_client_factory: AttemptClientFactory | None = None,
     context_gate: Any | None = None,
     gpu_sampler: Any | None = None,
+    gpu_slot: asyncio.Lock | None = None,
     telemetry_recorder: TelemetryRecorder | None = None,
     run_id: str = "baseline",
 ) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
@@ -1847,7 +1977,10 @@ def build_add_server_e2e_executor(
     root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(root)
     client_factory = attempt_client_factory or build_default_attempt_client_factory(
-        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+        prof,
+        ollama_url=cfg.ollama_url,
+        timeout_s=cfg.request_timeout_s,
+        gpu_slot=gpu_slot,
     )
     gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
     ssh_resolver = (
@@ -1897,6 +2030,7 @@ def build_add_server_e2e_executor(
 
             engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
             h13_hosts: dict[str, SandboxedH13H14Host] = {}
+            pooled_readers: dict[tuple[str, int, str], PooledHostReader] = {}
             try:
                 repo = ServerRepository(engine)
                 journal = JournalStore(
@@ -1911,6 +2045,7 @@ def build_add_server_e2e_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
                 )
@@ -1935,6 +2070,29 @@ def build_add_server_e2e_executor(
                         sftp_connection_resolver=ssh_resolver.connection_for_creds,
                     )
                     manifest_factory = build_live_manifest_spec_factory(manifest_version="1")
+                    work_conn_factory = ssh_resolver.make_delegate_connection_factory(
+                        test_id=item.test_id,
+                        variant=item.variant,
+                    )
+
+                    def _live_pooled_insp_reader(form: Any, creds: Any) -> HostReader:
+                        conn = ssh_resolver.connection_for_form(form, creds)
+                        rkey = (conn.host, conn.port, conn.user)
+                        reader = pooled_readers.get(rkey)
+                        if reader is None:
+                            reader = PooledHostReader(conn)
+                            pooled_readers[rkey] = reader
+                        return reader
+
+                    def _live_pooled_add_work_reader(target: Any, creds: Any) -> HostReader:
+                        conn = work_conn_factory(target, creds)
+                        rkey = (conn.host, conn.port, conn.user)
+                        reader = pooled_readers.get(rkey)
+                        if reader is None:
+                            reader = PooledHostReader(conn)
+                            pooled_readers[rkey] = reader
+                        return reader
+
                     add_deps = AddGraphDeps(
                         turn_runner=turn_runner,
                         inspector_instruction=insp_instr,
@@ -1947,7 +2105,7 @@ def build_add_server_e2e_executor(
                         manifest_version="1",
                         manifest_spec_factory=manifest_factory,
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.connection_for_form,
+                        host_reader_factory=_live_pooled_insp_reader,
                         host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
                         inspected_on_factory=lambda: date(now.year, now.month, now.day),
                         env="eval",
@@ -1962,10 +2120,7 @@ def build_add_server_e2e_executor(
                         journal=journal,
                         handle_executor=HandleExecutor(),
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.make_delegate_connection_factory(
-                            test_id=item.test_id,
-                            variant=item.variant,
-                        ),
+                        host_reader_factory=_live_pooled_add_work_reader,
                         host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -2215,6 +2370,8 @@ def build_add_server_e2e_executor(
                     },
                 )
             finally:
+                for reader in pooled_readers.values():
+                    await reader.aclose()
                 engine.dispose()
 
             # RD-002: restore installed live Stand I host(s) cleanly AFTER pre-cleanup bundle export!
@@ -2378,6 +2535,7 @@ def build_chains_executor(
     attempt_client_factory: AttemptClientFactory | None = None,
     context_gate: Any | None = None,
     gpu_sampler: Any | None = None,
+    gpu_slot: asyncio.Lock | None = None,
     telemetry_recorder: TelemetryRecorder | None = None,
     run_id: str = "baseline",
 ) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
@@ -2389,7 +2547,10 @@ def build_chains_executor(
     root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(root)
     client_factory = attempt_client_factory or build_default_attempt_client_factory(
-        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+        prof,
+        ollama_url=cfg.ollama_url,
+        timeout_s=cfg.request_timeout_s,
+        gpu_slot=gpu_slot,
     )
     gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
     ssh_resolver = (
@@ -2434,6 +2595,7 @@ def build_chains_executor(
 
             engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
             sandbox_host: SandboxedH13H14Host | None = None
+            pooled_readers: dict[tuple[str, int, str], PooledHostReader] = {}
             try:
                 repo = ServerRepository(engine)
                 journal = JournalStore(
@@ -2447,6 +2609,7 @@ def build_chains_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
                 )
@@ -2479,6 +2642,32 @@ def build_chains_executor(
                         privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
                         sftp_connection_resolver=ssh_resolver.connection_for_creds,
                     )
+                    ch_work_conn_factory = ssh_resolver.make_delegate_connection_factory(
+                        test_id=item.test_id,
+                        variant=item.variant,
+                    )
+
+                    def _live_pooled_ch_insp_reader(form: Any, creds: Any) -> HostReader:
+                        conn = ssh_resolver.connection_for_form(form, creds)
+                        rkey = (conn.host, conn.port, conn.user)
+                        reader = pooled_readers.get(rkey)
+                        if reader is None:
+                            reader = PooledHostReader(conn)
+                            pooled_readers[rkey] = reader
+                        return reader
+
+                    def _live_pooled_ch_work_reader(target: Any, creds: Any) -> HostReader:
+                        conn = ch_work_conn_factory(target, creds)
+                        sname = str(getattr(target, "server_name", "") or "")
+                        if item.test_id == "chain/02" and sname == "web-01":
+                            return HostReader(conn)
+                        rkey = (conn.host, conn.port, conn.user)
+                        reader = pooled_readers.get(rkey)
+                        if reader is None:
+                            reader = PooledHostReader(conn)
+                            pooled_readers[rkey] = reader
+                        return reader
+
                     add_deps = AddGraphDeps(
                         turn_runner=turn_runner,
                         inspector_instruction=insp_instr,
@@ -2491,7 +2680,7 @@ def build_chains_executor(
                         manifest_version="1",
                         manifest_spec_factory=build_live_manifest_spec_factory(manifest_version="1"),
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.connection_for_form,
+                        host_reader_factory=_live_pooled_ch_insp_reader,
                         host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
                         inspected_on_factory=lambda: date(now.year, now.month, now.day),
                         env="eval",
@@ -2506,10 +2695,7 @@ def build_chains_executor(
                         journal=journal,
                         handle_executor=HandleExecutor(),
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.make_delegate_connection_factory(
-                            test_id=item.test_id,
-                            variant=item.variant,
-                        ),
+                        host_reader_factory=_live_pooled_ch_work_reader,
                         host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -2833,6 +3019,8 @@ def build_chains_executor(
                     else len(repo.list_servers_public())
                 )
             finally:
+                for reader in pooled_readers.values():
+                    await reader.aclose()
                 engine.dispose()
 
             # RD-002: restore add-chain host cleanly to Stand I AFTER pre-cleanup bundle export!
@@ -2903,6 +3091,7 @@ def build_baseline_stage_executor(
     attempt_client_factory: AttemptClientFactory | None = None,
     context_gate: Any | None = None,
     gpu_sampler: Any | None = None,
+    gpu_slot: asyncio.Lock | None = None,
     telemetry_recorder: TelemetryRecorder | None = None,
     run_id: str = "baseline",
 ) -> Callable[[Any, RunBuildIdentity, Mapping[str, str], Mapping[str, str]], Any]:
@@ -2911,6 +3100,7 @@ def build_baseline_stage_executor(
     Accepts injectable ``attempt_client_factory`` (defaulting to real ``OllamaAttempt`` with
     per-item deterministic ``seed`` and pinned profile sampling parameters), ``gpu_sampler``
     (auto-forwarded into ``TurnRunner(..., gpu_sampler=...)`` once I11 merges), optional
+    ``gpu_slot`` (single-flight L40 mutex shared across concurrent read-only SSH items),
     ``telemetry_recorder`` (or Phoenix OTLP URL via ``StandExecutionConfig.phoenix_url``),
     and ``stand_mode`` (``"live"`` vs ``"virtual"``).
     """
@@ -2919,7 +3109,10 @@ def build_baseline_stage_executor(
     cfg = stand_config or StandExecutionConfig()
     prof = get_build_profile(profile)
     client_factory = attempt_client_factory or build_default_attempt_client_factory(
-        prof, ollama_url=cfg.ollama_url, timeout_s=cfg.request_timeout_s
+        prof,
+        ollama_url=cfg.ollama_url,
+        timeout_s=cfg.request_timeout_s,
+        gpu_slot=gpu_slot,
     )
     gate = context_gate if context_gate is not None else resolve_context_gate(prof, cfg.context_gate_mode)
     telemetry = telemetry_recorder or create_optional_telemetry_recorder(cfg.phoenix_url)
@@ -2931,6 +3124,7 @@ def build_baseline_stage_executor(
         attempt_client_factory=client_factory,
         context_gate=gate,
         gpu_sampler=gpu_sampler,
+        gpu_slot=gpu_slot,
         telemetry_recorder=telemetry,
         run_id=run_id,
     )
@@ -2941,6 +3135,7 @@ def build_baseline_stage_executor(
         attempt_client_factory=client_factory,
         context_gate=gate,
         gpu_sampler=gpu_sampler,
+        gpu_slot=gpu_slot,
         telemetry_recorder=telemetry,
         run_id=run_id,
     )
@@ -2959,6 +3154,7 @@ def build_baseline_stage_executor(
         attempt_client_factory=client_factory,
         context_gate=gate,
         gpu_sampler=gpu_sampler,
+        gpu_slot=gpu_slot,
         telemetry_recorder=telemetry,
         run_id=run_id,
     )
@@ -2990,6 +3186,7 @@ def build_baseline_stage_executor(
 __all__ = [
     "AttemptClientFactory",
     "ContextGateMode",
+    "PooledHostReader",
     "StandExecutionConfig",
     "StandMode",
     "build_add_server_e2e_executor",
@@ -3001,6 +3198,7 @@ __all__ = [
     "build_working_e2e_executor",
     "cleanup_live_stand_hosts_to_i",
     "create_optional_telemetry_recorder",
+    "is_readonly_concurrent_item",
     "open_optional_hardware_gpu_sampler",
     "prepare_live_stand_m_history",
     "resolve_context_gate",
