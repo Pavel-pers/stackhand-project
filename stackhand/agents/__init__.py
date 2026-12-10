@@ -43,8 +43,30 @@ Phase A-06 (`A12`) exports:
   `DEFAULT_ADD_ROLLBACK_TIMEOUT_S = 60.0`), manifest spec hook (`ManifestSpecFactory`), strict
   U09 receipt validation (`validate_install_receipt`) & host/commit reconciliation, and JSON-safe
   `VerifiedInstallHandoff` serialization
+
+Phase A-07 (`A17`, `A18`) exports:
+- End-to-end acceptance wait-point inspection & strict scripted driver (`WaitPointSnapshot`,
+  `WaitMismatchError`, `extract_wait_point`, `extract_wait_point_from_snapshot`,
+  `assert_expected_wait`, `ScriptedInputStep`, `drive_wait_step`, `summarize_wait_points`)
+- `H-P6` `SystemToolkitInstaller` manifest-spec bridge (`make_system_manifest_spec_factory`)
+- Reproducible 4-role + A-04 single-handle reference inputs for Group I (`I10`/`I11`)
+  (`I10ReferenceInput`, `I10ReferenceBundle`, `build_i10_four_role_reference_inputs`)
 """
 
+from .acceptance import (
+    I10ReferenceBundle,
+    I10ReferenceInput,
+    ScriptedInputStep,
+    WaitMismatchError,
+    WaitPointSnapshot,
+    assert_expected_wait,
+    build_i10_four_role_reference_inputs,
+    drive_wait_step,
+    extract_wait_point,
+    extract_wait_point_from_snapshot,
+    make_system_manifest_spec_factory,
+    summarize_wait_points,
+)
 from .actions import (
     ROLE_ACTION_SPECS,
     ActionArguments,
@@ -470,6 +492,8 @@ __all__ = [
     "HandleSpecProtocol",
     "HistoryBoundarySpec",
     "HistoryScope",
+    "I10ReferenceBundle",
+    "I10ReferenceInput",
     "InMemoryAgentRunSink",
     "InMemoryDispatchEventSink",
     "IndexSegment",
@@ -520,6 +544,7 @@ __all__ = [
     "RoleHistoryEvent",
     "RoleName",
     "RoleSpec",
+    "ScriptedInputStep",
     "ServerDelegateResolverProtocol",
     "ServerResolverSource",
     "SessionBudgetRegistry",
@@ -536,6 +561,8 @@ __all__ = [
     "ValidationProblem",
     "VerifiedInstallHandoff",
     "WaitKind",
+    "WaitMismatchError",
+    "WaitPointSnapshot",
     "WaitResolutionEvent",
     "WaitState",
     "WorkGraphDeps",
@@ -554,10 +581,12 @@ __all__ = [
     "assemble_local_agent_input",
     "assemble_model_input",
     "assemble_orchestrator_input",
+    "assert_expected_wait",
     "assert_valid_json_tree",
     "available_actions_for_state",
     "build_add_graph",
     "build_card_consent_text",
+    "build_i10_four_role_reference_inputs",
     "build_local_agent_subgraph",
     "build_system_message",
     "build_tools",
@@ -574,10 +603,13 @@ __all__ = [
     "consent_payload_to_dict",
     "count_words",
     "dispatch_turn",
+    "drive_wait_step",
     "dumps_diagnostic_json",
     "dumps_model_json",
     "execute_role_turn",
     "expected_types_of",
+    "extract_wait_point",
+    "extract_wait_point_from_snapshot",
     "format_delegate_outcome",
     "format_diagnostic",
     "format_field_path",
@@ -604,6 +636,7 @@ __all__ = [
     "make_journal_agent_run_sink",
     "make_journal_dispatch_sink",
     "make_journal_turn_observer",
+    "make_system_manifest_spec_factory",
     "map_pydantic_validation_error",
     "normalize_working_handle_families",
     "parse_local_agent_output",
@@ -639,6 +672,7 @@ __all__ = [
     "role_action_schemas",
     "role_action_validators",
     "role_history_boundary",
+    "summarize_wait_points",
     "supported_manifest_tags",
     "technical_message_for_close",
     "validate_arguments_against_schema",
