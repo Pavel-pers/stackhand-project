@@ -485,3 +485,68 @@ async def test_insp_edge_cases_network_volume_empty_scheduler_apache_and_docker_
         mounts = gpu_res.data[0]["mounts"]
         assert isinstance(mounts, list) and len(mounts) == 1
         assert host.write_operations == []
+
+
+async def test_h_p10_apache_log_dir_expansion_unquoted_and_quoted() -> None:
+    """H-P10: Apache CustomLog/ErrorLog expand ${APACHE_LOG_DIR} -> /var/log/apache2 for both unquoted and quoted paths."""
+    from stackhand.handles.inspection import _parse_apache_config
+
+    apache_conf = (
+        "<VirtualHost *:8080>\n"
+        "    ServerName 1c-pub.local\n"
+        "    DocumentRoot /var/www/1c\n"
+        "    CustomLog ${APACHE_LOG_DIR}/1c-access.log combined\n"
+        "    ErrorLog ${APACHE_LOG_DIR}/1c-error.log\n"
+        '    CustomLog "${APACHE_LOG_DIR}/1c-quoted-access.log" combined\n'
+        '    ErrorLog "${APACHE_LOG_DIR}/1c-quoted-error.log"\n'
+        "    CustomLog '${APACHE_LOG_DIR}/1c-single-access.log' combined\n"
+        "    CustomLog /dev/null combined\n"
+        "    CustomLog ${UNKNOWN_VAR}/ignored.log combined\n"
+        "</VirtualHost>\n"
+    )
+
+    sites, logs = _parse_apache_config(apache_conf, "/etc/apache2/sites-enabled/1c.conf")
+    assert len(sites) == 1
+    assert sites[0]["site"] == "1c-pub.local"
+    assert sites[0]["access_logs"] == [
+        "/var/log/apache2/1c-access.log",
+        "/var/log/apache2/1c-quoted-access.log",
+        "/var/log/apache2/1c-single-access.log",
+    ]
+    assert sites[0]["error_logs"] == [
+        "/var/log/apache2/1c-error.log",
+        "/var/log/apache2/1c-quoted-error.log",
+    ]
+    assert logs == [
+        {"site": "1c-pub.local", "kind": "access", "path": "/var/log/apache2/1c-access.log"},
+        {"site": "1c-pub.local", "kind": "access", "path": "/var/log/apache2/1c-quoted-access.log"},
+        {"site": "1c-pub.local", "kind": "access", "path": "/var/log/apache2/1c-single-access.log"},
+        {"site": "1c-pub.local", "kind": "error", "path": "/var/log/apache2/1c-error.log"},
+        {"site": "1c-pub.local", "kind": "error", "path": "/var/log/apache2/1c-quoted-error.log"},
+    ]
+
+    # End-to-end via insp.web_logs over read-only SFTP
+    executor = HandleExecutor()
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/apache2/sites-enabled/1c.conf", apache_conf)
+        host.write_fixture_file(
+            "/var/log/apache2/1c-access.log",
+            '127.0.0.1 - - [27/Oct/2026:06:30:00 +0000] "GET / HTTP/1.1" 200 42\n',
+            mtime=datetime(2026, 10, 27, 6, 30, 0, tzinfo=UTC),
+        )
+        host.write_fixture_file(
+            "/var/log/apache2/1c-error.log",
+            "[Tue Oct 27 06:31:00 2026] [error] sample\n",
+            mtime=datetime(2026, 10, 27, 6, 31, 0, tzinfo=UTC),
+        )
+        reader = host.make_reader()
+
+        res_logs = await executor.execute("insp.web_logs", {}, reader, _ctx(), role="inspector")
+        assert isinstance(res_logs, Observation)
+        by_path = {str(item["path"]): item for item in res_logs.data}
+        assert by_path["/var/log/apache2/1c-access.log"]["kind"] == "access"
+        assert by_path["/var/log/apache2/1c-access.log"]["exists"] is True
+        assert by_path["/var/log/apache2/1c-access.log"]["site"] == "1c-pub.local"
+        assert by_path["/var/log/apache2/1c-error.log"]["kind"] == "error"
+        assert by_path["/var/log/apache2/1c-error.log"]["exists"] is True
+        assert host.write_operations == []

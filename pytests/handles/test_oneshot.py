@@ -1069,3 +1069,306 @@ server {
         assert res_unknown.comment == INVALID_PARAM_MESSAGES["site_unknown"].comment
         assert res_unknown.example == INVALID_PARAM_MESSAGES["site_unknown"].example
         assert host.write_operations == []
+
+
+async def test_h_p10_web_now_probe_autodiscovery_nginx_apache_empty_and_explicit() -> None:
+    """H-P10: web.now_probe auto-discovers local HTTP targets when ctx.web_targets is empty, preserves explicit targets & empty-host errors."""
+    executor = HandleExecutor()
+    nginx_conf = """
+server {
+    listen 80;
+    listen [::]:80 default_server;
+    server_name example-trade.ru www.example-trade.ru;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name example-trade.ru www.example-trade.ru;
+    ssl_certificate /etc/nginx/ssl/example-trade.crt;
+}
+"""
+    apache_conf = """
+<VirtualHost *:8080>
+    ServerName 1c-pub.local
+    DocumentRoot /var/www/1c
+    CustomLog ${APACHE_LOG_DIR}/1c-access.log combined
+</VirtualHost>
+"""
+    curl_80 = (
+        "/usr/bin/curl -sS -o /dev/null -w '%{http_code}\t%{time_total}\n' --max-time 10 -- http://127.0.0.1:80/"
+    )
+    curl_8080 = (
+        "/usr/bin/curl -sS -o /dev/null -w '%{http_code}\t%{time_total}\n' --max-time 10 -- http://127.0.0.1:8080/"
+    )
+    curl_443 = (
+        "/usr/bin/curl -sS -o /dev/null -w '%{http_code}\t%{time_total}\n' --max-time 10 -- https://127.0.0.1:443/"
+    )
+    curl_8081 = (
+        "/usr/bin/curl -sS -o /dev/null -w '%{http_code}\t%{time_total}\n' --max-time 10 -- http://127.0.0.1:8081/"
+    )
+
+    # 1. Nginx (:80 + [::]:80 + 443 ssl) -> probes ONLY http://127.0.0.1:80/ once in the same SSH session
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/nginx/sites-enabled/example-trade.ru", nginx_conf)
+        host.exact_commands[curl_80] = (0, "301\t0.015\n", "")
+        reader = host.make_reader()
+
+        attempts_before = len(host.auth_attempts)
+        res_nginx = await executor.execute(
+            "web.now_probe", {}, reader, _ctx(web_targets=()), role="local", tags=("host", "web")
+        )
+        assert isinstance(res_nginx, Observation)
+        assert len(host.auth_attempts) == attempts_before + 1
+        assert len(res_nginx.data) == 1
+        row = res_nginx.data[0]
+        assert row["site"] == "example-trade.ru"
+        assert row["url"] == "http://127.0.0.1:80/"
+        assert row["ok"] is True
+        assert row["http_status"] == 301
+        assert row["latency_ms"] == 15.0
+        assert row["error"] is None
+        curl_cmds = [cmd for cmd in host.commands if cmd.startswith("/usr/bin/curl")]
+        assert curl_cmds == [curl_80]
+        assert host.write_operations == []
+
+        # 2. Explicit non-empty ctx.web_targets on the same host remains 100% unchanged (skips auto-discovery)
+        explicit_url = "https://explicit.example.ru/healthz"
+        curl_explicit = (
+            f"/usr/bin/curl -sS -o /dev/null -w '%{{http_code}}\t%{{time_total}}\n' --max-time 10 -- {explicit_url}"
+        )
+        host.exact_commands[curl_explicit] = (0, "200\t0.020\n", "")
+        host.reset_audit()
+        res_explicit = await executor.execute(
+            "web.now_probe",
+            {},
+            reader,
+            _ctx(web_targets=(WebTargetConfig(target_id="explicit-id", url=explicit_url, site="explicit"),)),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_explicit, Observation)
+        assert len(res_explicit.data) == 1
+        assert res_explicit.data[0]["target"] == "explicit-id"
+        assert res_explicit.data[0]["url"] == explicit_url
+        assert res_explicit.data[0]["ok"] is True
+        assert not any("nginx" in cmd for cmd in host.commands)
+
+    # 3. Apache (<VirtualHost *:8080>) -> probes http://127.0.0.1:8080/
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/apache2/sites-enabled/1c.conf", apache_conf)
+        host.exact_commands[curl_8080] = (0, "200\t0.032\n", "")
+        reader = host.make_reader()
+
+        res_apache = await executor.execute(
+            "web.now_probe", {}, reader, _ctx(web_targets=()), role="local", tags=("host", "web")
+        )
+        assert isinstance(res_apache, Observation)
+        assert len(res_apache.data) == 1
+        assert res_apache.data[0]["site"] == "1c-pub.local"
+        assert res_apache.data[0]["url"] == "http://127.0.0.1:8080/"
+        assert res_apache.data[0]["ok"] is True
+        assert res_apache.data[0]["http_status"] == 200
+        assert host.write_operations == []
+
+    # 4. /etc/nginx/nginx.conf fallback (no sites-enabled) with 127.0.0.1:8081
+    async with FixtureHost() as host:
+        host.write_fixture_file(
+            "/etc/nginx/nginx.conf",
+            "http { server { listen 127.0.0.1:8081; server_name inline.local; } }\n",
+        )
+        host.exact_commands[curl_8081] = (0, "200\t0.011\n", "")
+        reader = host.make_reader()
+
+        res_fallback = await executor.execute(
+            "web.now_probe", {}, reader, _ctx(web_targets=()), role="local", tags=("host", "web")
+        )
+        assert isinstance(res_fallback, Observation)
+        assert len(res_fallback.data) == 1
+        assert res_fallback.data[0]["site"] == "inline.local"
+        assert res_fallback.data[0]["url"] == "http://127.0.0.1:8081/"
+        assert res_fallback.data[0]["ok"] is True
+
+    # 5. HTTPS-only host (no plain HTTP port) falls back to https://127.0.0.1:443/
+    async with FixtureHost() as host:
+        host.write_fixture_file(
+            "/etc/nginx/sites-enabled/tls-only.conf",
+            "server {\n    listen 443 ssl;\n    server_name secure.example.ru;\n    ssl_certificate /etc/ssl/s.crt;\n}\n",
+        )
+        host.exact_commands[curl_443] = (0, "200\t0.025\n", "")
+        reader = host.make_reader()
+
+        res_tls_only = await executor.execute(
+            "web.now_probe", {}, reader, _ctx(web_targets=()), role="local", tags=("host", "web")
+        )
+        assert isinstance(res_tls_only, Observation)
+        assert len(res_tls_only.data) == 1
+        assert res_tls_only.data[0]["url"] == "https://127.0.0.1:443/"
+        assert res_tls_only.data[0]["site"] == "secure.example.ru"
+
+    # 6. Empty host with 0 web configs -> still returns infra/source-missing
+    async with FixtureHost() as host:
+        reader = host.make_reader()
+        res_empty = await executor.execute(
+            "web.now_probe", {}, reader, _ctx(web_targets=()), role="local", tags=("host", "web")
+        )
+        assert isinstance(res_empty, HandleError)
+        assert res_empty.code == "infra"
+        assert res_empty.subcode == "source-missing"
+        assert host.write_operations == []
+
+
+async def test_h_p10_web_access_excerpt_autodiscovery_nginx_apache_empty_and_explicit() -> None:
+    """H-P10: web.access_excerpt auto-discovers Nginx + Apache (${APACHE_LOG_DIR}) access logs when ctx.web_access_logs is empty."""
+    executor = HandleExecutor()
+    window = {"start": "2026-10-27T06:00:00Z", "end": "2026-10-27T07:00:00Z"}
+
+    nginx_conf = """
+server {
+    listen 80;
+    server_name example-trade.ru;
+    access_log /var/log/nginx/example-trade.access.log combined;
+    error_log /var/log/nginx/example-trade.error.log warn;
+}
+server {
+    listen 443 ssl;
+    server_name example-trade.ru;
+    ssl_certificate /etc/nginx/ssl/example-trade.crt;
+    access_log /var/log/nginx/example-trade.access.log combined;
+}
+"""
+    apache_conf = """
+<VirtualHost *:8080>
+    ServerName 1c-pub.local
+    CustomLog ${APACHE_LOG_DIR}/1c-access.log combined
+    ErrorLog ${APACHE_LOG_DIR}/1c-error.log
+</VirtualHost>
+"""
+    nginx_access_lines = (
+        '10.0.0.1 - - [27/Oct/2026:06:10:00 +0000] "GET /shop HTTP/1.1" 502 512\n'
+        '10.0.0.2 - - [27/Oct/2026:06:15:00 +0000] "GET /ok HTTP/1.1" 200 64\n'
+    )
+    apache_access_lines = (
+        '10.0.0.9 - - [27/Oct/2026:06:20:00 +0000] "POST /1c/ws HTTP/1.1" 500 128\n'
+    )
+
+    # 1. Nginx + Apache (${APACHE_LOG_DIR}) auto-discovery in a single SSH session, deduplicated by path
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/nginx/sites-enabled/example-trade.ru", nginx_conf)
+        host.write_fixture_file("/etc/apache2/sites-enabled/1c.conf", apache_conf)
+        host.write_fixture_file("/var/log/nginx/example-trade.access.log", nginx_access_lines)
+        host.write_fixture_file("/var/log/apache2/1c-access.log", apache_access_lines)
+        reader = host.make_reader()
+
+        attempts_before = len(host.auth_attempts)
+        res = await executor.execute(
+            "web.access_excerpt",
+            {"filter": " 5", "window": window, "max_lines": 20},
+            reader,
+            _ctx(web_access_logs=()),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res, Observation)
+        assert len(host.auth_attempts) == attempts_before + 1
+        assert res.truncated is False
+        assert len(res.data) == 2
+
+        by_source = {str(entry["source"]): entry for entry in res.data}
+        assert set(by_source.keys()) == {
+            "/var/log/nginx/example-trade.access.log",
+            "/var/log/apache2/1c-access.log",
+        }
+        assert by_source["/var/log/nginx/example-trade.access.log"]["site"] == "example-trade.ru"
+        assert by_source["/var/log/nginx/example-trade.access.log"]["lines"] == [
+            '10.0.0.1 - - [27/Oct/2026:06:10:00 +0000] "GET /shop HTTP/1.1" 502 512'
+        ]
+        assert by_source["/var/log/apache2/1c-access.log"]["site"] == "1c-pub.local"
+        assert by_source["/var/log/apache2/1c-access.log"]["lines"] == [
+            '10.0.0.9 - - [27/Oct/2026:06:20:00 +0000] "POST /1c/ws HTTP/1.1" 500 128'
+        ]
+        assert host.write_operations == []
+
+        # 2. Explicit non-empty ctx.web_access_logs remains 100% unchanged (reads ONLY explicit path)
+        host.write_fixture_file(
+            "/var/log/custom/only-explicit.log",
+            '10.0.0.5 - - [27/Oct/2026:06:25:00 +0000] "GET /explicit HTTP/1.1" 503 10\n',
+        )
+        host.reset_audit()
+        res_explicit = await executor.execute(
+            "web.access_excerpt",
+            {"filter": " 5", "window": window, "max_lines": 20},
+            reader,
+            _ctx(web_access_logs=(WebAccessLogConfig(path="/var/log/custom/only-explicit.log", site="custom"),)),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_explicit, Observation)
+        assert len(res_explicit.data) == 1
+        assert res_explicit.data[0]["source"] == "/var/log/custom/only-explicit.log"
+        assert res_explicit.data[0]["site"] == "custom"
+        assert not any("nginx" in cmd for cmd in host.commands)
+
+        # 3. Pre-SSH reversed window check still fails before SSH even with empty ctx.web_access_logs
+        host.reset_audit()
+        res_bad_win = await executor.execute(
+            "web.access_excerpt",
+            {
+                "filter": " 5",
+                "window": {"start": "2026-10-27T07:00:00Z", "end": "2026-10-27T06:00:00Z"},
+                "max_lines": 10,
+            },
+            reader,
+            _ctx(web_access_logs=()),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_bad_win, HandleError)
+        assert res_bad_win.code == "invalid-param"
+        assert host.auth_attempts == []
+
+    # 4. Nginx global http-level access_log fallback in /etc/nginx/nginx.conf when site file omits access_log
+    async with FixtureHost() as host:
+        host.write_fixture_file(
+            "/etc/nginx/sites-enabled/example-trade.ru",
+            "server {\n    listen 80;\n    server_name example-trade.ru;\n}\n",
+        )
+        host.write_fixture_file(
+            "/etc/nginx/nginx.conf",
+            "http {\n    access_log /var/log/nginx/access.log;\n    include /etc/nginx/sites-enabled/*;\n}\n",
+        )
+        host.write_fixture_file(
+            "/var/log/nginx/access.log",
+            '10.0.0.7 - - [27/Oct/2026:06:40:00 +0000] "GET /global HTTP/1.1" 504 0\n',
+        )
+        reader = host.make_reader()
+
+        res_global = await executor.execute(
+            "web.access_excerpt",
+            {"filter": " 5", "window": window, "max_lines": 10},
+            reader,
+            _ctx(web_access_logs=()),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_global, Observation)
+        assert len(res_global.data) == 1
+        assert res_global.data[0]["source"] == "/var/log/nginx/access.log"
+        assert res_global.data[0]["site"] == "example-trade.ru"
+        assert len(res_global.data[0]["lines"]) == 1  # type: ignore[arg-type]
+
+    # 5. Empty host with 0 access logs -> still returns infra/source-missing
+    async with FixtureHost() as host:
+        reader = host.make_reader()
+        res_empty = await executor.execute(
+            "web.access_excerpt",
+            {"filter": " 5", "window": window, "max_lines": 10},
+            reader,
+            _ctx(web_access_logs=()),
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_empty, HandleError)
+        assert res_empty.code == "infra"
+        assert res_empty.subcode == "source-missing"
+        assert host.write_operations == []

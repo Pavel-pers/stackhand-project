@@ -966,6 +966,14 @@ def _parse_nginx_config(text: str, default_source: str) -> tuple[list[dict[str, 
     return sites, logs
 
 
+_DEFAULT_APACHE_LOG_DIR = "/var/log/apache2"
+
+
+def _expand_apache_log_path(raw_path: str) -> str:
+    """Strip surrounding quotes and expand ``${APACHE_LOG_DIR}`` to ``/var/log/apache2``."""
+    return raw_path.strip().strip("'\"").replace("${APACHE_LOG_DIR}", _DEFAULT_APACHE_LOG_DIR)
+
+
 def _parse_apache_config(text: str, source_file: str) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]]]:
     sites: list[dict[str, JsonValue]] = []
     logs: list[dict[str, str]] = []
@@ -1028,11 +1036,11 @@ def _parse_apache_config(text: str, source_file: str) -> tuple[list[dict[str, Js
         elif key == "sslcertificatefile":
             vhost["ssl_certificate"] = args[0]
         elif key == "customlog":
-            path = args[0]
+            path = _expand_apache_log_path(args[0])
             if path.startswith("/") and path != "/dev/null" and path not in vhost["access_logs"]:
                 vhost["access_logs"].append(path)
         elif key == "errorlog":
-            path = args[0]
+            path = _expand_apache_log_path(args[0])
             if path.startswith("/") and path != "/dev/null" and path not in vhost["error_logs"]:
                 vhost["error_logs"].append(path)
 

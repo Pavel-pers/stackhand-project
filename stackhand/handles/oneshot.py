@@ -15,7 +15,7 @@ from typing import Any
 from cryptography import x509
 from pydantic import JsonValue
 
-from ._context import HostRuntimeContext, WebAccessLogConfig
+from ._context import HostRuntimeContext, WebAccessLogConfig, WebTargetConfig
 from .catalog import (
     Arguments,
     DockerLogExcerptArgs,
@@ -32,6 +32,7 @@ from .inspection import (
     _is_fatal_transport,
     _parse_meminfo,
     _parse_nginx_config,
+    _strip_nginx_comment,
     collect_hardware,
     collect_os_info,
     collect_packages,
@@ -558,6 +559,334 @@ async def host_log_excerpt(
 
 
 # ---------------------------------------------------------------------------
+# Shared read-only web config auto-discovery helpers (H-P8 / H-P10)
+# ---------------------------------------------------------------------------
+
+_GENERIC_WEB_CONFIG_STEMS = frozenset({"default", "default-ssl", "000-default", "nginx"})
+_IPV4_ONLY_RE = re.compile(r"^\d{1,3}(?:\.\d{1,3}){3}$")
+_IPV6_PORT_RE = re.compile(r"^\[[^\]]+\]:(\d+)$")
+
+
+def _is_concrete_site_name(name: str) -> bool:
+    stripped = name.strip()
+    return bool(stripped) and stripped != "_" and "*" not in stripped and not stripped.startswith("~")
+
+
+def _canonical_site_info(entry: Mapping[str, JsonValue]) -> tuple[str, bool]:
+    """Return ``(canonical_site_id, is_concrete)`` for a parsed web site entry."""
+    raw_domains = entry.get("domains")
+    concrete_domains: list[str] = []
+    if isinstance(raw_domains, list):
+        for dom in raw_domains:
+            if isinstance(dom, str) and _is_concrete_site_name(dom):
+                concrete_domains.append(dom.strip())
+
+    raw_site = entry.get("site")
+    config_source = str(entry.get("config_source") or "")
+    config_stem = PurePosixPath(config_source).stem if config_source else ""
+
+    if concrete_domains:
+        return concrete_domains[0], True
+    if isinstance(raw_site, str) and _is_concrete_site_name(raw_site):
+        cleaned = raw_site.strip()
+        return cleaned, cleaned not in _GENERIC_WEB_CONFIG_STEMS
+    if config_stem:
+        return config_stem, config_stem not in _GENERIC_WEB_CONFIG_STEMS
+    return "default", False
+
+
+async def _read_nginx_conf_fallback(
+    session: HostSession,
+    warnings: list[str],
+) -> str | None:
+    """Read ``/etc/nginx/nginx.conf`` read-only if present; record permission warnings cleanly."""
+    try:
+        st = await session.stat_path("/etc/nginx/nginx.conf")
+        if st.exists and st.kind in {"file", "symlink"}:
+            raw_conf = await session.read_file("/etc/nginx/nginx.conf")
+            return raw_conf.decode("utf-8", errors="replace")
+    except TransportFailure as exc:
+        if _is_fatal_transport(exc):
+            raise
+        if exc.error.subcode == "permission-denied":
+            warnings.append("Нет прав на чтение конфигурации nginx /etc/nginx/nginx.conf.")
+    return None
+
+
+async def _collect_web_configs_with_nginx_fallback(
+    session: HostSession,
+) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]], list[str], str | None, bool]:
+    """Run ``collect_web_configs`` plus ``/etc/nginx/nginx.conf`` fallback when no sites were found.
+
+    Returns ``(raw_sites, raw_logs, warnings, nginx_conf_text, nginx_conf_checked)``.
+    """
+    raw_sites, raw_logs, warnings = await collect_web_configs(session)
+    nginx_conf_text: str | None = None
+    nginx_conf_checked = False
+    if not raw_sites:
+        nginx_conf_checked = True
+        nginx_conf_text = await _read_nginx_conf_fallback(session, warnings)
+        if nginx_conf_text is not None:
+            n_sites, n_logs = _parse_nginx_config(nginx_conf_text, "/etc/nginx/nginx.conf")
+            raw_sites.extend(n_sites)
+            raw_logs.extend(n_logs)
+    return raw_sites, raw_logs, warnings, nginx_conf_text, nginx_conf_checked
+
+
+def _extract_port_from_addr_token(token: str, *, default_port: int | None = None) -> int | None:
+    tok = token.strip()
+    if not tok or tok.startswith("unix:"):
+        return None
+    if tok.isdigit():
+        port = int(tok)
+        return port if 1 <= port <= 65535 else None
+    ipv6_match = _IPV6_PORT_RE.match(tok)
+    if ipv6_match is not None:
+        port = int(ipv6_match.group(1))
+        return port if 1 <= port <= 65535 else None
+    if ":" in tok:
+        _, maybe_port = tok.rsplit(":", 1)
+        if maybe_port.isdigit():
+            port = int(maybe_port)
+            return port if 1 <= port <= 65535 else None
+        if maybe_port == "*":
+            return default_port
+        return None
+    if tok in {"*", "_default_"} or _IPV4_ONLY_RE.match(tok):
+        return default_port
+    return None
+
+
+def _parse_listen_ports(
+    listen_values: Sequence[str],
+    *,
+    server_type: str,
+    has_ssl_cert: bool,
+) -> list[tuple[int, bool]]:
+    """Extract ``(port, is_ssl)`` pairs from parsed Nginx ``listen`` or Apache ``VirtualHost`` specs."""
+    parsed: list[tuple[int, bool]] = []
+    for raw_spec in listen_values:
+        spec = raw_spec.strip()
+        if not spec:
+            continue
+        tokens = spec.split()
+        if not tokens:
+            continue
+        if server_type == "apache":
+            default_port = 443 if has_ssl_cert else 80
+            for tok in tokens:
+                port = _extract_port_from_addr_token(tok, default_port=default_port)
+                if port is None:
+                    continue
+                is_ssl = has_ssl_cert or port == 443
+                parsed.append((port, is_ssl))
+        else:
+            addr_tok = tokens[0]
+            flags = {t.lower() for t in tokens[1:]}
+            explicit_ssl = "ssl" in flags or "quic" in flags
+            default_port = 443 if explicit_ssl else 80
+            port = _extract_port_from_addr_token(addr_tok, default_port=default_port)
+            if port is None:
+                continue
+            is_ssl = explicit_ssl or (port == 443 and has_ssl_cert)
+            parsed.append((port, is_ssl))
+    return parsed
+
+
+async def _discover_web_targets(
+    session: HostSession,
+) -> tuple[list[WebTargetConfig], list[str]]:
+    """Auto-discover local HTTP(S) probe targets from Nginx/Apache configs inside a read-only session.
+
+    Prefers plain HTTP (non-SSL) local loopback ports (``http://127.0.0.1:<port>/``) when present
+    to avoid missing local DNS entries and self-signed TLS curl failures, deduplicating by port.
+    """
+    raw_sites, _, warnings, _, _ = await _collect_web_configs_with_nginx_fallback(session)
+    http_candidates: list[tuple[int, str, bool]] = []
+    ssl_candidates: list[tuple[int, str, bool]] = []
+
+    for entry in raw_sites:
+        raw_listen = entry.get("listen")
+        if not isinstance(raw_listen, list) or not raw_listen:
+            continue
+        listen_strs = [str(item) for item in raw_listen if isinstance(item, str)]
+        server_type = str(entry.get("server_type") or "").lower()
+        raw_cert = entry.get("ssl_certificate")
+        has_ssl_cert = isinstance(raw_cert, str) and bool(raw_cert.strip())
+        site_id, is_concrete = _canonical_site_info(entry)
+
+        for port, is_ssl in _parse_listen_ports(
+            listen_strs,
+            server_type=server_type,
+            has_ssl_cert=has_ssl_cert,
+        ):
+            if is_ssl:
+                ssl_candidates.append((port, site_id, is_concrete))
+            else:
+                http_candidates.append((port, site_id, is_concrete))
+
+    if http_candidates:
+        scheme = "http"
+        chosen = http_candidates
+    elif ssl_candidates:
+        scheme = "https"
+        chosen = ssl_candidates
+    else:
+        return [], warnings
+
+    by_port: dict[int, tuple[str, bool]] = {}
+    for port, site_id, is_concrete in chosen:
+        existing = by_port.get(port)
+        if existing is None or (is_concrete and not existing[1]):
+            by_port[port] = (site_id, is_concrete)
+
+    targets = [
+        WebTargetConfig(
+            target_id=f"{site_id}:{port}",
+            url=f"{scheme}://127.0.0.1:{port}/",
+            site=site_id,
+        )
+        for port, (site_id, _is_concrete) in sorted(by_port.items())
+    ]
+    return targets, warnings
+
+
+def _extract_nginx_global_access_logs(text: str) -> list[str]:
+    """Extract top-level / ``http``-block ``access_log`` paths outside ``server`` blocks."""
+    global_logs: list[str] = []
+    stack: list[str] = []
+    in_server = False
+    server_depth = 0
+    buf_stmt = ""
+
+    def _handle_stmt(stmt: str) -> None:
+        if in_server:
+            return
+        tokens = stmt.strip().split()
+        if len(tokens) < 2 or tokens[0].lower() != "access_log":
+            return
+        path = tokens[1].strip("'\"")
+        if (
+            path.lower() != "off"
+            and path.startswith("/")
+            and path != "/dev/null"
+            and "$" not in path
+            and "\x00" not in path
+            and path not in global_logs
+        ):
+            global_logs.append(path)
+
+    for raw_line in text.splitlines():
+        clean = _strip_nginx_comment(raw_line)
+        for ch in clean:
+            if ch == "{":
+                block_head = buf_stmt.strip().split()
+                block_name = block_head[0].lower() if block_head else ""
+                buf_stmt = ""
+                stack.append(block_name)
+                if block_name == "server" and not in_server:
+                    in_server = True
+                    server_depth = len(stack)
+            elif ch == "}":
+                if buf_stmt.strip():
+                    _handle_stmt(buf_stmt)
+                    buf_stmt = ""
+                if stack:
+                    if in_server and len(stack) == server_depth:
+                        in_server = False
+                        server_depth = 0
+                    stack.pop()
+            elif ch == ";":
+                if buf_stmt.strip():
+                    _handle_stmt(buf_stmt)
+                buf_stmt = ""
+            else:
+                buf_stmt += ch
+
+    return global_logs
+
+
+async def _discover_web_access_logs(
+    session: HostSession,
+) -> tuple[list[WebAccessLogConfig], list[str]]:
+    """Auto-discover active Nginx/Apache access log paths inside an already-open read-only session."""
+    raw_sites, raw_logs, warnings, nginx_conf_text, nginx_conf_checked = (
+        await _collect_web_configs_with_nginx_fallback(session)
+    )
+
+    site_is_concrete: dict[str, bool] = {}
+    nginx_concrete_sites: list[str] = []
+    has_nginx_site = False
+    has_nginx_access_log = False
+
+    for entry in raw_sites:
+        canonical_site, is_concrete = _canonical_site_info(entry)
+        site_is_concrete[canonical_site] = site_is_concrete.get(canonical_site, False) or is_concrete
+        raw_site_val = entry.get("site")
+        if isinstance(raw_site_val, str) and raw_site_val.strip():
+            cleaned_raw_site = raw_site_val.strip()
+            site_is_concrete[cleaned_raw_site] = site_is_concrete.get(cleaned_raw_site, False) or is_concrete
+        if str(entry.get("server_type") or "").lower() == "nginx":
+            has_nginx_site = True
+            if is_concrete and canonical_site not in nginx_concrete_sites:
+                nginx_concrete_sites.append(canonical_site)
+            entry_access = entry.get("access_logs")
+            if isinstance(entry_access, list) and entry_access:
+                has_nginx_access_log = True
+
+    order: list[str] = []
+    by_path: dict[str, tuple[str | None, bool]] = {}
+
+    def _add_access_log(path: str, site: str | None, is_concrete: bool) -> None:
+        if path not in by_path:
+            order.append(path)
+            by_path[path] = (site, is_concrete)
+            return
+        cur_site, cur_concrete = by_path[path]
+        if site is not None and (cur_site is None or (is_concrete and not cur_concrete)):
+            by_path[path] = (site, is_concrete)
+
+    for spec in raw_logs:
+        if spec.get("kind") != "access":
+            continue
+        raw_path = spec.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            continue
+        path = raw_path.strip()
+        if "\x00" in path or "$" in path:
+            warnings.append(
+                f"Пропущен динамический или некорректный путь журнала обращений в конфигурации: {path}."
+            )
+            continue
+        if not path.startswith("/") or path == "/dev/null":
+            continue
+        raw_site = spec.get("site")
+        site = raw_site.strip() if isinstance(raw_site, str) and raw_site.strip() else None
+        is_concrete = bool(
+            site is not None
+            and site_is_concrete.get(
+                site,
+                _is_concrete_site_name(site) and site not in _GENERIC_WEB_CONFIG_STEMS,
+            )
+        )
+        _add_access_log(path, site, is_concrete)
+
+    if (has_nginx_site and not has_nginx_access_log) or not order:
+        if not nginx_conf_checked:
+            nginx_conf_text = await _read_nginx_conf_fallback(session, warnings)
+        if nginx_conf_text is not None:
+            global_paths = _extract_nginx_global_access_logs(nginx_conf_text)
+            inferred_site: str | None = (
+                nginx_concrete_sites[0] if len(nginx_concrete_sites) == 1 else None
+            )
+            for gpath in global_paths:
+                _add_access_log(gpath, inferred_site, inferred_site is not None)
+
+    discovered = [WebAccessLogConfig(path=path, site=by_path[path][0]) for path in order]
+    return discovered, warnings
+
+
+# ---------------------------------------------------------------------------
 # 5. web.now_probe
 # ---------------------------------------------------------------------------
 
@@ -587,18 +916,25 @@ async def web_now_probe(
 ) -> HandleResult:
     _ = arguments
     ctx = _ctx_or_default(context)
-    if not ctx.web_targets:
-        raise TransportFailure(
-            "source-missing",
-            "Для выбранного сервера не настроены цели HTTP-пробы.",
-            "Настройте цели веб-сайтов в конфигурации сервера.",
-        )
 
     probe_timeout = max(1, math.ceil(min(ctx.web_probe_timeout_s, timeout_s)))
+    warnings: list[str] = []
     results: list[dict[str, JsonValue]] = []
 
     async with reader.open_session(timeout_s) as session:
-        for target in ctx.web_targets:
+        targets: Sequence[WebTargetConfig] = ctx.web_targets
+        if not targets:
+            discovered_targets, discover_warnings = await _discover_web_targets(session)
+            warnings.extend(discover_warnings)
+            if not discovered_targets:
+                raise TransportFailure(
+                    "source-missing",
+                    "Для выбранного сервера не настроены цели HTTP-пробы.",
+                    "Настройте цели веб-сайтов в конфигурации сервера.",
+                )
+            targets = discovered_targets
+
+        for target in targets:
             res = await session.run_fixed(
                 (
                     "/usr/bin/curl",
@@ -646,7 +982,7 @@ async def web_now_probe(
                 }
             )
 
-    return Observation(data=results, observed_at=ctx.now_iso(), warnings=[], truncated=False)
+    return Observation(data=results, observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
 
 
 # ---------------------------------------------------------------------------
@@ -669,20 +1005,25 @@ async def web_access_excerpt(
         return pre_err
 
     ctx = _ctx_or_default(context)
-    if not ctx.web_access_logs:
-        raise TransportFailure(
-            "source-missing",
-            "Для выбранного сервера не настроены журналы обращений веб-сайтов.",
-            "Настройте пути журналов обращений сайтов в конфигурации сервера.",
-        )
-
     warnings: list[str] = []
     first_error: TransportFailure | None = None
     readable_logs: list[WebAccessLogConfig] = []
     global_matches: list[tuple[datetime, int, int, str]] = []
 
     async with reader.open_session(timeout_s) as session:
-        for log_cfg in ctx.web_access_logs:
+        access_logs: Sequence[WebAccessLogConfig] = ctx.web_access_logs
+        if not access_logs:
+            discovered_logs, discover_warnings = await _discover_web_access_logs(session)
+            warnings.extend(discover_warnings)
+            if not discovered_logs:
+                raise TransportFailure(
+                    "source-missing",
+                    "Для выбранного сервера не настроены журналы обращений веб-сайтов.",
+                    "Настройте пути журналов обращений сайтов в конфигурации сервера.",
+                )
+            access_logs = discovered_logs
+
+        for log_cfg in access_logs:
             site_label = f"сайт {log_cfg.site}" if log_cfg.site else "без привязки к сайту"
             try:
                 st = await session.stat_path(log_cfg.path, follow_symlinks=True)
@@ -1404,40 +1745,17 @@ def _load_leaf_certificate(raw_bytes: bytes, site_id: str) -> x509.Certificate:
         ) from exc
 
 
-_GENERIC_WEB_CONFIG_STEMS = frozenset({"default", "default-ssl", "000-default", "nginx"})
-
-
-def _is_concrete_site_name(name: str) -> bool:
-    stripped = name.strip()
-    return bool(stripped) and stripped != "_" and "*" not in stripped and not stripped.startswith("~")
-
-
 async def _discover_https_sites(
     session: HostSession,
 ) -> tuple[dict[str, str], dict[str, str], list[str]]:
     """Auto-discover active HTTPS sites and certificate paths from Nginx/Apache configs.
 
-    Reuses ``collect_web_configs`` (and ``_parse_nginx_config``) inside the already-open
+    Reuses ``_collect_web_configs_with_nginx_fallback`` inside the already-open
     read-only ``HostSession``. Deduplicates repeated ``(site_id, cert_path)`` entries and
     builds an alias index mapping ``server_name`` / ``ServerAlias`` / config stems to the
     canonical ``site_id`` so explicit ``site=`` queries match cleanly.
     """
-    raw_sites, _, warnings = await collect_web_configs(session)
-    if not raw_sites:
-        try:
-            st = await session.stat_path("/etc/nginx/nginx.conf")
-            if st.exists and st.kind in {"file", "symlink"}:
-                raw_conf = await session.read_file("/etc/nginx/nginx.conf")
-                n_sites, _ = _parse_nginx_config(
-                    raw_conf.decode("utf-8", errors="replace"),
-                    "/etc/nginx/nginx.conf",
-                )
-                raw_sites.extend(n_sites)
-        except TransportFailure as exc:
-            if _is_fatal_transport(exc):
-                raise
-            if exc.error.subcode == "permission-denied":
-                warnings.append("Нет прав на чтение конфигурации nginx /etc/nginx/nginx.conf.")
+    raw_sites, _, warnings, _, _ = await _collect_web_configs_with_nginx_fallback(session)
 
     discovered_sites: dict[str, str] = {}
     alias_to_site: dict[str, str] = {}
