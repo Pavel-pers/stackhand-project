@@ -124,12 +124,13 @@ async def test_h_p2_t06_ssh_drop_during_path_check_no_retry() -> None:
 
 
 async def test_executor_catalog_role_gating_and_extensibility() -> None:
-    """HandleExecutor enforces catalog role/tag gating, rejects unimplemented Type A cleanly, and supports register()."""
+    """HandleExecutor registers all 36 catalog handles, enforces role/tag gating, and supports custom handlers/register()."""
     executor = HandleExecutor()
-    assert len(IMPLEMENTED_HANDLES) == 22
-    expected_22 = {h.name for h in CATALOG if h.kind in {"B", "inspection"}}
-    assert executor.implemented_names == expected_22
-    assert not executor.is_implemented("host.load_peaks")
+    assert len(IMPLEMENTED_HANDLES) == 36 == len(CATALOG)
+    expected_36 = {h.name for h in CATALOG}
+    assert executor.implemented_names == expected_36
+    assert executor.is_implemented("host.load_peaks")
+    assert executor.is_implemented("host.log_errors")
 
     async with FixtureHost() as host:
         reader = host.make_reader()
@@ -142,15 +143,16 @@ async def test_executor_catalog_role_gating_and_extensibility() -> None:
         with pytest.raises(PermissionError):
             await executor.execute("insp.hardware", {}, reader, role="local", tags=("host", "web", "docker"))
 
-        # Unimplemented Type A (H-P5) raises NotImplementedError until registered
+        # Custom partial executor raises NotImplementedError for unregistered handle until registered
+        partial_executor = HandleExecutor({})
         with pytest.raises(NotImplementedError):
-            await executor.execute("host.dir_sizes", {}, reader, role="local", tags=("host",))
+            await partial_executor.execute("host.dir_sizes", {}, reader, role="local", tags=("host",))
 
         # Unknown handle raises KeyError
         with pytest.raises(KeyError):
             await executor.execute("host.nonexistent", {}, reader)
 
-        # Clean H-P5 extension via register()
+        # Clean override/registration via register()
         async def stub_dir_sizes(
             arguments: Arguments,
             reader_arg: HostReader,
@@ -160,8 +162,8 @@ async def test_executor_catalog_role_gating_and_extensibility() -> None:
             _ = (arguments, reader_arg, timeout_s)
             return Observation(data=[{"path": "/var", "size_bytes": 42}], observed_at=ctx_arg.now_iso())
 
-        executor.register("host.dir_sizes", stub_dir_sizes)
-        res = await executor.execute(
+        partial_executor.register("host.dir_sizes", stub_dir_sizes)
+        res = await partial_executor.execute(
             "host.dir_sizes",
             {},
             reader,
@@ -416,7 +418,8 @@ server {
         ]
 
         assert len(all_22_calls) == 22
-        assert {name for name, _, _ in all_22_calls} == set(IMPLEMENTED_HANDLES)
+        assert {name for name, _, _ in all_22_calls} == {h.name for h in CATALOG if h.kind in {"B", "inspection"}}
+        assert {name for name, _, _ in all_22_calls}.issubset(set(IMPLEMENTED_HANDLES))
 
         results: dict[str, Observation] = {}
         for name, args, role in all_22_calls:
