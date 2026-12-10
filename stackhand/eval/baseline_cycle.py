@@ -1877,6 +1877,7 @@ class BaselineCycleConfig:
     is_canary: bool = False
     include_chains: bool = True
     stratified_order: bool = False
+    skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
 
@@ -1913,6 +1914,7 @@ def reorder_plan_items_stratified(
     items: Sequence[BaselineExecutionItem],
     *,
     priority_add_variants: Sequence[tuple[str, str]] = STRATIFIED_PRIORITY_ADD_VARIANTS,
+    include_p5: bool = True,
 ) -> tuple[BaselineExecutionItem, ...]:
     """Reorder scheduled items into Root's stratified high-signal sequence per repeat.
 
@@ -1943,7 +1945,8 @@ def reorder_plan_items_stratified(
         ordered.extend(p2)
         ordered.extend(p3)
         ordered.extend(p4)
-        ordered.extend(p5)
+        if include_p5:
+            ordered.extend(p5)
     return tuple(ordered)
 
 
@@ -2259,9 +2262,28 @@ def build_node_isolate_executor(
         )
         passport = build_server_passport(raw_servers) if raw_servers is not None else None
 
-        # Extract candidate reply text from executed role tool call (answer / answer-user / ask-user / delegate / QA / deny)
+        # Extract executed candidate tool calls & final candidate reply text from new_events
         candidate_text: str | None = None
         candidate_event_id: str | None = None
+        executed_tool_calls: list[dict[str, Any]] = []
+        executed_delegate: dict[str, Any] | None = None
+        for ev in res.new_events:
+            if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
+                tname = str(ev.payload.get("name") or "")
+                args = dict(ev.payload.get("args") or {}) if isinstance(ev.payload.get("args"), Mapping) else {}
+                tc_entry = {
+                    "tool": tname,
+                    "arguments": args,
+                    "executed": True,
+                    "outcome": ev.payload.get("outcome"),
+                }
+                executed_tool_calls.append(tc_entry)
+                if tname == "delegate":
+                    executed_delegate = {
+                        "tool": "delegate",
+                        "server-name": args.get("server-name"),
+                        "prompt": args.get("prompt"),
+                    }
         for ev in reversed(res.new_events):
             if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
                 args = ev.payload.get("args") if isinstance(ev.payload.get("args"), Mapping) else {}
@@ -2294,13 +2316,36 @@ def build_node_isolate_executor(
                     continue
                 mdata = lv.metric_data.get(mo.metric) or {}
                 criteria = mdata.get("criteria") or ALL_RUBRICS.get(mo.metric, {})
+                in_tool_calls = list(input_data.get("tool_calls") or ())
+                selected_server_rec: dict[str, Any] = dict(input_data.get("server") or {})
+                if mo.metric == "judge-orch-task" and executed_delegate is not None:
+                    chosen_srv = str(executed_delegate.get("server-name") or "")
+                    if not selected_server_rec and chosen_srv:
+                        for srec in input_data.get("records") or ():
+                            if isinstance(srec, Mapping) and str(srec.get("server-name") or srec.get("server_name") or "") == chosen_srv:
+                                selected_server_rec = {
+                                    "server-name": srec.get("server-name") or srec.get("server_name"),
+                                    "ip": srec.get("ip"),
+                                    "tags": list(srec.get("tags") or ()),
+                                    "short-desc": srec.get("short-desc") or srec.get("short_desc"),
+                                    "tags-short-desc": dict(srec.get("tags-short-desc") or srec.get("tags_short_desc") or {}),
+                                }
+                                break
                 material: dict[str, Any] = {
-                    "tool_calls": input_data.get("tool_calls") or [],
+                    "tool_calls": (
+                        [*in_tool_calls, *executed_tool_calls]
+                        if mo.metric == "judge-orch-task" and executed_tool_calls
+                        else in_tool_calls
+                    ),
                     "records": input_data.get("records") or [],
-                    "server": input_data.get("server") or {},
+                    "server": selected_server_rec,
                     "facts": mdata,
                 }
-                if mo.metric == "judge-orch-report" and passport is not None:
+                if executed_delegate is not None and mo.metric == "judge-orch-task":
+                    material["executed_delegate"] = executed_delegate
+                if input_data.get("history"):
+                    material["history"] = list(input_data.get("history") or ())
+                if mo.metric in ("judge-orch-report", "judge-orch-question", "judge-orch-task") and passport is not None:
                     material = attach_server_passport_to_material(material, passport)
                 pending_tasks.append(
                     {
@@ -2602,7 +2647,10 @@ class BaselineCycleOrchestrator:
                 try:
                     last_stand_stage: tuple[ExecutionStage, int] | None = None
                     exec_items = (
-                        reorder_plan_items_stratified(plan_stage.items)
+                        reorder_plan_items_stratified(
+                            plan_stage.items,
+                            include_p5=not self.config.skip_stratified_p5,
+                        )
                         if self.config.stratified_order
                         else plan_stage.items
                     )

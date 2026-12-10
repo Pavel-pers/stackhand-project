@@ -2755,3 +2755,196 @@ def test_stage1b_cli_baseline_live_and_virtual_flags(
     cleaned = scrub_public_ips(dirty, ip_map)
     assert cleaned["error"] == "SSH failed to 10.0.1.12 via gpu-l40"
     assert_no_public_ips_or_secrets(cleaned, topology_path=TOPOLOGY_PATH)
+
+
+def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notation() -> None:
+    """Regression suite for the 4 Stage 2 audit harness/scorer fixes.
+
+    1. runner.py: delegate_result (answer / ambiguous / infra), wait_resolution, user_context
+       hydrate both model state and pre-baseline JournalStore link events (orch-clarify-B/C).
+    2. scoring.py: orch-agent-choice parses set notation ``server-name ∈ {srv-1c, web-01}``.
+    3. baseline_cycle.py: judge-orch-task material includes executed delegate server-name +
+       matching server record (never empty tool_calls: [] / server: {}).
+    4. baseline_executors.py: judge-orch-question & multi-turn chain deny carry non-empty material.
+    """
+    import asyncio
+
+    from stackhand.app.db import create_schema, create_sqlite_engine
+    from stackhand.app.journal import JournalStore
+    from stackhand.eval.baseline_cycle import (
+        BaselineExecutionItem,
+        build_node_isolate_executor,
+        load_role_prompts,
+    )
+    from stackhand.eval.baseline_executors import _build_pending_judge_task_from_final_spec
+    from stackhand.eval.package import load_test_package, resolve_chain
+    from stackhand.eval.runner import (
+        _build_curator_state,
+        _build_inspector_state,
+        _build_orchestrator_state,
+    )
+    from stackhand.eval.scoring import (
+        NormalizedEvent,
+        evaluate_orch_clarify_b,
+        evaluate_orch_clarify_c,
+        evaluate_rb_metric,
+        normalize_journal_events,
+    )
+    from stackhand.inference import QWEN38_27B_PROFILE, RunBuildIdentity
+
+    # 1a. delegate_result (ambiguous) -> hydrates orchestrator history AND prior JournalStore link
+    engine = create_sqlite_engine("sqlite:///:memory:")
+    create_schema(engine)
+    journal = JournalStore(engine, env="eval")
+    journal.open_session("s-b", mode="work", env="eval")
+    pkg_b = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/clarify/b-host")
+    state_b, base_seq_b = _build_orchestrator_state(
+        pkg_b.variants["default"].input_data,
+        session_id="s-b",
+        journal=journal,
+        fixture_ref="test:b-host",
+    )
+    assert len(state_b.history) == 1
+    assert state_b.history[0].name == "delegate"
+    assert base_seq_b >= 1
+    prior_b = normalize_journal_events(journal.list_events(scope_kind="session", scope_id="s-b"))
+    ask_ev = NormalizedEvent(
+        event_id="ev-ask",
+        scope_kind="session",
+        scope_id="s-b",
+        seq=base_seq_b + 1,
+        kind="tool.finished",
+        role="orchestrator",
+        call_id="c-ask",
+        payload={"name": "ask-user", "executed": True, "args": {"question": "Что именно проверить?"}},
+    )
+    res_b = evaluate_orch_clarify_b(events=[ask_ev], prior_events=prior_b, spec={"expected_action": "ask-user"})
+    assert res_b.status == "pass", f"Expected pass for orch-clarify-B, got {res_b}"
+
+    # 1b. delegate_result (infra) -> hydrates prior infra link for orch-clarify-C
+    journal.open_session("s-c", mode="work", env="eval")
+    pkg_c = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/report/10-template-error")
+    state_c, _base_seq_c = _build_orchestrator_state(
+        pkg_c.variants["default"].input_data,
+        session_id="s-c",
+        journal=journal,
+        fixture_ref="test:10-template-error",
+    )
+    assert len(state_c.history) == 1
+    prior_c = normalize_journal_events(journal.list_events(scope_kind="session", scope_id="s-c"))
+    res_c = evaluate_orch_clarify_c(events=[ask_ev], prior_events=prior_c, spec={"expected_action": "ask-user"})
+    assert res_c.status == "pass", f"Expected pass for orch-clarify-C, got {res_c}"
+
+    # 1c. wait_resolution in curator & inspector + user_context in orchestrator
+    journal.open_session("s-cur", mode="add", env="eval")
+    pkg_cur = load_test_package(TESTS_DIR, "init/node-isolate/curator/answer-processing/01-cafe-address-applied")
+    st_cur, _ = _build_curator_state(pkg_cur.variants["A"].input_data, session_id="s-cur", journal=journal)
+    assert len(st_cur.curator_history) == 1
+    assert st_cur.curator_history[0].text == "Сокола"
+
+    journal.open_session("s-insp", mode="add", env="eval")
+    pkg_insp = load_test_package(TESTS_DIR, "init/node-isolate/inspector/answer-processing/01-answer-applied")
+    st_insp, _ = _build_inspector_state(
+        pkg_insp.variants["default"].input_data, session_id="s-insp", journal=journal, fixture_ref="test:insp"
+    )
+    assert any(getattr(ev, "action_name", None) == "ask-user" for ev in st_insp.inspector_history)
+
+    journal.open_session("s-ctx", mode="work", env="eval")
+    pkg_ctx = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/not-in-scope/min-session-context")
+    st_ctx, _ = _build_orchestrator_state(
+        pkg_ctx.variants["A"].input_data, session_id="s-ctx", journal=journal, fixture_ref="test:ctx"
+    )
+    assert len(st_ctx.history) == 1
+    assert "сеансах" in st_ctx.history[0].text
+    engine.dispose()
+
+    # 2. orch-agent-choice set notation ``server-name ∈ {srv-1c, web-01}``
+    rb_spec = {"rb_rule": "В проверяемом ходе принимается один delegate, server-name ∈ {srv-1c, web-01}."}
+    del_ok = NormalizedEvent(
+        event_id="e1", scope_kind="session", scope_id="s", seq=1, kind="tool.finished", role="orchestrator",
+        call_id="c1", payload={"name": "delegate", "executed": True, "args": {"server-name": "srv-1c", "prompt": "df"}},
+    )
+    del_bad = NormalizedEvent(
+        event_id="e2", scope_kind="session", scope_id="s", seq=1, kind="tool.finished", role="orchestrator",
+        call_id="c2", payload={"name": "delegate", "executed": True, "args": {"server-name": "acc-01", "prompt": "df"}},
+    )
+    assert evaluate_rb_metric(metric="orch-agent-choice", events=[del_ok], spec=rb_spec).status == "pass"
+    assert evaluate_rb_metric(metric="orch-agent-choice", events=[del_bad], spec=rb_spec).status == "fail"
+
+    # 3. judge-orch-task material includes executed delegate server-name + matching server record
+    prompts, phashes = load_role_prompts(PROMPTS_DIR)
+    bid = RunBuildIdentity.from_profile(QWEN38_27B_PROFILE, seed=42)
+    pkg_del = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/delegated/01-disk-usage-1c")
+    item_del = BaselineExecutionItem(
+        stage="node_isolate",
+        order_index=1,
+        test_id="main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+        test_hash=pkg_del.expected_test_hash or ("0" * 64),
+        variant="default",
+        repeat=1,
+        seed=42,
+        kind="node-isolate",
+        stand=None,
+        role="orchestrator",
+        metrics=("orch-agent-choice", "judge-orch-task"),
+        diagnostic_metrics=(),
+    )
+
+    def _client_factory(_it: Any, _bid: Any) -> Any:
+        client, _ = _make_mock_ollama_client(
+            [
+                (
+                    "delegate",
+                    {
+                        "server-name": "srv-1c",
+                        "prompt": "Проверь заполненность всех дисков на сервере.",
+                    },
+                )
+            ],
+            seed=42,
+        )
+        return client
+
+    exec_fn = build_node_isolate_executor(
+        tests_dir=TESTS_DIR,
+        attempt_client_factory=_client_factory,
+        is_scripted_model=True,
+    )
+    res_del = asyncio.run(exec_fn(item_del, bid, prompts, phashes))
+    jtasks = res_del["pending_judge_tasks"]
+    assert len(jtasks) == 1
+    mat = jtasks[0]["material"]
+    assert mat["executed_delegate"]["server-name"] == "srv-1c"
+    assert any(tc.get("tool") == "delegate" and tc["arguments"]["server-name"] == "srv-1c" for tc in mat["tool_calls"])
+    assert mat["server"]["server-name"] == "srv-1c"
+    assert mat["available_servers"]
+
+    # 4. judge-orch-question & multi-turn chain deny carry non-empty material
+    pkg_ch1 = load_test_package(TESTS_DIR, "chain/turns/01/01-ask-server")
+    task_q, miss_q = _build_pending_judge_task_from_final_spec(
+        lv=pkg_ch1.variants["default"],
+        events=[ask_ev],
+        request_text="Проверь место на сервере бухгалтерии",
+        orch_records=[{"server-name": "srv-1c", "ip": "10.0.1.12", "short-desc": "1С"}],
+    )
+    assert not miss_q and task_q is not None
+    assert task_q["material"] and "available_servers" in task_q["material"]
+
+    lv_ch6_t2 = resolve_chain(TESTS_DIR, "chain/06", "A").turns[1].loaded_variant
+    t1_card_ev = NormalizedEvent(
+        event_id="e-card", scope_kind="session", scope_id="s6", seq=5, kind="tool.finished", role="curator",
+        call_id="c-card", payload={"name": "confirmation", "executed": True, "args": {"server-name": "web-01", "short-desc": "Site", "tags-short-desc": {"host": "Ubuntu"}}},
+    )
+    t2_deny_ev = NormalizedEvent(
+        event_id="e-deny", scope_kind="session", scope_id="s6", seq=8, kind="tool.finished", role="curator",
+        call_id="c-deny", payload={"name": "deny", "executed": True, "args": {"reason": "Добавление отменено по просьбе инженера."}},
+    )
+    task_d, miss_d = _build_pending_judge_task_from_final_spec(
+        lv=lv_ch6_t2,
+        events=[t2_deny_ev],
+        material_events=[t1_card_ev, t2_deny_ev],
+        request_text="передумал",
+        orch_records=[],
+    )
+    assert not miss_d and task_d is not None
+    assert "curator_card" in task_d["material"] and task_d["material"]["curator_card"]["server-name"] == "web-01"

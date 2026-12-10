@@ -1446,26 +1446,37 @@ def evaluate_rb_metric(
 
     if metric == "orch-agent-choice":
         req_servers: list[str] = []
+        allowed_one_of: set[str] = set()
         if isinstance(spec.get("required_servers"), list):
             req_servers = [str(s) for s in spec["required_servers"]]
         elif isinstance(spec.get("required_server"), str):
             req_servers = [spec["required_server"]]
         elif isinstance(spec.get("rb_rule"), str):
-            req_servers = [
-                m.rstrip(".,;:)")
-                for m in re.findall(r"server-name\s*=\s*([A-Za-z0-9_.-]+)", spec["rb_rule"])
-                if m.rstrip(".,;:)")
-            ]
+            rb_text = spec["rb_rule"]
+            set_match = re.search(r"server-name\s*(?:∈|in)\s*\{([^}]+)\}", rb_text)
+            if set_match:
+                allowed_one_of = {
+                    tok.strip().strip("'\"`").rstrip(".,;:)")
+                    for tok in set_match.group(1).split(",")
+                    if tok.strip().strip("'\"`").rstrip(".,;:)")
+                }
+            else:
+                req_servers = [
+                    m.rstrip(".,;:)")
+                    for m in re.findall(r"server-name\s*=\s*([A-Za-z0-9_.-]+)", rb_text)
+                    if m.rstrip(".,;:)")
+                ]
         prohibited = {str(s) for s in (spec.get("prohibited_servers") or ())}
         ordered = bool(spec.get("ordered", False))
 
         delegates = [e for e in executed if _tool_name(e) == "delegate"]
         actual_servers = [str(_tool_args(e).get("server-name") or "") for e in delegates]
         if not delegates:
+            expected_desc = sorted(allowed_one_of) if allowed_one_of else req_servers
             return CheckResult(
                 metric=metric,
                 status="fail",
-                reason=f"Expected delegate to {req_servers}, got 0 delegates (actions={exec_names})",
+                reason=f"Expected delegate to {expected_desc}, got 0 delegates (actions={exec_names})",
                 model_error=True,
             )
         for srv in actual_servers:
@@ -1474,13 +1485,21 @@ def evaluate_rb_metric(
                     metric=metric,
                     status="fail",
                     reason=f"Delegated to prohibited server {srv!r}",
-                    details={"actual_servers": actual_servers, "required_servers": req_servers},
+                    details={
+                        "actual_servers": actual_servers,
+                        "required_servers": sorted(allowed_one_of) if allowed_one_of else req_servers,
+                    },
                     model_error=True,
                 )
-        if ordered:
+        if allowed_one_of:
+            ok = len(actual_servers) == 1 and actual_servers[0] in allowed_one_of
+            expected_repr: list[str] = sorted(allowed_one_of)
+        elif ordered:
             ok = actual_servers == req_servers
+            expected_repr = req_servers
         else:
             ok = sorted(actual_servers) == sorted(req_servers)
+            expected_repr = req_servers
         if ok:
             return CheckResult(
                 metric=metric,
@@ -1491,8 +1510,8 @@ def evaluate_rb_metric(
         return CheckResult(
             metric=metric,
             status="fail",
-            reason=f"Wrong addressee: got delegate servers {actual_servers}, expected {req_servers}",
-            details={"actual_servers": actual_servers, "required_servers": req_servers},
+            reason=f"Wrong addressee: got delegate servers {actual_servers}, expected {expected_repr}",
+            details={"actual_servers": actual_servers, "required_servers": expected_repr},
             model_error=True,
         )
 

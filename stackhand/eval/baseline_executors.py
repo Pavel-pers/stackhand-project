@@ -1284,6 +1284,7 @@ def _build_pending_judge_task_from_final_spec(
     events: Sequence[NormalizedEvent],
     request_text: Any,
     orch_records: Sequence[Mapping[str, Any]] | None,
+    material_events: Sequence[NormalizedEvent] | None = None,
     candidate_override: Any | None = None,
     candidate_event_id_override: str | None = None,
     metric_name_override: str | None = None,
@@ -1291,7 +1292,9 @@ def _build_pending_judge_task_from_final_spec(
     """Build a sanitized judge task dict from ``lv.final_spec``/``final_facts``/``final_criteria``.
 
     Returns ``(task_dict_or_None, mandatory_final_missing)``.
-    Always attaches non-secret ``available_servers`` passport when ``rubric == "judge-orch-report"``.
+    Always attaches non-secret ``available_servers`` passport when server records are in context
+    and preserves prior turn context (e.g. ``inspector_submit``, ``curator_card``) so ``Материал``
+    is never empty on clarification or multi-turn deny steps.
     """
     fs = dict(lv.final_spec or {})
     if not fs:
@@ -1327,12 +1330,22 @@ def _build_pending_judge_task_from_final_spec(
     if candidate is None:
         return None, True
 
-    material = _collect_run_material_from_events(events)
+    mat_source_events = material_events if material_events is not None else events
+    material = _collect_run_material_from_events(mat_source_events)
     if ff.get("boundaries"):
         material["boundaries"] = ff["boundaries"]
     passport = build_server_passport(orch_records) if orch_records is not None else None
-    if rubric_name == "judge-orch-report" and passport is not None:
+    if passport and (
+        rubric_name in ("judge-orch-report", "judge-orch-question", "judge-orch-task")
+        or exp_role == "orchestrator"
+    ):
         material = attach_server_passport_to_material(material, passport)
+    if not material:
+        state_in = str(ff.get("state_and_input") or fc.get("state_and_input") or "").strip()
+        if state_in:
+            material["state_and_input"] = state_in
+        if request_text:
+            material["request_context"] = request_text
 
     metric = metric_name_override or (
         rubric_name if rubric_name.startswith("judge-") else f"judge-final-{exp_kind or 'reply'}"
@@ -2964,6 +2977,7 @@ def build_chains_executor(
                         task, _missing = _build_pending_judge_task_from_final_spec(
                             lv=turn.loaded_variant,
                             events=turn_new_events or cur_norm_all,
+                            material_events=cur_norm_all,
                             request_text=last_step_text or item.test_id,
                             orch_records=orch_now,
                             metric_name_override=(

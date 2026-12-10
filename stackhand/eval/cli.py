@@ -482,6 +482,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execute Root-approved stratified order: Priority 1 add slice -> working_e2e -> chains -> node_isolate -> remaining add_server_e2e.",
     )
     p_base.add_argument(
+        "--skip-p5",
+        action="store_true",
+        help="With --stratified-order, stop cleanly after Priority 4 (node_isolate) without running Priority 5 remaining add_server_e2e.",
+    )
+    p_base.add_argument(
         "--deadline-utc",
         default=None,
         help="Optional hard UTC ISO-8601 cutoff (e.g. 2026-12-10T14:15:00Z); stops cleanly on checkpoint.",
@@ -944,6 +949,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             test_ids=tuple(args.test_id),
             is_canary=bool(args.canary),
             stratified_order=bool(args.stratified_order),
+            skip_stratified_p5=bool(args.skip_p5),
             deadline_utc=args.deadline_utc,
             stand_config=stand_cfg,
         )
