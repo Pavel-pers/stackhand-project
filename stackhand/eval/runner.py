@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -1107,6 +1108,7 @@ async def run_node_isolate_variant(
     scripted_fixture_ref: str | None = None,
     max_steps: int = 8,
     journal_store: JournalStore | None = None,
+    gpu_sampler: Any | None = None,
 ) -> NodeIsolateRunResult:
     """Execute one ``node-isolate`` variant through production Group A/H/I/U boundaries (``F03-T03``)."""
     test_id = pkg.test_id
@@ -1165,12 +1167,17 @@ async def run_node_isolate_variant(
 
     budget = SessionCallBudget.for_mode("add" if mode == "add" else "work")
     turn_observer = JournalStoreTurnObserver(journal_store)
+    turn_runner_kwargs: dict[str, Any] = {
+        "build_identity": build_identity,
+        "admission": budget,
+        "observer": turn_observer,
+    }
+    if gpu_sampler is not None and "gpu_sampler" in inspect.signature(TurnRunner.__init__).parameters:
+        turn_runner_kwargs["gpu_sampler"] = gpu_sampler
     turn_runner = TurnRunner(
         attempt_client,
         context_gate,
-        build_identity=build_identity,
-        admission=budget,
-        observer=turn_observer,
+        **turn_runner_kwargs,
     )
     dispatch_sink = EvalJournalDispatchSink(
         journal_store,
@@ -1355,6 +1362,12 @@ async def run_node_isolate_variant(
                 )
                 continue
             criteria = mdata.get("criteria") or ALL_RUBRICS.get(mname, {})
+            passport_servers = (
+                input_data.get("available_servers")
+                or input_data.get("servers")
+                or input_data.get("records")
+                or ([input_data["server"]] if isinstance(input_data.get("server"), Mapping) and input_data["server"] else None)
+            )
             sys_p, user_j = build_judge_messages(
                 state_and_input=str(mdata.get("state_and_input") or input_data.get("task") or input_data.get("question") or ""),
                 goal=str(mdata.get("goal") or f"Реплика роли {role}"),
@@ -1369,6 +1382,7 @@ async def run_node_isolate_variant(
                     "facts": mdata,
                 },
                 candidate=cand_text,
+                available_servers=passport_servers if mname == "judge-orch-report" else None,
             )
             verdict = judge_client.evaluate(
                 rubric=mname,

@@ -583,6 +583,9 @@ ensure_account() {{
 ensure_account "evalbot" "$EVALBOT_KEY"
 ensure_account "eval-seed" "$EVAL_SEED_KEY"
 
+# Ensure non-root evalbot can read DigitalOcean cloud-init sshd drop-in for host.ssh_access (CP2/CP3 fix)
+if [ -f /etc/ssh/sshd_config.d/50-cloud-init.conf ]; then chmod 0644 /etc/ssh/sshd_config.d/50-cloud-init.conf; fi
+
 # Configure eval-seed privileged stand seeding & baseline restoration sudoers
 cat <<'EOF_SEED_SUDO' > /etc/sudoers.d/stackhand-eval-seed.tmp
 # Managed by Stackhand E08 stand provisioning (RD-002).
