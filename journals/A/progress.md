@@ -1,9 +1,9 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Wave `A-09` (Targeted Audit Refactoring & Code Hygiene)** — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `26ab274` (cleanly on top of `main@8478929`, zero diff on `stackhand/agents/prompts/`)
-- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-09`)
+- **Active Wave:** **Wave `A-10` (Winning Prompt Promotion + `H-P9` Public `build_manifest_for_intent` Adoption)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `bd0c79a` (cleanly on top of `main@17a1452`, 0 diff on `stackhand/agents/prompts/candidates/`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-10`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 Waves)
@@ -17,8 +17,29 @@
 | `A-05` | A10, A11, A15, A16 | **Merged** (`11fd6ea`) | `c033749` | `d6dd5ad` | 201/201 Group A, 617/617 repo, `ruff` & `mypy` clean; closed `DC-A02-02b` |
 | `A-06` | A12 | **Merged** (`0a71740`) | `c60678f` | `a385461` | 236/236 Group A, 710/710 repo, `ruff` & `mypy` clean; closed `DC-A05-01` + `H-P5` guard |
 | `A-07` | A17, A18 | **Merged** (`68b70c2`) | `2cd33f7` | `b2564be` | 258/258 offline Group A + 4/4 live L40 (9/9 turns `format_valid=True`), 805/805 full repo offline, `ruff` & `mypy` clean; closed `DC-A04-02`, `DC-A03-02`, `DC-A04-01`, `DC-A05-02`, local real-`H-P6` `DC-A06-01` + `AD-016` |
-| `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Merged** (`392d1bf`) | `392d1bf` | `deb7419` | 267/267 offline Group A, 913/913 full repo CPU-only, `ruff` & `mypy` clean (56 files); baseline untouched; 3 candidate sets live for Group E screening |
-| `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Completed (awaiting merge)** | `26ab274` | `8478929` | **278/278 offline Group A**, **934/934 full repo CPU-only**, `ruff` & `mypy` clean (57 files); 0 diff on `stackhand/agents/prompts/` |
+| `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Merged** (`392d1bf`) | `392d1bf` | `deb7419` | 267/267 offline Group A, 913/913 full repo CPU-only, `ruff` & `mypy` clean (56 files); 3 candidate sets screened live in `E-F08` |
+| `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Merged** (`26ab274`) | `26ab274` | `8478929` | 278/278 offline Group A, 934/934 full repo CPU-only, `ruff` & `mypy` clean (57 files); 0 diff on prompts |
+| `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Completed (awaiting merge)** | `bd0c79a` | `17a1452` | **281/281 offline Group A + 153/153 `eval`+`integration`**, `ruff` & `mypy` clean (57 files); default prompt tokens **6,023 → 4,479 (-25.6%)**; 0 `_build_manifest_for_intent` calls; `candidates/` untouched |
+
+## Latest Wave Verification Summary (`A-10`, `bd0c79a` on `main@17a1452`, CPU-only)
+- **Default Production Prompt Promotion (`stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md`, `AD-021`):**
+  - Promoted `E-F08` empirical winner `cand_3_compact_zeroshot` (live L40 RB `20/21 = 95.2%` [+23.8 pp], Combined `23/38 = 60.5%`, 100% Axis 1 & Axis 2, `-13.9%` screening prompt tokens) merged with **only 3 surgical `cand_2_grounded` cherry-picks**: (a) user-facing hygiene (`ask-user`/replies free of internal server IDs, handle names, raw error codes), (b) strict grounding on empty/error/timeout handle returns (no fabrication/extrapolation, host reachability vs log permissions), (c) full delegation scope/windows + active Nginx/Apache HTTPS scope qualifier for TLS checks.
+  - Real `Qwen3.8-27B` GGUF raw token counts (`ContextBudgetGate` `allowed=True` for all 4 roles):
+    - `orchestrator`: `1,963 → 1,658` (-15.5%)
+    - `local_agent`: `1,522 → 1,177` (-22.7%)
+    - `inspector`: `1,013 → 810` (-20.0%)
+    - `curator`: `1,525 → 834` (-45.3%)
+    - **Total:** **`6,023 → 4,479` (-1,544 / -25.6% vs old baseline; -45.4% vs `cand_2_grounded`)**, 16/16 unique SHA-256 hashes, `candidates/**` untouched.
+- **Public `H-P9` Manifest API Adoption (`stackhand/agents/add_graph.py`, `AD-021`):**
+  - Replaced private `installer._build_manifest_for_intent(...)` (and private `_manifest_builder`/`_observation_profile_resolver` checks) with public `installer.build_manifest_for_intent(preview_intent)`. Verified **0** `_build_manifest_for_intent` references in `stackhand/agents/`.
+- **Automated Verification (`bd0c79a`, 100% CPU-only):**
+  - `git merge --no-edit main` → `Already up to date.` (`main@17a1452`)
+  - `git diff main -- stackhand/agents/prompts/candidates/` → empty (0 changes)
+  - `grep -rn "_build_manifest_for_intent" stackhand/agents/` → `0 matches`
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 57 source files`
+  - `pytest -q pytests/agents --disable-warnings` → **`281 passed, 4 skipped, 0 failed`**
+  - `pytest -q pytests/eval pytests/integration --disable-warnings` → **`153 passed, 0 failed`**.
 
 ## Latest Wave Verification Summary (`A-09`, `26ab274` on `main@8478929`, CPU-only)
 - **Journal Safety & Secret Scrubbing (`stackhand/agents/add_graph.py`, `AD-020`):**
