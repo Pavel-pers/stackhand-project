@@ -34,3 +34,17 @@
   2. Omit Python class docstrings and angle brackets `<...>` on Pydantic `ActionArguments` subclasses so `role_action_schemas(...)` emits clean Russian JSON Schema `parameters` with exact hyphenated aliases (`server-name`, `full-desc`, `tags-full-desc`, `short-desc`, `tags-short-desc`) and `additionalProperties: false`.
   3. Avoid `MappingProxyType` inside graph state dataclasses (use defensive copies of `dict`) so `WorkGraphState`, `LocalAgentRunState`, and `AddGraphState` remain 100% compatible with `copy.deepcopy` and LangGraph `InMemorySaver`.
 - **Rationale:** Eliminates serialization hazards in LangGraph checkpointers, prevents English docstring leakage into Russian LLM prompts, and ensures zero-adapter interoperability with `stackhand.handles`.
+
+## AD-005 · JSON Schema Strict Validation Layer Paired with Pydantic (`A-02`)
+- **Date:** 2026-12-10
+- **Phase:** `A-02`
+- **Context:** `validation-feedback.md` requires validating against the *exact* `function.parameters` JSON Schema passed in `ModelInput.tools` (preserving property declaration order depth-first, local `$ref`/`$defs`, type-filtered `anyOf`/`oneOf`, raw JSON type classification before SDK coercion including rejecting `1e2`/`502.0`/`true` for strict `integer`, `[extra:N]`/`[key:N]` path numbering without leaking unknown keys, and exact `rule` keys).
+- **Decision:** Implemented a dedicated JSON Schema strict raw-JSON validator (`stackhand/agents/schema_validation.py`) operating directly on the turn's `function.parameters` snapshot and raw JSON arguments, paired with optional Pydantic hydration/validation (`Handle.arguments` or `ActionArguments`) and `stackhand.handles.parse_iso_datetime` for `date-time` format validation.
+- **Rationale:** Guarantees deterministic depth-first error ordering, exact 13 constraint `rule` keys, exact union type-branch filtering, and compatibility with both dynamic test schemas (e.g., `confirmation` with required `web` vs general map schema) and real `H-P1` schemas without losing strictness.
+
+## AD-006 · `JournalStoreDispatchSink` Bridge & Secret Redaction (`A-02` ↔ `U-P1`)
+- **Date:** 2026-12-10
+- **Phase:** `A-02`
+- **Context:** Merged `stackhand.app.journal.JournalStore` (`U-P1`) defines `VALID_ROLES = {"orchestrator", "local", "inspector", "curator"}`, enforces single terminal outcome per `(scope, run_id, call_id)` across `tool.finished` & `tool.rejected`, maintains append-only `ModelDispatchValidationRow`, and runs `assert_no_secrets` before persistence.
+- **Decision:** Implemented `DispatchEventSink` protocol with `InMemoryDispatchEventSink` (for fast isolated tests) and `JournalStoreDispatchSink` (for live SQLite `JournalStore`), bridging `"local_agent" -> "local"`, sanitizing `args`/`first_problem`/`detail` via `redact_secrets(...)` prior to persistence, and recording `record_dispatch_validation` for both rejected and executed turns (including `count=0` text replies and Priority 7 quota refusals).
+- **Rationale:** Ensures `SecretLeakageError` can never break error journaling if an LLM hallucinates key-like tokens in invalid arguments, while keeping SLI (`format_valid`, `fmt_json`, `fmt_schema`, `executed`) 100% accurate in SQLite views.
