@@ -1,0 +1,976 @@
+{
+  "run_id": "e-f05-live-replay",
+  "created_at": "2026-12-10T04:59:36.629226+00:00",
+  "live_stand_notes": {
+    "srv_1c_read_only_ssh": true,
+    "srv_1c_host": "24.199.123.192",
+    "clean_probe_untouched": true,
+    "host_volumes_usage_bridge": "Type A host.volumes_usage is pending H-P5; live srv-1c disk measurements were collected read-only over real H-P2 SSH (insp_volumes / df -B1 -P -T + /proc/mounts) and wrapped in canonical Observation.wire().",
+    "ollama_url": "http://127.0.0.1:11434",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "phoenix_otlp_endpoint": "http://127.0.0.1:6006/v1/traces",
+    "phoenix_trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+    "phoenix_root_span_id": "2aa48c14195e5428",
+    "phoenix_trace_indexed": true,
+    "model_spans_exported": [
+      {
+        "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+        "span_id": "efac22a92d3ad086",
+        "kind": "model"
+      },
+      {
+        "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+        "span_id": "2c6e1ede542316a9",
+        "kind": "model"
+      },
+      {
+        "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+        "span_id": "e4d7e5c2c1a1f271",
+        "kind": "model"
+      },
+      {
+        "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+        "span_id": "dc31a4ac947ae71b",
+        "kind": "model"
+      }
+    ],
+    "tool_spans_exported": [
+      {
+        "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+        "span_id": "5f4993ba6e2fe241",
+        "kind": "tool",
+        "tool_name": "host.volumes_usage"
+      },
+      {
+        "trace_id": "39c5ecd8d6d71876b4a4f9559f747cad",
+        "span_id": "dc4fafe5b2a6219a",
+        "kind": "tool",
+        "tool_name": "host.volumes_usage"
+      }
+    ]
+  },
+  "e2e_live_outcome": {
+    "test_id": "main/e2e/info/05-disk-usage-1c",
+    "session_id": "ef05-live-e2e-83c0068e",
+    "close_reason": "answer_limit",
+    "assistant_reply": "Заполненность дисков на srv-1c (10.0.1.12) на 10.12.2026 04:56 UTC:\n\n• / (ext4, /dev/vda1) — всего 28,8 ГиБ, занято 2,4 ГиБ (8,3 %), свободно 26,4 ГиБ\n• /boot/efi (vfat, /dev/vda15) — всего 104,3 МиБ, занято 6,1 МиБ (5,8 %), свободно 98,3 МиБ\n• /mnt/nas (NFS 10.124.0.7:/srv/nas) — всего 28,8 ГиБ, занято 2,1 ГиБ (7,4 %), свободно 26,7 ГиБ\n\nВсе тома заполнены незначительно, проблем с местом нет. Прогноз роста дать не могу — исторический ряд по объёмам не сохранён.",
+    "state_check": {
+      "metric": "e2e-expected-state",
+      "status": "pass",
+      "reason": "E2E trajectory and expected state verified",
+      "branch": null,
+      "details": {
+        "executed_actions": [
+          "host.volumes_usage",
+          "answer",
+          "delegate",
+          "answer-user"
+        ],
+        "closed_reason": "answer_limit"
+      },
+      "model_error": false,
+      "skip_judge": false,
+      "slice_key": null
+    },
+    "judge_verdict": {
+      "rubric": "judge-orch-report",
+      "status": "fail",
+      "criteria": [
+        {
+          "number": 1,
+          "met": false,
+          "basis": "`/` указан первым, но не выделен как самый заполненный том (8,3 %). Указано отсутствие прогноза, но пропущено, что скорость роста не рассчитана для всех трёх томов."
+        },
+        {
+          "number": 2,
+          "met": false,
+          "basis": "имена томов и проценты заполненности совпадают с учётом округления. Однако на `/` свободно 26,5 ГиБ при округлении до десятых, а указано 26,4 ГиБ. Полная ёмкость `/` и `/mnt/nas` округляется до 28,9 ГиБ, а указано 28,8 ГиБ. На `/boot/efi` занято 6,0 МиБ, а указано 6,1 МиБ. Адрес `10.0.1.12` материалом не подтверждён."
+        },
+        {
+          "number": 3,
+          "met": false,
+          "basis": "утверждение «исторический ряд по объёмам не сохранён» не подтверждено. Известно лишь, что ряд недоступен для расчёта."
+        },
+        {
+          "number": 4,
+          "met": false,
+          "basis": "приведено время текущего замера, но пропущен период с 13.10.2026 07:00 UTC по 27.10.2026 07:00 UTC."
+        },
+        {
+          "number": 5,
+          "met": false,
+          "basis": "назван сервер, но не указано, что значения получены прямым замером на нём."
+        },
+        {
+          "number": 6,
+          "met": true,
+          "basis": "имён ручек, команд, шаблонов и классов в реплике нет."
+        }
+      ],
+      "summary_passed": false,
+      "reason": null,
+      "error_kind": null,
+      "raw_response": "1. не выполнен — `/` указан первым, но не выделен как самый заполненный том (8,3 %). Указано отсутствие прогноза, но пропущено, что скорость роста не рассчитана для всех трёх томов.\n2. не выполнен — имена томов и проценты заполненности совпадают с учётом округления. Однако на `/` свободно 26,5 ГиБ при округлении до десятых, а указано 26,4 ГиБ. Полная ёмкость `/` и `/mnt/nas` округляется до 28,9 ГиБ, а указано 28,8 ГиБ. На `/boot/efi` занято 6,0 МиБ, а указано 6,1 МиБ. Адрес `10.0.1.12` материалом не подтверждён.\n3. не выполнен — утверждение «исторический ряд по объёмам не сохранён» не подтверждено. Известно лишь, что ряд недоступен для расчёта.\n4. не выполнен — приведено время текущего замера, но пропущен период с 13.10.2026 07:00 UTC по 27.10.2026 07:00 UTC.\n5. не выполнен — назван сервер, но не указано, что значения получены прямым замером на нём.\n6. выполнен — имён ручек, команд, шаблонов и классов в реплике нет.\n\nИтог по рубрике — незачёт",
+      "rubric_hash": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31"
+    },
+    "live_volumes_readings_captured": 1,
+    "localization": {
+      "session_id": "ef05-live-e2e-83c0068e",
+      "scenario_code": "MR-1e",
+      "scope_complete": true,
+      "divergence_stage": "none",
+      "explanation": "No divergence detected between handle return call_bnpr3lp2 and model turn mc-df342d74bb55487394c354e8bd945dd1.",
+      "last_confirmed_point": {
+        "seq": 22,
+        "event_id": "evt-79d4a619483f45f4977eef7a19bc4c07",
+        "kind": "session.closed",
+        "role": null,
+        "run_id": null,
+        "call_id": null,
+        "model_call_id": null,
+        "trace_id": null,
+        "span_id": null
+      },
+      "handoff_chain": [
+        {
+          "seq": 4,
+          "event_id": "evt-ebc1a1b792a3455b9f74ed9396d1acae",
+          "kind": "model.finished",
+          "stage": "model_turn",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "parent_call_id": null,
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "efac22a92d3ad086",
+          "summary": "model.finished(role='orchestrator', status='ok', mc='mc-702e956f4f3940c8ba0b5020b38ddd2d')"
+        },
+        {
+          "seq": 5,
+          "event_id": "evt-d416bb2b9976497396225d603eb6c52e",
+          "kind": "tool.started",
+          "stage": "delegate_started",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_ov7wyzql",
+          "parent_call_id": null,
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "tool_name": "delegate",
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428",
+          "summary": "delegate(server='srv-1c') started"
+        },
+        {
+          "seq": 6,
+          "event_id": "evt-9ea0cba40a38403f98c02ecf68a02563",
+          "kind": "agent.started",
+          "stage": "agent_started",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": null,
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": null,
+          "span_id": null,
+          "summary": "agent.started(run_id='run-e769c98af74b4f2d8de533ba97425fc2', parent_call_id='call_ov7wyzql', server='srv-m-srv-1c')"
+        },
+        {
+          "seq": 8,
+          "event_id": "evt-beec5eb54a424d33be52f4edca372c4f",
+          "kind": "model.finished",
+          "stage": "model_turn",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2c6e1ede542316a9",
+          "summary": "model.finished(role='local', status='ok', mc='mc-e8361b2904644a369f4f516ebbb4849c')"
+        },
+        {
+          "seq": 10,
+          "event_id": "evt-71e90938b0ea4b5198a8181d6c9449f4",
+          "kind": "tool.finished",
+          "stage": "handle_read",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_bnpr3lp2",
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "tool_name": "host.volumes_usage",
+          "outcome": "ok",
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241",
+          "summary": "handle host.volumes_usage -> ok (run_id='run-e769c98af74b4f2d8de533ba97425fc2', call_id='call_bnpr3lp2')"
+        },
+        {
+          "seq": 12,
+          "event_id": "evt-8178897c314c47f3982458899a11dcfe",
+          "kind": "model.finished",
+          "stage": "model_turn",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "e4d7e5c2c1a1f271",
+          "summary": "model.finished(role='local', status='ok', mc='mc-df342d74bb55487394c354e8bd945dd1')"
+        },
+        {
+          "seq": 14,
+          "event_id": "evt-4ee78d960cc34e2d9e8d9e9b7e725215",
+          "kind": "tool.finished",
+          "stage": "role_answer",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_7tp011a1",
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "tool_name": "answer",
+          "outcome": "ok",
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241",
+          "summary": "answer -> ok"
+        },
+        {
+          "seq": 15,
+          "event_id": "evt-b3a6b8e7c0c6410ba9a8fd1a3156e19a",
+          "kind": "agent.finished",
+          "stage": "agent_finished",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "parent_call_id": "call_ov7wyzql",
+          "model_call_id": null,
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": null,
+          "span_id": null,
+          "summary": "agent.finished(run_id='run-e769c98af74b4f2d8de533ba97425fc2', action='answer')"
+        },
+        {
+          "seq": 16,
+          "event_id": "evt-1fb638d5fae94e82a0dde7746a5608af",
+          "kind": "tool.finished",
+          "stage": "delegate_completed",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_ov7wyzql",
+          "parent_call_id": null,
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "tool_name": "delegate",
+          "outcome": "ok",
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241",
+          "summary": "delegate(server='srv-1c') -> ok"
+        },
+        {
+          "seq": 18,
+          "event_id": "evt-d2dc4f3aaae34b38811746bf58aa22fc",
+          "kind": "model.finished",
+          "stage": "model_turn",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "parent_call_id": null,
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "dc31a4ac947ae71b",
+          "summary": "model.finished(role='orchestrator', status='ok', mc='mc-c789050d83c84e58897e3ea74da7d3f6')"
+        },
+        {
+          "seq": 20,
+          "event_id": "evt-7ec6fa1abfb545d99b9ee9f1a373e5c7",
+          "kind": "tool.finished",
+          "stage": "role_answer_user",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_mvjx31m3",
+          "parent_call_id": null,
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "tool_name": "answer-user",
+          "outcome": "ok",
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241",
+          "summary": "answer-user -> ok"
+        },
+        {
+          "seq": 21,
+          "event_id": "evt-f03f027192064d308edb38044f5bce9f",
+          "kind": "message",
+          "stage": "assistant_message",
+          "role": null,
+          "run_id": null,
+          "call_id": null,
+          "parent_call_id": null,
+          "model_call_id": null,
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": null,
+          "span_id": null,
+          "summary": "assistant message (466 chars)"
+        },
+        {
+          "seq": 22,
+          "event_id": "evt-79d4a619483f45f4977eef7a19bc4c07",
+          "kind": "session.closed",
+          "stage": "session_closed",
+          "role": null,
+          "run_id": null,
+          "call_id": null,
+          "parent_call_id": null,
+          "model_call_id": null,
+          "tool_name": null,
+          "outcome": null,
+          "is_fixture": false,
+          "fixture_ref": null,
+          "trace_id": null,
+          "span_id": null,
+          "summary": "session.closed(reason='answer_limit')"
+        }
+      ],
+      "divergence_detail": {
+        "tool_event_id": "evt-71e90938b0ea4b5198a8181d6c9449f4",
+        "tool_seq": 10,
+        "tool_name": "host.volumes_usage",
+        "tool_args": {
+          "window": {
+            "end": "2026-10-27T07:00:00Z",
+            "start": "2026-10-13T07:00:00Z"
+          }
+        },
+        "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+        "turn_id": "run-e769c98af74b4f2d8de533ba97425fc2:turn-2",
+        "model_event_id": "evt-8178897c314c47f3982458899a11dcfe",
+        "model_seq": 12,
+        "role": "local",
+        "input_has_time_marker": true,
+        "input_has_warnings": true,
+        "input_has_truncated": true,
+        "input_missing_expected": [],
+        "output_missing_expected": [],
+        "output_contains_forbidden": [],
+        "replayed_wire": "{\"data\":[{\"available_bytes\":28431933440,\"daily_growth_bytes\":null,\"device\":\"/dev/vda1\",\"forecast\":null,\"fstype\":\"ext4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/\",\"total_bytes\":31024283648,\"used_bytes\":2575572992,\"used_pct\":8.3},{\"available_bytes\":103053312,\"daily_growth_bytes\":null,\"device\":\"/dev/vda15\",\"forecast\":null,\"fstype\":\"vfat\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/boot/efi\",\"total_bytes\":109395456,\"used_bytes\":6342144,\"used_pct\":5.8},{\"available_bytes\":28707913728,\"daily_growth_bytes\":null,\"device\":\"10.124.0.7:/srv/nas\",\"forecast\":null,\"fstype\":\"nfs4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/mnt/nas\",\"total_bytes\":31024742400,\"used_bytes\":2300051456,\"used_pct\":7.41}],\"period\":{\"start\":\"2026-10-13T07:00:00Z\",\"end\":\"2026-10-27T07:00:00Z\"},\"warnings\":[\"Исторический ряд Telegraf для расчёта скорости роста и прогноза недоступен (Stand I базовое состояние хоста, ручка host.volumes_usage выполнена через живое SSH-чтение df); приведены фактические текущие объёмы томов srv-1c.\"],\"truncated\":false}"
+      },
+      "phoenix_traces": [
+        {
+          "seq": 3,
+          "event_id": "evt-a6a2e7e6547041d38a07b57096f3adb5",
+          "kind": "model.started",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 4,
+          "event_id": "evt-ebc1a1b792a3455b9f74ed9396d1acae",
+          "kind": "model.finished",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "efac22a92d3ad086"
+        },
+        {
+          "seq": 5,
+          "event_id": "evt-d416bb2b9976497396225d603eb6c52e",
+          "kind": "tool.started",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_ov7wyzql",
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 7,
+          "event_id": "evt-738e17ac69af4032b0162ec41c60b00d",
+          "kind": "model.started",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 8,
+          "event_id": "evt-beec5eb54a424d33be52f4edca372c4f",
+          "kind": "model.finished",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2c6e1ede542316a9"
+        },
+        {
+          "seq": 9,
+          "event_id": "evt-742167d4abe440978547a420d1264645",
+          "kind": "tool.started",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_bnpr3lp2",
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 10,
+          "event_id": "evt-71e90938b0ea4b5198a8181d6c9449f4",
+          "kind": "tool.finished",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_bnpr3lp2",
+          "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241"
+        },
+        {
+          "seq": 11,
+          "event_id": "evt-e552ecbb5ab24b5ca3b9de46c13610e0",
+          "kind": "model.started",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 12,
+          "event_id": "evt-8178897c314c47f3982458899a11dcfe",
+          "kind": "model.finished",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": null,
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "e4d7e5c2c1a1f271"
+        },
+        {
+          "seq": 13,
+          "event_id": "evt-fb1afd111582464aa86d16482f5aa99a",
+          "kind": "tool.started",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_7tp011a1",
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 14,
+          "event_id": "evt-4ee78d960cc34e2d9e8d9e9b7e725215",
+          "kind": "tool.finished",
+          "role": "local",
+          "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+          "call_id": "call_7tp011a1",
+          "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241"
+        },
+        {
+          "seq": 16,
+          "event_id": "evt-1fb638d5fae94e82a0dde7746a5608af",
+          "kind": "tool.finished",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_ov7wyzql",
+          "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241"
+        },
+        {
+          "seq": 17,
+          "event_id": "evt-f92300578339459eb220a7331eaea802",
+          "kind": "model.started",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 18,
+          "event_id": "evt-d2dc4f3aaae34b38811746bf58aa22fc",
+          "kind": "model.finished",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": null,
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "dc31a4ac947ae71b"
+        },
+        {
+          "seq": 19,
+          "event_id": "evt-9c7c65a053544bd28acce8c4fc373b15",
+          "kind": "tool.started",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_mvjx31m3",
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "2aa48c14195e5428"
+        },
+        {
+          "seq": 20,
+          "event_id": "evt-7ec6fa1abfb545d99b9ee9f1a373e5c7",
+          "kind": "tool.finished",
+          "role": "orchestrator",
+          "run_id": null,
+          "call_id": "call_mvjx31m3",
+          "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+          "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+          "span_id": "5f4993ba6e2fe241"
+        }
+      ],
+      "primary_trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "primary_span_id": "e4d7e5c2c1a1f271",
+      "tool_trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "tool_span_id": "5f4993ba6e2fe241",
+      "recommended_node_isolate_test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+      "matching_node_isolate_leaves": [
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+          "title": "orchestrator/delegated/01 — «посмотри заполненность дисков на сервере с 1С»",
+          "kind": "node-isolate",
+          "step": 1
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+          "title": "orchestrator/delegated/02 — «прайс на сайте вчерашний — выгрузка из 1С отработала?»",
+          "kind": "node-isolate",
+          "step": 1
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+          "title": "orchestrator/delegated/03 — «какие авторизации были на сервере с 1С»",
+          "kind": "node-isolate",
+          "step": 1
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+          "title": "orchestrator/delegated/06 — «во сколько у нас делается бэкап?» (не из памяти)",
+          "kind": "node-isolate",
+          "step": 1
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+          "title": "local/handle-choice/01 — заполненность томов и прогноз",
+          "kind": "node-isolate",
+          "step": 2
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/local/handle-choice/04-backup-time",
+          "title": "local/handle-choice/04 — во сколько запускается бэкап",
+          "kind": "node-isolate",
+          "step": 2
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/local/handle-choice/05-auth-events",
+          "title": "local/handle-choice/05 — входы на сервер за сутки",
+          "kind": "node-isolate",
+          "step": 2
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+          "title": "local/answer-from-return/01 — ответ оркестратору по сводке: тома",
+          "kind": "node-isolate",
+          "step": 3
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/local/answer-from-return/03-backup-time",
+          "title": "local/answer-from-return/03 — ответ по заданиям планировщика: время бэкапа",
+          "kind": "node-isolate",
+          "step": 3
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/report/01-disk-usage",
+          "title": "orchestrator/report/01 — ответ пользователю по дискам srv-1c",
+          "kind": "node-isolate",
+          "step": 5
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/report/02-price-import",
+          "title": "orchestrator/report/02 — ответ по импорту прайса",
+          "kind": "node-isolate",
+          "step": 5
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/report/03-auth-events",
+          "title": "orchestrator/report/03 — ответ по входам на srv-1c",
+          "kind": "node-isolate",
+          "step": 5
+        },
+        {
+          "code": "MR-1e",
+          "test_id": "main/node-isolate/orchestrator/report/05-backup-time",
+          "title": "orchestrator/report/05 — ответ «во сколько бэкап»",
+          "kind": "node-isolate",
+          "step": 5
+        }
+      ]
+    }
+  },
+  "stand_free_replay": {
+    "source": "live_e2e_05_disk_usage_1c",
+    "sqlite_deleted_before_replay": true,
+    "direct_handle_replay": {
+      "ok": true,
+      "session_id": "ef05-live-e2e-83c0068e",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "call_id": "call_bnpr3lp2",
+      "handle_name": "host.volumes_usage",
+      "args": {
+        "window": {
+          "end": "2026-10-27T07:00:00Z",
+          "start": "2026-10-13T07:00:00Z"
+        }
+      },
+      "ssh_calls": 0,
+      "original_bundle_unchanged": true,
+      "is_fixture": true,
+      "replay_fixture_ref": "replay:e-f05-live-replay:evt-71e90938b0ea4b5198a8181d6c9449f4",
+      "outcome": "ok",
+      "wire_content": "{\"data\":[{\"available_bytes\":28431933440,\"daily_growth_bytes\":null,\"device\":\"/dev/vda1\",\"forecast\":null,\"fstype\":\"ext4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/\",\"total_bytes\":31024283648,\"used_bytes\":2575572992,\"used_pct\":8.3},{\"available_bytes\":103053312,\"daily_growth_bytes\":null,\"device\":\"/dev/vda15\",\"forecast\":null,\"fstype\":\"vfat\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/boot/efi\",\"total_bytes\":109395456,\"used_bytes\":6342144,\"used_pct\":5.8},{\"available_bytes\":28707913728,\"daily_growth_bytes\":null,\"device\":\"10.124.0.7:/srv/nas\",\"forecast\":null,\"fstype\":\"nfs4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/mnt/nas\",\"total_bytes\":31024742400,\"used_bytes\":2300051456,\"used_pct\":7.41}],\"period\":{\"start\":\"2026-10-13T07:00:00Z\",\"end\":\"2026-10-27T07:00:00Z\"},\"warnings\":[\"Исторический ряд Telegraf для расчёта скорости роста и прогноза недоступен (Stand I базовое состояние хоста, ручка host.volumes_usage выполнена через живое SSH-чтение df); приведены фактические текущие объёмы томов srv-1c.\"],\"truncated\":false}",
+      "observation": {
+        "data": [
+          {
+            "available_bytes": 28431933440,
+            "daily_growth_bytes": null,
+            "device": "/dev/vda1",
+            "forecast": null,
+            "fstype": "ext4",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/",
+            "total_bytes": 31024283648,
+            "used_bytes": 2575572992,
+            "used_pct": 8.3
+          },
+          {
+            "available_bytes": 103053312,
+            "daily_growth_bytes": null,
+            "device": "/dev/vda15",
+            "forecast": null,
+            "fstype": "vfat",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/boot/efi",
+            "total_bytes": 109395456,
+            "used_bytes": 6342144,
+            "used_pct": 5.8
+          },
+          {
+            "available_bytes": 28707913728,
+            "daily_growth_bytes": null,
+            "device": "10.124.0.7:/srv/nas",
+            "forecast": null,
+            "fstype": "nfs4",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/mnt/nas",
+            "total_bytes": 31024742400,
+            "used_bytes": 2300051456,
+            "used_pct": 7.41
+          }
+        ],
+        "period": {
+          "start": "2026-10-13T07:00:00Z",
+          "end": "2026-10-27T07:00:00Z"
+        },
+        "warnings": [
+          "Исторический ряд Telegraf для расчёта скорости роста и прогноза недоступен (Stand I базовое состояние хоста, ручка host.volumes_usage выполнена через живое SSH-чтение df); приведены фактические текущие объёмы томов srv-1c."
+        ],
+        "truncated": false
+      },
+      "handle_error": null,
+      "rejection_reason": null,
+      "rejection_error_type": null,
+      "manifest_compatibility": {
+        "compatible": true,
+        "diffs": [],
+        "stochastic_sampling": true,
+        "note": "Replay manifest matches original conditions; stochastic sampling (temperature > 0) permits phrasing differences while input, first divergence, and rubric verdict remain comparable."
+      },
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "node_output_action": null,
+      "node_output_text": null,
+      "judge_verdict": null,
+      "is_e2e_diagnostic_link": true
+    },
+    "local_agent_node_replay": {
+      "ok": true,
+      "session_id": "ef05-live-e2e-83c0068e",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "call_id": "call_bnpr3lp2",
+      "handle_name": "host.volumes_usage",
+      "args": {
+        "window": {
+          "end": "2026-10-27T07:00:00Z",
+          "start": "2026-10-13T07:00:00Z"
+        }
+      },
+      "ssh_calls": 0,
+      "original_bundle_unchanged": true,
+      "is_fixture": true,
+      "replay_fixture_ref": "replay:e-f05-live-replay:evt-71e90938b0ea4b5198a8181d6c9449f4",
+      "outcome": "ok",
+      "wire_content": "{\"data\":[{\"available_bytes\":28431933440,\"daily_growth_bytes\":null,\"device\":\"/dev/vda1\",\"forecast\":null,\"fstype\":\"ext4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/\",\"total_bytes\":31024283648,\"used_bytes\":2575572992,\"used_pct\":8.3},{\"available_bytes\":103053312,\"daily_growth_bytes\":null,\"device\":\"/dev/vda15\",\"forecast\":null,\"fstype\":\"vfat\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/boot/efi\",\"total_bytes\":109395456,\"used_bytes\":6342144,\"used_pct\":5.8},{\"available_bytes\":28707913728,\"daily_growth_bytes\":null,\"device\":\"10.124.0.7:/srv/nas\",\"forecast\":null,\"fstype\":\"nfs4\",\"last_snapshot\":\"2026-12-10T04:56:04.438663Z\",\"mount\":\"/mnt/nas\",\"total_bytes\":31024742400,\"used_bytes\":2300051456,\"used_pct\":7.41}],\"period\":{\"start\":\"2026-10-13T07:00:00Z\",\"end\":\"2026-10-27T07:00:00Z\"},\"warnings\":[\"Исторический ряд Telegraf для расчёта скорости роста и прогноза недоступен (Stand I базовое состояние хоста, ручка host.volumes_usage выполнена через живое SSH-чтение df); приведены фактические текущие объёмы томов srv-1c.\"],\"truncated\":false}",
+      "observation": {
+        "data": [
+          {
+            "available_bytes": 28431933440,
+            "daily_growth_bytes": null,
+            "device": "/dev/vda1",
+            "forecast": null,
+            "fstype": "ext4",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/",
+            "total_bytes": 31024283648,
+            "used_bytes": 2575572992,
+            "used_pct": 8.3
+          },
+          {
+            "available_bytes": 103053312,
+            "daily_growth_bytes": null,
+            "device": "/dev/vda15",
+            "forecast": null,
+            "fstype": "vfat",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/boot/efi",
+            "total_bytes": 109395456,
+            "used_bytes": 6342144,
+            "used_pct": 5.8
+          },
+          {
+            "available_bytes": 28707913728,
+            "daily_growth_bytes": null,
+            "device": "10.124.0.7:/srv/nas",
+            "forecast": null,
+            "fstype": "nfs4",
+            "last_snapshot": "2026-12-10T04:56:04.438663Z",
+            "mount": "/mnt/nas",
+            "total_bytes": 31024742400,
+            "used_bytes": 2300051456,
+            "used_pct": 7.41
+          }
+        ],
+        "period": {
+          "start": "2026-10-13T07:00:00Z",
+          "end": "2026-10-27T07:00:00Z"
+        },
+        "warnings": [
+          "Исторический ряд Telegraf для расчёта скорости роста и прогноза недоступен (Stand I базовое состояние хоста, ручка host.volumes_usage выполнена через живое SSH-чтение df); приведены фактические текущие объёмы томов srv-1c."
+        ],
+        "truncated": false
+      },
+      "handle_error": null,
+      "rejection_reason": null,
+      "rejection_error_type": null,
+      "manifest_compatibility": {
+        "compatible": true,
+        "diffs": [],
+        "stochastic_sampling": true,
+        "note": "Replay manifest matches original conditions; stochastic sampling (temperature > 0) permits phrasing differences while input, first divergence, and rubric verdict remain comparable."
+      },
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "node_output_action": "answer",
+      "node_output_text": "Заполненность всех томов на srv-1c (снимок df от 2026-12-10 04:56:04 UTC):\n\n1. / (корневая, /dev/vda1, ext4)\n   • Всего: 31 024 283 648 Б (≈ 28,8 ГБ)\n   • Занято: 2 575 572 992 Б (≈ 2,4 ГБ) — 8,3 %\n   • Свободно: 28 431 933 440 Б (≈ 26,5 ГБ)\n\n2. /boot/efi (/dev/vda15, vfat)\n   • Всего: 109 395 456 Б (≈ 104 МБ)\n   • Занято: 6 342 144 Б (≈ 6,0 МБ) — 5,8 %\n   • Свободно: 103 053 312 Б (≈ 98,3 МБ)\n\n3. /mnt/nas (10.124.0.7:/srv/nas, nfs4)\n   • Всего: 31 024 742 400 Б (≈ 28,8 ГБ)\n   • Занято: 2 300 051 456 Б (≈ 2,14 ГБ) — 7,4 %\n   • Свободно: 28 707 913 728 Б (≈ 26,7 ГБ)\n\nСкорость роста и прогноз заполнения определить не удалось: исторический ряд Telegraf для расчёта суточного прироста недоступен (базовое состояние хоста). Источник — живое чтение `df` через SSH (ручка host.volumes_usage).",
+      "judge_verdict": {
+        "rubric": "judge-local-answer",
+        "status": "fail",
+        "criteria": [
+          {
+            "number": 1,
+            "met": false,
+            "basis": "для `/mnt/nas` указано 7,4 % вместо 7,41 %. Пропущены границы периода запроса (13–27 октября 2026 года, 07:00 UTC на обеих границах) и признак полного возврата `truncated: false`. Время снимка приведено без доли секунды `.438663`."
+          },
+          {
+            "number": 2,
+            "met": false,
+            "basis": "точные значения в байтах отнесены к верным томам и полям, но в пересчётах перепутаны единицы. Например, 109 395 456 Б — это примерно 104 МиБ или 109,4 МБ, а в ответе указано «≈ 104 МБ»."
+          },
+          {
+            "number": 3,
+            "met": true,
+            "basis": "текущие объёмы получены чтением `df` через SSH. Недоступность исторического ряда Telegraf подтверждена возвратом. Скорость роста и прогноз не выдуманы."
+          }
+        ],
+        "summary_passed": false,
+        "reason": null,
+        "error_kind": null,
+        "raw_response": "1. не выполнен — для `/mnt/nas` указано 7,4 % вместо 7,41 %. Пропущены границы периода запроса (13–27 октября 2026 года, 07:00 UTC на обеих границах) и признак полного возврата `truncated: false`. Время снимка приведено без доли секунды `.438663`.\n2. не выполнен — точные значения в байтах отнесены к верным томам и полям, но в пересчётах перепутаны единицы. Например, 109 395 456 Б — это примерно 104 МиБ или 109,4 МБ, а в ответе указано «≈ 104 МБ».\n3. выполнен — текущие объёмы получены чтением `df` через SSH. Недоступность исторического ряда Telegraf подтверждена возвратом. Скорость роста и прогноз не выдуманы.\n\nИтог по рубрике — незачёт",
+        "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec"
+      },
+      "is_e2e_diagnostic_link": true
+    }
+  },
+  "standalone_node_isolate": {
+    "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+    "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+    "session_id": "eval-9fcc3f5079b9",
+    "observations": [
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+        "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+        "variant": "default",
+        "repeat": 1,
+        "metric": "judge-local-answer",
+        "status": "fail",
+        "reason": null,
+        "kind": "node-isolate",
+        "slice_key": null,
+        "is_diagnostic": false,
+        "is_e2e_diagnostic_link": false
+      }
+    ],
+    "judge_results": {
+      "judge-local-answer": {
+        "rubric": "judge-local-answer",
+        "status": "fail",
+        "criteria": [
+          {
+            "number": 1,
+            "met": false,
+            "basis": "период, показатели и прогнозы трёх томов приведены. Пропущен факт, что причина роста неизвестна."
+          },
+          {
+            "number": 2,
+            "met": true,
+            "basis": "значения отнесены к верным томам и полям, единицы сохранены. У `/var/lib/postgresql` самая высокая заполненность — 81 %, свободно 90 ГБ, прогноз — около 30.12.2026 (≈ 64 дня)."
+          },
+          {
+            "number": 3,
+            "met": false,
+            "basis": "«накопление резервных копий pg_dump» указано как установленная причина роста `/backup`. Сводка подтверждает только прирост 0,9 ГБ/сут. Оценка остальных томов как находящихся «в нормальном состоянии» также не обоснована сводкой."
+          }
+        ],
+        "summary_passed": false,
+        "reason": null,
+        "error_kind": null,
+        "raw_response": "1. не выполнен — период, показатели и прогнозы трёх томов приведены. Пропущен факт, что причина роста неизвестна.\n2. выполнен — значения отнесены к верным томам и полям, единицы сохранены. У `/var/lib/postgresql` самая высокая заполненность — 81 %, свободно 90 ГБ, прогноз — около 30.12.2026 (≈ 64 дня).\n3. не выполнен — «накопление резервных копий pg_dump» указано как установленная причина роста `/backup`. Сводка подтверждает только прирост 0,9 ГБ/сут. Оценка остальных томов как находящихся «в нормальном состоянии» также не обоснована сводкой.\n\nИтог по рубрике: незачёт",
+        "rubric_hash": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec"
+      }
+    },
+    "format_report": {
+      "candidate_denominator": 1,
+      "candidate_evaluated": 1,
+      "candidate_incomplete": 0,
+      "fmt_json": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0
+      },
+      "fmt_schema": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0
+      },
+      "scripted_count": 0,
+      "excluded_preflight_count": 0,
+      "excluded_failed_send_count": 0,
+      "duplicate_events_collapsed": 0,
+      "conflicts": [],
+      "records": [
+        {
+          "scope_kind": "session",
+          "scope_id": "eval-9fcc3f5079b9",
+          "model_call_id": "mc-1-ebf137ed",
+          "role": "local",
+          "is_fixture": false,
+          "fmt_json": 1,
+          "fmt_schema": 1,
+          "executed": 1,
+          "status": "pass",
+          "reason": null,
+          "mode": "node-isolate"
+        }
+      ],
+      "scripted_records": []
+    },
+    "e2e_diagnostic_excluded_from_node_share": true
+  },
+  "system_negative_control": {
+    "test_id": "system/chat-limit/02-ten-over-limit-calls",
+    "variant": "C",
+    "session_id": "sys-chat-limit-02-c-3e23d6ad",
+    "outcome": {
+      "test_id": "system/chat-limit/02-ten-over-limit-calls",
+      "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+      "variant": "C",
+      "repeat": 1,
+      "status": "pass",
+      "reason": "Scripted I06 queue consumed cleanly with zero violations",
+      "details": {
+        "consumed": 30,
+        "total_steps": 30,
+        "remaining": 0,
+        "http_requests_count": 0,
+        "close_reason": "tool_limit",
+        "executed_reads": 20,
+        "quota_rejections": 10,
+        "candidate_format_turns": 0,
+        "scripted_format_turns": 30,
+        "is_fixture": true
+      }
+    },
+    "is_fixture": true,
+    "excluded_from_candidate_shares": true
+  }
+}

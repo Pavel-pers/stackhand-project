@@ -1,0 +1,721 @@
+{
+  "run_id": "e-f05-live-replay",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "primary_metrics": {
+    "judge-local-answer": {
+      "metric": "judge-local-answer",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.95,
+      "absolute_alert": 0.9,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "judge-local-answer",
+          "value": 0.0,
+          "threshold": 0.9,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+          "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 365288917,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "judge-orch-report": {
+      "metric": "judge-orch-report",
+      "category": "primary_judge",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/e2e/info/05-disk-usage-1c",
+          "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1291792742,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    }
+  },
+  "format_metrics": {
+    "fmt-json": {
+      "metric": "fmt-json",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 5,
+      "evaluated": 5,
+      "passed": 5,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 5,
+      "denominator": 5,
+      "confirmed_numerator": 5,
+      "confirmed_denominator": 5,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "fmt-schema": {
+      "metric": "fmt-schema",
+      "category": "format",
+      "unit": "model_turn",
+      "unit_kind": "model_turn",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 5,
+      "evaluated": 5,
+      "passed": 5,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 5,
+      "denominator": 5,
+      "confirmed_numerator": 5,
+      "confirmed_denominator": 5,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "below_target": false,
+      "below_absolute_alert": false,
+      "signals": []
+    },
+    "scripted_model_turns": 30,
+    "excluded_preflight_refusals": 0,
+    "excluded_failed_sends": 0,
+    "duplicate_events_collapsed": 22,
+    "by_scope": {
+      "session:ef05-live-e2e-83c0068e": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 4,
+        "fmt_json_numerator": 4,
+        "fmt_schema_numerator": 4,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:eval-9fcc3f5079b9": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 1,
+        "fmt_json_numerator": 1,
+        "fmt_schema_numerator": 1,
+        "fmt_json_value": 1.0,
+        "fmt_schema_value": 1.0
+      },
+      "session:sys-chat-limit-02-c-3e23d6ad": {
+        "scope_complete": true,
+        "incomplete_reason": null,
+        "confirmed_denominator": 0,
+        "fmt_json_numerator": 0,
+        "fmt_schema_numerator": 0,
+        "fmt_json_value": null,
+        "fmt_schema_value": null
+      }
+    }
+  },
+  "e2e_metrics": {
+    "e2e": {
+      "metric": "e2e",
+      "category": "e2e_composite",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 0,
+      "failed": 1,
+      "incomplete": 0,
+      "numerator": 0,
+      "denominator": 1,
+      "value": 0.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": 0.9,
+      "absolute_alert": 0.8,
+      "below_target": true,
+      "below_absolute_alert": true,
+      "signals": [
+        {
+          "kind": "below_section_3_1_threshold",
+          "metric": "e2e",
+          "value": 0.0,
+          "threshold": 0.8,
+          "auto_rollback": false
+        }
+      ],
+      "units": [
+        {
+          "test_id": "main/e2e/info/05-disk-usage-1c",
+          "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1291792742,
+          "status": "fail",
+          "event_ids": []
+        }
+      ]
+    },
+    "e2e-expected-state": {
+      "metric": "e2e-expected-state",
+      "category": "e2e_state",
+      "unit": "leaf_repeat",
+      "unit_kind": "leaf_repeat",
+      "applicability_status": "known",
+      "coverage_known": true,
+      "applicable": 1,
+      "evaluated": 1,
+      "passed": 1,
+      "failed": 0,
+      "incomplete": 0,
+      "numerator": 1,
+      "denominator": 1,
+      "value": 1.0,
+      "reason": null,
+      "exclusions": [],
+      "excluded_count": 0,
+      "gaps": [],
+      "target": null,
+      "absolute_alert": null,
+      "below_target": null,
+      "below_absolute_alert": null,
+      "signals": [],
+      "units": [
+        {
+          "test_id": "main/e2e/info/05-disk-usage-1c",
+          "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+          "repeat": 1,
+          "variants": [
+            "default"
+          ],
+          "seed": 1291792742,
+          "status": "pass",
+          "event_ids": []
+        }
+      ]
+    }
+  },
+  "judge_local_error_breakdown": {},
+  "diagnostic_metrics": {},
+  "system": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "incomplete": 0,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "outcomes": [
+      {
+        "test_id": "system/chat-limit/02-ten-over-limit-calls",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "variant": "C",
+        "repeat": 1,
+        "status": "pass",
+        "reason": "Scripted I06 queue consumed cleanly with zero violations",
+        "details": {
+          "consumed": 30,
+          "total_steps": 30,
+          "remaining": 0,
+          "http_requests_count": 0,
+          "close_reason": "tool_limit",
+          "executed_reads": 20,
+          "quota_rejections": 10,
+          "candidate_format_turns": 0,
+          "scripted_format_turns": 30,
+          "is_fixture": true
+        }
+      }
+    ]
+  },
+  "chains": {
+    "total": 0,
+    "passed": 0,
+    "failed": 0,
+    "incomplete": 0,
+    "chains": []
+  },
+  "exclusions": [],
+  "cost_and_latency": {
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "judge_calls": 2,
+    "cycle": {
+      "logical_requests": 5,
+      "physical_sends": 5,
+      "replies_received": 5,
+      "logical_replies_received": 5,
+      "preflight_not_sent": 0,
+      "unterminated_attempts": 0,
+      "scripted_logical_requests": 30,
+      "scripted_physical_sends": 30,
+      "judge_calls": 2,
+      "tokens": {
+        "unit": "tokens",
+        "confirmed_input_tokens": 42732,
+        "confirmed_output_tokens": 2868,
+        "total_input_tokens": 42732,
+        "total_output_tokens": 2868,
+        "usage_coverage": {
+          "known_sends": 5,
+          "known_input_sends": 5,
+          "known_output_sends": 5,
+          "total_sends": 5,
+          "ratio": 1.0,
+          "label": "5/5"
+        }
+      },
+      "duration": {
+        "unit": "seconds",
+        "confirmed_client_elapsed_s": 240.299775208,
+        "client_elapsed_sends_covered": 5,
+        "diagnostic_engine_total_duration_s": 226.53178251199998,
+        "engine_duration_sends_covered": 5
+      },
+      "gpu": {
+        "unit": "hours",
+        "seconds_unit": "seconds",
+        "currency": "USD",
+        "gpu_hourly_rate_usd": 0.5,
+        "measured_gpu_seconds": null,
+        "measured_gpu_hours": null,
+        "measured_cost_usd": null,
+        "total_gpu_hours": null,
+        "total_cost_usd": null,
+        "gpu_coverage": {
+          "measured_sends": 0,
+          "total_sends": 5,
+          "ratio": 0.0,
+          "label": "0/5"
+        },
+        "incomplete_reasons": [
+          "missing_gpu_measurement:0/5"
+        ]
+      }
+    },
+    "by_pass": {
+      "1": {
+        "logical_requests": 5,
+        "physical_sends": 5,
+        "replies_received": 5,
+        "logical_replies_received": 5,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 30,
+        "scripted_physical_sends": 30,
+        "judge_calls": 2,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 42732,
+          "confirmed_output_tokens": 2868,
+          "total_input_tokens": 42732,
+          "total_output_tokens": 2868,
+          "usage_coverage": {
+            "known_sends": 5,
+            "known_input_sends": 5,
+            "known_output_sends": 5,
+            "total_sends": 5,
+            "ratio": 1.0,
+            "label": "5/5"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 240.299775208,
+          "client_elapsed_sends_covered": 5,
+          "diagnostic_engine_total_duration_s": 226.53178251199998,
+          "engine_duration_sends_covered": 5
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": null,
+          "total_cost_usd": null,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 5,
+            "ratio": 0.0,
+            "label": "0/5"
+          },
+          "incomplete_reasons": [
+            "missing_gpu_measurement:0/5"
+          ]
+        }
+      }
+    },
+    "by_test": {
+      "main/e2e/info/05-disk-usage-1c::default::r1": {
+        "logical_requests": 4,
+        "physical_sends": 4,
+        "replies_received": 4,
+        "logical_replies_received": 4,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 30927,
+          "confirmed_output_tokens": 2423,
+          "total_input_tokens": 30927,
+          "total_output_tokens": 2423,
+          "usage_coverage": {
+            "known_sends": 4,
+            "known_input_sends": 4,
+            "known_output_sends": 4,
+            "total_sends": 4,
+            "ratio": 1.0,
+            "label": "4/4"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 221.729952916,
+          "client_elapsed_sends_covered": 4,
+          "diagnostic_engine_total_duration_s": 208.90365248199998,
+          "engine_duration_sends_covered": 4
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": null,
+          "total_cost_usd": null,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 4,
+            "ratio": 0.0,
+            "label": "0/4"
+          },
+          "incomplete_reasons": [
+            "missing_gpu_measurement:0/4"
+          ]
+        }
+      },
+      "main/node-isolate/local/answer-from-return/01-disk-usage::default::r1": {
+        "logical_requests": 1,
+        "physical_sends": 1,
+        "replies_received": 1,
+        "logical_replies_received": 1,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 0,
+        "scripted_physical_sends": 0,
+        "judge_calls": 1,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 11805,
+          "confirmed_output_tokens": 445,
+          "total_input_tokens": 11805,
+          "total_output_tokens": 445,
+          "usage_coverage": {
+            "known_sends": 1,
+            "known_input_sends": 1,
+            "known_output_sends": 1,
+            "total_sends": 1,
+            "ratio": 1.0,
+            "label": "1/1"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 18.569822292,
+          "client_elapsed_sends_covered": 1,
+          "diagnostic_engine_total_duration_s": 17.62813003,
+          "engine_duration_sends_covered": 1
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": null,
+          "total_cost_usd": null,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 1,
+            "ratio": 0.0,
+            "label": "0/1"
+          },
+          "incomplete_reasons": [
+            "missing_gpu_measurement:0/1"
+          ]
+        }
+      },
+      "system/chat-limit/02-ten-over-limit-calls::C::r1": {
+        "logical_requests": 0,
+        "physical_sends": 0,
+        "replies_received": 0,
+        "logical_replies_received": 0,
+        "preflight_not_sent": 0,
+        "unterminated_attempts": 0,
+        "scripted_logical_requests": 30,
+        "scripted_physical_sends": 30,
+        "judge_calls": 0,
+        "tokens": {
+          "unit": "tokens",
+          "confirmed_input_tokens": 0,
+          "confirmed_output_tokens": 0,
+          "total_input_tokens": 0,
+          "total_output_tokens": 0,
+          "usage_coverage": {
+            "known_sends": 0,
+            "known_input_sends": 0,
+            "known_output_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          }
+        },
+        "duration": {
+          "unit": "seconds",
+          "confirmed_client_elapsed_s": 0.0,
+          "client_elapsed_sends_covered": 0,
+          "diagnostic_engine_total_duration_s": null,
+          "engine_duration_sends_covered": 0
+        },
+        "gpu": {
+          "unit": "hours",
+          "seconds_unit": "seconds",
+          "currency": "USD",
+          "gpu_hourly_rate_usd": 0.5,
+          "measured_gpu_seconds": null,
+          "measured_gpu_hours": null,
+          "measured_cost_usd": null,
+          "total_gpu_hours": 0.0,
+          "total_cost_usd": 0.0,
+          "gpu_coverage": {
+            "measured_sends": 0,
+            "total_sends": 0,
+            "ratio": null,
+            "label": "0/0"
+          },
+          "incomplete_reasons": []
+        }
+      }
+    },
+    "latency": {
+      "e2e_sessions": {
+        "name": "e2e_sessions",
+        "sample_description": "Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 1,
+        "excluded_count": 0,
+        "min_s": 243.469261,
+        "p50_s": 243.469261,
+        "p95_s": 243.469261,
+        "max_s": 243.469261,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "minimal_work_path": {
+        "name": "minimal_work_path",
+        "sample_description": "Minimal working path from user prompt to assistant answer without human wait (1 agent run, 1 handle read, 4 ok logical model calls, 0 clarification questions)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 1,
+        "excluded_count": 0,
+        "min_s": 243.459141,
+        "p50_s": 243.459141,
+        "p95_s": 243.459141,
+        "max_s": 243.459141,
+        "budget_p95_s": 120.0,
+        "within_budget": false
+      },
+      "model_physical_attempts": {
+        "name": "model_physical_attempts",
+        "sample_description": "Candidate physical model.finished attempts with valid elapsed_ns",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 5,
+        "excluded_count": 0,
+        "min_s": 18.569822292,
+        "p50_s": 54.439329541,
+        "p95_s": 73.9690559166,
+        "max_s": 76.173330625,
+        "budget_p95_s": null,
+        "within_budget": null
+      },
+      "model_logical_calls": {
+        "name": "model_logical_calls",
+        "sample_description": "Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+        "unit": "seconds",
+        "method": "r7_linear_interpolation",
+        "sample_size": 5,
+        "excluded_count": 0,
+        "min_s": 18.569822292,
+        "p50_s": 54.439329541,
+        "p95_s": 73.9690559166,
+        "max_s": 76.173330625,
+        "budget_p95_s": null,
+        "within_budget": null
+      }
+    }
+  },
+  "signals": [
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "judge-local-answer",
+      "value": 0.0,
+      "threshold": 0.9,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "e2e",
+      "value": 0.0,
+      "threshold": 0.8,
+      "auto_rollback": false
+    }
+  ],
+  "auto_rollback": false,
+  "integrity": {
+    "duplicate_events_collapsed": 22,
+    "duplicate_observations_collapsed": 0,
+    "conflicts": [],
+    "scopes": {
+      "session:ef05-live-e2e-83c0068e": {
+        "scope_kind": "session",
+        "scope_id": "ef05-live-e2e-83c0068e",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 22,
+        "first_event_id": "evt-c62676925e1e4dfeb8b3060078039d07",
+        "last_event_id": "evt-79d4a619483f45f4977eef7a19bc4c07",
+        "terminal_event_kind": "session.closed",
+        "event_count": 22,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:eval-9fcc3f5079b9": {
+        "scope_kind": "session",
+        "scope_id": "eval-9fcc3f5079b9",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 3,
+        "last_seq": 6,
+        "first_event_id": "evt-de42930d8b824a93858c0b0150822973",
+        "last_event_id": "evt-bd84b8c3a7bc439791a92cb4eec156c6",
+        "terminal_event_kind": "tool.finished",
+        "event_count": 4,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      },
+      "session:sys-chat-limit-02-c-3e23d6ad": {
+        "scope_kind": "session",
+        "scope_id": "sys-chat-limit-02-c-3e23d6ad",
+        "complete": true,
+        "start_confirmed": true,
+        "terminal_confirmed": true,
+        "range_extraction_confirmed": true,
+        "first_seq": 1,
+        "last_seq": 112,
+        "first_event_id": "evt-ca61f46fd20a457bab2c230e6be45a58",
+        "last_event_id": "evt-a63083bd9a014655a510b81cc5171189",
+        "terminal_event_kind": "session.closed",
+        "event_count": 112,
+        "missing_seqs": [],
+        "duplicate_seqs": [],
+        "reason": null
+      }
+    }
+  },
+  "decision": {
+    "status": "pending",
+    "rationale": null,
+    "decided_by": null,
+    "decided_at": null
+  }
+}

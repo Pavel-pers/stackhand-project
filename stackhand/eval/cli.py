@@ -18,6 +18,14 @@ from stackhand.eval.inventory import verify_eval_tree
 from stackhand.eval.judge import CodexJudgeClient, run_judge_control_pair
 from stackhand.eval.package import compute_denominators
 from stackhand.eval.probe_host import write_sanitized_json
+from stackhand.eval.replay import (
+    localize_first_divergence,
+    replay_handle_call_stand_free,
+)
+from stackhand.eval.results import (
+    compare_with_references,
+    recompute_reproducible_summary,
+)
 from stackhand.eval.runner import (
     EvalRunConfig,
     execute_eval_run,
@@ -129,13 +137,78 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
 
-    # 2. Score recomputation subcommand
+    # 2. Score recomputation subcommand (legacy alias + full E16 recompute)
     p_score = sub.add_parser(
         "score",
         help="Recompute summary.json strictly from runs/<id>/manifest.json and observations.jsonl.",
     )
     p_score.add_argument("run_dir", type=Path, help="Path to runs/<id>/ directory.")
     p_score.add_argument("--no-write", action="store_true", help="Compute summary without overwriting summary.json.")
+
+    p_recompute = sub.add_parser(
+        "recompute",
+        help="Deterministically recompute summary.json, cost/latency, and integrity proofs from runs/<id>/ (E16).",
+    )
+    p_recompute.add_argument("run_dir", type=Path, help="Path to runs/<id>/ directory.")
+    p_recompute.add_argument(
+        "--gpu-rate",
+        type=float,
+        default=None,
+        help="Optional GPU hourly rate in USD (defaults to manifest pricing or $0.50/h per RD-003).",
+    )
+    p_recompute.add_argument(
+        "--no-write",
+        action="store_true",
+        help="Recompute summary without overwriting summary.json.",
+    )
+
+    p_compare = sub.add_parser(
+        "compare",
+        help="Compare current eval cycle against previous_accepted and/or baseline cycles (E16).",
+    )
+    p_compare.add_argument("current_run_dir", type=Path, help="Path to current runs/<id>/ directory.")
+    p_compare.add_argument(
+        "--previous-accepted",
+        type=Path,
+        default=None,
+        help="Path to previous accepted runs/<id>/ directory.",
+    )
+    p_compare.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Path to baseline runs/<id>/ directory.",
+    )
+    p_compare.add_argument("--output", type=Path, default=None, help="Optional JSON output file path.")
+
+    p_localize = sub.add_parser(
+        "localize",
+        help="Localize first divergence, trace handoffs, map to node-isolate leaf, and extract Phoenix trace IDs (E14).",
+    )
+    p_localize.add_argument("bundle_dir", type=Path, help="Path to exported U-P3 observations bundle directory.")
+    p_localize.add_argument("--session-id", required=True, help="Target session_id inside the observations bundle.")
+    p_localize.add_argument("--run-id", default=None, help="Optional local_agent run_id filter.")
+    p_localize.add_argument("--call-id", default=None, help="Optional handle or delegate call_id.")
+    p_localize.add_argument("--scenario-code", default=None, help="Optional scenario code override (e.g. MR-1e).")
+    p_localize.add_argument("--expected-substring", action="append", default=[], help="Expected substring in output.")
+    p_localize.add_argument("--forbidden-substring", action="append", default=[], help="Forbidden substring in output.")
+    p_localize.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory for _registry.jsonl.")
+
+    p_replay = sub.add_parser(
+        "replay",
+        help="Stand-free offline replay of one saved handle or pre-agent delegate outcome with zero SSH (E14).",
+    )
+    p_replay.add_argument("bundle_dir", type=Path, help="Path to exported U-P3 observations bundle directory.")
+    p_replay.add_argument("--session-id", required=True, help="Session ID inside the bundle.")
+    p_replay.add_argument("--run-id", default=None, help="Child agent run_id (omit for pre-agent delegate infra refusal).")
+    p_replay.add_argument("--call-id", required=True, help="Tool or delegate call_id.")
+    p_replay.add_argument("--handle", required=True, help="Expected handle or tool name (e.g. host.volumes_usage).")
+    p_replay.add_argument(
+        "--args-json",
+        default="{}",
+        help="Expected JSON object of tool arguments including exact window.start and window.end.",
+    )
+    p_replay.add_argument("--replay-manifest", type=Path, default=None, help="Optional replay manifest.json to diff.")
 
     # 3. Live Codex CLI control-pair verification subcommand
     p_ctrl = sub.add_parser(
@@ -258,6 +331,59 @@ def main(argv: Sequence[str] | None = None) -> int:
         summary = recompute_run_summary(args.run_dir, write=not args.no_write)
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return 0
+
+    if args.command == "recompute":
+        summary = recompute_reproducible_summary(
+            args.run_dir,
+            gpu_hourly_rate_usd=args.gpu_rate,
+            write=not args.no_write,
+        )
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "compare":
+        comp = compare_with_references(
+            args.current_run_dir,
+            previous_accepted=args.previous_accepted,
+            baseline=args.baseline,
+        )
+        if args.output is not None:
+            write_sanitized_json(args.output, comp)
+        print(json.dumps(comp, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "localize":
+        loc = localize_first_divergence(
+            args.bundle_dir,
+            session_id=args.session_id,
+            run_id=args.run_id,
+            call_id=args.call_id,
+            expected_substrings=tuple(args.expected_substring),
+            forbidden_substrings=tuple(args.forbidden_substring),
+            scenario_code=args.scenario_code,
+            tests_dir=args.tests_dir,
+        )
+        print(json.dumps(loc.to_dict(), ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "replay":
+        parsed_args = json.loads(args.args_json)
+        rep_manifest = (
+            json.loads(args.replay_manifest.read_text(encoding="utf-8"))
+            if args.replay_manifest is not None
+            else None
+        )
+        res = replay_handle_call_stand_free(
+            args.bundle_dir,
+            session_id=args.session_id,
+            run_id=args.run_id,
+            call_id=args.call_id,
+            handle_name=args.handle,
+            args=parsed_args,
+            replay_manifest=rep_manifest,
+        )
+        print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+        return 0 if res.ok else 1
 
     if args.command == "judge-control-pair":
         client = CodexJudgeClient(codex_bin=args.codex_bin)

@@ -85,6 +85,11 @@ from stackhand.eval.package import (
     load_test_package,
     resolve_chain,
 )
+from stackhand.eval.results import (
+    METHODOLOGY_VERSION,
+    normalize_model_manifest_block,
+    recompute_reproducible_summary,
+)
 from stackhand.eval.sandbox import (
     IsolationUnitKey,
     PreparedSandboxUnit,
@@ -94,7 +99,6 @@ from stackhand.eval.sandbox import (
 )
 from stackhand.eval.scoring import (
     DIAGNOSTIC_METRICS,
-    ChainReportRecord,
     CheckResult,
     FormatScoreReport,
     JournalCompleteness,
@@ -1486,6 +1490,7 @@ async def run_system_i06_scenario(
     journal_store: JournalStore | None = None,
     handle_executor: Callable[[Any], Any] | None = None,
     loaded_package: LoadedPackage | None = None,
+    session_state: WorkGraphState | None = None,
 ) -> tuple[SystemOutcomeRecord, list[NormalizedEvent], FormatScoreReport]:
     """Execute a ``system`` scenario directly over Group I's ``ScriptedAttemptClient`` (I06 / ``F03-T03``).
 
@@ -1534,6 +1539,15 @@ async def run_system_i06_scenario(
     handle_catalog_fn = lambda r, tags: available("local" if r == "local_agent" else r, list(tags))
 
     queue_error: str | None = None
+    last_close_reason: str | None = None
+    effective_session_state = session_state
+    if effective_session_state is None and isinstance(state, LocalAgentRunState):
+        effective_session_state = WorkGraphState(
+            thread_id=session_id,
+            initial_prompt=state.prompt,
+            initial_prompt_received_at=datetime.now(UTC).isoformat(),
+            servers=(),
+        )
     fixture_ref_str = scripted_client.provenance.to_fixture_ref()
     for step_idx in range(1, steps + 1):
         if role == "local_agent":
@@ -1574,6 +1588,7 @@ async def run_system_i06_scenario(
         decision = await adispatch_turn(
             outcome,
             state=state,
+            session_state=effective_session_state,
             tools=minput.tools,
             executor=handle_executor,
             servers=state.servers if isinstance(state, WorkGraphState) else None,
@@ -1582,6 +1597,9 @@ async def run_system_i06_scenario(
             meta=meta,
         )
         if decision.kind == "close":
+            last_close_reason = decision.close_reason
+            if isinstance(decision.close_reason, str) and decision.close_reason:
+                journal_store.close_session(session_id, reason=decision.close_reason)
             break
 
     events = normalize_journal_events(journal_store, scope_kind="session", scope_id=session_id)
@@ -1610,6 +1628,7 @@ async def run_system_i06_scenario(
                 "remaining": scripted_client.remaining,
                 "exhausted_calls": scripted_client.exhausted_calls,
                 "http_requests_count": scripted_client.http_requests_count,
+                "close_reason": last_close_reason,
             },
         )
     else:
@@ -1625,6 +1644,7 @@ async def run_system_i06_scenario(
                 "total_steps": scripted_client.total_steps,
                 "remaining": 0,
                 "http_requests_count": scripted_client.http_requests_count,
+                "close_reason": last_close_reason,
             },
         )
     return sys_outcome, events, fmt_report
@@ -2063,38 +2083,41 @@ def build_run_manifest(
             for rep in range(1, config.repeats + 1)
         }
 
-    model_block: dict[str, Any] | None = None
-    if build_identity is not None:
-        model_block = build_identity.to_manifest_dict() if hasattr(build_identity, "to_manifest_dict") else {
-            "model_tag": build_identity.model_tag,
-            "model_hash": build_identity.model_hash,
-            "seed": build_identity.seed,
-        }
-    elif build_profile is not None:
-        try:
-            model_block = build_profile.manifest_identity()
-        except OSError:
-            model_block = {
-                "candidate_id": build_profile.candidate_id,
-                "model_tag": config.model_tag or build_profile.model_tag,
-                "parameters": {
-                    "num_ctx": build_profile.num_ctx,
-                    "num_predict": build_profile.num_predict,
-                    "temperature": config.temperature if config.temperature is not None else build_profile.temperature,
-                    "top_p": build_profile.top_p,
-                    "top_k": build_profile.top_k,
-                    "think": config.think if config.think is not None else build_profile.think,
+    model_block = normalize_model_manifest_block(
+        build_identity=build_identity,
+        build_profile=build_profile,
+        model_override=(
+            {
+                "model_tag": config.model_tag,
+                "sampling_params": {
+                    **(
+                        {"temperature": config.temperature}
+                        if config.temperature is not None
+                        else {}
+                    ),
+                    **({"think": config.think} if config.think is not None else {}),
                 },
             }
+            if (config.model_tag is not None or config.temperature is not None or config.think is not None)
+            else None
+        ),
+    )
+
+    norm_prompts: dict[str, str] = {}
+    for k, v in role_prompt_hashes.items():
+        key = "local_agent" if k == "local" else str(k)
+        norm_prompts[key] = str(v)
 
     manifest: dict[str, Any] = {
         "run_id": run_id,
         "created_at": datetime.now(UTC).isoformat(),
         "label": config.label,
+        "methodology_version": METHODOLOGY_VERSION,
         "dataset_version": EVAL_FORMAT_VERSION,
         "dataset_hash": compute_dataset_hash(config.tests_dir),
         "selection": {
             "mode": config.mode,
+            "modes": [config.mode],
             "portion": config.portion,
             "test_ids": list(config.test_ids),
             "codes": list(config.codes),
@@ -2117,9 +2140,14 @@ def build_run_manifest(
         },
         "seed_scheme": SEED_SCHEME,
         "seeds": seeds,
-        "role_prompt_hashes": dict(sorted(role_prompt_hashes.items())),
-        "model": model_block,
+        "role_prompt_hashes": dict(sorted(norm_prompts.items())),
+        "model": model_block or None,
         "judge": judge_config.to_dict(),
+        "pricing": {
+            "gpu_hourly_rate_usd": 0.50,
+            "currency": "USD",
+            "rate_source": "RD-003",
+        },
     }
     if sandbox_images is not None:
         manifest["sandbox_images"] = {
@@ -2179,90 +2207,7 @@ def write_run_artifacts(
 
 def recompute_run_summary(run_dir: Path | str, *, write: bool = True) -> dict[str, Any]:
     """Recompute ``summary.json`` strictly from ``manifest.json`` + ``observations.jsonl`` (Inv 5 / E-F05)."""
-    root = Path(run_dir)
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    run_id = str(manifest.get("run_id") or root.name)
-    obs_jsonl = root / "observations.jsonl"
-    raw_records: list[dict[str, Any]] = []
-    if obs_jsonl.is_file():
-        for line in obs_jsonl.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                raw_records.append(json.loads(line))
-
-    metric_obs: list[MetricObservation] = []
-    all_events: list[dict[str, Any]] = []
-    sys_outcomes: list[SystemOutcomeRecord] = []
-    chain_reports: list[ChainReportRecord] = []
-    judge_calls = 0
-
-    for rec in raw_records:
-        for ev in rec.get("new_events") or rec.get("events") or ():
-            if isinstance(ev, Mapping):
-                all_events.append(dict(ev))
-        for mo in rec.get("metric_observations") or ():
-            metric_obs.append(
-                MetricObservation(
-                    test_id=str(mo["test_id"]),
-                    test_hash=mo.get("test_hash"),
-                    variant=str(mo["variant"]),
-                    repeat=int(mo["repeat"]),
-                    metric=str(mo["metric"]),
-                    status=mo["status"],
-                    reason=mo.get("reason"),
-                    kind=str(mo.get("kind") or "node-isolate"),
-                    slice_key=mo.get("slice_key"),
-                    is_diagnostic=bool(mo.get("is_diagnostic", False)),
-                    is_e2e_diagnostic_link=bool(mo.get("is_e2e_diagnostic_link", False)),
-                )
-            )
-        judge_calls += len(rec.get("judge_results") or {})
-        if rec.get("system_outcome"):
-            so = rec["system_outcome"]
-            sys_outcomes.append(
-                SystemOutcomeRecord(
-                    test_id=str(so["test_id"]),
-                    test_hash=so.get("test_hash"),
-                    variant=str(so["variant"]),
-                    repeat=int(so["repeat"]),
-                    status=so["status"],
-                    reason=so.get("reason"),
-                    details=dict(so.get("details") or {}),
-                )
-            )
-        if rec.get("chain_report"):
-            cr = rec["chain_report"]
-            chain_reports.append(
-                ChainReportRecord(
-                    chain_id=str(cr["chain_id"]),
-                    chain_hash=cr.get("chain_hash"),
-                    variant=str(cr["variant"]),
-                    repeat=int(cr["repeat"]),
-                    status=cr["status"],
-                    passed_turns=int(cr["passed_turns"]),
-                    total_turns=int(cr["total_turns"]),
-                    first_divergence=cr.get("first_divergence"),
-                    last_proven_turn=cr.get("last_proven_turn"),
-                    turns=tuple(cr.get("turns") or ()),
-                )
-            )
-
-    fmt_report = score_format_events(all_events)
-    exclusions = manifest.get("selection", {}).get("exclusions") or []
-    summary = build_run_summary(
-        run_id=run_id,
-        observations=metric_obs,
-        format_report=fmt_report,
-        excluded_variants=exclusions,
-        system_outcomes=sys_outcomes,
-        chain_reports=chain_reports,
-        cost_and_latency={"judge_calls": judge_calls},
-    )
-    if write:
-        (root / "summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-    return summary
+    return recompute_reproducible_summary(run_dir, write=write)
 
 
 # ---------------------------------------------------------------------------
@@ -2395,8 +2340,6 @@ async def aexecute_eval_run(
     obs_records: list[dict[str, Any]] = []
     all_metric_obs: list[MetricObservation] = []
     all_new_events: list[NormalizedEvent] = []
-    system_outcomes: list[SystemOutcomeRecord] = []
-    chain_reports: list[ChainReportRecord] = []
     judge_calls = 0
 
     for target in plan.targets:
@@ -2626,16 +2569,11 @@ async def aexecute_eval_run(
                         }
                     )
 
-    fmt_report = score_format_events(all_new_events)
-    summary = build_run_summary(
-        run_id=run_id,
-        observations=all_metric_obs,
-        format_report=fmt_report,
+    summary = recompute_reproducible_summary(
+        manifest,
+        obs_records,
         expected_units_by_metric=plan.expected_units_by_metric,
-        excluded_variants=plan.exclusions,
-        system_outcomes=system_outcomes,
-        chain_reports=chain_reports,
-        cost_and_latency={"judge_calls": judge_calls},
+        write=False,
     )
     out_dir = write_run_artifacts(
         runs_dir=config.runs_dir,

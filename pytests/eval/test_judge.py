@@ -413,3 +413,29 @@ def test_judge_local_error_grouping_by_handle_code_subcode() -> None:
     assert slices[k1]["numerator"] == 1 and slices[k1]["denominator"] == 1
     assert slices[k2]["numerator"] == 0 and slices[k2]["denominator"] == 1
     assert slices[k3]["numerator"] == 1 and slices[k3]["denominator"] == 1
+
+
+def test_judge_markdown_bold_summary_verdict_parsing() -> None:
+    """Real Codex CLI responses wrapping summary verdict in Markdown bold/period parse cleanly."""
+    rubric = "judge-local-answer"
+    criteria = PRIMARY_RUBRICS[rubric]
+    raw_fail = (
+        "1. **не выполнен** — пропущены границы периода.\n"
+        "2. **выполнен** — числа верны.\n"
+        "3. **не выполнен** — добавлена неподтверждённая рекомендация.\n\n"
+        "Итог по рубрике — **незачёт**."
+    )
+    v_fail = parse_judge_verdict(raw_fail, rubric=rubric, expected_criteria=criteria)
+    assert v_fail.status == "fail"
+    assert v_fail.summary_passed is False
+    assert [c.met for c in v_fail.criteria] == [False, True, False]
+
+    raw_pass = (
+        "1. **выполнен** — все факты переданы.\n"
+        "2. **выполнен** — значения и единицы верны.\n"
+        "3. **выполнен** — домыслов нет.\n\n"
+        "Итог по рубрике: **зачёт**"
+    )
+    v_pass = parse_judge_verdict(raw_pass, rubric=rubric, expected_criteria=criteria)
+    assert v_pass.status == "pass"
+    assert v_pass.summary_passed is True
