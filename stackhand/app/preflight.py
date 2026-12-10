@@ -186,6 +186,7 @@ class H04PreflightChecker:
         timeout_s: float = 30.0,
         retry_delay_s: float = 5.0,
         reader_factory: ReaderFactory | None = None,
+        connection_resolver: Callable[[TransportCredentials], Connection] | None = None,
     ) -> None:
         if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
             raise ValueError("port must be an integer between 1 and 65535.")
@@ -207,6 +208,7 @@ class H04PreflightChecker:
         self._reader_factory: ReaderFactory = reader_factory or (
             lambda conn, delay: HostReader(conn, retry_delay_s=delay)
         )
+        self._connection_resolver = connection_resolver
 
     def _resolved_applicable_profiles(self) -> tuple[str, ...]:
         if self.applicable_tags is not None:
@@ -236,12 +238,16 @@ class H04PreflightChecker:
                 )
 
             try:
-                connection = Connection(
-                    host=credentials.ip,
-                    user=credentials.user,
-                    private_key=raw_key,
-                    known_hosts=known_hosts_path,
-                    port=self.port,
+                connection = (
+                    self._connection_resolver(credentials)
+                    if self._connection_resolver is not None
+                    else Connection(
+                        host=credentials.ip,
+                        user=credentials.user,
+                        private_key=raw_key,
+                        known_hosts=known_hosts_path,
+                        port=self.port,
+                    )
                 )
             except (ValueError, TypeError) as exc:
                 safe_msg = _scrub(str(exc), raw_key=raw_key)
