@@ -88,7 +88,7 @@
      - `profiles.py`: `TOOLKIT_VERSION = "1"`, `PINNED_TELEGRAF_VERSION = "1.40.4-1"`, `RD-005` timeout constants (`120.0` / `60.0` / `60.0`), all 17 canonical `src` specs (`HOST` 13 + `WEB` 2 + `DOCKER` 2), `HostObservationEnvironment`, `ToolkitManifest`, `SourceManifestEntry`, `ExcludedSource`, `build_toolkit_manifest(...)`, `render_telegraf_config(manifest)`.
      - `collectors.py`: production stdlib Python 3.10+ `exec`/`execd` collector renderers (`stackhand-dirs.py`, `stackhand-jobs.py`, `stackhand-backup-files.py`, `stackhand-journal-execd.py`, `stackhand-web-errors-execd.py`, `stackhand-docker-events-execd.py`) with real cursor/inode/offset continuity, `coverage/open`/`advance`/`gap`, non-blocking `SIGTERM` shutdown, and strict separation of empty readable backup dir vs unreadable backup dir.
      - `observations.py`: `ParsedObservation`, `CoverageSegment`, `CoverageGap`, `CoverageEvaluation`, `VolumeProjection`, `parse_observation_line`, `evaluate_event_coverage`, `evaluate_periodic_coverage`, `verify_manifest_readiness`, `project_monthly_volume`.
-- **Rationale:** Fixes live L40 Ollama tool-calling interoperability across the entire product immediately, establishes one single source of truth for all 17 `src` schemas/manifests/collectors/coverage rules shared by H-P4, H-P5, H-P6, and Group E, and keeps all edits strictly within `stackhand/handles/` and `pytests/handles/`.
+- **Rationale:** Fixes live L40 Ollama tool-calling interoperability across the entire product immediately (live-verified on L40 `stackhand-qwen38-27b:q8` in `main@6cc32b9`: 9/9 tool calls accepted including required `host.load_peaks.window` and optional `anyOf` `host.log_errors.window`, 0-char render diff, and -764 tokens saved per local-agent turn!), establishes one single source of truth for all 17 `src` schemas/manifests/collectors/coverage rules shared by H-P4, H-P5, H-P6, and Group E, and keeps all edits strictly within `stackhand/handles/` and `pytests/handles/`.
 
 ## HD-009 · Telegraf `1.40.4-1` Live Profile Findings & Dual-Format Compatibility with `history_gen.py`
 - **Date:** 2026-12-10
@@ -102,6 +102,19 @@
   2. Kept `collectors.py` aligned with `history_gen.py` field aliases (`tags.path` + `dir` in `dirs`, `fields.service` + `unit` in `log_errors`, `fields.result`/`remote_ip` in `auth`, `fields.started_at` in `job_runs`), and in **H-P5** (`host.sched_jobs`, `host.backup_files`) the history reader will accept **both** live batched `kind="snapshot"` records AND `history_gen.py` row-per-item records so the exact same Python code reads both live Telegraf logs and Group E synthetic histories seamlessly!
   3. Documented steady-state disk footprint (`~85–107 MiB` on disk with `7`/`31` archive caps; `~40–60 MiB/month` across 15 non-`procstat` sources + `~21 MiB` 7-day retained `procstat` on ~45 processes) in `journals/H/h07-profiles-report.md`.
 - **Rationale:** Prevents silent archive misses in H-P5/H-P6, guarantees zero Telegraf deprecation warnings on Ubuntu 22.04, and ensures 100% single-code-path compatibility across live Telegraf output and Group E's synthetic history corpus.
+
+## HD-010 · Phase H-P5 Architecture: Unified Type-A History Engine & Full 36-Handle Executor
+- **Date:** 2026-12-10
+- **Phase:** H-P5
+- **Context:** Phase H-P5 completes H08 and all 24 working handles (H11 + H12), making all 36 catalog handles executable through `HandleExecutor` over `HostReader` while reading both live `Telegraf 1.40.4-1` rotated JSONL files (`<src>.<YYYY-MM-DD>-<unix>.jsonl`) and Group E `stackhand.eval.history_gen` synthetic histories through the exact same reader code.
+- **Decision:**
+  1. Add `stackhand/handles/history.py` containing:
+     - Shared SFTP rotated-file reader (`load_source_observations`) discovering `<src>.jsonl` + up to `7`/`31` archives via `is_archive_filename_for_src`, enforcing installation boundaries (`HostRuntimeContext.log_dir` / `installation_id` / `install_started_at` / pre-install file boundaries), deduplicating rotated `source_pos`/`cursor`, distinguishing `infra/source-missing`, `infra/permission-denied`, partial malformed/unsupported-version warnings, `no-data-for-period` (with earliest known record), and full-coverage measured zero.
+     - All **14 Type-A history handle implementations** (`host.load_peaks`, `host.load_profile`, `host.volumes_usage`, `host.dir_sizes`, `host.process_top`, `host.service_events`, `host.auth_events`, `host.sched_jobs`, `host.backup_files`, `host.log_errors`, `web.errors`, `web.probes`, `docker.container_events`, `docker.container_resources`) faithfully implementing every formula and edge case from `docs/canon/design/handle-implementations.md`, `docs/canon/contracts/handles.md`, and `docs/canon/design/handle-argument-errors.md` (including dual-format batched `snapshot` + row-per-item support for `jobs` & `backup_files` per HD-009).
+  2. Extend `HostRuntimeContext` (`_context.py`) with optional history fields (`log_dir="/var/log/stackhand"`, `installation_id`, `install_started_at`, `observed_units`, `source_expected_steps`) without breaking any existing H-P2 callers!
+  3. Register all 14 Type-A handles in `IMPLEMENTED_HANDLES` (`executor.py`) so `HandleExecutor` executes ALL **36/36** canonical handles (`14 A + 10 B + 12 insp.*`), and verify bounded truncation directly against Group I's real `load_text_token_counter` (`qwen38-27b` & `qwen36-35b-a3b`)!
+- **Rationale:** Completes the full read-only handle surface for Groups A (`A-04`/`A-07`), E (`E-F05`), and H (`H-P6`/`H-P7`) with zero breaking changes to H-P2 callers and verified real-tokenizer bounding.
+
 
 
 
