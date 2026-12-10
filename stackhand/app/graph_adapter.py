@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Literal, Protocol, TypedDict, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast, runtime_checkable
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -29,6 +29,9 @@ from stackhand.app.servers import (
     TransportCredentials,
     validate_card_draft,
 )
+
+if TYPE_CHECKING:
+    from stackhand.app.install import CommitHook, InstallManifestSpec, RightsRechecker
 
 # ---------------------------------------------------------------------------
 # Injectable Protocols for Deferred Group H Lifecycle Operations (H04/H13/H14)
@@ -641,12 +644,27 @@ class AddScriptConfig:
     fixed_server_id: str | None = None
     inspector_question: str | None = None
     inspector_question_options: tuple[str, ...] = ()
+    curator_question: str | None = None
+    curator_question_options: tuple[str, ...] = ()
+    card_revisions: tuple[Mapping[str, Any], ...] | None = None
+    manifest_check_error: str | None = None
+    manifest_check_close_reason: CloseReason = "deny"
+    manifest_spec: InstallManifestSpec | None = None
+    rights_rechecker: RightsRechecker | None = None
+    commit_hook: CommitHook | None = None
+    use_u09_coordinator: bool = False
+    install_timeout_s: float | None = None
+    rollback_timeout_s: float | None = None
     inspect_on_entered: asyncio.Event | None = None
     inspect_barrier: asyncio.Event | None = None
     inspect_close_reason: CloseReason | None = None
     inspect_close_message: str | None = None
     inspect_raise_exception: Exception | None = None
+    remark_status_text: str = "Проверяю замечание…"
+    remark_on_entered: asyncio.Event | None = None
+    remark_barrier: asyncio.Event | None = None
     deny_remark_keywords: tuple[str, ...] = ("тег", "tags", "ip", "отмена")
+    deny_remark_messages: Mapping[str, str] | None = None
 
 
 class _AddState(TypedDict, total=False):
@@ -656,7 +674,12 @@ class _AddState(TypedDict, total=False):
     form_user: str
     form_description: str
     asked_question: bool
+    asked_curator_question: bool
     inspector_reply: str | None
+    curator_reply: str | None
+    pending_question_role: str
+    pending_question_text: str
+    pending_question_options: list[str]
     card_revision: int
     card_server_name: str
     card_short_desc: str
@@ -717,16 +740,51 @@ def build_scripted_add_graph(
             return {
                 "next_action": "wait_question",
                 "next_wait_id": f"wait-{state['session_id']}-insp-q1",
+                "pending_question_role": "inspector",
+                "pending_question_text": spec.inspector_question,
+                "pending_question_options": list(spec.inspector_question_options),
                 "step_name": "inspect_question",
             }
 
+        if spec.curator_question is not None and not state.get("asked_curator_question", False):
+            return {
+                "next_action": "wait_question",
+                "next_wait_id": f"wait-{state['session_id']}-cur-q1",
+                "pending_question_role": "curator",
+                "pending_question_text": spec.curator_question,
+                "pending_question_options": list(spec.curator_question_options),
+                "step_name": "curator_question",
+            }
+
+        if spec.manifest_check_error is not None:
+            runtime.journal.record_add_step(
+                scope_kind="session",
+                scope_id=runtime.session_id,
+                step="manifest_check",
+                outcome="denied",
+                details={"reason": spec.manifest_check_error},
+                operation_id=runtime.operation_id,
+            )
+            return {
+                "next_action": "end",
+                "close_reason": spec.manifest_check_close_reason,
+                "final_message": spec.manifest_check_error,
+                "final_speaker": "system",
+                "step_name": "manifest_check",
+            }
+
+        first_card = spec.card_revisions[0] if spec.card_revisions else None
         return {
             "next_action": "curate",
             "card_revision": 0,
-            "card_server_name": spec.server_name,
-            "card_short_desc": spec.short_desc,
-            "card_tags": list(spec.tags),
-            "card_tags_short_desc": dict(spec.tags_short_desc),
+            "card_server_name": str(first_card["server_name"]) if first_card else spec.server_name,
+            "card_short_desc": str(first_card["short_desc"]) if first_card else spec.short_desc,
+            "card_tags": list(first_card["tags"]) if first_card else list(spec.tags),
+            "card_tags_short_desc": (
+                dict(first_card["tags_short_desc"])
+                if first_card
+                else dict(spec.tags_short_desc)
+            ),
             "full_desc": spec.full_desc,
             "tags_full_desc": dict(spec.tags_full_desc),
             "manifest_version": spec.manifest_version,
@@ -734,18 +792,26 @@ def build_scripted_add_graph(
         }
 
     async def wait_question_node(state: _AddState) -> dict[str, Any]:
+        role = state.get("pending_question_role", "inspector")
         resume_payload = interrupt(
             {
                 "kind": "question",
                 "wait_id": state["next_wait_id"],
-                "text": spec.inspector_question or "Уточните назначение сервера.",
-                "options": list(spec.inspector_question_options),
-                "role": "inspector",
+                "text": state.get("pending_question_text")
+                or spec.inspector_question
+                or "Уточните назначение сервера.",
+                "options": list(state.get("pending_question_options", [])),
+                "role": role,
             }
         )
         reply_text = (
             str(resume_payload.get("text", "")) if isinstance(resume_payload, Mapping) else ""
         )
+        if role == "curator":
+            return {
+                "asked_curator_question": True,
+                "curator_reply": reply_text,
+            }
         return {
             "asked_question": True,
             "inspector_reply": reply_text,
@@ -757,7 +823,7 @@ def build_scripted_add_graph(
         remark = state.get("last_remark")
 
         if current_rev == 0:
-            await runtime.emit_status("Готовлю карточку подтверждения…", can_stop=True)
+            await runtime.emit_status("Готовлю карточку сервера…", can_stop=True)
             next_rev = 1
             return {
                 "next_action": "wait_card",
@@ -768,38 +834,56 @@ def build_scripted_add_graph(
             }
 
         # Processing a remark on an already shown card revision (1, 2, or 3).
+        await runtime.emit_status(spec.remark_status_text, can_stop=True)
+        if spec.remark_on_entered is not None:
+            spec.remark_on_entered.set()
+        if spec.remark_barrier is not None:
+            await spec.remark_barrier.wait()
+
         remark_lower = (remark or "").lower()
-        if any(kw in remark_lower for kw in spec.deny_remark_keywords):
-            return {
-                "next_action": "end",
-                "close_reason": "deny",
-                "final_message": "Изменение закрытых полей карточки недоступно. Добавление отменено.",
-                "final_speaker": "system",
-                "step_name": "curate_deny",
-            }
+        for kw in spec.deny_remark_keywords:
+            if kw in remark_lower:
+                custom_msg = (
+                    spec.deny_remark_messages.get(kw)
+                    if spec.deny_remark_messages is not None
+                    else None
+                )
+                return {
+                    "next_action": "end",
+                    "close_reason": "deny",
+                    "final_message": custom_msg
+                    or "Изменение закрытых полей карточки недоступно. Добавление отменено.",
+                    "final_speaker": "system",
+                    "step_name": "curate_deny",
+                }
 
         if current_rev >= 3:
             # Valid edit after 3rd card requires a 4th card -> close with last_card BEFORE showing 4th!
             return {
                 "next_action": "end",
                 "close_reason": "last_card",
-                "final_message": "Исчерпан лимит редакций карточки подтверждения. Сервер не добавлен.",
+                "final_message": "Лимит исчерпан, попробуйте снова",
                 "final_speaker": "system",
                 "step_name": "curate_last_card",
             }
 
         next_rev = current_rev + 1
+        updated_name = state["card_server_name"]
         updated_desc = state["card_short_desc"]
-        if remark:
+        if spec.card_revisions is not None and len(spec.card_revisions) >= next_rev:
+            rev_card = spec.card_revisions[next_rev - 1]
+            updated_name = str(rev_card["server_name"])
+            updated_desc = str(rev_card["short_desc"])
+        elif remark:
             # Keep within U01 49-word limit cleanly.
             candidate = f"{spec.short_desc} ({remark.strip()})"
             if len(candidate.split()) <= 49:
                 updated_desc = candidate
 
-        await runtime.emit_status("Обновляю карточку подтверждения…", can_stop=True)
         return {
             "next_action": "wait_card",
             "card_revision": next_rev,
+            "card_server_name": updated_name,
             "card_short_desc": updated_desc,
             "next_wait_id": f"wait-{state['session_id']}-card-{next_rev}",
             "last_remark": None,
@@ -852,6 +936,64 @@ def build_scripted_add_graph(
                 "final_speaker": "system",
                 "step_name": "install_precondition",
                 "needs_reconciliation": True,
+            }
+
+        if (
+            spec.use_u09_coordinator
+            or spec.manifest_spec is not None
+            or spec.rights_rechecker is not None
+            or spec.commit_hook is not None
+        ):
+            from stackhand.app.install import (
+                DEFAULT_INSTALL_TIMEOUT_S,
+                DEFAULT_ROLLBACK_TIMEOUT_S,
+                InstallCommitCoordinator,
+                build_default_manifest_spec,
+            )
+
+            manifest_spec = (
+                spec.manifest_spec
+                if spec.manifest_spec is not None
+                else build_default_manifest_spec(state["manifest_version"], state["card_tags"])
+            )
+            coordinator = InstallCommitCoordinator(
+                servers=runtime.server_repo,
+                journal=runtime.journal,
+                installer=runtime.installer,
+                rights_rechecker=spec.rights_rechecker,
+                commit_hook=spec.commit_hook,
+                install_timeout_s=(
+                    spec.install_timeout_s
+                    if spec.install_timeout_s is not None
+                    else DEFAULT_INSTALL_TIMEOUT_S
+                ),
+                rollback_timeout_s=(
+                    spec.rollback_timeout_s
+                    if spec.rollback_timeout_s is not None
+                    else DEFAULT_ROLLBACK_TIMEOUT_S
+                ),
+            )
+            outcome = await coordinator.execute_confirmed_install(
+                operation_id=runtime.operation_id,
+                session_id=runtime.session_id,
+                card_revision=int(state["card_revision"]),
+                manifest_spec=manifest_spec,
+                credentials=runtime.transport_credentials,
+                server_name=state["card_server_name"],
+                short_desc=state["card_short_desc"],
+                full_desc=state["full_desc"],
+                tags=state["card_tags"],
+                tags_short_desc=state["card_tags_short_desc"],
+                tags_full_desc=state["tags_full_desc"],
+                inspected_on=date.today(),
+                server_id=spec.fixed_server_id,
+            )
+            return {
+                "close_reason": outcome.close_reason,
+                "final_message": outcome.user_message,
+                "final_speaker": "system",
+                "step_name": outcome.failure_step or "commit",
+                "needs_reconciliation": outcome.needs_reconciliation,
             }
 
         intent = runtime.server_repo.create_install_intent(

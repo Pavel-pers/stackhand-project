@@ -124,6 +124,7 @@ class _LiveSession:
     pending: PendingWait | None = None
     can_stop: bool = True
     protected_install: bool = False
+    last_card_revision: int | None = None
     current_status: StatusEventData | None = None
     closed_reason: CloseReason | None = None
     cancel_reason: CloseReason | None = None
@@ -426,6 +427,17 @@ class SessionManager:
                 # Atomic transition into protected install phase (can_stop=false, status emitted).
                 session.protected_install = True
                 session.can_stop = False
+                self._journal.record_add_step(
+                    scope_kind="session",
+                    scope_id=session_id,
+                    step="card_decision",
+                    outcome="confirm",
+                    details={
+                        "wait_id": consumed_wait_id,
+                        "card_revision": session.last_card_revision,
+                    },
+                    operation_id=session.operation_id,
+                )
                 pos = self._journal.record_status(
                     session_id,
                     text=INSTALL_STATUS_TEXT,
@@ -463,6 +475,17 @@ class SessionManager:
 
             if isinstance(input_payload, DeclineInput):
                 # Decline closes directly by code with `deny` (zero install, zero extra model calls).
+                self._journal.record_add_step(
+                    scope_kind="session",
+                    scope_id=session_id,
+                    step="card_decision",
+                    outcome="decline",
+                    details={
+                        "wait_id": consumed_wait_id,
+                        "card_revision": session.last_card_revision,
+                    },
+                    operation_id=session.operation_id,
+                )
                 self._close_session_immediately_locked(
                     session,
                     reason="deny",
@@ -478,6 +501,18 @@ class SessionManager:
 
             # PromptInput / ReplyInput / RemarkInput: record public user message & launch graph step.
             assert isinstance(input_payload, (PromptInput, ReplyInput, RemarkInput))
+            if isinstance(input_payload, RemarkInput):
+                self._journal.record_add_step(
+                    scope_kind="session",
+                    scope_id=session_id,
+                    step="card_decision",
+                    outcome="remark",
+                    details={
+                        "wait_id": consumed_wait_id,
+                        "card_revision": session.last_card_revision,
+                    },
+                    operation_id=session.operation_id,
+                )
             msg_id, pos = self._journal.record_message(
                 session_id,
                 speaker="user",
@@ -890,8 +925,21 @@ class SessionManager:
             role = result.payload.get("role", "curator")
             # Set pending BEFORE publishing card event so snapshot is immediately consistent!
             session.pending = PendingWait(id=result.wait_id, kind="card")
+            session.last_card_revision = revision
             session.current_status = None
             session.can_stop = True
+            self._journal.record_add_step(
+                scope_kind="session",
+                scope_id=session.session_id,
+                step="card_shown",
+                outcome="shown",
+                details={
+                    "wait_id": result.wait_id,
+                    "revision": revision,
+                    "tags": list(validated_card["tags"]),
+                },
+                operation_id=session.operation_id,
+            )
             pos = self._journal.record_card(
                 session.session_id,
                 wait_id=result.wait_id,

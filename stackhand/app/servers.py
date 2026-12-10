@@ -1192,12 +1192,21 @@ class ServerRepository:
         except (SQLAlchemyError, OSError) as exc:
             raise StorageUnavailableError() from exc
 
-    def reconcile_commit(self, operation_id: str, server_id: str) -> CommitReconciliationResult:
+    def reconcile_commit(
+        self,
+        operation_id: str,
+        server_id: str,
+        *,
+        conn_ip: str | None = None,
+    ) -> CommitReconciliationResult:
         """Reconcile commit outcome through a brand-new independent SQLite connection.
 
         Never confuses a foreign operation at the same IP with own success, and never
         authorizes host cleanup when ownership is ambiguous or storage is unavailable.
         """
+        candidate_ips: list[str] = []
+        if conn_ip is not None:
+            candidate_ips.append(normalize_ip(conn_ip))
         try:
             with open_independent_session(self._engine) as session:
                 by_id = session.execute(
@@ -1250,17 +1259,20 @@ class ServerRepository:
                         observed_operation_id=by_op.operation_id,
                     )
 
-                # Check whether a foreign operation owns a server at the same IP.
+                # Check whether a foreign operation owns a server at the same canonical IP.
                 intent_ip_row = session.execute(
                     select(InstallIntentRow.conn_ip).where(InstallIntentRow.operation_id == operation_id)
                 ).first()
-                if intent_ip_row is not None:
+                if intent_ip_row is not None and intent_ip_row.conn_ip not in candidate_ips:
+                    candidate_ips.insert(0, intent_ip_row.conn_ip)
+
+                for check_ip in candidate_ips:
                     by_ip = session.execute(
                         select(
                             ServerRow.server_id,
                             ServerRow.operation_id,
                             ServerRow.manifest_version,
-                        ).where(ServerRow.conn_ip == intent_ip_row.conn_ip)
+                        ).where(ServerRow.conn_ip == check_ip)
                     ).first()
                     if by_ip is not None:
                         return CommitReconciliationResult(

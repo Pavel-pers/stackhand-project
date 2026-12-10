@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 
-import type { CardEventData, SessionSnapshotResponse } from "../api/types";
+import type { SessionSnapshotResponse } from "../api/types";
 import {
   buildAddTimeline,
   buildWorkTimeline,
@@ -12,6 +12,7 @@ import {
   useStackhand,
 } from "../state/store";
 import { autoGrowTextarea } from "../utils/focusTrap";
+import { CardReadOnlySheet, CardReviewPanel } from "./CardReviewPanel";
 import { FeedbackControl } from "./FeedbackControl";
 import { Icon, StackhandLogo } from "./Icons";
 import { QuestionCard } from "./QuestionCard";
@@ -19,44 +20,6 @@ import { QuestionCard } from "./QuestionCard";
 export interface ChatSessionViewProps {
   sessionId: string;
   isArchiveView: boolean;
-}
-
-function tagClassForCard(tag: string): string {
-  if (tag === "host") return "ix-host";
-  if (tag === "web" || tag.startsWith("web/")) return "ix-web";
-  if (tag === "docker") return "ix-docker";
-  return "ix-off";
-}
-
-function AddCardReadOnly({ card }: { card: CardEventData }): React.ReactElement {
-  const hasUnsupported = card.tags.some((t) => t.startsWith("unsupported:"));
-  return (
-    <div className="sr-sheet">
-      <div className="ap-meta">
-        <span>
-          <Icon name="server" size={18} />
-          Карточка сервера
-        </span>
-        <span className="ap-rev">Редакция {card.revision} из 3</span>
-      </div>
-      <h1>{card.server_name}</h1>
-      <p className="ap-desc">{card.short_desc}</p>
-      <div className={`ap-tags ap-rows${hasUnsupported ? " ap-wide" : ""}`}>
-        {card.tags.map((tag) => (
-          <div key={tag} className="ap-item">
-            <div className="ap-key">
-              <span className={`sh-tag ${tagClassForCard(tag)}`}>{tag}</span>
-            </div>
-            <p>{card.tags_short_desc[tag] ?? ""}</p>
-          </div>
-        ))}
-      </div>
-      <div className="ap-consent">
-        <Icon name="checkshield" size={21} />
-        <div>{card.consent_text}</div>
-      </div>
-    </div>
-  );
 }
 
 function LocalSubmittedFormBlock({ summary }: { summary: LocalAddFormSummary }): React.ReactElement {
@@ -413,9 +376,14 @@ function AddSessionBody({
     localAddFormSummaries,
     replyDrafts,
     setReplyDraft,
+    remarkDrafts,
+    setRemarkDraft,
     submittingInput,
     sessionInputError,
     sendReply,
+    sendCardConfirm,
+    sendCardRemark,
+    sendCardDecline,
   } = useStackhand();
 
   const timeline = buildAddTimeline(snapshot.events);
@@ -423,18 +391,28 @@ function AddSessionBody({
   const isSubmitting = !!submittingInput[sessionId];
   const inputError = sessionInputError[sessionId] ?? null;
 
-  const finalSystemMsg =
-    timeline.systemMessages.length > 0
-      ? timeline.systemMessages[timeline.systemMessages.length - 1]!.text
+  const nonFinalMessages =
+    snapshot.closed !== null
+      ? timeline.nonUserMessages.slice(0, -1)
+      : timeline.nonUserMessages;
+  const finalMsg =
+    timeline.nonUserMessages.length > 0
+      ? timeline.nonUserMessages[timeline.nonUserMessages.length - 1]!.text
       : null;
   const closedText =
     snapshot.closed !== null
-      ? (finalSystemMsg ?? formatCloseFallback(snapshot.closed.reason))
+      ? (finalMsg ?? formatCloseFallback(snapshot.closed.reason))
       : null;
 
   const previousCards = timeline.cards.length > 1 ? timeline.cards.slice(0, -1) : [];
   const latestCard =
     timeline.cards.length > 0 ? timeline.cards[timeline.cards.length - 1]! : null;
+  const isLatestCardActiveWait =
+    latestCard !== null &&
+    latestCard.remark === null &&
+    isActiveLive &&
+    snapshot.pending?.kind === "card" &&
+    snapshot.pending.id === latestCard.card.wait_id;
 
   return (
     <div className="ix-add-thread">
@@ -475,28 +453,28 @@ function AddSessionBody({
         </div>
       )}
 
-      {latestCard && (
-        <div className="sr-read sr-read-A">
-          {previousCards.length > 0 && (
-            <div className="ap-history">
-              {previousCards.map((item) => (
-                <div key={item.card.wait_id} className="ap-exchange">
-                  <div className="ap-oldrow">
-                    <Icon name="server" size={16} />
-                    <b>Редакция {item.card.revision}</b>
-                    <span>{item.card.server_name}</span>
-                    <span>{item.card.short_desc}</span>
-                  </div>
-                  {item.remark && <div className="ap-quote">{item.remark}</div>}
-                </div>
-              ))}
-            </div>
-          )}
+      {latestCard &&
+        (isLatestCardActiveWait ? (
+          <CardReviewPanel
+            previousCards={previousCards}
+            card={latestCard.card}
+            draft={remarkDrafts[makeWaitDraftKey(sessionId, latestCard.card.wait_id)] ?? ""}
+            submitting={isSubmitting}
+            onDraftChange={(val) => setRemarkDraft(sessionId, latestCard.card.wait_id, val)}
+            onConfirm={() => void sendCardConfirm(sessionId, latestCard.card.wait_id)}
+            onRemark={(text) => void sendCardRemark(sessionId, latestCard.card.wait_id, text)}
+            onDecline={() => void sendCardDecline(sessionId, latestCard.card.wait_id)}
+          />
+        ) : (
+          <CardReadOnlySheet previousCards={previousCards} latestCard={latestCard} />
+        ))}
 
-          <AddCardReadOnly card={latestCard.card} />
-          {latestCard.remark && <div className="sr-you">{latestCard.remark}</div>}
+      {nonFinalMessages.map((msg) => (
+        <div key={msg.messageId} className="sr-system sr-neutral">
+          <Icon name="info" size={20} />
+          <div>{msg.text}</div>
         </div>
-      )}
+      ))}
 
       {inputError && (
         <div className="ob-alert" role="alert">
@@ -540,7 +518,7 @@ function AddSessionBody({
             <div className="sr-foot">
               <Icon name="lock" size={15} />
               {snapshot.closed.reason === "last_card"
-                ? "Чат закрыт. Сервер не добавлен."
+                ? "Чат закрыт. Сервер не добавлен"
                 : "Чат закрыт. Продолжить можно в новом чате."}
             </div>
           )}
