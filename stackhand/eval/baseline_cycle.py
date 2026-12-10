@@ -31,6 +31,7 @@ import contextlib
 import inspect
 import json
 import os
+import stat
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -238,16 +239,40 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+_FORBIDDEN_PUBLIC_IP_MAP_CACHE: dict[tuple[str, int, int], dict[str, str]] = {}
+
+
+def _evict_forbidden_ip_cache_for_path(resolved_str: str) -> None:
+    for stale_key in [k for k in _FORBIDDEN_PUBLIC_IP_MAP_CACHE if k[0] == resolved_str]:
+        _FORBIDDEN_PUBLIC_IP_MAP_CACHE.pop(stale_key, None)
+
+
 def load_forbidden_public_ip_map(
     topology_path: Path | str = DEFAULT_TOPOLOGY_JSON_PATH,
 ) -> dict[str, str]:
     """Load mapping ``{real_public_ip: safe_stand_overlay_or_label}`` from ``infra/topology.json`` (Seam B)."""
     p = Path(topology_path)
-    if not p.is_file():
-        return {}
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        resolved = p.resolve()
+        resolved_str = str(resolved)
+        st = resolved.stat()
+    except OSError:
+        try:
+            _evict_forbidden_ip_cache_for_path(str(p.resolve()))
+        except OSError:
+            pass
+        return {}
+    if not stat.S_ISREG(st.st_mode):
+        _evict_forbidden_ip_cache_for_path(resolved_str)
+        return {}
+    cache_key = (resolved_str, st.st_mtime_ns, st.st_size)
+    cached = _FORBIDDEN_PUBLIC_IP_MAP_CACHE.get(cache_key)
+    if cached is not None:
+        return dict(cached)
+    try:
+        doc = json.loads(resolved.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        _evict_forbidden_ip_cache_for_path(resolved_str)
         return {}
     mapping: dict[str, str] = {}
     gpu = doc.get("gpu_host")
@@ -261,7 +286,9 @@ def load_forbidden_public_ip_map(
             pub = entry.get("public_ip")
             if isinstance(pub, str) and pub.strip():
                 mapping[pub.strip()] = str(entry.get("stand_ip") or name)
-    return mapping
+    _evict_forbidden_ip_cache_for_path(resolved_str)
+    _FORBIDDEN_PUBLIC_IP_MAP_CACHE[cache_key] = mapping
+    return dict(mapping)
 
 
 def scrub_public_ips(obj: Any, ip_map: Mapping[str, str]) -> Any:

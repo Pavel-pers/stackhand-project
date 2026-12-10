@@ -82,6 +82,8 @@ from stackhand.eval.scoring import OutcomeStatus, aggregate_mandatory_statuses
 from stackhand.eval.stand_provision import (
     BAD_SSH_CLOSED_PUBLIC_PORT,
     BAD_SSH_KEY_PUBLIC_PORT,
+    DEFAULT_EVALBOT_KEY_PATH,
+    DEFAULT_KNOWN_HOSTS_PATH,
     assert_not_clean_probe,
     load_stand_topology,
 )
@@ -740,44 +742,45 @@ async def _run_live_bad_ssh_preflight_probes(
         ("closed_port_2222", BAD_SSH_CLOSED_PUBLIC_PORT),
         ("bad_key_2223", BAD_SSH_KEY_PUBLIC_PORT),
     ):
-        tmp_dir = Path(tempfile.mkdtemp(prefix=f"stackhand-live-pf-{label}-"))
-        eng = create_sqlite_engine(f"sqlite:///{tmp_dir / 'pf.sqlite'}")
-        create_schema(eng)
-        try:
-            repo = ServerRepository(eng)
-            journal = JournalStore(eng, env="eval")
-            checker = H04PreflightChecker(
-                known_hosts=kh_str,
-                port=port,
-                timeout_s=10.0,
-                retry_delay_s=0.2,
-            )
-            app = create_app(engine=eng, server_repo=repo, journal=journal, preflight_checker=checker)
-            transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-                resp = await http.post(
-                    "/servers/preflight",
-                    json={
-                        "conn-ip": bastion_ip,
-                        "conn-user": "evalbot",
-                        "conn-ssh-key": key_text,
-                        "description": f"Live bad-ssh probe {label}",
-                    },
+        with tempfile.TemporaryDirectory(prefix=f"stackhand-live-pf-{label}-") as tmp_dir_str:
+            tmp_dir = Path(tmp_dir_str)
+            eng = create_sqlite_engine(f"sqlite:///{tmp_dir / 'pf.sqlite'}")
+            create_schema(eng)
+            try:
+                repo = ServerRepository(eng)
+                journal = JournalStore(eng, env="eval")
+                checker = H04PreflightChecker(
+                    known_hosts=kh_str,
+                    port=port,
+                    timeout_s=10.0,
+                    retry_delay_s=0.2,
                 )
-                body = resp.json()
-                assert_no_secrets(body)
-                no_key_leak = "BEGIN OPENSSH" not in resp.text and key_text[:25] not in resp.text
-                results[label] = {
-                    "host": bastion_ip,
-                    "port": port,
-                    "http_status": resp.status_code,
-                    "code": body.get("code"),
-                    "message": body.get("message"),
-                    "no_key_leak": no_key_leak,
-                    "ok": resp.status_code == 422 and no_key_leak,
-                }
-        finally:
-            eng.dispose()
+                app = create_app(engine=eng, server_repo=repo, journal=journal, preflight_checker=checker)
+                transport = httpx.ASGITransport(app=app)
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+                    resp = await http.post(
+                        "/servers/preflight",
+                        json={
+                            "conn-ip": bastion_ip,
+                            "conn-user": "evalbot",
+                            "conn-ssh-key": key_text,
+                            "description": f"Live bad-ssh probe {label}",
+                        },
+                    )
+                    body = resp.json()
+                    assert_no_secrets(body)
+                    no_key_leak = "BEGIN OPENSSH" not in resp.text and key_text[:25] not in resp.text
+                    results[label] = {
+                        "host": bastion_ip,
+                        "port": port,
+                        "http_status": resp.status_code,
+                        "code": body.get("code"),
+                        "message": body.get("message"),
+                        "no_key_leak": no_key_leak,
+                        "ok": resp.status_code == 422 and no_key_leak,
+                    }
+            finally:
+                eng.dispose()
     return results
 
 
@@ -789,8 +792,8 @@ async def run_live_f06_admission(
     stand_manifest_path: Path | str = Path("runs/e08-stand/manifest.json"),
     stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
     topology_path: Path | str = Path("infra/topology.json"),
-    evalbot_key_path: Path | str = Path("/Users/ppers/self-projects/stackhand-project/infra/keys/evalbot_ed25519"),
-    known_hosts_path: Path | str = Path("/Users/ppers/self-projects/stackhand-project/infra/keys/stand_known_hosts"),
+    evalbot_key_path: Path | str = DEFAULT_EVALBOT_KEY_PATH,
+    known_hosts_path: Path | str = DEFAULT_KNOWN_HOSTS_PATH,
     ollama_url: str = "http://127.0.0.1:11434",
     codex_bin: str = "codex",
     use_live_ollama: bool = True,
@@ -827,84 +830,85 @@ async def run_live_f06_admission(
     )
 
     # 3. Full E11 System Suite (ALL 40/40 applicable system variants!)
-    sys_work = Path(tempfile.mkdtemp(prefix="stackhand-ef06-e11-"))
-    system_report = await run_full_system_suite(tests_root, work_dir=sys_work)
+    with tempfile.TemporaryDirectory(prefix="stackhand-ef06-e11-") as sys_work_str:
+        system_report = await run_full_system_suite(tests_root, work_dir=Path(sys_work_str))
 
     # 4. Full E13 7 Multi-Turn Chains (ALL 8 variants + decline branch) & F06-T17 Memory
-    chains_work = Path(tempfile.mkdtemp(prefix="stackhand-ef06-e13-"))
-    chain_report = await run_all_chains(tests_root, work_dir=chains_work)
-    memory_report = await run_memory_scenarios(tests_root, prompts_dir=prompts_dir, work_dir=chains_work / "t17")
+    with tempfile.TemporaryDirectory(prefix="stackhand-ef06-e13-") as chains_work_str:
+        chains_work = Path(chains_work_str)
+        chain_report = await run_all_chains(tests_root, work_dir=chains_work)
+        memory_report = await run_memory_scenarios(tests_root, prompts_dir=prompts_dir, work_dir=chains_work / "t17")
 
-    # 5. Live read-only stand SSH probes + F06-T19 3 New Handles & Live L40 Ollama + Codex CLI spot-check!
-    live_ssh_cfg: dict[str, Any] | None = None
-    live_bad_ssh: dict[str, Any] = {"executed": False}
-    if use_live_ssh and Path(evalbot_key_path).is_file() and Path(known_hosts_path).is_file():
-        topo = load_stand_topology(topology_path)
-        web01 = topo.get_host("web-01")
-        srv1c = topo.get_host("srv-1c")
-        bastion = topo.get_host("bastion-svc")
-        assert_not_clean_probe("web-01", web01.public_ip)
-        assert_not_clean_probe("srv-1c", srv1c.public_ip)
-        assert_not_clean_probe("bastion-svc", bastion.public_ip)
-        live_ssh_cfg = {
-            "evalbot_key_path": str(Path(evalbot_key_path).resolve()),
-            "known_hosts_path": str(Path(known_hosts_path).resolve()),
-            "web_01_ip": web01.public_ip,
-            "srv_1c_ip": srv1c.public_ip,
-            "user": "evalbot",
-        }
-        live_bad_ssh = {
-            "executed": True,
-            **(
-                await _run_live_bad_ssh_preflight_probes(
-                    bastion_ip=bastion.public_ip,
-                    evalbot_key_path=Path(evalbot_key_path),
-                    known_hosts_path=Path(known_hosts_path),
-                )
-            ),
-        }
+        # 5. Live read-only stand SSH probes + F06-T19 3 New Handles & Live L40 Ollama + Codex CLI spot-check!
+        live_ssh_cfg: dict[str, Any] | None = None
+        live_bad_ssh: dict[str, Any] = {"executed": False}
+        if use_live_ssh and Path(evalbot_key_path).is_file() and Path(known_hosts_path).is_file():
+            topo = load_stand_topology(topology_path)
+            web01 = topo.get_host("web-01")
+            srv1c = topo.get_host("srv-1c")
+            bastion = topo.get_host("bastion-svc")
+            assert_not_clean_probe("web-01", web01.public_ip)
+            assert_not_clean_probe("srv-1c", srv1c.public_ip)
+            assert_not_clean_probe("bastion-svc", bastion.public_ip)
+            live_ssh_cfg = {
+                "evalbot_key_path": str(Path(evalbot_key_path).resolve()),
+                "known_hosts_path": str(Path(known_hosts_path).resolve()),
+                "web_01_ip": web01.public_ip,
+                "srv_1c_ip": srv1c.public_ip,
+                "user": "evalbot",
+            }
+            live_bad_ssh = {
+                "executed": True,
+                **(
+                    await _run_live_bad_ssh_preflight_probes(
+                        bastion_ip=bastion.public_ip,
+                        evalbot_key_path=Path(evalbot_key_path),
+                        known_hosts_path=Path(known_hosts_path),
+                    )
+                ),
+            }
 
-    new_handles_report = await run_new_handles_verification(
-        tests_root,
-        prompts_dir=prompts_dir,
-        work_dir=chains_work / "t19",
-        judge_client=judge_client,
-        live_ollama_url=ollama_url if use_live_ollama else None,
-        live_ssh_config=live_ssh_cfg,
-    )
-
-    spot_check_items: list[JudgeSpotCheckItem] = list(new_handles_report.judge_items)
-    live_chain01_summary: dict[str, Any] = {"executed": False}
-    if use_live_ollama:
-        profile = get_build_profile("qwen38-27b")
-        c1_spec = next(s for s in list_chain_variants(tests_root) if s.chain_id == "chain/01")
-        live_cfg = profile.to_model_config(seed=compute_seed("chain/01", 1))
-        live_ollama_client = OllamaAttempt(live_cfg, base_url=ollama_url, timeout_s=180.0)
-        try:
-            live_gate: ContextGateProtocol = ContextBudgetGate(profile)
-        except (OSError, ValueError):
-            live_gate = PermissiveContextGate(num_ctx=profile.num_ctx, num_predict=profile.num_predict, profile=profile)
-        live_c1_res = await run_chain_variant(
-            c1_spec,
-            work_dir=chains_work / "live_chain01",
-            live_client=live_ollama_client,
-            context_gate=live_gate,
+        new_handles_report = await run_new_handles_verification(
+            tests_root,
+            prompts_dir=prompts_dir,
+            work_dir=chains_work / "t19",
             judge_client=judge_client,
+            live_ollama_url=ollama_url if use_live_ollama else None,
+            live_ssh_config=live_ssh_cfg,
         )
-        spot_check_items.extend(live_c1_res.judge_items)
-        live_chain01_summary = {
-            "executed": True,
-            "status": live_c1_res.status,
-            "passed_turns": live_c1_res.passed_turns,
-            "total_turns": live_c1_res.total_turns,
-            "first_divergence": live_c1_res.first_divergence,
-            "last_proven_turn": live_c1_res.last_proven_turn,
-            "turns": list(live_c1_res.turns),
-            "judge_verdicts": [
-                {"item_id": j.item_id, "rubric": j.rubric, "status": j.status, "overall_passed": j.overall_passed}
-                for j in live_c1_res.judge_items
-            ],
-        }
+
+        spot_check_items: list[JudgeSpotCheckItem] = list(new_handles_report.judge_items)
+        live_chain01_summary: dict[str, Any] = {"executed": False}
+        if use_live_ollama:
+            profile = get_build_profile("qwen38-27b")
+            c1_spec = next(s for s in list_chain_variants(tests_root) if s.chain_id == "chain/01")
+            live_cfg = profile.to_model_config(seed=compute_seed("chain/01", 1))
+            live_ollama_client = OllamaAttempt(live_cfg, base_url=ollama_url, timeout_s=180.0)
+            try:
+                live_gate: ContextGateProtocol = ContextBudgetGate(profile)
+            except (OSError, ValueError):
+                live_gate = PermissiveContextGate(num_ctx=profile.num_ctx, num_predict=profile.num_predict, profile=profile)
+            live_c1_res = await run_chain_variant(
+                c1_spec,
+                work_dir=chains_work / "live_chain01",
+                live_client=live_ollama_client,
+                context_gate=live_gate,
+                judge_client=judge_client,
+            )
+            spot_check_items.extend(live_c1_res.judge_items)
+            live_chain01_summary = {
+                "executed": True,
+                "status": live_c1_res.status,
+                "passed_turns": live_c1_res.passed_turns,
+                "total_turns": live_c1_res.total_turns,
+                "first_divergence": live_c1_res.first_divergence,
+                "last_proven_turn": live_c1_res.last_proven_turn,
+                "turns": list(live_c1_res.turns),
+                "judge_verdicts": [
+                    {"item_id": j.item_id, "rubric": j.rubric, "status": j.status, "overall_passed": j.overall_passed}
+                    for j in live_c1_res.judge_items
+                ],
+            }
 
     # 6. Build reproducible manifest, observations.jsonl, summary.json, admission-report.json & judge-spot-check.md!
     profile = get_build_profile("qwen38-27b")

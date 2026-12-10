@@ -21,6 +21,7 @@ import base64
 import copy
 import hashlib
 import json
+import os
 import shlex
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -51,7 +52,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TOPOLOGY_PATH = REPO_ROOT / "infra" / "topology.json"
 
 # Canonical git-ignored key locations for the 6 stand VPSes (RD-002; never committed to git).
-DEFAULT_STAND_KEYS_DIR = Path("/Users/ppers/self-projects/stackhand-project/infra/keys")
+_STAND_KEYS_DIR_ENV = os.environ.get("STACKHAND_STAND_KEYS_DIR", "").strip()
+DEFAULT_STAND_KEYS_DIR = (
+    Path(_STAND_KEYS_DIR_ENV).expanduser()
+    if _STAND_KEYS_DIR_ENV
+    else REPO_ROOT / "infra" / "keys"
+)
 DEFAULT_EVALBOT_KEY_PATH = DEFAULT_STAND_KEYS_DIR / "evalbot_ed25519"
 DEFAULT_EVAL_SEED_KEY_PATH = DEFAULT_STAND_KEYS_DIR / "eval_seed_ed25519"
 DEFAULT_KNOWN_HOSTS_PATH = DEFAULT_STAND_KEYS_DIR / "stand_known_hosts"
@@ -1412,6 +1418,15 @@ def _evaluate_host_checks(host: StandHostSpec, raw_checks: Mapping[str, Any]) ->
     return len(failed) == 0, failed
 
 
+def _as_text(stream: str | bytes | None) -> str:
+    """Narrow ``asyncssh`` stdout/stderr (``str | bytes | None``) safely to ``str``."""
+    if stream is None:
+        return ""
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", errors="replace")
+    return stream
+
+
 async def verify_stand_host(
     host: StandHostSpec,
     *,
@@ -1431,17 +1446,24 @@ async def verify_stand_host(
         bot_res = await remote_exec(host.public_ip, "evalbot", "id -un")
         seed_res = await remote_exec(host.public_ip, "eval-seed", "id -un")
         probe_res = await remote_exec(host.public_ip, "eval-seed", f"sudo -n python3 - <<'EOF'\n{probe_script}\nEOF")
-        evalbot_ok = bot_res.exit_status == 0 and bot_res.stdout.strip() == "evalbot"
-        eval_seed_ok = seed_res.exit_status == 0 and seed_res.stdout.strip() == "eval-seed"
+        bot_out = _as_text(bot_res.stdout)
+        bot_err = _as_text(bot_res.stderr)
+        seed_out = _as_text(seed_res.stdout)
+        seed_err = _as_text(seed_res.stderr)
+        probe_out = _as_text(probe_res.stdout)
+        probe_err = _as_text(probe_res.stderr)
+        evalbot_ok = bot_res.exit_status == 0 and bot_out.strip() == "evalbot"
+        eval_seed_ok = seed_res.exit_status == 0 and seed_out.strip() == "eval-seed"
         if not evalbot_ok:
-            errors.append(f"{host.name}: evalbot SSH failed ({bot_res.stderr})")
+            errors.append(f"{host.name}: evalbot SSH failed ({bot_err})")
         if not eval_seed_ok:
-            errors.append(f"{host.name}: eval-seed SSH failed ({seed_res.stderr})")
+            errors.append(f"{host.name}: eval-seed SSH failed ({seed_err})")
         if probe_res.exit_status != 0:
-            errors.append(f"{host.name}: role probe failed ({probe_res.stderr})")
+            errors.append(f"{host.name}: role probe failed ({probe_err})")
             parsed_checks: dict[str, Any] = {}
         else:
-            parsed = json.loads(probe_res.stdout.strip().splitlines()[-1])
+            probe_lines = probe_out.strip().splitlines()
+            parsed = json.loads(probe_lines[-1]) if probe_lines else {}
             parsed_checks = dict(parsed.get("checks") or {})
     else:
         kh_path = Path(known_hosts)
@@ -1460,9 +1482,10 @@ async def verify_stand_host(
             connect_timeout=connect_timeout,
         ) as bot_conn:
             bproc = await bot_conn.run("id -un", check=False)
-            evalbot_ok = bproc.exit_status == 0 and bproc.stdout.strip() == "evalbot"
+            bproc_out = _as_text(bproc.stdout)
+            evalbot_ok = bproc.exit_status == 0 and bproc_out.strip() == "evalbot"
             if not evalbot_ok:
-                errors.append(f"{host.name}: evalbot identity mismatch ({bproc.stdout!r})")
+                errors.append(f"{host.name}: evalbot identity mismatch ({bproc_out!r})")
 
         async with asyncssh.connect(
             host.public_ip,
@@ -1472,15 +1495,19 @@ async def verify_stand_host(
             connect_timeout=connect_timeout,
         ) as seed_conn:
             sproc = await seed_conn.run("id -un", check=False)
-            eval_seed_ok = sproc.exit_status == 0 and sproc.stdout.strip() == "eval-seed"
+            sproc_out = _as_text(sproc.stdout)
+            eval_seed_ok = sproc.exit_status == 0 and sproc_out.strip() == "eval-seed"
             if not eval_seed_ok:
-                errors.append(f"{host.name}: eval-seed identity mismatch ({sproc.stdout!r})")
+                errors.append(f"{host.name}: eval-seed identity mismatch ({sproc_out!r})")
             pproc = await seed_conn.run("/usr/bin/sudo -n -u root -- python3 -", input=probe_script, check=False)
+            pproc_out = _as_text(pproc.stdout)
+            pproc_err = _as_text(pproc.stderr)
             if pproc.exit_status != 0:
-                errors.append(f"{host.name}: role probe failed (exit={pproc.exit_status}): {pproc.stderr.strip()}")
+                errors.append(f"{host.name}: role probe failed (exit={pproc.exit_status}): {pproc_err.strip()}")
                 parsed_checks = {}
             else:
-                parsed = json.loads(pproc.stdout.strip().splitlines()[-1])
+                pproc_lines = pproc_out.strip().splitlines()
+                parsed = json.loads(pproc_lines[-1]) if pproc_lines else {}
                 parsed_checks = dict(parsed.get("checks") or {})
 
     checks_ok, failed_checks = _evaluate_host_checks(host, parsed_checks)

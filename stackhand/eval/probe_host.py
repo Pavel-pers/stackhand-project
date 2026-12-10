@@ -915,6 +915,15 @@ def _key_fingerprint(key_path: Path | str) -> str:
     return priv.get_fingerprint("sha256")
 
 
+def _as_text(stream: str | bytes | None) -> str:
+    """Narrow ``asyncssh`` stdout/stderr (``str | bytes | None``) safely to ``str``."""
+    if stream is None:
+        return ""
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", errors="replace")
+    return stream
+
+
 async def capture_remote_inventory(
     *,
     host: str,
@@ -945,11 +954,13 @@ async def capture_remote_inventory(
         connect_timeout=connect_timeout,
     ) as conn:
         proc = await conn.run(remote_cmd, input=_REMOTE_COLLECTOR_SCRIPT, check=False)
+        proc_out = _as_text(proc.stdout)
+        proc_err = _as_text(proc.stderr)
         if proc.exit_status != 0:
             raise RuntimeError(
-                f"Remote inventory collection failed on {host} (exit={proc.exit_status}): {proc.stderr}"
+                f"Remote inventory collection failed on {host} (exit={proc.exit_status}): {proc_err}"
             )
-        collected = json.loads(proc.stdout)
+        collected = json.loads(proc_out)
 
     meta = collected["meta"]
     categories = collected["categories"]
@@ -1040,16 +1051,19 @@ async def verify_probe_access(
     ) as seed_conn:
         seed_id = await seed_conn.run("id -un", check=False)
         seed_sudo = await seed_conn.run("/usr/bin/sudo -n -u root -- id -u", check=False)
+        seed_id_out = _as_text(seed_id.stdout)
+        seed_sudo_out = _as_text(seed_sudo.stdout)
+        seed_sudo_err = _as_text(seed_sudo.stderr)
         eval_seed_ok = (
             seed_id.exit_status == 0
-            and seed_id.stdout.strip() == "eval-seed"
+            and seed_id_out.strip() == "eval-seed"
             and seed_sudo.exit_status == 0
-            and seed_sudo.stdout.strip() == "0"
+            and seed_sudo_out.strip() == "0"
         )
         if not eval_seed_ok:
             errors.append(
-                f"eval-seed access check failed: id={seed_id.exit_status}/{seed_id.stdout.strip()!r}, "
-                f"sudo={seed_sudo.exit_status}/{seed_sudo.stderr.strip()!r}"
+                f"eval-seed access check failed: id={seed_id.exit_status}/{seed_id_out.strip()!r}, "
+                f"sudo={seed_sudo.exit_status}/{seed_sudo_err.strip()!r}"
             )
 
     # Verify evalbot SSH, binary ownership/mode, 12x sudo -n -l, 12x sudo -n exec, 3x negative checks
@@ -1072,18 +1086,22 @@ async def verify_probe_access(
     ) as bot_conn:
         bot_id = await bot_conn.run("id -un", check=False)
         bot_grps = await bot_conn.run("id -Gn", check=False)
-        evalbot_ok = bot_id.exit_status == 0 and bot_id.stdout.strip() == "evalbot"
+        bot_id_out = _as_text(bot_id.stdout)
+        bot_grps_out = _as_text(bot_grps.stdout)
+        evalbot_ok = bot_id.exit_status == 0 and bot_id_out.strip() == "evalbot"
         if bot_grps.exit_status == 0:
-            evalbot_groups = sorted(bot_grps.stdout.strip().split())
+            evalbot_groups = sorted(bot_grps_out.strip().split())
         if not evalbot_ok:
-            errors.append(f"evalbot SSH identity check failed: {bot_id.exit_status}/{bot_id.stdout!r}")
+            errors.append(f"evalbot SSH identity check failed: {bot_id.exit_status}/{bot_id_out!r}")
 
         probe_path = commands[0][2][0]
         stat_proc = await bot_conn.run(
             f"stat -c '%U:%G %a %F' {shlex.quote(probe_path)}", check=False
         )
+        stat_out = _as_text(stat_proc.stdout)
+        stat_err = _as_text(stat_proc.stderr)
         if stat_proc.exit_status == 0:
-            parts = stat_proc.stdout.strip().split(None, 2)
+            parts = stat_out.strip().split(None, 2)
             if len(parts) == 3:
                 probe_owner, probe_mode, probe_ftype = parts
                 mode_int = int(probe_mode, 8)
@@ -1096,7 +1114,7 @@ async def verify_probe_access(
         if not probe_binary_ok:
             errors.append(
                 f"Probe binary {probe_path} ownership/mode check failed: "
-                f"owner={probe_owner!r}, mode={probe_mode!r}, stderr={stat_proc.stderr.strip()!r}"
+                f"owner={probe_owner!r}, mode={probe_mode!r}, stderr={stat_err.strip()!r}"
             )
 
         # (a) 12x sudo -n -l -u root -- <argv>
@@ -1116,7 +1134,7 @@ async def verify_probe_access(
             )
             if not passed:
                 errors.append(
-                    f"sudo -n -l failed for ({profile}, {action}): exit={proc.exit_status} stderr={proc.stderr.strip()!r}"
+                    f"sudo -n -l failed for ({profile}, {action}): exit={proc.exit_status} stderr={_as_text(proc.stderr).strip()!r}"
                 )
 
         # (b) 12x sudo -n -u root -- <argv>
@@ -1124,10 +1142,12 @@ async def verify_probe_access(
             quoted = " ".join(shlex.quote(t) for t in argv)
             cmd = f"/usr/bin/sudo -n -u root -- {quoted}"
             proc = await bot_conn.run(cmd, check=False)
+            proc_out = _as_text(proc.stdout)
+            proc_err = _as_text(proc.stderr)
             parsed_out: dict[str, Any] = {}
-            if proc.exit_status == 0 and proc.stdout.strip():
+            if proc.exit_status == 0 and proc_out.strip():
                 try:
-                    parsed_out = json.loads(proc.stdout.strip().splitlines()[-1])
+                    parsed_out = json.loads(proc_out.strip().splitlines()[-1])
                 except json.JSONDecodeError:
                     parsed_out = {}
             passed = (
@@ -1149,7 +1169,7 @@ async def verify_probe_access(
             if not passed:
                 errors.append(
                     f"sudo -n exec failed for ({profile}, {action}): exit={proc.exit_status} "
-                    f"stdout={proc.stdout.strip()!r} stderr={proc.stderr.strip()!r}"
+                    f"stdout={proc_out.strip()!r} stderr={proc_err.strip()!r}"
                 )
 
         # (c) 3x negative checks MUST fail with non-zero exit
@@ -1248,11 +1268,14 @@ async def restore_remote_to_baseline(
         connect_timeout=connect_timeout,
     ) as conn:
         proc = await conn.run("/usr/bin/sudo -n -u root -- python3 -", input=restore_script, check=False)
+        proc_out = _as_text(proc.stdout)
+        proc_err = _as_text(proc.stderr)
         if proc.exit_status != 0:
             raise RuntimeError(
-                f"Remote deterministic restoration failed on {host} (exit={proc.exit_status}): {proc.stderr}"
+                f"Remote deterministic restoration failed on {host} (exit={proc.exit_status}): {proc_err}"
             )
-        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        proc_lines = proc_out.strip().splitlines()
+        result = json.loads(proc_lines[-1]) if proc_lines else {}
     assert_no_secrets(result, context="restore_result")
     return result
 

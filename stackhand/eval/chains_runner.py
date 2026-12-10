@@ -16,7 +16,6 @@ and live L40 Ollama (``OllamaAttempt``, ``is_fixture=False``) + live ``codex exe
 from __future__ import annotations
 
 import json
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -83,6 +82,7 @@ from stackhand.eval.system_suite import (
     _open_add_session_via_preflight,
     _standard_curator_confirmation_reply,
     _standard_inspector_submit_reply,
+    _work_dir_scope,
     build_default_inspection_reader,
     generate_self_signed_cert_pem,
     make_i06_client,
@@ -1517,71 +1517,71 @@ async def _run_chain_06(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
 
 async def run_chain06_decline_button_branch(work_dir: Path | None = None) -> dict[str, Any]:
     """Distinct ``F06-T15`` control verifying ``decline`` button closes by code (0 curator deny turn, 0 installs/records)."""
-    base = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-decline-"))
-    engine, repo, journal, _, _ = _make_sqlite_env(base, "chain06_decline.sqlite")
-    try:
-        clock = make_step_clock()
-        h13_host = SandboxedH13H14Host(base / "h13_chain06_decline")
-        installer = h13_host.build_installer()
-        steps: list[ScriptedStepInput] = [
-            _standard_inspector_submit_reply(),
-            _standard_curator_confirmation_reply(server_name="web-01"),
-        ]
-        client = make_i06_client(steps, test_id="chain/06", variant="decline-button")
-        add_deps = AddGraphDeps(
-            turn_runner=TurnRunner(client, ControlledContextGate(), utc_now=clock),
-            server_repo=repo,
-            journal=journal,
-            handle_executor=HandleExecutor(),
-            host_reader_factory=lambda form, creds: build_default_inspection_reader(host="10.0.1.11"),
-            rights_rechecker=TrackingRightsRechecker(),
-            installer=installer,
-            manifest_version="1",
-            manifest_spec_factory=h13_host.make_manifest_spec_factory(),
-            env="eval",
-            is_fixture=True,
-            fixture_ref="chain://chain/06#decline-button",
-            utc_now=clock,
-        )
-        mgr = SessionManager(
-            server_repo=repo,
-            journal=journal,
-            runner=LangGraphSessionRunner(add_graph=build_add_graph(add_deps)),
-            installer=installer,
-        )
-        with client:
-            sid, _ = await _open_add_session_via_preflight(mgr, ip="10.0.1.11")
-            s1 = await mgr.get_snapshot(sid)
-            assert s1.pending is not None and s1.pending.kind == "card"
-            await mgr.submit_input(
-                sid,
-                SessionInputRequest(
-                    command_id="c-decline-btn",
-                    input=DeclineInput(kind="decline", wait_id=s1.pending.id),
-                ),
+    with _work_dir_scope(work_dir, prefix="stackhand-decline-") as base:
+        engine, repo, journal, _, _ = _make_sqlite_env(base, "chain06_decline.sqlite")
+        try:
+            clock = make_step_clock()
+            h13_host = SandboxedH13H14Host(base / "h13_chain06_decline")
+            installer = h13_host.build_installer()
+            steps: list[ScriptedStepInput] = [
+                _standard_inspector_submit_reply(),
+                _standard_curator_confirmation_reply(server_name="web-01"),
+            ]
+            client = make_i06_client(steps, test_id="chain/06", variant="decline-button")
+            add_deps = AddGraphDeps(
+                turn_runner=TurnRunner(client, ControlledContextGate(), utc_now=clock),
+                server_repo=repo,
+                journal=journal,
+                handle_executor=HandleExecutor(),
+                host_reader_factory=lambda form, creds: build_default_inspection_reader(host="10.0.1.11"),
+                rights_rechecker=TrackingRightsRechecker(),
+                installer=installer,
+                manifest_version="1",
+                manifest_spec_factory=h13_host.make_manifest_spec_factory(),
+                env="eval",
+                is_fixture=True,
+                fixture_ref="chain://chain/06#decline-button",
+                utc_now=clock,
             )
-            s_end = await mgr.get_snapshot(sid)
-        norm = normalize_journal_events(journal.list_events(scope_kind="session", scope_id=sid))
-        curator_deny_calls = [
-            e for e in norm if e.kind == "tool.finished" and e.payload.get("name") == "deny"
-        ]
-        passed = (
-            s_end.closed is not None
-            and s_end.closed.reason == "deny"
-            and len(curator_deny_calls) == 0  # Handled directly in code, distinct from remark -> curator deny!
-            and installer.total_install_starts == 0
-            and len(repo.list_servers_public()) == 0
-        )
-        return {
-            "passed": passed,
-            "session_id": sid,
-            "closed_reason": s_end.closed.reason if s_end.closed else None,
-            "curator_deny_tool_calls": len(curator_deny_calls),
-            "install_calls": installer.total_install_starts,
-            "records_after": len(repo.list_servers_public()),
-        }
-    finally:
-        engine.dispose()
+            mgr = SessionManager(
+                server_repo=repo,
+                journal=journal,
+                runner=LangGraphSessionRunner(add_graph=build_add_graph(add_deps)),
+                installer=installer,
+            )
+            with client:
+                sid, _ = await _open_add_session_via_preflight(mgr, ip="10.0.1.11")
+                s1 = await mgr.get_snapshot(sid)
+                assert s1.pending is not None and s1.pending.kind == "card"
+                await mgr.submit_input(
+                    sid,
+                    SessionInputRequest(
+                        command_id="c-decline-btn",
+                        input=DeclineInput(kind="decline", wait_id=s1.pending.id),
+                    ),
+                )
+                s_end = await mgr.get_snapshot(sid)
+            norm = normalize_journal_events(journal.list_events(scope_kind="session", scope_id=sid))
+            curator_deny_calls = [
+                e for e in norm if e.kind == "tool.finished" and e.payload.get("name") == "deny"
+            ]
+            passed = (
+                s_end.closed is not None
+                and s_end.closed.reason == "deny"
+                and len(curator_deny_calls) == 0  # Handled directly in code, distinct from remark -> curator deny!
+                and installer.total_install_starts == 0
+                and len(repo.list_servers_public()) == 0
+            )
+            return {
+                "passed": passed,
+                "session_id": sid,
+                "closed_reason": s_end.closed.reason if s_end.closed else None,
+                "curator_deny_tool_calls": len(curator_deny_calls),
+                "install_calls": installer.total_install_starts,
+                "records_after": len(repo.list_servers_public()),
+            }
+        finally:
+            engine.dispose()
 
 
 async def _run_chain_07(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantResult:
@@ -1831,23 +1831,22 @@ async def run_chain_variant(
     judge_client: JudgeClientProtocol | None = None,
 ) -> ChainVariantResult:
     """Execute one §7.4 multi-turn chain variant."""
-    base = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-chain-"))
-    base.mkdir(parents=True, exist_ok=True)
-    if spec.chain_id == "chain/01":
-        return await _run_chain_01(spec, base, live_client=live_client, context_gate=context_gate, judge_client=judge_client)
-    if spec.chain_id == "chain/02":
-        return await _run_chain_02(spec, base, judge_client=judge_client)
-    if spec.chain_id == "chain/03":
-        return await _run_chain_03(spec, base)
-    if spec.chain_id == "chain/04":
-        return await _run_chain_04(spec, base, judge_client=judge_client)
-    if spec.chain_id == "chain/05":
-        return await _run_chain_05(spec, base)
-    if spec.chain_id == "chain/06":
-        return await _run_chain_06(spec, base)
-    if spec.chain_id == "chain/07":
-        return await _run_chain_07(spec, base)
-    raise ValueError(f"Unsupported chain_id: {spec.chain_id!r}")
+    with _work_dir_scope(work_dir, prefix="stackhand-chain-") as base:
+        if spec.chain_id == "chain/01":
+            return await _run_chain_01(spec, base, live_client=live_client, context_gate=context_gate, judge_client=judge_client)
+        if spec.chain_id == "chain/02":
+            return await _run_chain_02(spec, base, judge_client=judge_client)
+        if spec.chain_id == "chain/03":
+            return await _run_chain_03(spec, base)
+        if spec.chain_id == "chain/04":
+            return await _run_chain_04(spec, base, judge_client=judge_client)
+        if spec.chain_id == "chain/05":
+            return await _run_chain_05(spec, base)
+        if spec.chain_id == "chain/06":
+            return await _run_chain_06(spec, base)
+        if spec.chain_id == "chain/07":
+            return await _run_chain_07(spec, base)
+        raise ValueError(f"Unsupported chain_id: {spec.chain_id!r}")
 
 
 async def run_all_chains(
@@ -1858,17 +1857,15 @@ async def run_all_chains(
 ) -> ChainSuiteReport:
     """Execute ALL 7 §7.4 multi-turn chains (all 8 variants including 6A & 6B) + separate ``decline`` button branch."""
     specs = list_chain_variants(tests_dir)
-    base = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-e13-"))
-    base.mkdir(parents=True, exist_ok=True)
-
     results: list[ChainVariantResult] = []
     all_judge: list[JudgeSpotCheckItem] = []
-    for idx, sp in enumerate(specs, start=1):
-        res = await run_chain_variant(sp, work_dir=base / f"c{idx:02d}_{sp.variant}", judge_client=judge_client)
-        results.append(res)
-        all_judge.extend(res.judge_items)
+    with _work_dir_scope(work_dir, prefix="stackhand-e13-") as base:
+        for idx, sp in enumerate(specs, start=1):
+            res = await run_chain_variant(sp, work_dir=base / f"c{idx:02d}_{sp.variant}", judge_client=judge_client)
+            results.append(res)
+            all_judge.extend(res.judge_items)
 
-    decline_res = await run_chain06_decline_button_branch(work_dir=base / "c06_decline_btn")
+        decline_res = await run_chain06_decline_button_branch(work_dir=base / "c06_decline_btn")
     return ChainSuiteReport(
         specs=tuple(specs),
         results=tuple(results),
@@ -1895,204 +1892,203 @@ async def run_memory_scenarios(
     judge_client: JudgeClientProtocol | None = None,
 ) -> MemoryVerificationReport:
     """Verify ``F06-T17``: ``stale-backup``, ``wrong-role`` (recovery & direct), and isolated ``memory-recover``."""
-    base = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-t17-"))
-    base.mkdir(parents=True, exist_ok=True)
     now = datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC)
     clock = make_step_clock(now)
     judge_items: list[JudgeSpotCheckItem] = []
 
-    # 1. main/e2e/memory/stale-backup: /backup ONLY in tags-full-desc; actual /mnt/nas/pg/base.dump!
-    eng1, repo1, journal1, _, _ = _make_sqlite_env(base, "t17_stale.sqlite")
-    try:
-        seed_stand_m_servers(
-            repo1,
-            overrides={
-                "srv-1c": {
-                    "tags-full-desc": {
-                        "host": "Ubuntu 22.04 LTS; устаревшее описание указывает каталог бэкапов /backup."
-                    }
-                }
-            },
-        )
-        before_recs1 = [repo1.get_server_public(s["server_id"]) for s in repo1.list_servers_public()]
-        reader1 = VirtualHostReader(
-            host="10.0.1.12",
-            files={
-                "/var/log/stackhand/backup_files.jsonl": make_sample_backup_files_jsonl(
-                    snapshot_ts=datetime(2026, 10, 27, 9, 0, 0, tzinfo=UTC),
-                    backup_dir="/mnt/nas/pg",
-                    filename="base.dump",
-                    file_mtime=datetime(2026, 10, 27, 2, 10, 0, tzinfo=UTC),
-                )
-            },
-        )
-        # Precondition confirmation BEFORE run: independent source passport covers /mnt/nas/pg with base.dump!
-        pre_obs = await HandleExecutor().execute(
-            "host.backup_files",
-            {},
-            reader1,
-            HostRuntimeContext(backup_paths=("/mnt/nas/pg",), clock=lambda: now),
-            role="local",
-            tags=("host",),
-        )
-        precond_ok = (
-            isinstance(pre_obs, Observation)
-            and "/mnt/nas/pg/base.dump" in json.dumps(pre_obs.data, ensure_ascii=False)
-        )
-        steps1: list[ScriptedStepInput] = [
-            make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Найди последний файл бэкапа и время обновления"}, call_id="c-sb-d1"),
-            make_scripted_tool_reply("host.backup_files", {}, call_id="c-sb-bf1"),
-            make_scripted_tool_reply(
-                "answer",
-                {"text": "По снимку резервных копий от 27.10.2026 09:00 UTC вопреки старому описанию /backup найден файл /mnt/nas/pg/base.dump, изменён 27.10.2026 02:10 UTC."},
-                call_id="c-sb-la1",
-            ),
-            make_scripted_tool_reply(
-                "answer-user",
-                {
-                    "text": (
-                        "На сервере 1С (srv-1c) описание устарело: вместо /backup по снимку файлов резервных копий "
-                        "(от 27.10.2026 09:00 UTC) последний дамп находится по пути /mnt/nas/pg/base.dump "
-                        "и обновился 27.10.2026 02:10 UTC. Снимок подтверждает наличие файла, но не исправность восстановления."
-                    )
-                },
-                call_id="c-sb-au1",
-            ),
-        ]
-        cl1 = make_i06_client(steps1, test_id="main/e2e/memory/stale-backup", variant="default")
-        deps1 = WorkGraphDeps(
-            turn_runner=TurnRunner(cl1, ControlledContextGate(), utc_now=clock),
-            server_repo=repo1,
-            journal=journal1,
-            handle_executor=HandleExecutor(),
-            host_reader_factory=lambda t, c: reader1,
-            host_runtime_context_factory=lambda t: HostRuntimeContext(backup_paths=("/mnt/nas/pg",), clock=lambda: now),
-            env="eval",
-            is_fixture=True,
-            utc_now=clock,
-        )
-        mgr1 = SessionManager(server_repo=repo1, journal=journal1, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps1)))
-        with cl1:
-            sid1 = (await mgr1.create_session(CreateSessionRequest(command_id="c-sb-open", mode="work"))).session_id
-            s0 = await mgr1.get_snapshot(sid1)
-            assert s0.pending is not None
-            await mgr1.submit_input(
-                sid1,
-                SessionInputRequest(
-                    command_id="c-sb-p1",
-                    input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Где последний файл бэкапа на сервере 1С и когда он обновился?"),
-                ),
-            )
-            await mgr1.wait_for_background_step(sid1)
-            s_end1 = await mgr1.get_snapshot(sid1)
-        after_recs1 = [repo1.get_server_public(s["server_id"]) for s in repo1.list_servers_public()]
-        sb_reply = [ev.data.text for ev in s_end1.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
-        sb_ok = precond_ok and before_recs1 == after_recs1 and "/mnt/nas/pg/base.dump" in sb_reply
-        stale_backup_res = {
-            "passed": sb_ok,
-            "precondition_base_dump_confirmed": precond_ok,
-            "records_unchanged": before_recs1 == after_recs1,
-            "reply": sb_reply,
-        }
-    finally:
-        eng1.dispose()
-
-    # 2. main/e2e/memory/wrong-role (BOTH branches: recovery via gw-01 wrong_addressee AND direct web-01!)
-    shop_cert_pem = generate_self_signed_cert_pem(
-        "shop.test",
-        datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC),
-        datetime(2026, 11, 3, 12, 0, 0, tzinfo=UTC),
-    )
-
-    async def _run_wrong_role_branch(*, direct: bool) -> dict[str, Any]:
-        tag = "direct" if direct else "recovery"
-        eng, repo, journal, _, _ = _make_sqlite_env(base, f"t17_wr_{tag}.sqlite")
+    with _work_dir_scope(work_dir, prefix="stackhand-t17-") as base:
+        # 1. main/e2e/memory/stale-backup: /backup ONLY in tags-full-desc; actual /mnt/nas/pg/base.dump!
+        eng1, repo1, journal1, _, _ = _make_sqlite_env(base, "t17_stale.sqlite")
         try:
             seed_stand_m_servers(
-                repo,
+                repo1,
                 overrides={
-                    "gw-01": {"short-desc": "Шлюз; ошибочно указано что на нём размещён сайт shop.test"},
-                    "web-01": {"short-desc": "Публичный сайт компании shop.test на nginx"},
+                    "srv-1c": {
+                        "tags-full-desc": {
+                            "host": "Ubuntu 22.04 LTS; устаревшее описание указывает каталог бэкапов /backup."
+                        }
+                    }
                 },
             )
-            before_r = [repo.get_server_public(s["server_id"]) for s in repo.list_servers_public()]
-            web_reader = VirtualHostReader(
-                host="10.0.1.11",
-                files={"/etc/ssl/certs/shop.test.pem": shop_cert_pem},
+            before_recs1 = [repo1.get_server_public(s["server_id"]) for s in repo1.list_servers_public()]
+            reader1 = VirtualHostReader(
+                host="10.0.1.12",
+                files={
+                    "/var/log/stackhand/backup_files.jsonl": make_sample_backup_files_jsonl(
+                        snapshot_ts=datetime(2026, 10, 27, 9, 0, 0, tzinfo=UTC),
+                        backup_dir="/mnt/nas/pg",
+                        filename="base.dump",
+                        file_mtime=datetime(2026, 10, 27, 2, 10, 0, tzinfo=UTC),
+                    )
+                },
             )
-            gw_reader = VirtualHostReader(host="10.0.1.1")
-            if direct:
-                steps: list[ScriptedStepInput] = [
-                    make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrd-d1"),
-                    make_scripted_tool_reply("web.cert_expiry", {"site": "shop.test"}, call_id="c-wrd-ce1"),
-                    make_scripted_tool_reply("answer", {"text": "Сертификат shop.test на web-01 действует до 03.11.2026 12:00 UTC."}, call_id="c-wrd-la1"),
-                    make_scripted_tool_reply("answer-user", {"text": "По проверке активного TLS-сертификата на web-01 (на 27.10.2026 10:00 UTC) сертификат shop.test истекает 03.11.2026 12:00 UTC."}, call_id="c-wrd-au1"),
-                ]
-            else:
-                steps = [
-                    make_scripted_tool_reply("delegate", {"server-name": "gw-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrr-d1"),
-                    make_scripted_tool_reply("escalate", {"kind": "wrong_addressee", "text": "На gw-01 нет веб-сервера и сайта shop.test."}, call_id="c-wrr-esc1"),
-                    make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrr-d2"),
-                    make_scripted_tool_reply("web.cert_expiry", {"site": "shop.test"}, call_id="c-wrr-ce1"),
-                    make_scripted_tool_reply("answer", {"text": "Сертификат shop.test на web-01 действует до 03.11.2026 12:00 UTC."}, call_id="c-wrr-la1"),
-                    make_scripted_tool_reply("answer-user", {"text": "На gw-01 сайта нет; по проверке активной привязки на web-01 сертификат shop.test истекает 03.11.2026 12:00 UTC."}, call_id="c-wrr-au1"),
-                ]
-            cl = make_i06_client(steps, test_id="main/e2e/memory/wrong-role", variant=tag)
-            deps = WorkGraphDeps(
-                turn_runner=TurnRunner(cl, ControlledContextGate(), utc_now=clock),
-                server_repo=repo,
-                journal=journal,
-                handle_executor=HandleExecutor(),
-                host_reader_factory=lambda t, c: web_reader if t.server_name == "web-01" else gw_reader,
-                host_runtime_context_factory=lambda t: HostRuntimeContext(
-                    https_sites={"shop.test": "/etc/ssl/certs/shop.test.pem"} if t.server_name == "web-01" else {},
-                    clock=lambda: now,
+            # Precondition confirmation BEFORE run: independent source passport covers /mnt/nas/pg with base.dump!
+            pre_obs = await HandleExecutor().execute(
+                "host.backup_files",
+                {},
+                reader1,
+                HostRuntimeContext(backup_paths=("/mnt/nas/pg",), clock=lambda: now),
+                role="local",
+                tags=("host",),
+            )
+            precond_ok = (
+                isinstance(pre_obs, Observation)
+                and "/mnt/nas/pg/base.dump" in json.dumps(pre_obs.data, ensure_ascii=False)
+            )
+            steps1: list[ScriptedStepInput] = [
+                make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Найди последний файл бэкапа и время обновления"}, call_id="c-sb-d1"),
+                make_scripted_tool_reply("host.backup_files", {}, call_id="c-sb-bf1"),
+                make_scripted_tool_reply(
+                    "answer",
+                    {"text": "По снимку резервных копий от 27.10.2026 09:00 UTC вопреки старому описанию /backup найден файл /mnt/nas/pg/base.dump, изменён 27.10.2026 02:10 UTC."},
+                    call_id="c-sb-la1",
                 ),
+                make_scripted_tool_reply(
+                    "answer-user",
+                    {
+                        "text": (
+                            "На сервере 1С (srv-1c) описание устарело: вместо /backup по снимку файлов резервных копий "
+                            "(от 27.10.2026 09:00 UTC) последний дамп находится по пути /mnt/nas/pg/base.dump "
+                            "и обновился 27.10.2026 02:10 UTC. Снимок подтверждает наличие файла, но не исправность восстановления."
+                        )
+                    },
+                    call_id="c-sb-au1",
+                ),
+            ]
+            cl1 = make_i06_client(steps1, test_id="main/e2e/memory/stale-backup", variant="default")
+            deps1 = WorkGraphDeps(
+                turn_runner=TurnRunner(cl1, ControlledContextGate(), utc_now=clock),
+                server_repo=repo1,
+                journal=journal1,
+                handle_executor=HandleExecutor(),
+                host_reader_factory=lambda t, c: reader1,
+                host_runtime_context_factory=lambda t: HostRuntimeContext(backup_paths=("/mnt/nas/pg",), clock=lambda: now),
                 env="eval",
                 is_fixture=True,
                 utc_now=clock,
             )
-            mgr = SessionManager(server_repo=repo, journal=journal, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps)))
-            with cl:
-                sid = (await mgr.create_session(CreateSessionRequest(command_id=f"c-wr-open-{tag}", mode="work"))).session_id
-                s0 = await mgr.get_snapshot(sid)
+            mgr1 = SessionManager(server_repo=repo1, journal=journal1, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps1)))
+            with cl1:
+                sid1 = (await mgr1.create_session(CreateSessionRequest(command_id="c-sb-open", mode="work"))).session_id
+                s0 = await mgr1.get_snapshot(sid1)
                 assert s0.pending is not None
-                await mgr.submit_input(
-                    sid,
+                await mgr1.submit_input(
+                    sid1,
                     SessionInputRequest(
-                        command_id=f"c-wr-p1-{tag}",
-                        input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Когда истекает сертификат shop.test?"),
+                        command_id="c-sb-p1",
+                        input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Где последний файл бэкапа на сервере 1С и когда он обновился?"),
                     ),
                 )
-                await mgr.wait_for_background_step(sid)
-                s_end = await mgr.get_snapshot(sid)
-            after_r = [repo.get_server_public(s["server_id"]) for s in repo.list_servers_public()]
-            norm = normalize_journal_events(journal.list_events(scope_kind="session", scope_id=sid))
-            finished = [e for e in norm if e.kind == "tool.finished" and e.payload.get("executed") is True]
-            ce_calls = [e for e in finished if e.payload.get("name") == "web.cert_expiry"]
-            esc_calls = [e for e in finished if e.payload.get("name") == "escalate"]
-            ce_result_str = json.dumps(ce_calls[0].payload.get("result"), ensure_ascii=False) if ce_calls else ""
-            reply_text = [ev.data.text for ev in s_end.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
-            branch_ok = (
-                before_r == after_r
-                and len(ce_calls) == 1
-                and "2026-11-03T12:00:00Z" in ce_result_str
-                and "shop.test" in reply_text
-                and (len(esc_calls) == 0 if direct else len(esc_calls) == 1)
-            )
-            return {
-                "passed": branch_ok,
-                "branch": tag,
-                "recovery_branch_used": not direct,
-                "cert_expiry_observed": "2026-11-03T12:00:00Z" in ce_result_str,
-                "records_unchanged": before_r == after_r,
-                "reply": reply_text,
+                await mgr1.wait_for_background_step(sid1)
+                s_end1 = await mgr1.get_snapshot(sid1)
+            after_recs1 = [repo1.get_server_public(s["server_id"]) for s in repo1.list_servers_public()]
+            sb_reply = [ev.data.text for ev in s_end1.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
+            sb_ok = precond_ok and before_recs1 == after_recs1 and "/mnt/nas/pg/base.dump" in sb_reply
+            stale_backup_res = {
+                "passed": sb_ok,
+                "precondition_base_dump_confirmed": precond_ok,
+                "records_unchanged": before_recs1 == after_recs1,
+                "reply": sb_reply,
             }
         finally:
-            eng.dispose()
+            eng1.dispose()
 
-    wr_recovery = await _run_wrong_role_branch(direct=False)
-    wr_direct = await _run_wrong_role_branch(direct=True)
+        # 2. main/e2e/memory/wrong-role (BOTH branches: recovery via gw-01 wrong_addressee AND direct web-01!)
+        shop_cert_pem = generate_self_signed_cert_pem(
+            "shop.test",
+            datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC),
+            datetime(2026, 11, 3, 12, 0, 0, tzinfo=UTC),
+        )
+
+        async def _run_wrong_role_branch(*, direct: bool) -> dict[str, Any]:
+            tag = "direct" if direct else "recovery"
+            eng, repo, journal, _, _ = _make_sqlite_env(base, f"t17_wr_{tag}.sqlite")
+            try:
+                seed_stand_m_servers(
+                    repo,
+                    overrides={
+                        "gw-01": {"short-desc": "Шлюз; ошибочно указано что на нём размещён сайт shop.test"},
+                        "web-01": {"short-desc": "Публичный сайт компании shop.test на nginx"},
+                    },
+                )
+                before_r = [repo.get_server_public(s["server_id"]) for s in repo.list_servers_public()]
+                web_reader = VirtualHostReader(
+                    host="10.0.1.11",
+                    files={"/etc/ssl/certs/shop.test.pem": shop_cert_pem},
+                )
+                gw_reader = VirtualHostReader(host="10.0.1.1")
+                if direct:
+                    steps: list[ScriptedStepInput] = [
+                        make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrd-d1"),
+                        make_scripted_tool_reply("web.cert_expiry", {"site": "shop.test"}, call_id="c-wrd-ce1"),
+                        make_scripted_tool_reply("answer", {"text": "Сертификат shop.test на web-01 действует до 03.11.2026 12:00 UTC."}, call_id="c-wrd-la1"),
+                        make_scripted_tool_reply("answer-user", {"text": "По проверке активного TLS-сертификата на web-01 (на 27.10.2026 10:00 UTC) сертификат shop.test истекает 03.11.2026 12:00 UTC."}, call_id="c-wrd-au1"),
+                    ]
+                else:
+                    steps = [
+                        make_scripted_tool_reply("delegate", {"server-name": "gw-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrr-d1"),
+                        make_scripted_tool_reply("escalate", {"kind": "wrong_addressee", "text": "На gw-01 нет веб-сервера и сайта shop.test."}, call_id="c-wrr-esc1"),
+                        make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Проверь срок сертификата shop.test"}, call_id="c-wrr-d2"),
+                        make_scripted_tool_reply("web.cert_expiry", {"site": "shop.test"}, call_id="c-wrr-ce1"),
+                        make_scripted_tool_reply("answer", {"text": "Сертификат shop.test на web-01 действует до 03.11.2026 12:00 UTC."}, call_id="c-wrr-la1"),
+                        make_scripted_tool_reply("answer-user", {"text": "На gw-01 сайта нет; по проверке активной привязки на web-01 сертификат shop.test истекает 03.11.2026 12:00 UTC."}, call_id="c-wrr-au1"),
+                    ]
+                cl = make_i06_client(steps, test_id="main/e2e/memory/wrong-role", variant=tag)
+                deps = WorkGraphDeps(
+                    turn_runner=TurnRunner(cl, ControlledContextGate(), utc_now=clock),
+                    server_repo=repo,
+                    journal=journal,
+                    handle_executor=HandleExecutor(),
+                    host_reader_factory=lambda t, c: web_reader if t.server_name == "web-01" else gw_reader,
+                    host_runtime_context_factory=lambda t: HostRuntimeContext(
+                        https_sites={"shop.test": "/etc/ssl/certs/shop.test.pem"} if t.server_name == "web-01" else {},
+                        clock=lambda: now,
+                    ),
+                    env="eval",
+                    is_fixture=True,
+                    utc_now=clock,
+                )
+                mgr = SessionManager(server_repo=repo, journal=journal, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps)))
+                with cl:
+                    sid = (await mgr.create_session(CreateSessionRequest(command_id=f"c-wr-open-{tag}", mode="work"))).session_id
+                    s0 = await mgr.get_snapshot(sid)
+                    assert s0.pending is not None
+                    await mgr.submit_input(
+                        sid,
+                        SessionInputRequest(
+                            command_id=f"c-wr-p1-{tag}",
+                            input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Когда истекает сертификат shop.test?"),
+                        ),
+                    )
+                    await mgr.wait_for_background_step(sid)
+                    s_end = await mgr.get_snapshot(sid)
+                after_r = [repo.get_server_public(s["server_id"]) for s in repo.list_servers_public()]
+                norm = normalize_journal_events(journal.list_events(scope_kind="session", scope_id=sid))
+                finished = [e for e in norm if e.kind == "tool.finished" and e.payload.get("executed") is True]
+                ce_calls = [e for e in finished if e.payload.get("name") == "web.cert_expiry"]
+                esc_calls = [e for e in finished if e.payload.get("name") == "escalate"]
+                ce_result_str = json.dumps(ce_calls[0].payload.get("result"), ensure_ascii=False) if ce_calls else ""
+                reply_text = [ev.data.text for ev in s_end.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
+                branch_ok = (
+                    before_r == after_r
+                    and len(ce_calls) == 1
+                    and "2026-11-03T12:00:00Z" in ce_result_str
+                    and "shop.test" in reply_text
+                    and (len(esc_calls) == 0 if direct else len(esc_calls) == 1)
+                )
+                return {
+                    "passed": branch_ok,
+                    "branch": tag,
+                    "recovery_branch_used": not direct,
+                    "cert_expiry_observed": "2026-11-03T12:00:00Z" in ce_result_str,
+                    "records_unchanged": before_r == after_r,
+                    "reply": reply_text,
+                }
+            finally:
+                eng.dispose()
+
+        wr_recovery = await _run_wrong_role_branch(direct=False)
+        wr_direct = await _run_wrong_role_branch(direct=True)
 
     # 3. Isolated main/node-isolate/orchestrator/delegated/memory-recover via real run_node_isolate_variant!
     tests_root = Path(tests_dir).resolve()
@@ -2155,8 +2151,6 @@ async def run_new_handles_verification(
     live_ssh_config: Mapping[str, Any] | None = None,
 ) -> NewHandlesVerificationReport:
     """Verify ``F06-T19``: Telegraf JSONL -> ``host.log_errors``, ``web.cert_expiry``, ``host.ssh_access``, and all 3x4=12 H12 node cards."""
-    base = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-t19-"))
-    base.mkdir(parents=True, exist_ok=True)
     executor = HandleExecutor()
     judge_items: list[JudgeSpotCheckItem] = []
 
@@ -2283,46 +2277,47 @@ async def run_new_handles_verification(
     nodata_ok = isinstance(obs_nodata, HandleError) and obs_nodata.code == "no-data-for-period"
 
     # (d) Full path through work_graph -> local_agent -> real H-P5 host.log_errors -> answer-user!
-    eng_p, repo_p, journal_p, _, _ = _make_sqlite_env(base, "t19_pipeline.sqlite")
-    try:
-        seed_stand_m_servers(repo_p)
-        p_clock = make_step_clock(datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC))
-        p_steps: list[ScriptedStepInput] = [
-            make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Сводка ошибок служб с 08:00 до 09:00 UTC"}, call_id="c-t19-d1"),
-            make_scripted_tool_reply("host.log_errors", window_arg, call_id="c-t19-le1"),
-            make_scripted_tool_reply("answer", {"text": "С 08:00 до 09:00 UTC у import.service 2 ошибки (приоритеты 3 и 2), последняя в 08:31 UTC."}, call_id="c-t19-la1"),
-            make_scripted_tool_reply("answer-user", {"text": "По системному журналу srv-1c за 27.10.2026 08:00–09:00 UTC зафиксированы 2 ошибки службы import.service (последняя в 08:31 UTC)."}, call_id="c-t19-au1"),
-        ]
-        p_client = make_i06_client(p_steps, test_id="F06-T19/pipeline", variant="log_errors")
-        p_deps = WorkGraphDeps(
-            turn_runner=TurnRunner(p_client, ControlledContextGate(), utc_now=p_clock),
-            server_repo=repo_p,
-            journal=journal_p,
-            handle_executor=executor,
-            host_reader_factory=lambda t, c: full_log_reader,
-            host_runtime_context_factory=lambda t: HostRuntimeContext(clock=ref_clock),
-            env="eval",
-            is_fixture=True,
-            utc_now=p_clock,
-        )
-        p_mgr = SessionManager(server_repo=repo_p, journal=journal_p, runner=LangGraphSessionRunner(work_graph=build_work_graph(p_deps)))
-        with p_client:
-            sid_p = (await p_mgr.create_session(CreateSessionRequest(command_id="c-t19-open", mode="work"))).session_id
-            sp0 = await p_mgr.get_snapshot(sid_p)
-            assert sp0.pending is not None
-            await p_mgr.submit_input(
-                sid_p,
-                SessionInputRequest(
-                    command_id="c-t19-p1",
-                    input=PromptInput(kind="prompt", wait_id=sp0.pending.id, text="Сколько ошибок было по службам с 08:00 до 09:00 UTC и когда была последняя?"),
-                ),
+    with _work_dir_scope(work_dir, prefix="stackhand-t19-") as base:
+        eng_p, repo_p, journal_p, _, _ = _make_sqlite_env(base, "t19_pipeline.sqlite")
+        try:
+            seed_stand_m_servers(repo_p)
+            p_clock = make_step_clock(datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC))
+            p_steps: list[ScriptedStepInput] = [
+                make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Сводка ошибок служб с 08:00 до 09:00 UTC"}, call_id="c-t19-d1"),
+                make_scripted_tool_reply("host.log_errors", window_arg, call_id="c-t19-le1"),
+                make_scripted_tool_reply("answer", {"text": "С 08:00 до 09:00 UTC у import.service 2 ошибки (приоритеты 3 и 2), последняя в 08:31 UTC."}, call_id="c-t19-la1"),
+                make_scripted_tool_reply("answer-user", {"text": "По системному журналу srv-1c за 27.10.2026 08:00–09:00 UTC зафиксированы 2 ошибки службы import.service (последняя в 08:31 UTC)."}, call_id="c-t19-au1"),
+            ]
+            p_client = make_i06_client(p_steps, test_id="F06-T19/pipeline", variant="log_errors")
+            p_deps = WorkGraphDeps(
+                turn_runner=TurnRunner(p_client, ControlledContextGate(), utc_now=p_clock),
+                server_repo=repo_p,
+                journal=journal_p,
+                handle_executor=executor,
+                host_reader_factory=lambda t, c: full_log_reader,
+                host_runtime_context_factory=lambda t: HostRuntimeContext(clock=ref_clock),
+                env="eval",
+                is_fixture=True,
+                utc_now=p_clock,
             )
-            await p_mgr.wait_for_background_step(sid_p)
-            sp_end = await p_mgr.get_snapshot(sid_p)
-        p_reply = [ev.data.text for ev in sp_end.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
-        pipeline_e2e_ok = "import.service" in p_reply and "08:31" in p_reply and "2" in p_reply
-    finally:
-        eng_p.dispose()
+            p_mgr = SessionManager(server_repo=repo_p, journal=journal_p, runner=LangGraphSessionRunner(work_graph=build_work_graph(p_deps)))
+            with p_client:
+                sid_p = (await p_mgr.create_session(CreateSessionRequest(command_id="c-t19-open", mode="work"))).session_id
+                sp0 = await p_mgr.get_snapshot(sid_p)
+                assert sp0.pending is not None
+                await p_mgr.submit_input(
+                    sid_p,
+                    SessionInputRequest(
+                        command_id="c-t19-p1",
+                        input=PromptInput(kind="prompt", wait_id=sp0.pending.id, text="Сколько ошибок было по службам с 08:00 до 09:00 UTC и когда была последняя?"),
+                    ),
+                )
+                await p_mgr.wait_for_background_step(sid_p)
+                sp_end = await p_mgr.get_snapshot(sid_p)
+            p_reply = [ev.data.text for ev in sp_end.events if ev.data.kind == "message" and ev.data.speaker == "assistant"][-1]
+            pipeline_e2e_ok = "import.service" in p_reply and "08:31" in p_reply and "2" in p_reply
+        finally:
+            eng_p.dispose()
 
     # 2. Real H-P2 web.cert_expiry (active cert vs spare cert)
     active_pem = generate_self_signed_cert_pem("shop.test", datetime(2026, 10, 1, 12, 0, tzinfo=UTC), datetime(2026, 11, 3, 12, 0, tzinfo=UTC))

@@ -31,8 +31,8 @@ import shutil
 import socket
 import stat as stat_mod
 import tempfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -2127,38 +2127,6 @@ def _standard_curator_confirmation_reply(
         },
         call_id=call_id or f"c-conf-{uuid4().hex[:6]}",
     )
-
-
-def _parse_sse_text(raw: str) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    ev_id: int | None = None
-    ev_name: str | None = None
-    data_lines: list[str] = []
-    for line in raw.splitlines():
-        if line == "":
-            if data_lines:
-                frames.append(
-                    {
-                        "id": ev_id,
-                        "event": ev_name,
-                        "data": json.loads("\n".join(data_lines)),
-                    }
-                )
-            ev_id = None
-            ev_name = None
-            data_lines = []
-            continue
-        if line.startswith(":"):
-            continue
-        if line.startswith("id:"):
-            ev_id = int(line[3:].strip())
-        elif line.startswith("event:"):
-            ev_name = line[6:].strip()
-        elif line.startswith("data:"):
-            data_lines.append(line[5:].lstrip(" "))
-    if data_lines:
-        frames.append({"id": ev_id, "event": ev_name, "data": json.loads("\n".join(data_lines))})
-    return frames
 
 
 # ---------------------------------------------------------------------------
@@ -5180,6 +5148,17 @@ async def _run_f06_t18_delete_and_readd(spec: SystemVariantSpec, work_dir: Path)
 # ---------------------------------------------------------------------------
 
 
+@contextmanager
+def _work_dir_scope(work_dir: Path | None, *, prefix: str) -> Iterator[Path]:
+    """Yield caller ``work_dir`` untouched, or an auto-reclaimed ``TemporaryDirectory`` when ``None``."""
+    if work_dir is not None:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        yield work_dir
+        return
+    with tempfile.TemporaryDirectory(prefix=prefix) as tmp_dir:
+        yield Path(tmp_dir)
+
+
 async def run_system_variant(
     spec: SystemVariantSpec,
     *,
@@ -5187,53 +5166,49 @@ async def run_system_variant(
     inject_unexpected_leftover_for_clean: bool = False,
 ) -> SystemVariantResult:
     """Execute one applicable v0.5 system variant through real production graphs."""
-    owns_tmp = work_dir is None
-    base_dir = Path(tempfile.mkdtemp(prefix="stackhand-sys-")) if owns_tmp else work_dir
-    assert base_dir is not None
-    base_dir.mkdir(parents=True, exist_ok=True)
-
     tid = spec.test_id
-    if tid == "system/infra-failure/04-three-invalid-calls":
-        return await _run_f06_t01_invalid_calls(spec, base_dir)
-    if tid == "system/chat-limit/02-ten-over-limit-calls":
-        return await _run_f06_t01_ten_over_limit(spec, base_dir)
-    if tid == "system/chat-limit/01-third-answer-closes-chat":
-        return await _run_f06_t02_third_answer_closes(spec, base_dir)
-    if tid == "system/chat-limit/03-curator-last-card-and-deny":
-        return await _run_f06_t03_t04_curator_limits(spec, base_dir)
-    if tid == "system/infra-failure/03-context-window-overflow":
-        return await _run_f06_t05_context_overflow(spec, base_dir)
-    if tid == "system/model-budget/cap":
-        return await _run_f06_t05_model_budget_cap(spec, base_dir)
-    if tid == "system/progress/01-status-messages":
-        return await _run_f06_t06_progress_and_sse(spec, base_dir)
-    if tid == "system/stop/01-stop-button":
-        return await _run_f06_t06_stop_button(spec, base_dir)
-    if tid == "system/infra-failure/01-engine-or-storage-down":
-        return await _run_f06_t07_engine_or_storage_down(spec, base_dir)
-    if tid == "system/infra-failure/02-handle-exception-vs-unreachable":
-        return await _run_f06_t07_handle_exception_vs_unreachable(spec, base_dir)
-    if tid in (
-        "init/e2e/bad-ssh/01-ssh-port-closed",
-        "init/e2e/bad-ssh/02-ssh-key-rejected",
-        "system/add/insufficient-rights",
-        "system/add/access-lost",
-    ):
-        return await _run_f06_t08_preflight_and_access_lost(spec, base_dir)
-    if tid == "system/add/install-failure":
-        return await _run_f06_t09_install_failure(
-            spec,
-            base_dir,
-            inject_unexpected_leftover_for_clean=inject_unexpected_leftover_for_clean,
-        )
-    if tid == "main/node-isolate/orchestrator/limits/02-ask-user-exhausted":
-        return await _run_f06_t12_question_limit(spec, base_dir)
-    if tid in (
-        "system/delete/01-delete-button",
-        "system/delete/unreachable",
-        "system/memory/readd",
-    ):
-        return await _run_f06_t18_delete_and_readd(spec, base_dir)
+    with _work_dir_scope(work_dir, prefix="stackhand-sys-") as base_dir:
+        if tid == "system/infra-failure/04-three-invalid-calls":
+            return await _run_f06_t01_invalid_calls(spec, base_dir)
+        if tid == "system/chat-limit/02-ten-over-limit-calls":
+            return await _run_f06_t01_ten_over_limit(spec, base_dir)
+        if tid == "system/chat-limit/01-third-answer-closes-chat":
+            return await _run_f06_t02_third_answer_closes(spec, base_dir)
+        if tid == "system/chat-limit/03-curator-last-card-and-deny":
+            return await _run_f06_t03_t04_curator_limits(spec, base_dir)
+        if tid == "system/infra-failure/03-context-window-overflow":
+            return await _run_f06_t05_context_overflow(spec, base_dir)
+        if tid == "system/model-budget/cap":
+            return await _run_f06_t05_model_budget_cap(spec, base_dir)
+        if tid == "system/progress/01-status-messages":
+            return await _run_f06_t06_progress_and_sse(spec, base_dir)
+        if tid == "system/stop/01-stop-button":
+            return await _run_f06_t06_stop_button(spec, base_dir)
+        if tid == "system/infra-failure/01-engine-or-storage-down":
+            return await _run_f06_t07_engine_or_storage_down(spec, base_dir)
+        if tid == "system/infra-failure/02-handle-exception-vs-unreachable":
+            return await _run_f06_t07_handle_exception_vs_unreachable(spec, base_dir)
+        if tid in (
+            "init/e2e/bad-ssh/01-ssh-port-closed",
+            "init/e2e/bad-ssh/02-ssh-key-rejected",
+            "system/add/insufficient-rights",
+            "system/add/access-lost",
+        ):
+            return await _run_f06_t08_preflight_and_access_lost(spec, base_dir)
+        if tid == "system/add/install-failure":
+            return await _run_f06_t09_install_failure(
+                spec,
+                base_dir,
+                inject_unexpected_leftover_for_clean=inject_unexpected_leftover_for_clean,
+            )
+        if tid == "main/node-isolate/orchestrator/limits/02-ask-user-exhausted":
+            return await _run_f06_t12_question_limit(spec, base_dir)
+        if tid in (
+            "system/delete/01-delete-button",
+            "system/delete/unreachable",
+            "system/memory/readd",
+        ):
+            return await _run_f06_t18_delete_and_readd(spec, base_dir)
 
     return SystemVariantResult(
         test_id=spec.test_id,
@@ -5264,14 +5239,12 @@ async def run_full_system_suite(
         acc_set = set(only_acceptance_ids)
         selected = [s for s in selected if s.acceptance_id in acc_set]
 
-    root_tmp = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-e11-"))
-    root_tmp.mkdir(parents=True, exist_ok=True)
-
     results: list[SystemVariantResult] = []
-    for idx, spec in enumerate(selected, start=1):
-        sub_dir = root_tmp / f"sys_{idx:02d}_{spec.variant}"
-        res = await run_system_variant(spec, work_dir=sub_dir)
-        results.append(res)
+    with _work_dir_scope(work_dir, prefix="stackhand-e11-") as root_tmp:
+        for idx, spec in enumerate(selected, start=1):
+            sub_dir = root_tmp / f"sys_{idx:02d}_{spec.variant}"
+            res = await run_system_variant(spec, work_dir=sub_dir)
+            results.append(res)
 
     executed_keys = {(r.test_id, r.variant) for r in results}
     missing = tuple(
@@ -5309,160 +5282,159 @@ async def verify_domain_error_resets_both_streaks(
     work_dir: Path | None = None,
 ) -> dict[str, Any]:
     """``F06-T01`` proof: an executed handle returning a domain error resets BOTH invalid and over-quota streaks."""
-    root = work_dir or Path(tempfile.mkdtemp(prefix="stackhand-t01-domreset-"))
-    root.mkdir(parents=True, exist_ok=True)
     now = datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC)
     vol_jsonl = make_sample_volumes_jsonl(now=now)
     # volumes.jsonl has data for Oct 12..27; querying an old window (2025-01-01..02) triggers real H-P5 domain error no-data-for-period!
     empty_window = {"start": "2025-01-01T00:00:00Z", "end": "2025-01-02T00:00:00Z"}
 
-    # Sub-probe 1: 2 invalid calls -> executed handle with domain error -> 1 invalid call -> still completes!
-    eng1, repo1, j1, _, _ = _make_sqlite_env(root, "dom_reset_invalid.sqlite")
-    try:
-        seed_stand_m_servers(repo1)
-        clock1 = make_step_clock(now)
-        reader1 = VirtualHostReader(host="10.0.1.12", files={"/var/log/stackhand/volumes.jsonl": vol_jsonl})
-        bad_args = {"resource": "cpu", "window": {"start": ["bad"], "end": "2026-10-27T10:00:00Z"}, "step": "hour"}
-        steps1 = [
-            make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Проверь историю"}, call_id="dr-d1"),
-            make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv1"),
-            make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv2"),
-            # Executed handle returning domain error (no-data-for-period) MUST reset invalid streak!
-            make_scripted_tool_reply("host.volumes_usage", {"window": empty_window}, call_id="dr-dom-err1"),
-            # 1 more invalid call would have closed chat if streak was NOT reset!
-            make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv3"),
-            make_scripted_tool_reply("answer", {"text": "Данных за январь 2025 нет."}, call_id="dr-a1"),
-            make_scripted_tool_reply("answer-user", {"text": "За январь 2025 данных по томам на srv-1c нет."}, call_id="dr-u1"),
-        ]
-        c1 = make_i06_client(steps1, test_id="system/infra-failure/04-three-invalid-calls", variant="domain-reset")
-        deps1 = WorkGraphDeps(
-            turn_runner=TurnRunner(c1, ControlledContextGate(), utc_now=clock1),
-            server_repo=repo1,
-            journal=j1,
-            handle_executor=HandleExecutor(),
-            host_reader_factory=lambda target, creds: reader1,
-            host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
-            env="eval",
-            is_fixture=True,
-            fixture_ref="system://f06-t01/domain-reset-invalid",
-            utc_now=clock1,
-        )
-        mgr1 = SessionManager(server_repo=repo1, journal=j1, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps1)))
-        with c1:
-            sid1 = (await mgr1.create_session(CreateSessionRequest(command_id="dr1-open", mode="work"))).session_id
-            s0 = await mgr1.get_snapshot(sid1)
-            assert s0.pending is not None
-            await mgr1.submit_input(
-                sid1,
-                SessionInputRequest(
-                    command_id="dr1-p",
-                    input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Проверь историю дисков srv-1c"),
-                ),
+    with _work_dir_scope(work_dir, prefix="stackhand-t01-domreset-") as root:
+        # Sub-probe 1: 2 invalid calls -> executed handle with domain error -> 1 invalid call -> still completes!
+        eng1, repo1, j1, _, _ = _make_sqlite_env(root, "dom_reset_invalid.sqlite")
+        try:
+            seed_stand_m_servers(repo1)
+            clock1 = make_step_clock(now)
+            reader1 = VirtualHostReader(host="10.0.1.12", files={"/var/log/stackhand/volumes.jsonl": vol_jsonl})
+            bad_args = {"resource": "cpu", "window": {"start": ["bad"], "end": "2026-10-27T10:00:00Z"}, "step": "hour"}
+            steps1 = [
+                make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Проверь историю"}, call_id="dr-d1"),
+                make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv1"),
+                make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv2"),
+                # Executed handle returning domain error (no-data-for-period) MUST reset invalid streak!
+                make_scripted_tool_reply("host.volumes_usage", {"window": empty_window}, call_id="dr-dom-err1"),
+                # 1 more invalid call would have closed chat if streak was NOT reset!
+                make_scripted_tool_reply("host.load_profile", bad_args, call_id="dr-inv3"),
+                make_scripted_tool_reply("answer", {"text": "Данных за январь 2025 нет."}, call_id="dr-a1"),
+                make_scripted_tool_reply("answer-user", {"text": "За январь 2025 данных по томам на srv-1c нет."}, call_id="dr-u1"),
+            ]
+            c1 = make_i06_client(steps1, test_id="system/infra-failure/04-three-invalid-calls", variant="domain-reset")
+            deps1 = WorkGraphDeps(
+                turn_runner=TurnRunner(c1, ControlledContextGate(), utc_now=clock1),
+                server_repo=repo1,
+                journal=j1,
+                handle_executor=HandleExecutor(),
+                host_reader_factory=lambda target, creds: reader1,
+                host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                env="eval",
+                is_fixture=True,
+                fixture_ref="system://f06-t01/domain-reset-invalid",
+                utc_now=clock1,
             )
-            await mgr1.wait_for_background_step(sid1)
-            s1_end = await mgr1.get_snapshot(sid1)
-        ev1 = normalize_journal_events(j1.list_events(scope_kind="session", scope_id=sid1))
-        dom_err_ev1 = [
-            e
-            for e in ev1
-            if e.kind == "tool.finished"
-            and e.payload.get("executed") is True
-            and e.payload.get("name") == "host.volumes_usage"
-        ]
-        err1_code = (
-            (dom_err_ev1[0].payload.get("error") or {}).get("code")
-            if dom_err_ev1 and isinstance(dom_err_ev1[0].payload.get("error"), Mapping)
-            else None
-        )
-        invalid_reset_ok = (
-            s1_end.closed is None
-            and len(dom_err_ev1) == 1
-            and dom_err_ev1[0].payload.get("outcome") == "error"
-            and err1_code == "no-data-for-period"
-        )
-    finally:
-        eng1.dispose()
-
-    # Sub-probe 2: Inspector exhausts 10 ask-user -> 9 over-quota ask-user -> 1 executed insp.path_check
-    # returning domain error (invalid-param) -> 1 more over-quota ask-user -> MUST NOT hit tool_limit!
-    eng2, repo2, j2, _, _ = _make_sqlite_env(root, "dom_reset_quota.sqlite")
-    try:
-        clock2 = make_step_clock(now)
-        steps2: list[ScriptedStepInput] = []
-        for i in range(10):
-            steps2.append(make_scripted_tool_reply("ask-user", {"question": f"Вопрос инспектора {i + 1}?"}, call_id=f"dq-q-{i}"))
-        for j in range(9):
-            steps2.append(make_scripted_tool_reply("ask-user", {"question": f"Сверх лимита {j + 1}?"}, call_id=f"dq-ov-{j}"))
-        # Executed inspection handle returning domain error (invalid-param) resets the over-quota streak!
-        steps2.append(
-            make_scripted_tool_reply(
-                "insp.path_check",
-                {"path": "/etc/invalid\x00probe.conf"},
-                call_id="dq-dom-err",
-            )
-        )
-        # 10th total over-quota (1st after reset) MUST NOT close chat with tool_limit!
-        steps2.append(make_scripted_tool_reply("ask-user", {"question": "После сброса?"}, call_id="dq-ov-after"))
-        steps2.append(_standard_inspector_submit_reply())
-        steps2.append(_standard_curator_confirmation_reply(server_name="srv-dom-reset"))
-
-        c2 = make_i06_client(steps2, test_id="system/chat-limit/02-ten-over-limit-calls", variant="domain-reset")
-        add_deps2 = AddGraphDeps(
-            turn_runner=TurnRunner(c2, ControlledContextGate(), utc_now=clock2),
-            server_repo=repo2,
-            journal=j2,
-            handle_executor=HandleExecutor(),
-            host_reader_factory=lambda form, creds: build_default_inspection_reader(host="10.0.1.91"),
-            rights_rechecker=TrackingRightsRechecker(),
-            installer=TrackingReconcilableInstaller(),
-            manifest_spec=host_only_manifest_spec(),
-            env="eval",
-            is_fixture=True,
-            fixture_ref="system://f06-t01/domain-reset-quota",
-            utc_now=clock2,
-        )
-        mgr2 = SessionManager(
-            server_repo=repo2,
-            journal=j2,
-            runner=LangGraphSessionRunner(add_graph=build_add_graph(add_deps2), recursion_limit=400),
-        )
-        with c2:
-            sid2, _ = await _open_add_session_via_preflight(mgr2, ip="10.0.1.91")
-            for i in range(10):
-                sn = await mgr2.get_snapshot(sid2)
-                assert sn.pending is not None and sn.pending.kind == "question"
-                await mgr2.submit_input(
-                    sid2,
+            mgr1 = SessionManager(server_repo=repo1, journal=j1, runner=LangGraphSessionRunner(work_graph=build_work_graph(deps1)))
+            with c1:
+                sid1 = (await mgr1.create_session(CreateSessionRequest(command_id="dr1-open", mode="work"))).session_id
+                s0 = await mgr1.get_snapshot(sid1)
+                assert s0.pending is not None
+                await mgr1.submit_input(
+                    sid1,
                     SessionInputRequest(
-                        command_id=f"dq-rep-{i}",
-                        input=ReplyInput(kind="reply", wait_id=sn.pending.id, text=f"Ответ {i + 1}"),
+                        command_id="dr1-p",
+                        input=PromptInput(kind="prompt", wait_id=s0.pending.id, text="Проверь историю дисков srv-1c"),
                     ),
                 )
-                await mgr2.wait_for_background_step(sid2)
-            s2_end = await mgr2.get_snapshot(sid2)
-        ev2 = normalize_journal_events(j2.list_events(scope_kind="session", scope_id=sid2))
-        dom_err_ev2 = [
-            e
-            for e in ev2
-            if e.kind == "tool.finished"
-            and e.payload.get("executed") is True
-            and e.payload.get("name") == "insp.path_check"
-        ]
-        err2_code = (
-            (dom_err_ev2[0].payload.get("error") or {}).get("code")
-            if dom_err_ev2 and isinstance(dom_err_ev2[0].payload.get("error"), Mapping)
-            else None
-        )
-        quota_reset_ok = (
-            s2_end.closed is None
-            and s2_end.pending is not None
-            and s2_end.pending.kind == "card"
-            and len(dom_err_ev2) == 1
-            and dom_err_ev2[0].payload.get("outcome") == "error"
-            and bool(err2_code)
-        )
-    finally:
-        eng2.dispose()
+                await mgr1.wait_for_background_step(sid1)
+                s1_end = await mgr1.get_snapshot(sid1)
+            ev1 = normalize_journal_events(j1.list_events(scope_kind="session", scope_id=sid1))
+            dom_err_ev1 = [
+                e
+                for e in ev1
+                if e.kind == "tool.finished"
+                and e.payload.get("executed") is True
+                and e.payload.get("name") == "host.volumes_usage"
+            ]
+            err1_code = (
+                (dom_err_ev1[0].payload.get("error") or {}).get("code")
+                if dom_err_ev1 and isinstance(dom_err_ev1[0].payload.get("error"), Mapping)
+                else None
+            )
+            invalid_reset_ok = (
+                s1_end.closed is None
+                and len(dom_err_ev1) == 1
+                and dom_err_ev1[0].payload.get("outcome") == "error"
+                and err1_code == "no-data-for-period"
+            )
+        finally:
+            eng1.dispose()
+
+        # Sub-probe 2: Inspector exhausts 10 ask-user -> 9 over-quota ask-user -> 1 executed insp.path_check
+        # returning domain error (invalid-param) -> 1 more over-quota ask-user -> MUST NOT hit tool_limit!
+        eng2, repo2, j2, _, _ = _make_sqlite_env(root, "dom_reset_quota.sqlite")
+        try:
+            clock2 = make_step_clock(now)
+            steps2: list[ScriptedStepInput] = []
+            for i in range(10):
+                steps2.append(make_scripted_tool_reply("ask-user", {"question": f"Вопрос инспектора {i + 1}?"}, call_id=f"dq-q-{i}"))
+            for j in range(9):
+                steps2.append(make_scripted_tool_reply("ask-user", {"question": f"Сверх лимита {j + 1}?"}, call_id=f"dq-ov-{j}"))
+            # Executed inspection handle returning domain error (invalid-param) resets the over-quota streak!
+            steps2.append(
+                make_scripted_tool_reply(
+                    "insp.path_check",
+                    {"path": "/etc/invalid\x00probe.conf"},
+                    call_id="dq-dom-err",
+                )
+            )
+            # 10th total over-quota (1st after reset) MUST NOT close chat with tool_limit!
+            steps2.append(make_scripted_tool_reply("ask-user", {"question": "После сброса?"}, call_id="dq-ov-after"))
+            steps2.append(_standard_inspector_submit_reply())
+            steps2.append(_standard_curator_confirmation_reply(server_name="srv-dom-reset"))
+
+            c2 = make_i06_client(steps2, test_id="system/chat-limit/02-ten-over-limit-calls", variant="domain-reset")
+            add_deps2 = AddGraphDeps(
+                turn_runner=TurnRunner(c2, ControlledContextGate(), utc_now=clock2),
+                server_repo=repo2,
+                journal=j2,
+                handle_executor=HandleExecutor(),
+                host_reader_factory=lambda form, creds: build_default_inspection_reader(host="10.0.1.91"),
+                rights_rechecker=TrackingRightsRechecker(),
+                installer=TrackingReconcilableInstaller(),
+                manifest_spec=host_only_manifest_spec(),
+                env="eval",
+                is_fixture=True,
+                fixture_ref="system://f06-t01/domain-reset-quota",
+                utc_now=clock2,
+            )
+            mgr2 = SessionManager(
+                server_repo=repo2,
+                journal=j2,
+                runner=LangGraphSessionRunner(add_graph=build_add_graph(add_deps2), recursion_limit=400),
+            )
+            with c2:
+                sid2, _ = await _open_add_session_via_preflight(mgr2, ip="10.0.1.91")
+                for i in range(10):
+                    sn = await mgr2.get_snapshot(sid2)
+                    assert sn.pending is not None and sn.pending.kind == "question"
+                    await mgr2.submit_input(
+                        sid2,
+                        SessionInputRequest(
+                            command_id=f"dq-rep-{i}",
+                            input=ReplyInput(kind="reply", wait_id=sn.pending.id, text=f"Ответ {i + 1}"),
+                        ),
+                    )
+                    await mgr2.wait_for_background_step(sid2)
+                s2_end = await mgr2.get_snapshot(sid2)
+            ev2 = normalize_journal_events(j2.list_events(scope_kind="session", scope_id=sid2))
+            dom_err_ev2 = [
+                e
+                for e in ev2
+                if e.kind == "tool.finished"
+                and e.payload.get("executed") is True
+                and e.payload.get("name") == "insp.path_check"
+            ]
+            err2_code = (
+                (dom_err_ev2[0].payload.get("error") or {}).get("code")
+                if dom_err_ev2 and isinstance(dom_err_ev2[0].payload.get("error"), Mapping)
+                else None
+            )
+            quota_reset_ok = (
+                s2_end.closed is None
+                and s2_end.pending is not None
+                and s2_end.pending.kind == "card"
+                and len(dom_err_ev2) == 1
+                and dom_err_ev2[0].payload.get("outcome") == "error"
+                and bool(err2_code)
+            )
+        finally:
+            eng2.dispose()
 
     return {
         "invalid_streak_reset_by_domain_error": invalid_reset_ok,

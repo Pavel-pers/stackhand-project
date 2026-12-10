@@ -92,10 +92,6 @@ def _canonical_json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _sha256_json(obj: Any) -> str:
-    return hashlib.sha256(_canonical_json(obj).encode("utf-8")).hexdigest()
-
-
 def _is_non_neg_number(value: Any) -> bool:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False

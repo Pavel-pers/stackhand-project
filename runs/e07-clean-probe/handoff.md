@@ -26,10 +26,10 @@
 
 | Account | Purpose | Local Key Path (git-ignored) | Public Key Fingerprint (SHA-256) | Groups / Privileges |
 |---|---|---|---|---|
-| `evalbot` | Application / H05 probe execution | `/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_evalbot_ed25519` | `SHA256:0xvkSe74B4+d2k5/sj+teCZrvGJRAdKidtmF9n6PrIc` | Groups: `adm, evalbot, systemd-journal`; `NOPASSWD` sudoers ONLY for the 12 exact argv commands in `docs/sources/attachments/H/stackhand-H05-probe-argv.json` (NO wildcards, validated via `visudo -cf`) |
-| `eval-seed` | Stand seeding, fault injection & deterministic baseline restoration | `/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_eval_seed_ed25519` | `SHA256:PoHTZig4CWXzo8ii+4NZoxGN6qx5tZFHUozDihRweQA` | Separate ed25519 key; privileged seeding & deterministic baseline restoration |
+| `evalbot` | Application / H05 probe execution | `infra/keys/clean_probe_evalbot_ed25519` | `SHA256:0xvkSe74B4+d2k5/sj+teCZrvGJRAdKidtmF9n6PrIc` | Groups: `adm, evalbot, systemd-journal`; `NOPASSWD` sudoers ONLY for the 12 exact argv commands in `docs/sources/attachments/H/stackhand-H05-probe-argv.json` (NO wildcards, validated via `visudo -cf`) |
+| `eval-seed` | Stand seeding, fault injection & deterministic baseline restoration | `infra/keys/clean_probe_eval_seed_ed25519` | `SHA256:PoHTZig4CWXzo8ii+4NZoxGN6qx5tZFHUozDihRweQA` | Separate ed25519 key; privileged seeding & deterministic baseline restoration |
 
-- **Trusted `known_hosts` file (git-ignored):** `/Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_known_hosts` (SHA-256 fingerprint: `SHA256:lVGx0uRp4LR5fXykZKcgI7IlQE+RyJn9XsiDmVyOxuE`) (mandatory verification in `asyncssh`; `known_hosts=None` is forbidden).
+- **Trusted `known_hosts` file (git-ignored):** `infra/keys/clean_probe_known_hosts` (SHA-256 fingerprint: `SHA256:lVGx0uRp4LR5fXykZKcgI7IlQE+RyJn9XsiDmVyOxuE`) (mandatory verification in `asyncssh`; `known_hosts=None` is forbidden).
 - **Distinct keys verified:** `True`
 - **Probe stub `/usr/local/libexec/stackhand-h05-probe`:** owner `root:root`, mode `755`.
 
@@ -57,7 +57,7 @@
      ```bash
      .venv/bin/python -m stackhand.eval.probe_host capture-remote \
        --host 164.92.107.75 --user eval-seed \
-       --key /Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_eval_seed_ed25519 --known-hosts /Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_known_hosts \
+       --key infra/keys/clean_probe_eval_seed_ed25519 --known-hosts infra/keys/clean_probe_known_hosts \
        --snapshot-id <profile-snapshot-id> --out runs/h05-<profile>/before.json
      ```
    - After uninstall/rollback, capture post-cleanup inventory and compare against the SAME profile `before.json` (`compare` command) before restoring:
@@ -70,6 +70,6 @@
    ```bash
    .venv/bin/python -m stackhand.eval.probe_host restore-remote \
      --host 164.92.107.75 --user eval-seed \
-     --key /Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_eval_seed_ed25519 --known-hosts /Users/ppers/self-projects/stackhand-project/infra/keys/clean_probe_known_hosts \
+     --key infra/keys/clean_probe_eval_seed_ed25519 --known-hosts infra/keys/clean_probe_known_hosts \
      --before runs/e07-clean-probe/before.json
    ```
