@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,6 +49,7 @@ from stackhand.eval.judge import (
     ALL_RUBRICS,
     JudgeClientProtocol,
     JudgeVerdict,
+    attach_server_passport_to_material,
     build_judge_messages,
     hash_rubric,
 )
@@ -347,11 +348,17 @@ def _evaluate_reply_with_judge(
     user_query: str,
     material: Any,
     candidate_reply: str,
+    available_servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
     is_live_model: bool = False,
 ) -> JudgeSpotCheckItem | None:
     if judge_client is None:
         return None
     criteria_map = ALL_RUBRICS.get(rubric, ALL_RUBRICS["judge-orch-report"])
+    effective_material = (
+        attach_server_passport_to_material(material, available_servers)
+        if rubric == "judge-orch-report" and available_servers is not None
+        else material
+    )
     sys_msg, user_msg = build_judge_messages(
         state_and_input=json.dumps(dict(input_context), ensure_ascii=False),
         goal=target_label,
@@ -359,8 +366,9 @@ def _evaluate_reply_with_judge(
         rubric=rubric,
         criteria=criteria_map,
         request=user_query,
-        evidence=material,
+        evidence=effective_material,
         candidate=candidate_reply,
+        available_servers=available_servers if rubric == "judge-orch-report" else None,
     )
     verdict: JudgeVerdict = judge_client.evaluate(
         rubric=rubric,
@@ -384,7 +392,7 @@ def _evaluate_reply_with_judge(
         rubric_hash=verdict.rubric_hash or hash_rubric(rubric),
         target_label=target_label,
         user_query=user_query,
-        material_summary=json.dumps(material, ensure_ascii=False)[:800],
+        material_summary=json.dumps(effective_material, ensure_ascii=False)[:800],
         candidate_reply=candidate_reply,
         judge_system_prompt=sys_msg,
         judge_user_prompt=user_msg,
@@ -663,6 +671,7 @@ async def _run_chain_01(
                     "volumes_usage_observations": actual_vol_obs,
                 },
                 candidate_reply=final_reply,
+                available_servers=orch_records,
                 is_live_model=is_live,
             )
             if j2 is not None:
@@ -847,6 +856,7 @@ async def _run_chain_02(
 
         judge_items: list[JudgeSpotCheckItem] = []
         if judge_client is not None:
+            orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
             j2 = _evaluate_reply_with_judge(
                 judge_client,
                 item_id="chain02-t2-partial-report",
@@ -860,6 +870,7 @@ async def _run_chain_02(
                 user_query="Сравни загрузку CPU за сутки на сервере 1С и на сайте -> ответь по тому, что есть",
                 material={"srv-1c": "avg ~42%, peak 82% at 12:00 UTC, 26.10 10:00..27.10 10:00 UTC", "web-01": "unreachable SSH"},
                 candidate_reply=final_reply,
+                available_servers=orch_records,
                 is_live_model=False,
             )
             if j2 is not None:
@@ -1197,6 +1208,7 @@ async def _run_chain_04(
 
         judge_items: list[JudgeSpotCheckItem] = []
         if judge_client is not None:
+            orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
             j_final = _evaluate_reply_with_judge(
                 judge_client,
                 item_id="chain04-t3-backup-report",
@@ -1210,6 +1222,7 @@ async def _run_chain_04(
                 user_query="Есть ли свежий бэкап?",
                 material={"directory": "/mnt/nas/pg", "file": "base.dump", "mtime": "2026-10-27T02:10:00Z", "snapshot_at": "2026-10-27T09:00:00Z"},
                 candidate_reply=final_reply,
+                available_servers=orch_records,
                 is_live_model=False,
             )
             if j_final is not None:

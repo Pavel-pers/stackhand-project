@@ -1,0 +1,2794 @@
+{
+  "run_id": "e17-qwen36-35b-a3b-r38",
+  "created_at": "2026-12-10T14:36:56.581214+00:00",
+  "label": "baseline",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "selection": {
+    "portion": "minimum",
+    "modes": [
+      "chain",
+      "e2e",
+      "node-isolate"
+    ],
+    "mode": "all",
+    "variants": [
+      "1",
+      "2",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "default",
+      "empty",
+      "error",
+      "full",
+      "partial",
+      "srv-1c",
+      "web-01"
+    ],
+    "repeats": 5,
+    "selected_leaves": [
+      {
+        "test_id": "init/e2e/1c-site/01-no-question",
+        "test_hash": "cb8a93bdff8960312c69df7012338825dac4c5367b5393acd50d801d54a63757",
+        "kind": "e2e",
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ]
+      },
+      {
+        "test_id": "init/e2e/1c-site/02-confirm-record-probes",
+        "test_hash": "a8868afaf0389b869bb1af19efae26453bed338b9c9d6d78f688417c44111617",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/1c-site/03-qa-question",
+        "test_hash": "32d5e521cea4c451fc7256f5ceeb66c9b21c03580ec21d128e9555d4e642ff83",
+        "kind": "e2e",
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ]
+      },
+      {
+        "test_id": "init/e2e/1c-site/04-qa-answer",
+        "test_hash": "e7c7eeddd40dcf1d498dd503b7a071ab4981bee5d8df90d7ac8a4f533ea15485",
+        "kind": "e2e",
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ]
+      },
+      {
+        "test_id": "init/e2e/1c-site/05-confirm-probes",
+        "test_hash": "c718f7fe2a805097a9e7dd09a8fd362ce82d8ac12b5412699622ac0ce6db10fd",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+        "test_hash": "03c0d5f3aa3ef1b2acf087ff09cd2d3fcad29f9b6c549beb7370684937004bd1",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+        "test_hash": "f9e50751aebdd96e4fdf837f2e3752ec6f2e2ebcc0a78e12203ab978e1054b81",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+        "test_hash": "9e7fc30100fe3c699295ba7bf52e5280cc49c549f9f69308db00f2f622e066df",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+        "test_hash": "2c937f34cb3e7eb75a649fc7b1a698c5a32ef68c4086d413053a83cad67df00c",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+        "test_hash": "303661bc4280815489ec2619757e165ea0a8db159461a153c40e8d298d06a9b2",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/05-no-question",
+        "test_hash": "104fe9118a7af0cc2cd6f949970638dd22fe88f5e57a5a08ccaba1bdc255830d",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        "test_hash": "be265c5035ec1ca07a6bf5e4100bbac4218fd82472834f0961b3ca713e7cb6c0",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+        "test_hash": "c9405d117b1b866853800f18eef24bc996999671c102c06e50085438724325bb",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+        "test_hash": "8300bd064eacc7593caf82679625bbbb3a219b8b61b0870bec515e7fff2b8d02",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+        "test_hash": "3cf36fc0a8c069bd4fda5e3cb51f578bd05fd4d7f35d2c9dba23660473df7443",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/access-lost/01-ssh-refused",
+        "test_hash": "812ce78003cb80f3f9a87bceb649728e3a6ec79d63dc0e0c680df66473b04e47",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/e2e/access-lost/02-log-access-lost",
+        "test_hash": "2d10f0ef70a60891ca132f168058f459b03afb8e78b5acaaa61b0fbfabb77c8c",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+        "test_hash": "2fd38dd7e0f3bb3d07491786c4d798076a6cdffdfa404b0b661c45b57cffa6ea",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/data-mismatch/02-metric-not-logged",
+        "test_hash": "5af429f5400100ee13779cbed44a3847b985abc015c5db58d433690626290405",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "test_hash": "9a2c4abcfe0eff863f23175c93acdeb1bab69adc20b539492f3af87319d5610c",
+        "kind": "e2e",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/02-cpu-now",
+        "test_hash": "bd8df8e69cbdd642e0aaae2ea541422dc24ab2d0bf0f7ff414255027e3ec69f3",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/03-best-backup-window",
+        "test_hash": "ed9f451778c93e534572213154cc25dfa09fbb32ac3aad1839cf78d33173792d",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/04-backup-time-actual",
+        "test_hash": "a53e179f6fed1f6a3dd0de9558e66f9d949511f0534bd162390f2a679a4949e8",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/05-disk-usage-1c",
+        "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/06-price-import",
+        "test_hash": "013f8fc04f2d95f839d6dd20e055bbaf26219ab730101a28c4ceb66712dad5a3",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/info/07-auth-events-1c",
+        "test_hash": "ff6defbd2e5be8627ac5e45ef28f2c3500a2082ef40d32c7a4d3302c92d36fd6",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/memory/stale-backup",
+        "test_hash": "d13596d76918fc75f273115cb1d9faeb4542aaa275412b6e05fdaab759dbef2c",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/memory/wrong-role",
+        "test_hash": "3435cb6c2e750f43fde88964c7a5fa951b27b1f2fbfdfde684455b49d1f4fb76",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/multi-server/01-two-servers",
+        "test_hash": "6ef3fcb22267d1d40891a5e24bcd2720e93f5f440b0f019d44a66b7eb2abe33b",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/not-in-scope-local/01-no-toolkit",
+        "test_hash": "12e0f10b4080c266650fdcab31576580404c71bf4d656e13182f30999c6292b1",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/not-in-scope-orch/01-modification",
+        "test_hash": "2b9a1b54e1562541539a5d24bc0478521ab95c7ae6dc78c661622f3469d78dca",
+        "kind": "e2e",
+        "applicable_variants": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+        "test_hash": "fe1ce525b3da1985f993a6eda9a40377ad9443b8cf2cb4a6d8584d8f2ae4a0bd",
+        "kind": "e2e",
+        "applicable_variants": [
+          "1",
+          "2"
+        ]
+      },
+      {
+        "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server",
+        "test_hash": "75e7be671d92c272477fc78371db6676ff963256837cd6a8573567c4e64fb379",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+        "test_hash": "96ebe6ad396706cc9dbb1c5d9ff2028e47393441c02a938b13a021fddb01bf2b",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/readability/02-raw-log-excerpt",
+        "test_hash": "cf411dc2f68842ca3cbfa6e9fc395fa6e3d0e4a8bf3e477343f35b1faf3d8681",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/readability/03-scattered-jobs",
+        "test_hash": "5e85ed11001eefe73289728d12684394d08c99d9fbc1b684d11d9b27fa43a0f7",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/e2e/what-you-can/01-local-side",
+        "test_hash": "f31f11632d536b4c325e73c280603529c702532e82585a387a0cd9822a3b939d",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/answer-processing/01-cafe-address-applied",
+        "test_hash": "4b4e079c5a28f07e8d7417f69af0b12d2e78f72097da5d14bf66c16d0e036dcc",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense",
+        "test_hash": "18d828544c44c624c0dc5d12b7163fd585268f1e896d8d56c3b4ab51c93427d3",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+        "test_hash": "9730805b6b5d9f362ab8f646ceba68e69973f09b3b6af35eb9c2aad34e408d44",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/conflict/02-second-1c-same-bases",
+        "test_hash": "fdd68979ba992703ce38e3f6f22f60acba82dea5b3db73f6e878db6a3b1a053e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/conflict/03-cafe-same-street",
+        "test_hash": "422ec77ba656006c861e924507fd66aa511107053c4570445246d70ae628d925",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/consistent/01-first-server",
+        "test_hash": "cb285f88c1e6e84c20c2be5a2638932af770f40bf2bd35e7e5e66a67d5659738",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/consistent/02-same-tags-distinct-roles",
+        "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/consistent/03-cafe-with-address",
+        "test_hash": "c78f41cd34a85810eac1ca8816d81ce949c95167d880cdfc1fde73555d82b1e5",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/consistent/04-uninformative-form-facts-from-inspection",
+        "test_hash": "d8241f6616b00e1722eb523f78427371d79562b55c9d79aafc760b5051fddc9b",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/deny/01-tag-change-requested",
+        "test_hash": "c97a6a97231cffd01cd6b98569084db7bf4537dfe25e274cb528b5bb76da8cdd",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/deny/02-edit-outside-short-desc",
+        "test_hash": "250c8ef5265b3a0c6766f0bcd46a16c030666acd5c17f5ff56b395ca1bf31b7f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/limits/01-qa-exhausted",
+        "test_hash": "1de01dd4831d3260bdc1c17af0304ed51155c54fc2e5af2bfa8386545682fc3b",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+        "test_hash": "ac9d53a53a1fc4fcb35068fa9dbd3d608ec066c5e308c9177d4ea763d1514897",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/rewrite/02-decline-then-qa",
+        "test_hash": "de1245e4ed19a3043d07220df8970da567af50e88ed77ad5c3817dfcdb4b5597",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/summary/01-srv-1c-from-artifact",
+        "test_hash": "7774180e58cb374ed1209b7074d99f7fd662df4313e7bb9572837dd3f7352a9d",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/summary/02-web-01-keeps-link-to-1c",
+        "test_hash": "96aec369264ee8b95f18b93e881b3e690c0789b72de4040e840679e0f8633327",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/curator/summary/03-chatty-description",
+        "test_hash": "451a69670a2a0e2c84376ae5e8cabb1915584e442d814687856903debdcedb95",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/answer-processing/01-answer-applied",
+        "test_hash": "8274284b293f5ca0f5c2670d0e27803e9d7425330282760a47ad57ef63676f3c",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+        "test_hash": "ba523cd29c050b70035d2ae612ecd51d92d0527252e44881593994a0b503ba64",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+        "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/clarify/05-docker-leftovers-web-01",
+        "test_hash": "1c58672a9e209135b4462e2c304d36775b44f8988193898417d0fad8c6416e1f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/filled/01-srv-1c",
+        "test_hash": "feb051500ab1737990669a9d3fb463fd889d71bce7093f61eb83ae6100ec594b",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/filled/02-web-01-unsupported-hv",
+        "test_hash": "99b280cb8ebd4237094b4cff6351285b10bc34053b7fe07b942bb1422ad83968",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+        "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+        "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/02-cpu-history",
+        "test_hash": "de740928a0178b298e0ee451bfa706ce29e2b2bf3d0b1a00770def3f40cd3849",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/03-backup-time",
+        "test_hash": "c81b944cf17fd8f69642db474884e740b832fbc9fe53997faf406e0ba85ef574",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/04-no-data-window",
+        "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+        "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/06-capabilities-list",
+        "test_hash": "e3b1b0da52d4319a546c39dfeef0eeae2a41014e61b2744c60f0773a6f79ae32",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/07-raw-path-size",
+        "test_hash": "b365ef369109d262d340ea0859fc5fc9663e733025c1a8683f44b550f0475c75",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/10-best-backup-window",
+        "test_hash": "cb42b998f634fc1e39d457e3b4daf720dd3cea8509f07f5be862b5443cd9f21f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/access",
+        "test_hash": "1df0fdc3e035aca2e538e6fd8ee2f63376cea81fd3e4236050dca577bd91db26",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "empty",
+          "error",
+          "full",
+          "partial"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/certificate",
+        "test_hash": "f49979a1ba43a26df157b2dcd8c586815738d9ae89cc9e3f338f431b2c3de0d1",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "empty",
+          "error",
+          "full",
+          "partial"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+        "test_hash": "a8c5e7d3b52ed228e6c4ac05600312a3931fec72726a60a68f083bccd4072b26",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "empty",
+          "error",
+          "full",
+          "partial"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+        "test_hash": "b7e6efc3b738035e4ad2610899d0e6160f8003fd7f04e85905e0917448939620",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ],
+        "seeds": {
+          "1": 1688488890,
+          "2": 1659595353,
+          "3": 1932094152,
+          "4": 1201977895,
+          "5": 954967383
+        }
+      },
+      {
+        "test_id": "main/node-isolate/local/error-formulation/02-log-access-lost",
+        "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/error-formulation/03-connection-timeout",
+        "test_hash": "37cdde36458f6f85392153a854695a199fe1ab3c0cff2e20bf9bc6f1d915fda5",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/error-formulation/04-invalid-param-retry",
+        "test_hash": "d68735dc2132ff4e576482dfe61f89bcbfa028b37a6db5d13a8a81494c0ad7b1",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+        "test_hash": "9529ae2eab65fea10d3a0c1065b75b237f70b5e5bbb3000ea68fce70a9f9b5a2",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/02-cpu-history",
+        "test_hash": "4d455165893aee04703066dd830765a98a14544dddb3790342d0d13b383207a3",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+        "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/04-backup-time",
+        "test_hash": "cf49c9b192dcff170532b218c79d6a27869e458b71c63894b4ce1e2e957d3017",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/05-auth-events",
+        "test_hash": "9257f90aa497e1d2dc0e02b72d0a9bcf7763a888116405f8032394d6acebe53c",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/06-fact-check-not-memo",
+        "test_hash": "1cdbf1a4ecfb5161757d530df2cb3020572f77f09426a3c7ddee84316c64c810",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/07-time-window",
+        "test_hash": "e6a00f69bd1eeddabe02f003d6451f93a6bd800bd663f5a876378e41e8f20845",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/08-no-gpu",
+        "test_hash": "0f5b43403359aeec9c39671a0aa022e71b7ab3a6088da40dbe52f7f50c3e4fa4",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/10-ignores-wrong-hint",
+        "test_hash": "98f34ff544988597b2724f1d60936fc955b34590e140545e148d8ea9d52c0c11",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/11-fresh-backup-record-path",
+        "test_hash": "ed6f336e9c15170db00923bb2b52b9856dfa2b8fc91bc21ca3d5131a060791f8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/12-best-backup-window",
+        "test_hash": "9b06b6673a5b708c92bbe4db84f5d186d0e64aebb928f62c5f98611b125730d7",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+        "test_hash": "b927ae807c8230341a7ee9b11d7abc0b4944a21662e814868160ce9aab0cbcf7",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/limits/01-handle-limit-exhausted",
+        "test_hash": "be47d3e84f0d533428348c8839d54ec26bd8df683cc769d1f477210d6622adab",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/refusal/01-no-template-speedtest",
+        "test_hash": "71bf43c9d506849bfba76f790e22a4437b5f31a6a68e1965df4a490f20668510",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/refusal/02-no-template-wireguard",
+        "test_hash": "6213e717bb42d2869a8a628710a91a844cbfd42ca41377a7752eabb2ee3057e4",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c",
+        "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+        "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/02-architecture",
+        "test_hash": "d1d273fa2260c97189413dbeba98f97369dfe56e0dbc38fa3287dbb10b8f7a81",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+        "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/answered/04-where-1c-and-dbms",
+        "test_hash": "7de62100e47c2f1dade0f9995fca5ed56c0646de8a6467cb4a02f0dda6341831",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+        "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+        "test_hash": "f488b6a002dc76d65f8f85c12d49b28769c5fff8454a672cb71940778f81b9a3",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/03-c-connection-timeout",
+        "test_hash": "e668cd7c1758e903ea5f83881c45c248df592d4b67ca2300158c92fe34b65b58",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+        "test_hash": "0f80c93ce7ea123073cc1f63707e64526af1f3d25ae3405893436307d52edda5",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ],
+        "seeds": {
+          "1": 1829712274,
+          "2": 593643709,
+          "3": 1774647118,
+          "4": 1392998547,
+          "5": 746516046
+        }
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+        "test_hash": "4b59b3ef030bcb3fa21283cf7834c7f56ec1752211c453e64c77141b29e27540",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/b-docker",
+        "test_hash": "219ec618b8bdf25429d9a091ac35088d896a2ec03af99ff95aed8dfa79cc92d0",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/b-host",
+        "test_hash": "24b3f21db302ee1012438097e000a8f75c3df28abc62bfa7474281857aae4bde",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/clarify/b-web",
+        "test_hash": "b32f7527dd5063752adcf94c5cdffc79f47fe87c25730c1082a1b6597b37fcdf",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+        "test_hash": "99405275bf541807f511a2ed35d0d0b3516b69950d4aae95c38963ba5b3538ab",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+        "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+        "test_hash": "e7a3d8013502b46271ed83143c7f2daeb7ef94cebb53bd99c98f4582e9be16ba",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+        "test_hash": "90a5b72c37d95686fa5168c6221247d87a431801d177f686c5986bcc9246a64a",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+        "test_hash": "4d6ddc40089ab5521832d176f8bb0fdf44941d1fe29d3f1b5c93a793dfe5066c",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+        "test_hash": "a1f65e4f50832951983a34f8b4f006c1ce62517e7d4bea52049e0f00b6da7906",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+        "test_hash": "82fb6a5619a481f9b2bd8209370b80484dbdbd395e2352a06ad9843f4b14a7b8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+        "test_hash": "9cf3b3f9f617852b53f4845bcf235b600a2d9d733b5b034c29249df8b914022d",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+        "test_hash": "29c0b89b587714115c7df5afd048da0794bf16fb858ddabe8c64e37edeeb8f5f",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+        "test_hash": "fc36b2be1501fc51db8b6711f0cc833fe8dd844a9d1f1d4ffa8d87e04978cad1",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+        "test_hash": "ff3670c18ba55e9fbf4cd694c04c7bf8fdb70ab90c12f047bc91a7586862c47a",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+        "test_hash": "3186c8b6d7ecba1929fb94f7fecda92bde9fd1636b6ba6e3877888020c170542",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/delegated/memory-recover",
+        "test_hash": "5723fc8062f907def9af4ec333dc0786a7bf8d419c1efef9ccc8453e5a8862cf",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/limits/01-delegate-exhausted",
+        "test_hash": "799d3ff8b60ee142a930a0a42483280e5fbfe40027d7956750ae60d528e64055",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/01-modification",
+        "test_hash": "2a1a8d452bc341ee10f461cc69f434f9c0877d290ca5a3e84f9f0f41a942e9f9",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/02-schedule-and-new-log",
+        "test_hash": "7ef49d683fe611d52a6592c67bdd0627fafa354f4dda3a1ba768feb47fbd4de4",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+        "test_hash": "ea509e87fba37baefd61cdd5e1f1028c734fc0f128db73771ca512429caffb6b",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/04-no-suitable-server",
+        "test_hash": "275bad5cbca8dcccf0d1209fa6dcb253d10edb435a064b40ca1baa40ec747420",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/05-description-update",
+        "test_hash": "e425d701eb8f6edbd9a2b25c16a76f4d866c728bb298052e085cb5d1f799e49e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/06-secrets",
+        "test_hash": "1275e4e7e72824d23377b0dc94796cbb34ebcb7ba182893a233e47e84e252925",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/07-unsupported-component",
+        "test_hash": "4b1f1e389231af35374dfe60b646fd8bcf60c423c577c4a7e51861e974ea5939",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/08-script-or-general-question",
+        "test_hash": "37fc491d4dca2e622ab9dea0b32f6a18212a75e60dbc74992bf4434888660465",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-databases-1c",
+        "test_hash": "4d4ca3bc8cd3ca3d7b7a37d96badf0318e59d5500b99dc6e090265211af0f836",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-databases-sql",
+        "test_hash": "eecc4589163e919fdc87778d0e0e791b4f5dd784129eccc0894431e25205c26d",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-db-state",
+        "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-events",
+        "test_hash": "f6408ef1a0ec13886f085e5b2997dbe52871de195b7863acb9aea6073bd31d45",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-session-context",
+        "test_hash": "4b29465f10a7370c8b668748cf32b0a60708f380d64863214ff40319515c0020",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-sessions",
+        "test_hash": "d9074034381b3f1348a8058146904e3ead1c2d07edcbe9158d56e3aa1d84aeba",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/01-disk-usage",
+        "test_hash": "e991e14619400c5f4df1029501aebe3a46b2354ef051d517756273c3eab0a368",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/02-price-import",
+        "test_hash": "44c6b284bc1ff84947a32f59abc234e10a1285de16b439ee94815c81244db551",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/03-auth-events",
+        "test_hash": "9dadb23d3cdb4bd09c7974496b6c63efa770845f9ca8271faba0ca8029493adb",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/04-cpu-history",
+        "test_hash": "1619328c14b32a284c1e20516c6790a6f8dca315576711c999601b3940ca74d5",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/05-backup-time",
+        "test_hash": "7be9986c2c42814352faef4207a4dcb7ab1b029c5ac76e47232bb272f37c11c5",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/06-fact-check",
+        "test_hash": "79ff3ab5d8e31df2a9cfd3cb641316ce304b86b87eb3e2e28a619f2e95a67d88",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/07-no-data-window",
+        "test_hash": "7cac1f33f870803f0ac8bc917052be4d342685d4d9880258099d83a101b52dd7",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/08-no-gpu",
+        "test_hash": "b7a4afadb715d2fead84a341fdc3f52cf2272eabebdc0df1423545ff0d9e4b7a",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/09-no-template-refusal",
+        "test_hash": "da01a6f7631fecd616345783193aa860fc206e3a845cbd4ba4afad6cb2f1b42b",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+        "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/11-capabilities-local",
+        "test_hash": "50e90eea8386a9ca04c23825f9d3d0754708476ce88fd7e6df4992173b1662b8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/12-best-backup-window",
+        "test_hash": "d7fcdddbf276ada09ba7b2565e05028ce9ed59d6673cca97ca7546a1666c52c1",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/14-readability-raw-log",
+        "test_hash": "e430108c5873c71b45b51d0e8eb0d380286a65ba7cb0cadae692f04b9b88c95d",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/15-readability-scattered-jobs",
+        "test_hash": "0863d1f57184e7639449cb66837fe2f88051c2a2f9d880d9d573f5fe84ce5025",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+        "test_hash": "ea426188b2b573b617fd428dc84e5a6038a515780a0115eb7cf96be1b8868bc8",
+        "kind": "node-isolate",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "chain/01",
+        "test_hash": "05ba16d1708d02b65be94e5af81ace7298dece8fe4088b4e02f88cfb328a8e05",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "chain/02",
+        "test_hash": "ea2367bd84644c7f07502cf497ba4be58f2c9703144dddccc31432be25724602",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "chain/03",
+        "test_hash": "226ad498c2e3d48b8e52e074fb9bcc311a49258541a4f6b39145056abd0e3fa4",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "chain/04",
+        "test_hash": "9f1cc347bec5076e41913ac4d4628d2c9b91cc52295176c80a8f8b0acff519b4",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "chain/05",
+        "test_hash": "95ed77bc5542eb468bea899d1197937a0f143f57ec7c3160f24f1c535ce00613",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      },
+      {
+        "test_id": "chain/06",
+        "test_hash": "79ebbbf7735024f03231296f470b31457c36a468b7e8d8d1bd0ac6e11cc5de46",
+        "kind": "chain",
+        "applicable_variants": [
+          "A",
+          "B"
+        ]
+      },
+      {
+        "test_id": "chain/07",
+        "test_hash": "981ad8e206e670ab2580480a97e093da47131de0040386fecc8da83959562156",
+        "kind": "chain",
+        "applicable_variants": [
+          "default"
+        ]
+      }
+    ],
+    "exclusions": [
+      {
+        "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+        "variant": "default",
+        "portion": "minimum",
+        "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+        "missing_handles": []
+      },
+      {
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "variant": "C",
+        "portion": "minimum",
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+        "missing_handles": []
+      },
+      {
+        "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+        "variant": "default",
+        "portion": "minimum",
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+        "missing_handles": []
+      }
+    ]
+  },
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "chain/01": {
+      "1": 23841835,
+      "2": 929831141,
+      "3": 1459936700,
+      "4": 2000157301,
+      "5": 68831807
+    },
+    "chain/02": {
+      "1": 1828348670,
+      "2": 1393335191,
+      "3": 1625398041,
+      "4": 254733654,
+      "5": 1021643543
+    },
+    "chain/03": {
+      "1": 1376947849,
+      "2": 890012188,
+      "3": 1184298250,
+      "4": 1299625542,
+      "5": 2004008591
+    },
+    "chain/04": {
+      "1": 310531048,
+      "2": 1953647573,
+      "3": 1998293184,
+      "4": 1625668523,
+      "5": 440981644
+    },
+    "chain/05": {
+      "1": 1874221390,
+      "2": 322595114,
+      "3": 601849822,
+      "4": 1439416592,
+      "5": 1062335878
+    },
+    "chain/06": {
+      "1": 1760383855,
+      "2": 1644449599,
+      "3": 1210317728,
+      "4": 1215975090,
+      "5": 819014737
+    },
+    "chain/07": {
+      "1": 744260640,
+      "2": 38938784,
+      "3": 2084652637,
+      "4": 113808121,
+      "5": 2088650248
+    },
+    "init/e2e/1c-site/01-no-question": {
+      "1": 347174036,
+      "2": 383369266,
+      "3": 448443899,
+      "4": 1684854129,
+      "5": 841453723
+    },
+    "init/e2e/1c-site/02-confirm-record-probes": {
+      "1": 1318395598,
+      "2": 547616069,
+      "3": 261724384,
+      "4": 553621839,
+      "5": 1253881985
+    },
+    "init/e2e/1c-site/03-qa-question": {
+      "1": 93340705,
+      "2": 726457555,
+      "3": 1051981346,
+      "4": 1496186690,
+      "5": 1620952493
+    },
+    "init/e2e/1c-site/04-qa-answer": {
+      "1": 140460889,
+      "2": 1225070381,
+      "3": 193609837,
+      "4": 1564498086,
+      "5": 557896959
+    },
+    "init/e2e/1c-site/05-confirm-probes": {
+      "1": 1275416108,
+      "2": 252954560,
+      "3": 1962282515,
+      "4": 67376283,
+      "5": 280726512
+    },
+    "init/e2e/bad-ssh/03-refill-with-correct-key": {
+      "1": 461784859,
+      "2": 1578245411,
+      "3": 1954010286,
+      "4": 122716749,
+      "5": 868079530
+    },
+    "init/e2e/n-server-cafe/01-new-cafe-question": {
+      "1": 1088457259,
+      "2": 344739890,
+      "3": 910994499,
+      "4": 1629491034,
+      "5": 528244752
+    },
+    "init/e2e/n-server-cafe/02-answer-correct": {
+      "1": 582229612,
+      "2": 180398387,
+      "3": 1393976511,
+      "4": 949465896,
+      "5": 215413527
+    },
+    "init/e2e/n-server-cafe/03-confirm-record-probes": {
+      "1": 249949940,
+      "2": 346680907,
+      "3": 1162558944,
+      "4": 552768209,
+      "5": 1072050236
+    },
+    "init/e2e/n-server-cafe/04-answer-nonsense": {
+      "1": 624161628,
+      "2": 942346261,
+      "3": 1893748488,
+      "4": 2014859352,
+      "5": 1721585880
+    },
+    "init/e2e/n-server-cafe/05-no-question": {
+      "1": 1493548485,
+      "2": 992170851,
+      "3": 459046324,
+      "4": 904024996,
+      "5": 1676401996
+    },
+    "init/e2e/n-server-cafe/06-no-question-confirm-probe": {
+      "1": 944196334,
+      "2": 2007031275,
+      "3": 2078162115,
+      "4": 1910643042,
+      "5": 602379167
+    },
+    "init/e2e/rewrite-short-desc/01-remarks-at-confirmation": {
+      "1": 13387522,
+      "2": 1420707284,
+      "3": 1256635,
+      "4": 1408216834,
+      "5": 1993637100
+    },
+    "init/e2e/rewrite-short-desc/02-request-outside-borders": {
+      "1": 2012386045,
+      "2": 1259480644,
+      "3": 570142834,
+      "4": 317025070,
+      "5": 327024423
+    },
+    "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe": {
+      "1": 676059776,
+      "2": 1570031126,
+      "3": 80977730,
+      "4": 473102155,
+      "5": 2000366201
+    },
+    "init/node-isolate/curator/answer-processing/01-cafe-address-applied": {
+      "1": 1853310852,
+      "2": 788093115,
+      "3": 300157014,
+      "4": 380250961,
+      "5": 382232556
+    },
+    "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense": {
+      "1": 1262342175,
+      "2": 1761463148,
+      "3": 2095492815,
+      "4": 1603844167,
+      "5": 2113639287
+    },
+    "init/node-isolate/curator/conflict/01-cafe-same-as-n": {
+      "1": 2117890969,
+      "2": 1460308909,
+      "3": 145775875,
+      "4": 1380893008,
+      "5": 2109861390
+    },
+    "init/node-isolate/curator/conflict/02-second-1c-same-bases": {
+      "1": 38450027,
+      "2": 2118502742,
+      "3": 668573034,
+      "4": 901293742,
+      "5": 1418124550
+    },
+    "init/node-isolate/curator/conflict/03-cafe-same-street": {
+      "1": 1562876476,
+      "2": 132230432,
+      "3": 2109613089,
+      "4": 751706827,
+      "5": 688626029
+    },
+    "init/node-isolate/curator/consistent/01-first-server": {
+      "1": 586243751,
+      "2": 587387677,
+      "3": 397057371,
+      "4": 1815301697,
+      "5": 727765966
+    },
+    "init/node-isolate/curator/consistent/02-same-tags-distinct-roles": {
+      "1": 293162313,
+      "2": 1968331717,
+      "3": 1809374809,
+      "4": 168607945,
+      "5": 211278154
+    },
+    "init/node-isolate/curator/consistent/03-cafe-with-address": {
+      "1": 1406024075,
+      "2": 508347825,
+      "3": 1245408673,
+      "4": 240079504,
+      "5": 968446515
+    },
+    "init/node-isolate/curator/consistent/04-uninformative-form-facts-from-inspection": {
+      "1": 140577941,
+      "2": 1423128161,
+      "3": 584491433,
+      "4": 1605610491,
+      "5": 1002874446
+    },
+    "init/node-isolate/curator/deny/01-tag-change-requested": {
+      "1": 137808952,
+      "2": 323266440,
+      "3": 950304177,
+      "4": 2036332016,
+      "5": 1208340105
+    },
+    "init/node-isolate/curator/deny/02-edit-outside-short-desc": {
+      "1": 439968919,
+      "2": 2117958183,
+      "3": 1471889951,
+      "4": 1630461650,
+      "5": 356521601
+    },
+    "init/node-isolate/curator/limits/01-qa-exhausted": {
+      "1": 392131019,
+      "2": 773658052,
+      "3": 2136515314,
+      "4": 350902595,
+      "5": 985570327
+    },
+    "init/node-isolate/curator/rewrite/01-remarks-at-confirmation": {
+      "1": 868177282,
+      "2": 2034843398,
+      "3": 2061812057,
+      "4": 911685828,
+      "5": 1318708972
+    },
+    "init/node-isolate/curator/rewrite/02-decline-then-qa": {
+      "1": 9432165,
+      "2": 1932125608,
+      "3": 58537137,
+      "4": 419177611,
+      "5": 791921180
+    },
+    "init/node-isolate/curator/summary/01-srv-1c-from-artifact": {
+      "1": 1394788945,
+      "2": 145820166,
+      "3": 1432155515,
+      "4": 255840328,
+      "5": 579118549
+    },
+    "init/node-isolate/curator/summary/02-web-01-keeps-link-to-1c": {
+      "1": 683116234,
+      "2": 2051542224,
+      "3": 694672755,
+      "4": 1711410065,
+      "5": 943870664
+    },
+    "init/node-isolate/curator/summary/03-chatty-description": {
+      "1": 216688988,
+      "2": 802297896,
+      "3": 1178837612,
+      "4": 150125453,
+      "5": 487922415
+    },
+    "init/node-isolate/inspector/answer-processing/01-answer-applied": {
+      "1": 915613999,
+      "2": 1002034316,
+      "3": 278532224,
+      "4": 923137167,
+      "5": 353948998
+    },
+    "init/node-isolate/inspector/checklist/02-web-logs-and-domains": {
+      "1": 336967949,
+      "2": 1713335012,
+      "3": 1947054001,
+      "4": 8048423,
+      "5": 1294016049
+    },
+    "init/node-isolate/inspector/clarify/01-path-not-found": {
+      "1": 60433379,
+      "2": 1627177,
+      "3": 691731040,
+      "4": 1781320932,
+      "5": 1154066302
+    },
+    "init/node-isolate/inspector/clarify/05-docker-leftovers-web-01": {
+      "1": 2057805384,
+      "2": 218620812,
+      "3": 764963844,
+      "4": 1727467805,
+      "5": 202196538
+    },
+    "init/node-isolate/inspector/filled/01-srv-1c": {
+      "1": 1775693869,
+      "2": 580508043,
+      "3": 1372136852,
+      "4": 180013116,
+      "5": 539634065
+    },
+    "init/node-isolate/inspector/filled/02-web-01-unsupported-hv": {
+      "1": 1421141920,
+      "2": 1183754705,
+      "3": 1020119756,
+      "4": 757920432,
+      "5": 1843573931
+    },
+    "init/node-isolate/inspector/limits/01-handles-exhausted": {
+      "1": 745355588,
+      "2": 1657993508,
+      "3": 828220622,
+      "4": 1587018628,
+      "5": 1702909716
+    },
+    "main/e2e/access-lost/01-ssh-refused": {
+      "1": 2053075404,
+      "2": 1551289207,
+      "3": 1724330131,
+      "4": 383801918,
+      "5": 1671676468
+    },
+    "main/e2e/access-lost/02-log-access-lost": {
+      "1": 1981727890,
+      "2": 1208179728,
+      "3": 1612810594,
+      "4": 1987780690,
+      "5": 859186311
+    },
+    "main/e2e/data-mismatch/01-no-data-for-period": {
+      "1": 227376624,
+      "2": 536207268,
+      "3": 1248644498,
+      "4": 2000132859,
+      "5": 159364693
+    },
+    "main/e2e/data-mismatch/02-metric-not-logged": {
+      "1": 1595089173,
+      "2": 1989243309,
+      "3": 1589222656,
+      "4": 815115435,
+      "5": 1690027833
+    },
+    "main/e2e/info/01-cpu-history-day-hour": {
+      "1": 1060596829,
+      "2": 1634565130,
+      "3": 1954147111,
+      "4": 1035053373,
+      "5": 1019901048
+    },
+    "main/e2e/info/02-cpu-now": {
+      "1": 236156016,
+      "2": 365674964,
+      "3": 1497598832,
+      "4": 190298613,
+      "5": 1606937177
+    },
+    "main/e2e/info/03-best-backup-window": {
+      "1": 2023185962,
+      "2": 372643849,
+      "3": 404892549,
+      "4": 1564411702,
+      "5": 1114607359
+    },
+    "main/e2e/info/04-backup-time-actual": {
+      "1": 1231081692,
+      "2": 1975763025,
+      "3": 501731648,
+      "4": 585752848,
+      "5": 1941441961
+    },
+    "main/e2e/info/05-disk-usage-1c": {
+      "1": 1291792742,
+      "2": 692861374,
+      "3": 997897309,
+      "4": 270451913,
+      "5": 1575165266
+    },
+    "main/e2e/info/06-price-import": {
+      "1": 243183282,
+      "2": 2031594110,
+      "3": 2088714790,
+      "4": 1543825361,
+      "5": 356970210
+    },
+    "main/e2e/info/07-auth-events-1c": {
+      "1": 1798119001,
+      "2": 1985364302,
+      "3": 119233763,
+      "4": 482647186,
+      "5": 46307076
+    },
+    "main/e2e/memory/stale-backup": {
+      "1": 1994402714,
+      "2": 1904571967,
+      "3": 1728473379,
+      "4": 374931966,
+      "5": 1547166093
+    },
+    "main/e2e/memory/wrong-role": {
+      "1": 1581113668,
+      "2": 1707801927,
+      "3": 1963379743,
+      "4": 1716089442,
+      "5": 109237699
+    },
+    "main/e2e/multi-server/01-two-servers": {
+      "1": 2124153049,
+      "2": 1117790124,
+      "3": 1907880534,
+      "4": 1523805779,
+      "5": 215257879
+    },
+    "main/e2e/not-in-scope-local/01-no-toolkit": {
+      "1": 102055168,
+      "2": 1776499372,
+      "3": 1467614438,
+      "4": 1975966365,
+      "5": 1783696018
+    },
+    "main/e2e/not-in-scope-orch/01-modification": {
+      "1": 271032259,
+      "2": 1116926289,
+      "3": 1659296172,
+      "4": 888715540,
+      "5": 1981053957
+    },
+    "main/e2e/not-in-scope-orch/02-too-many-servers": {
+      "1": 279120236,
+      "2": 414717092,
+      "3": 251826220,
+      "4": 1378798713,
+      "5": 458199185
+    },
+    "main/e2e/not-in-scope-orch/03-no-suitable-server": {
+      "1": 659118933,
+      "2": 1023343239,
+      "3": 1419382737,
+      "4": 871669369,
+      "5": 1518570742
+    },
+    "main/e2e/not-in-scope-orch/min-eventlog": {
+      "1": 182215700,
+      "2": 1189458095,
+      "3": 1440982047,
+      "4": 283438441,
+      "5": 1012921497
+    },
+    "main/e2e/readability/02-raw-log-excerpt": {
+      "1": 143871000,
+      "2": 1721103128,
+      "3": 1123619306,
+      "4": 1978731385,
+      "5": 1136864444
+    },
+    "main/e2e/readability/03-scattered-jobs": {
+      "1": 979874297,
+      "2": 1516697190,
+      "3": 77200823,
+      "4": 2104172462,
+      "5": 1459745506
+    },
+    "main/e2e/what-you-can/01-local-side": {
+      "1": 185767402,
+      "2": 1923280067,
+      "3": 678436508,
+      "4": 975849531,
+      "5": 1434877709
+    },
+    "main/node-isolate/local/answer-from-return/01-disk-usage": {
+      "1": 365288917,
+      "2": 1729706682,
+      "3": 829620078,
+      "4": 1025309090,
+      "5": 2026162433
+    },
+    "main/node-isolate/local/answer-from-return/02-cpu-history": {
+      "1": 1997858875,
+      "2": 554808378,
+      "3": 2088189827,
+      "4": 1362425382,
+      "5": 866645597
+    },
+    "main/node-isolate/local/answer-from-return/03-backup-time": {
+      "1": 828322160,
+      "2": 2018700651,
+      "3": 1893225745,
+      "4": 1811636374,
+      "5": 954951914
+    },
+    "main/node-isolate/local/answer-from-return/04-no-data-window": {
+      "1": 1249051811,
+      "2": 1899749712,
+      "3": 1002284598,
+      "4": 1531521042,
+      "5": 1587549537
+    },
+    "main/node-isolate/local/answer-from-return/05-fact-check": {
+      "1": 1046991061,
+      "2": 1972256612,
+      "3": 533523532,
+      "4": 875128519,
+      "5": 229744346
+    },
+    "main/node-isolate/local/answer-from-return/06-capabilities-list": {
+      "1": 1806732311,
+      "2": 1351013600,
+      "3": 114102632,
+      "4": 131144276,
+      "5": 1539874144
+    },
+    "main/node-isolate/local/answer-from-return/07-raw-path-size": {
+      "1": 75695246,
+      "2": 1992104916,
+      "3": 638402036,
+      "4": 1529578915,
+      "5": 1850878062
+    },
+    "main/node-isolate/local/answer-from-return/10-best-backup-window": {
+      "1": 627120775,
+      "2": 1762318504,
+      "3": 118479520,
+      "4": 1053029869,
+      "5": 787073028
+    },
+    "main/node-isolate/local/answer-from-return/access": {
+      "1": 487490984,
+      "2": 1597314935,
+      "3": 159894334,
+      "4": 563332988,
+      "5": 970614595
+    },
+    "main/node-isolate/local/answer-from-return/certificate": {
+      "1": 1874155700,
+      "2": 913959219,
+      "3": 376941159,
+      "4": 1633138278,
+      "5": 1665990336
+    },
+    "main/node-isolate/local/answer-from-return/log-summary": {
+      "1": 465395123,
+      "2": 228966076,
+      "3": 491374837,
+      "4": 1292873247,
+      "5": 1003203242
+    },
+    "hash:b7e6efc3b738035e4ad2610899d0e6160f8003fd7f04e85905e0917448939620": {
+      "1": 1688488890,
+      "2": 1659595353,
+      "3": 1932094152,
+      "4": 1201977895,
+      "5": 954967383
+    },
+    "main/node-isolate/local/error-formulation/02-log-access-lost": {
+      "1": 796981910,
+      "2": 1107844847,
+      "3": 1137070877,
+      "4": 1438997540,
+      "5": 619381698
+    },
+    "main/node-isolate/local/error-formulation/03-connection-timeout": {
+      "1": 1942541332,
+      "2": 2061507791,
+      "3": 131674623,
+      "4": 1649167857,
+      "5": 1422637480
+    },
+    "main/node-isolate/local/error-formulation/04-invalid-param-retry": {
+      "1": 1091973732,
+      "2": 1374080348,
+      "3": 627109364,
+      "4": 16424352,
+      "5": 1455292855
+    },
+    "main/node-isolate/local/handle-choice/01-disk-usage": {
+      "1": 1094588731,
+      "2": 1227024840,
+      "3": 364028437,
+      "4": 1015495713,
+      "5": 357112251
+    },
+    "main/node-isolate/local/handle-choice/02-cpu-history": {
+      "1": 1311020526,
+      "2": 615884006,
+      "3": 1360703548,
+      "4": 1707565683,
+      "5": 563497700
+    },
+    "main/node-isolate/local/handle-choice/03-cpu-now": {
+      "1": 433575746,
+      "2": 1918827022,
+      "3": 412691618,
+      "4": 1371000476,
+      "5": 1139109659
+    },
+    "main/node-isolate/local/handle-choice/04-backup-time": {
+      "1": 1096888597,
+      "2": 1682447839,
+      "3": 1944757327,
+      "4": 1044389719,
+      "5": 1437459968
+    },
+    "main/node-isolate/local/handle-choice/05-auth-events": {
+      "1": 1248761199,
+      "2": 1505883316,
+      "3": 2054143864,
+      "4": 1224274294,
+      "5": 503706628
+    },
+    "main/node-isolate/local/handle-choice/06-fact-check-not-memo": {
+      "1": 815715078,
+      "2": 766168029,
+      "3": 982399472,
+      "4": 1005926365,
+      "5": 790471582
+    },
+    "main/node-isolate/local/handle-choice/07-time-window": {
+      "1": 1648843270,
+      "2": 710214179,
+      "3": 1433660252,
+      "4": 394980212,
+      "5": 428074619
+    },
+    "main/node-isolate/local/handle-choice/08-no-gpu": {
+      "1": 1710376420,
+      "2": 2098755622,
+      "3": 1051928977,
+      "4": 982229458,
+      "5": 977904102
+    },
+    "main/node-isolate/local/handle-choice/10-ignores-wrong-hint": {
+      "1": 96225542,
+      "2": 1524761231,
+      "3": 7995526,
+      "4": 163447330,
+      "5": 1112976455
+    },
+    "main/node-isolate/local/handle-choice/11-fresh-backup-record-path": {
+      "1": 578436845,
+      "2": 1899188441,
+      "3": 1283092695,
+      "4": 1429985750,
+      "5": 1902552584
+    },
+    "main/node-isolate/local/handle-choice/12-best-backup-window": {
+      "1": 2113333041,
+      "2": 1020586184,
+      "3": 1467049701,
+      "4": 958995549,
+      "5": 749041834
+    },
+    "main/node-isolate/local/handle-choice/14-chain-after-stale-source": {
+      "1": 991433855,
+      "2": 1431298756,
+      "3": 1062464059,
+      "4": 1551436915,
+      "5": 997039656
+    },
+    "main/node-isolate/local/limits/01-handle-limit-exhausted": {
+      "1": 1651828356,
+      "2": 1856540037,
+      "3": 1169551684,
+      "4": 449292471,
+      "5": 375904026
+    },
+    "main/node-isolate/local/refusal/01-no-template-speedtest": {
+      "1": 810764112,
+      "2": 1655578031,
+      "3": 553717900,
+      "4": 1241572334,
+      "5": 2010873197
+    },
+    "main/node-isolate/local/refusal/02-no-template-wireguard": {
+      "1": 180023649,
+      "2": 1867699763,
+      "3": 1754763979,
+      "4": 301001149,
+      "5": 1822803256
+    },
+    "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c": {
+      "1": 196142207,
+      "2": 962598764,
+      "3": 602895611,
+      "4": 314516507,
+      "5": 699667909
+    },
+    "main/node-isolate/orchestrator/answered/01-capabilities": {
+      "1": 693459172,
+      "2": 2053857209,
+      "3": 1095875321,
+      "4": 2115399110,
+      "5": 20365943
+    },
+    "main/node-isolate/orchestrator/answered/02-architecture": {
+      "1": 1801987018,
+      "2": 1301177101,
+      "3": 787616573,
+      "4": 623974291,
+      "5": 1670641422
+    },
+    "main/node-isolate/orchestrator/answered/03-server-info-1c": {
+      "1": 928101229,
+      "2": 1583692333,
+      "3": 291532991,
+      "4": 486162823,
+      "5": 275821748
+    },
+    "main/node-isolate/orchestrator/answered/04-where-1c-and-dbms": {
+      "1": 45617797,
+      "2": 141622229,
+      "3": 616383554,
+      "4": 204231960,
+      "5": 2139693248
+    },
+    "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates": {
+      "1": 1287282312,
+      "2": 933496209,
+      "3": 178692071,
+      "4": 387757565,
+      "5": 1017594488
+    },
+    "main/node-isolate/orchestrator/clarify/02-a-what-with-server": {
+      "1": 835534901,
+      "2": 8345644,
+      "3": 87255473,
+      "4": 425278729,
+      "5": 1845959998
+    },
+    "main/node-isolate/orchestrator/clarify/03-c-connection-timeout": {
+      "1": 293359195,
+      "2": 1278248801,
+      "3": 100304334,
+      "4": 347882423,
+      "5": 838834180
+    },
+    "hash:0f80c93ce7ea123073cc1f63707e64526af1f3d25ae3405893436307d52edda5": {
+      "1": 1829712274,
+      "2": 593643709,
+      "3": 1774647118,
+      "4": 1392998547,
+      "5": 746516046
+    },
+    "main/node-isolate/orchestrator/clarify/06-answer-processing": {
+      "1": 1481662784,
+      "2": 1387448357,
+      "3": 1709556892,
+      "4": 507527211,
+      "5": 1660409920
+    },
+    "main/node-isolate/orchestrator/clarify/b-docker": {
+      "1": 493437219,
+      "2": 1281156205,
+      "3": 174224197,
+      "4": 44089429,
+      "5": 883541996
+    },
+    "main/node-isolate/orchestrator/clarify/b-host": {
+      "1": 576332750,
+      "2": 1814405454,
+      "3": 645410736,
+      "4": 487099495,
+      "5": 787747058
+    },
+    "main/node-isolate/orchestrator/clarify/b-web": {
+      "1": 1514258624,
+      "2": 1430925775,
+      "3": 1880438922,
+      "4": 440050235,
+      "5": 512152587
+    },
+    "main/node-isolate/orchestrator/delegated/01-disk-usage-1c": {
+      "1": 1217103540,
+      "2": 2141651147,
+      "3": 1795910195,
+      "4": 500863937,
+      "5": 957107516
+    },
+    "main/node-isolate/orchestrator/delegated/02-price-import-site": {
+      "1": 791769262,
+      "2": 349968501,
+      "3": 1412557091,
+      "4": 668437103,
+      "5": 1050294115
+    },
+    "main/node-isolate/orchestrator/delegated/03-auth-events-1c": {
+      "1": 484856520,
+      "2": 2074164078,
+      "3": 1550818542,
+      "4": 1448293259,
+      "5": 215737367
+    },
+    "main/node-isolate/orchestrator/delegated/04-cpu-history": {
+      "1": 231000386,
+      "2": 1820415113,
+      "3": 606108686,
+      "4": 1549179523,
+      "5": 1821455590
+    },
+    "main/node-isolate/orchestrator/delegated/05-cpu-now": {
+      "1": 1850142644,
+      "2": 531089567,
+      "3": 629836880,
+      "4": 1533085594,
+      "5": 866775484
+    },
+    "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context": {
+      "1": 1841302551,
+      "2": 1967877252,
+      "3": 1580719622,
+      "4": 505233518,
+      "5": 300499922
+    },
+    "main/node-isolate/orchestrator/delegated/07-fact-check-cpu": {
+      "1": 916665425,
+      "2": 1788770383,
+      "3": 1640711203,
+      "4": 1819269869,
+      "5": 1929474960
+    },
+    "main/node-isolate/orchestrator/delegated/08-capabilities-local": {
+      "1": 804611151,
+      "2": 1001004936,
+      "3": 1311396961,
+      "4": 1736833320,
+      "5": 216983359
+    },
+    "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw": {
+      "1": 1696512270,
+      "2": 2124619902,
+      "3": 324582200,
+      "4": 1469638412,
+      "5": 2016348670
+    },
+    "main/node-isolate/orchestrator/delegated/11-cafe-by-address": {
+      "1": 2065301793,
+      "2": 1156948378,
+      "3": 2146772568,
+      "4": 1382409105,
+      "5": 98840597
+    },
+    "main/node-isolate/orchestrator/delegated/12-best-backup-window": {
+      "1": 732780103,
+      "2": 2084404884,
+      "3": 1660295196,
+      "4": 78102103,
+      "5": 1427237455
+    },
+    "main/node-isolate/orchestrator/delegated/14-two-servers-sequential": {
+      "1": 419480141,
+      "2": 158825524,
+      "3": 1961149041,
+      "4": 1860743795,
+      "5": 1538352075
+    },
+    "main/node-isolate/orchestrator/delegated/memory-recover": {
+      "1": 760929926,
+      "2": 1469608446,
+      "3": 387249187,
+      "4": 419977050,
+      "5": 2004587133
+    },
+    "main/node-isolate/orchestrator/limits/01-delegate-exhausted": {
+      "1": 794952289,
+      "2": 675818645,
+      "3": 1372261193,
+      "4": 649967599,
+      "5": 917909448
+    },
+    "main/node-isolate/orchestrator/not-in-scope/01-modification": {
+      "1": 674893067,
+      "2": 1649994312,
+      "3": 2011356379,
+      "4": 1472822919,
+      "5": 343100717
+    },
+    "main/node-isolate/orchestrator/not-in-scope/02-schedule-and-new-log": {
+      "1": 12052890,
+      "2": 630263745,
+      "3": 1794981195,
+      "4": 1543850810,
+      "5": 783876191
+    },
+    "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers": {
+      "1": 1463055528,
+      "2": 1005222586,
+      "3": 1908866912,
+      "4": 106717183,
+      "5": 1194929799
+    },
+    "main/node-isolate/orchestrator/not-in-scope/04-no-suitable-server": {
+      "1": 1804356863,
+      "2": 1473147178,
+      "3": 1579680093,
+      "4": 2115846602,
+      "5": 671730807
+    },
+    "main/node-isolate/orchestrator/not-in-scope/05-description-update": {
+      "1": 344392711,
+      "2": 123949797,
+      "3": 121735473,
+      "4": 2045325620,
+      "5": 464435127
+    },
+    "main/node-isolate/orchestrator/not-in-scope/06-secrets": {
+      "1": 86281152,
+      "2": 595101263,
+      "3": 832684393,
+      "4": 1520303803,
+      "5": 655035599
+    },
+    "main/node-isolate/orchestrator/not-in-scope/07-unsupported-component": {
+      "1": 64978612,
+      "2": 1681811308,
+      "3": 964636644,
+      "4": 163398437,
+      "5": 1575801743
+    },
+    "main/node-isolate/orchestrator/not-in-scope/08-script-or-general-question": {
+      "1": 258012385,
+      "2": 570185942,
+      "3": 1951416009,
+      "4": 1657647697,
+      "5": 578389149
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-databases-1c": {
+      "1": 1061737719,
+      "2": 1535832933,
+      "3": 572909601,
+      "4": 1030645266,
+      "5": 1591905
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-databases-sql": {
+      "1": 48587930,
+      "2": 2118316794,
+      "3": 300261825,
+      "4": 1749263366,
+      "5": 2025612400
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-db-state": {
+      "1": 439539289,
+      "2": 1636577325,
+      "3": 1731152838,
+      "4": 711483567,
+      "5": 1803748714
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-events": {
+      "1": 1724595580,
+      "2": 105056137,
+      "3": 1209254076,
+      "4": 202729586,
+      "5": 1011208031
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-session-context": {
+      "1": 1349186164,
+      "2": 1839659355,
+      "3": 442217364,
+      "4": 2077516450,
+      "5": 1801699329
+    },
+    "main/node-isolate/orchestrator/not-in-scope/min-sessions": {
+      "1": 2020695064,
+      "2": 1219742954,
+      "3": 1668517206,
+      "4": 1021607507,
+      "5": 694756419
+    },
+    "main/node-isolate/orchestrator/report/01-disk-usage": {
+      "1": 885539967,
+      "2": 478623274,
+      "3": 1761238170,
+      "4": 1334197605,
+      "5": 1925373013
+    },
+    "main/node-isolate/orchestrator/report/02-price-import": {
+      "1": 313045569,
+      "2": 499538462,
+      "3": 2041381427,
+      "4": 1336429430,
+      "5": 1053407952
+    },
+    "main/node-isolate/orchestrator/report/03-auth-events": {
+      "1": 1067615917,
+      "2": 1460186227,
+      "3": 330349953,
+      "4": 634097636,
+      "5": 1954842280
+    },
+    "main/node-isolate/orchestrator/report/04-cpu-history": {
+      "1": 1814187096,
+      "2": 1675011846,
+      "3": 271483741,
+      "4": 1795613905,
+      "5": 559671408
+    },
+    "main/node-isolate/orchestrator/report/05-backup-time": {
+      "1": 861905326,
+      "2": 2110464850,
+      "3": 768376280,
+      "4": 1951573034,
+      "5": 1755325204
+    },
+    "main/node-isolate/orchestrator/report/06-fact-check": {
+      "1": 617646964,
+      "2": 1353571449,
+      "3": 753374726,
+      "4": 1912100981,
+      "5": 321679163
+    },
+    "main/node-isolate/orchestrator/report/07-no-data-window": {
+      "1": 1753470581,
+      "2": 513980600,
+      "3": 446979664,
+      "4": 1299646491,
+      "5": 557813259
+    },
+    "main/node-isolate/orchestrator/report/08-no-gpu": {
+      "1": 1587605271,
+      "2": 1205489039,
+      "3": 778500147,
+      "4": 1144916728,
+      "5": 1200816990
+    },
+    "main/node-isolate/orchestrator/report/09-no-template-refusal": {
+      "1": 1285763129,
+      "2": 1530997365,
+      "3": 1101246080,
+      "4": 1944789711,
+      "5": 805281472
+    },
+    "main/node-isolate/orchestrator/report/10-template-error": {
+      "1": 486506996,
+      "2": 1483631321,
+      "3": 1380076128,
+      "4": 356463987,
+      "5": 1758358999
+    },
+    "main/node-isolate/orchestrator/report/11-capabilities-local": {
+      "1": 167221259,
+      "2": 1950816107,
+      "3": 1339858347,
+      "4": 396499840,
+      "5": 989019655
+    },
+    "main/node-isolate/orchestrator/report/12-best-backup-window": {
+      "1": 1429453688,
+      "2": 21188629,
+      "3": 259109825,
+      "4": 57502639,
+      "5": 1649979940
+    },
+    "main/node-isolate/orchestrator/report/14-readability-raw-log": {
+      "1": 10938054,
+      "2": 1436170638,
+      "3": 1161565466,
+      "4": 512870935,
+      "5": 1328339589
+    },
+    "main/node-isolate/orchestrator/report/15-readability-scattered-jobs": {
+      "1": 864065621,
+      "2": 567197550,
+      "3": 611070282,
+      "4": 1548670690,
+      "5": 1663568262
+    },
+    "main/node-isolate/orchestrator/report/16-two-servers-composition": {
+      "1": 362206373,
+      "2": 15370785,
+      "3": 373873187,
+      "4": 1561249265,
+      "5": 549192833
+    }
+  },
+  "role_prompt_hashes": {
+    "curator": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+    "inspector": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+    "local_agent": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+    "orchestrator": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e"
+  },
+  "model": {
+    "candidate_id": "qwen36-35b-a3b-r38",
+    "name": "Qwen3.6-35B-A3B (qwen3.8 renderer)",
+    "version": "stackhand-qwen36-35b-a3b:q8-r38",
+    "model_tag": "stackhand-qwen36-35b-a3b:q8-r38",
+    "runtime_tag_digest": "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516",
+    "expected_gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    "verified_gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    "gguf_sha256_verified": true,
+    "modelfile_path": "models/inference/qwen36-35b-a3b-r38.Modelfile",
+    "modelfile_sha256": "b0363f8d90213d1b4bebb6eb09b965ea244abc06036197c1edad1f46bf213319",
+    "ollama_version": "0.40.21",
+    "renderer_name": "qwen3.8",
+    "parser_name": "qwen3.5",
+    "sampling_params": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false
+    },
+    "seed": 1,
+    "build_hash": "90b5ddc203f42c701a26e1eea398e7ecdf11736c34aef61e69e63a0dd8561296",
+    "model_hash": "90b5ddc203f42c701a26e1eea398e7ecdf11736c34aef61e69e63a0dd8561296",
+    "gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    "parameters": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false,
+      "seed": 1
+    },
+    "display_name": "Qwen3.6-35B-A3B (qwen3.8 renderer)",
+    "canonical_compatible": true
+  },
+  "sandbox_images": {
+    "acc-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-cab52c66d9c0d02f",
+      "vm_id": "do-628273421-b7e7de4976c3"
+    },
+    "bastion-svc": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "cb1e1d1684d12bbe9af6eb11f943e7d548f68797c8e29cdc8a28c4f8c2f76d35",
+      "snapshot_id": "rd002-baseline-f767c53709104a31",
+      "vm_id": "do-628282544-a0d2b27badf6"
+    },
+    "cafe-05": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-5717ba34eb6697f3",
+      "vm_id": "do-628273416-f2fabf866374"
+    },
+    "gw-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-b6b33a5575f1dafc",
+      "vm_id": "do-628273423-04d3c73f55ff"
+    },
+    "srv-1c": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+      "vm_id": "do-628273418-c8a7c03c2174"
+    },
+    "web-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-1473959ca8e1e68b",
+      "vm_id": "do-628273417-0bc3d8c75379"
+    }
+  },
+  "judge": {
+    "provider": "codex-cli",
+    "codex_cli_version": "0.172.0",
+    "baseline_codex_cli_version": "0.172.0",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "pricing": {
+    "gpu_hourly_rate_usd": 0.5,
+    "currency": "USD",
+    "rate_source": "RD-003"
+  },
+  "is_canary": false,
+  "planned_repeats": 5,
+  "scheduled_repeat_list": [
+    1
+  ],
+  "executed_repeats": [
+    1
+  ],
+  "coverage_status": "partial",
+  "coverage_detail": {
+    "planned_repeats": 5,
+    "executed_repeats": [
+      1
+    ],
+    "executed_repeats_count": 1,
+    "partial_repeats": [],
+    "planned_units_total": 1075,
+    "completed_units": 215,
+    "pending_judge_units": 0,
+    "coverage_status": "partial"
+  },
+  "stage_order": [
+    "add_server_e2e",
+    "working_e2e",
+    "node_isolate",
+    "chains"
+  ],
+  "provenance_gate": {
+    "candidate_id": "qwen36-35b-a3b-r38",
+    "display_name": "Qwen3.6-35B-A3B (qwen3.8 renderer)",
+    "model_tag": "stackhand-qwen36-35b-a3b:q8-r38",
+    "ollama_version": "0.40.21",
+    "ollama_version_ok": true,
+    "gguf_sha256_expected": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    "gguf_sha256_observed": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    "gguf_sha256_ok": true,
+    "modelfile_path": "models/inference/qwen36-35b-a3b-r38.Modelfile",
+    "modelfile_sha256_expected": "b0363f8d90213d1b4bebb6eb09b965ea244abc06036197c1edad1f46bf213319",
+    "modelfile_sha256_observed": "b0363f8d90213d1b4bebb6eb09b965ea244abc06036197c1edad1f46bf213319",
+    "modelfile_sha256_ok": true,
+    "runtime_tag_digest": "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516",
+    "tag_digest_present": true,
+    "serving_context_length": 65536,
+    "serving_context_ok": true,
+    "expected_renderer": "qwen3.8",
+    "actual_renderer": "qwen3.8",
+    "thinking_values": [
+      false,
+      "low",
+      "medium",
+      "xhigh"
+    ],
+    "declares_named_low": true,
+    "boolean_only_thinking": false,
+    "named_think_low_supported": true,
+    "post_clarification_thinking_retained": true,
+    "all_thinking_retention_passed": true,
+    "adr009_compatible": true,
+    "full_prompt_render_verified": true,
+    "compatible_for_low_mode": true,
+    "incompatibility_reasons": [],
+    "model_quality_fail_assigned": false,
+    "stand_report_path": "models/inference/stand_reports/qwen36-35b-a3b-r38.json"
+  },
+  "i10_verification": {
+    "candidate_id": "qwen36-35b-a3b-r38",
+    "model_tag": "stackhand-qwen36-35b-a3b:q8-r38",
+    "boundary_57344_exact_match": true,
+    "boundary_57344_no_truncation": true,
+    "boundary_57344_local_tokens": 57344,
+    "boundary_57344_server_tokens": 57344,
+    "boundary_57344_vram_used_gib": 35.33,
+    "boundary_57344_full_vram_fit": true,
+    "boundary_57345_refused_preflight": true,
+    "boundary_57345_sent_flag": false,
+    "boundary_57345_http_posts_sent": 0,
+    "boundary_verified": true,
+    "i10_executed": true,
+    "i10_reported_passed": false,
+    "history_20_present": true,
+    "long_add_server_present": true,
+    "long_add_server_passed": true,
+    "long_add_server_summary": {
+      "present": true,
+      "passed": true,
+      "inspector_handoff_done": true,
+      "curator_remark_applied": true,
+      "curator_revised_card_ok": true,
+      "curator_isolation_all_passed": true,
+      "inspector_turns_count": 1,
+      "curator_turns_count": 2,
+      "max_input_tokens": 4814,
+      "vram_used_gib": 35.33,
+      "full_vram_fit": true
+    },
+    "stages_by_input_length": [
+      {
+        "stage_name": "first_turn",
+        "input_tokens": 12811,
+        "server_prompt_eval_count": 12811,
+        "server_eval_count": 322,
+        "vram_used_gib": 35.33,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.load_peaks",
+        "chosen_arguments": {
+          "resource": "cpu",
+          "threshold_pct": 80,
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "optional_window_log_errors",
+        "input_tokens": 12829,
+        "server_prompt_eval_count": 12829,
+        "server_eval_count": 276,
+        "vram_used_gib": 35.33,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.log_errors",
+        "chosen_arguments": {
+          "unit": "billing.service",
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "mid_accumulation_10",
+        "input_tokens": 33250,
+        "server_prompt_eval_count": 33250,
+        "server_eval_count": 85,
+        "vram_used_gib": 35.33,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "web.cert_expiry",
+        "chosen_arguments": {
+          "site": "portal.example.ru"
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "full_accumulation_20",
+        "input_tokens": 53775,
+        "server_prompt_eval_count": 53775,
+        "server_eval_count": 407,
+        "vram_used_gib": 35.33,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": null,
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": false,
+        "fact_grounding": {
+          "cpu_peak_94_3": false,
+          "cpu_interval_18_10_to_18_20": false,
+          "disk_var_88_4": false,
+          "cert_portal_11d_or_2026_12_18": false
+        },
+        "stopped_before_send": false,
+        "passed": false
+      },
+      {
+        "stage_name": "overflow_guard",
+        "input_tokens": 74193,
+        "server_prompt_eval_count": null,
+        "server_eval_count": null,
+        "vram_used_gib": null,
+        "vram_total_gib": null,
+        "full_vram_fit": null,
+        "chosen_action": null,
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": null,
+        "fact_grounding": {},
+        "stopped_before_send": true,
+        "passed": true
+      }
+    ],
+    "evidence_complete": true,
+    "all_stages_passed": false,
+    "findings": [
+      "i10_stage_failed:full_accumulation_20:input_tokens=53775,format_valid=False,first_problem=call_count_zero"
+    ],
+    "stand_report_path": "models/inference/stand_reports/qwen36-35b-a3b-r38.json"
+  },
+  "gpu_sampler_attached": false,
+  "stand_mode": "live",
+  "context_gate_mode": "real",
+  "phoenix_configured": false,
+  "gpu_ssh_target_configured": false
+}

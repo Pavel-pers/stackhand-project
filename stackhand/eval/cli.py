@@ -18,6 +18,21 @@ from stackhand.eval.admission import (
     compute_baseline_admission_plan,
     run_live_f06_admission,
 )
+from stackhand.eval.baseline_cycle import (
+    DEFAULT_JUDGE_WORKERS,
+    DEFAULT_STAND_REPORTS_DIR,
+    STAGE_EXECUTION_ORDER,
+    BaselineCycleConfig,
+    BaselineCycleOrchestrator,
+    ExecutionStage,
+    StandExecutionConfig,
+    build_baseline_cycle_plan,
+    build_live_stand_reset_hook,
+    check_pair_compatibility_for_low_mode,
+    resolve_default_stand_report_path,
+    verify_candidate_provenance,
+    verify_i10_long_context,
+)
 from stackhand.eval.chains_runner import (
     run_all_chains,
     run_memory_scenarios,
@@ -28,11 +43,19 @@ from stackhand.eval.inventory import verify_eval_tree
 from stackhand.eval.judge import CodexJudgeClient, run_judge_control_pair
 from stackhand.eval.package import compute_denominators
 from stackhand.eval.probe_host import write_sanitized_json
+from stackhand.eval.release_gate import (
+    build_adr008_evidence_package,
+    evaluate_release_canary,
+    extract_kt4_role_budgets,
+    propose_section_82_experiments,
+    record_author_decision,
+)
 from stackhand.eval.replay import (
     localize_first_divergence,
     replay_handle_call_stand_free,
 )
 from stackhand.eval.results import (
+    DEFAULT_GPU_HOURLY_RATE_USD,
     compare_with_references,
     recompute_reproducible_summary,
 )
@@ -372,6 +395,175 @@ def _build_parser() -> argparse.ArgumentParser:
     p_adm.add_argument("--evalbot-key", type=Path, default=DEFAULT_EVALBOT_KEY_PATH)
     p_adm.add_argument("--known-hosts", type=Path, default=DEFAULT_KNOWN_HOSTS_PATH)
 
+    # 7. E17 Staged Baseline Cycle Orchestrator & Pre-Run Provenance/I10 Gate
+    p_base = sub.add_parser(
+        "baseline",
+        help="Run or plan staged, crash-safe E17 baseline cycle with decoupled --phase infer|judge|all and --resume.",
+    )
+    p_base.add_argument("--candidate", default="qwen38-27b", help="Pinned candidate profile ID (default: qwen38-27b).")
+    p_base.add_argument("--verify-pair", default=None, help="Optional second candidate ID for F07-T01 pair gate.")
+    p_base.add_argument("--run-id", default=None, help="Explicit run ID under runs/<id>/.")
+    p_base.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs directory (default: runs).")
+    p_base.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
+    p_base.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Prompts directory.")
+    p_base.add_argument("--stand-reports-dir", type=Path, default=DEFAULT_STAND_REPORTS_DIR)
+    p_base.add_argument("--stand-report", type=Path, default=None, help="Optional explicit stand report JSON path.")
+    p_base.add_argument("--planned-repeats", type=int, default=BASELINE_PLANNED_REPEATS)
+    p_base.add_argument("--repeats", type=int, default=1, help="Execute repeats 1..N (default: 1).")
+    p_base.add_argument("--repeat-list", default=None, help="Explicit comma-separated repeat list (e.g. 2,3).")
+    p_base.add_argument("--phase", choices=("infer", "judge", "all"), default="all")
+    p_base.add_argument("--resume", action="store_true", help="Resume existing run verifying manifest compatibility.")
+    p_base.add_argument("--judge-workers", type=int, default=DEFAULT_JUDGE_WORKERS)
+    p_base.add_argument("--codex-bin", default="codex")
+    p_base.add_argument("--gpu-rate", type=float, default=DEFAULT_GPU_HOURLY_RATE_USD)
+    p_base.add_argument(
+        "--ollama-url",
+        default="http://127.0.0.1:11434",
+        help="Local Ollama API base URL (default: http://127.0.0.1:11434).",
+    )
+    p_base.add_argument(
+        "--gpu-ssh-target",
+        default=None,
+        help="Optional SSH target for Group I HardwareGpuSampler.for_ssh (e.g. ubuntu@62.169.158.50).",
+    )
+    p_base.add_argument(
+        "--gpu-ssh-key",
+        type=Path,
+        default=None,
+        help="Optional SSH private key path for HardwareGpuSampler.for_ssh.",
+    )
+    p_base.add_argument(
+        "--gpu-interval-ms",
+        type=int,
+        default=100,
+        help="GPU sampling interval in ms for HardwareGpuSampler (default: 100).",
+    )
+    p_base.add_argument("--topology", type=Path, default=DEFAULT_TOPOLOGY_PATH)
+    p_base.add_argument("--evalbot-key", type=Path, default=DEFAULT_EVALBOT_KEY_PATH)
+    p_base.add_argument("--eval-seed-key", type=Path, default=DEFAULT_EVAL_SEED_KEY_PATH)
+    p_base.add_argument("--known-hosts", type=Path, default=DEFAULT_KNOWN_HOSTS_PATH)
+    p_base.add_argument(
+        "--phoenix-url",
+        default=None,
+        help="Optional Arize Phoenix OTLP HTTP endpoint for eval trace correlation.",
+    )
+    p_base.add_argument(
+        "--stand-mode",
+        choices=("live", "virtual"),
+        default="live",
+        help="Execution backend for stand hosts: live (6 VPSes) or virtual (offline sandbox).",
+    )
+    p_base.add_argument(
+        "--stages",
+        default=None,
+        help="Optional comma-separated stages subset (canonical order: add_server_e2e,working_e2e,node_isolate,chains).",
+    )
+    p_base.add_argument(
+        "--context-gate",
+        choices=("real", "permissive"),
+        default="real",
+        help="Context budget gate mode: real (Group I ContextBudgetGate) or permissive.",
+    )
+    p_base.add_argument(
+        "--infer-concurrency",
+        type=int,
+        default=1,
+        help="Concurrent read-only SSH e2e items while strictly serializing L40 GPU via shared mutex (default: 1).",
+    )
+    p_base.add_argument(
+        "--step-timeout",
+        type=float,
+        default=900.0,
+        help="Per-step wall timeout in seconds for e2e/chain wait points (default: 900.0).",
+    )
+    p_base.add_argument(
+        "--stratified-order",
+        action="store_true",
+        help="Execute Root-approved stratified order: Priority 1 add slice -> working_e2e -> chains -> node_isolate -> remaining add_server_e2e.",
+    )
+    p_base.add_argument(
+        "--skip-p5",
+        action="store_true",
+        help="With --stratified-order, stop cleanly after Priority 4 (node_isolate) without running Priority 5 remaining add_server_e2e.",
+    )
+    p_base.add_argument(
+        "--option1-order",
+        action="store_true",
+        help="Root-approved Option 1 order: P1 (6 add) -> P2 (26 working_e2e) -> P4 (155 whole-leaf metric round-robin node_isolate) -> P3 (8 chains).",
+    )
+    p_base.add_argument(
+        "--p4-first",
+        action="store_true",
+        help="Execute whole-leaf metric round-robin P4 (node_isolate) first, then P2 (working_e2e), P3 (chains), P1 (add_server_e2e).",
+    )
+    p_base.add_argument(
+        "--priority-test-ids",
+        default=None,
+        help="Optional comma-separated test_id list to execute in exact order while keeping full 215-variant manifest intact.",
+    )
+    p_base.add_argument(
+        "--deadline-utc",
+        default=None,
+        help="Optional hard UTC ISO-8601 cutoff (e.g. 2026-12-10T14:15:00Z); stops cleanly on checkpoint.",
+    )
+    p_base.add_argument("--stage", action="append", choices=STAGE_EXECUTION_ORDER, default=[])
+    p_base.add_argument("--test-id", action="append", default=[])
+    p_base.add_argument("--canary", action="store_true", help="Mark cycle as dedicated release canary.")
+    p_base.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Verify F07-T01 provenance + F07-T02 I10 and output deterministic Program-Minimum plan offline.",
+    )
+
+    # 8. E18 + I12 Joint ADR 008 Evidence Package
+    p_adr = sub.add_parser(
+        "adr008",
+        help="Build joint E17/I12 ADR 008 evidence package (and optionally record author decision & rollback pointers).",
+    )
+    p_adr.add_argument("cycle_a", type=Path, help="First baseline cycle runs/<id>/ directory.")
+    p_adr.add_argument("cycle_b", type=Path, nargs="?", default=None, help="Optional second baseline cycle directory.")
+    p_adr.add_argument("--stand-report-a", type=Path, default=None)
+    p_adr.add_argument("--stand-report-b", type=Path, default=None)
+    p_adr.add_argument("--gpu-rate", type=float, default=DEFAULT_GPU_HOURLY_RATE_USD)
+    p_adr.add_argument("--output-dir", type=Path, default=None, help="Write adr008-evidence.{json,md} here.")
+    p_adr.add_argument("--record-decision", choices=("accepted", "rejected", "rollback"), default=None)
+    p_adr.add_argument("--chosen-model", default=None)
+    p_adr.add_argument("--chosen-run-id", default=None)
+    p_adr.add_argument("--rationale", default=None)
+    p_adr.add_argument("--decided-by", default=None)
+
+    # 9. E18 Release Canary Gate
+    p_can = sub.add_parser(
+        "canary",
+        help="Evaluate release canary summary, clean/residual install-failure gate, spot-check & Package-E self-check.",
+    )
+    p_can.add_argument("canary_run_dir", type=Path, help="Dedicated runs/<canary_id>/ directory.")
+    p_can.add_argument("--tests-dir", type=Path, default=Path("tests"))
+    p_can.add_argument("--clean-audit-json", type=Path, default=None)
+    p_can.add_argument("--residual-audit-json", type=Path, default=None)
+    p_can.add_argument("--use-group-h-inventory", action="store_true")
+    p_can.add_argument("--previous-accepted", type=Path, default=None)
+    p_can.add_argument("--baseline", type=Path, default=None)
+    p_can.add_argument("--no-write", action="store_true")
+
+    # 10. KT-4 Per-Role Input Lengths & Token Budgets
+    p_kt4 = sub.add_parser(
+        "kt4-budgets",
+        help="Extract KT-4 per-role actual input lengths & token budgets linked to runs/events (zero pilot data).",
+    )
+    p_kt4.add_argument("sources", nargs="+", type=Path, help="One or more runs/<id>/ dirs or observations.jsonl files.")
+    p_kt4.add_argument("--output-dir", type=Path, default=None, help="Write kt4-budgets.{json,md} here.")
+
+    # 11. §8.2 Next-Experiment Proposals
+    p_exp = sub.add_parser(
+        "next-experiment",
+        help="Generate single-factor §8.2 next-experiment proposals from observed violations / unmet §3.1 goals.",
+    )
+    p_exp.add_argument("source_json", type=Path, help="Path to summary.json or adr008-evidence.json.")
+    p_exp.add_argument("--companion-json", type=Path, default=None, help="Optional second candidate summary.json.")
+    p_exp.add_argument("--catalog-overflow", action="store_true")
+    p_exp.add_argument("--output-dir", type=Path, default=None, help="Write next-experiment.{json,md} here.")
+
     return parser
 
 
@@ -669,6 +861,198 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("admitted") else 1
+
+    if args.command == "baseline":
+        if args.repeat_list:
+            rep_tuple = tuple(int(tok.strip()) for tok in str(args.repeat_list).split(",") if tok.strip())
+        else:
+            rep_tuple = tuple(range(1, int(args.repeats) + 1))
+
+        selected_stages: list[ExecutionStage] = []
+        if args.stages:
+            for tok in str(args.stages).split(","):
+                cleaned = tok.strip()
+                if not cleaned:
+                    continue
+                if cleaned not in STAGE_EXECUTION_ORDER:
+                    parser.error(
+                        f"Invalid stage {cleaned!r} in --stages; expected subset of {','.join(STAGE_EXECUTION_ORDER)}"
+                    )
+                if cleaned not in selected_stages:
+                    selected_stages.append(cleaned)  # type: ignore[arg-type]
+        for st in args.stage:
+            if st not in selected_stages:
+                selected_stages.append(st)
+        stages_tuple: tuple[ExecutionStage, ...] | None = (
+            tuple(s for s in STAGE_EXECUTION_ORDER if s in selected_stages)
+            if selected_stages
+            else None
+        )
+
+        if args.plan_only:
+            sr_path = (
+                args.stand_report
+                if args.stand_report is not None
+                else resolve_default_stand_report_path(
+                    args.candidate, stand_reports_dir=args.stand_reports_dir
+                )
+            )
+            prov = verify_candidate_provenance(
+                args.candidate,
+                stand_report=sr_path,
+                stand_reports_dir=args.stand_reports_dir,
+            )
+            i10 = verify_i10_long_context(sr_path, candidate_id=prov.candidate_id)
+            plan = build_baseline_cycle_plan(
+                args.tests_dir,
+                planned_repeats=int(args.planned_repeats),
+                repeat_list=rep_tuple,
+                stages=stages_tuple,
+                test_ids=tuple(args.test_id) if args.test_id else None,
+            )
+            out: dict[str, object] = {
+                "provenance_gate": prov.to_dict(),
+                "i10_verification": i10.to_dict(),
+                "plan": plan.to_dict(),
+            }
+            pair_ok = prov.compatible_for_low_mode
+            if args.verify_pair:
+                prov_b = verify_candidate_provenance(
+                    args.verify_pair,
+                    stand_reports_dir=args.stand_reports_dir,
+                )
+                pair_verdict = check_pair_compatibility_for_low_mode(prov, prov_b)
+                out["pair_compatibility"] = pair_verdict.to_dict()
+                pair_ok = pair_verdict.comparable_in_low_mode
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0 if pair_ok else 1
+
+        run_id = str(args.run_id or f"baseline-{args.candidate}")
+        stand_cfg = StandExecutionConfig(
+            stand_mode=args.stand_mode,
+            ollama_url=str(args.ollama_url),
+            topology_path=args.topology,
+            evalbot_key_path=args.evalbot_key,
+            eval_seed_key_path=args.eval_seed_key,
+            known_hosts_path=args.known_hosts,
+            phoenix_url=args.phoenix_url,
+            context_gate_mode=args.context_gate,
+            gpu_ssh_target=args.gpu_ssh_target,
+            gpu_ssh_key=args.gpu_ssh_key,
+            gpu_interval_ms=int(args.gpu_interval_ms),
+            step_timeout_s=float(args.step_timeout),
+            infer_concurrency=max(1, int(args.infer_concurrency)),
+            work_root=args.runs_dir / run_id / "sandbox_work",
+        )
+        cfg = BaselineCycleConfig(
+            run_id=run_id,
+            candidate_profile=str(args.candidate),
+            runs_dir=args.runs_dir,
+            tests_dir=args.tests_dir,
+            prompts_dir=args.prompts_dir,
+            stand_reports_dir=args.stand_reports_dir,
+            stand_report_path=args.stand_report,
+            planned_repeats=int(args.planned_repeats),
+            repeat_list=rep_tuple,
+            phase=args.phase,
+            resume=bool(args.resume),
+            judge_workers=int(args.judge_workers),
+            gpu_hourly_rate_usd=float(args.gpu_rate),
+            ollama_url=str(args.ollama_url),
+            codex_bin=str(args.codex_bin),
+            stages=stages_tuple,
+            test_ids=tuple(args.test_id),
+            is_canary=bool(args.canary),
+            stratified_order=bool(args.stratified_order),
+            option1_order=bool(args.option1_order),
+            p4_first_order=bool(args.p4_first),
+            priority_test_ids=tuple(
+                tok.strip() for tok in str(args.priority_test_ids).split(",") if tok.strip()
+            )
+            if args.priority_test_ids
+            else (),
+            skip_stratified_p5=bool(args.skip_p5),
+            deadline_utc=args.deadline_utc,
+            stand_config=stand_cfg,
+        )
+        orch = BaselineCycleOrchestrator(
+            cfg,
+            stand_reset_hook=(
+                build_live_stand_reset_hook(stand_cfg)
+                if stand_cfg.stand_mode == "live" and args.phase in ("infer", "all")
+                else None
+            ),
+        )
+        res = orch.run()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "adr008":
+        pkg = build_adr008_evidence_package(
+            args.cycle_a,
+            args.cycle_b,
+            stand_report_a=args.stand_report_a,
+            stand_report_b=args.stand_report_b,
+            hourly_rate_usd=float(args.gpu_rate),
+            output_dir=args.output_dir,
+        )
+        if args.record_decision is not None:
+            pkg = record_author_decision(
+                pkg,
+                decision_status=args.record_decision,
+                chosen_model=args.chosen_model,
+                chosen_run_id=args.chosen_run_id,
+                rationale=str(args.rationale or ""),
+                decided_by=str(args.decided_by or ""),
+                write_path=(args.output_dir / "adr008-evidence.json") if args.output_dir else None,
+            )
+        print(json.dumps(pkg, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "canary":
+        clean_audit = (
+            json.loads(args.clean_audit_json.read_text(encoding="utf-8"))
+            if args.clean_audit_json is not None
+            else None
+        )
+        residual_audit = (
+            json.loads(args.residual_audit_json.read_text(encoding="utf-8"))
+            if args.residual_audit_json is not None
+            else None
+        )
+        res = evaluate_release_canary(
+            args.canary_run_dir,
+            tests_dir=args.tests_dir,
+            clean_install_audit=clean_audit,
+            residual_install_audit=residual_audit,
+            use_default_group_h_inventory=bool(args.use_group_h_inventory),
+            previous_accepted_dir=args.previous_accepted,
+            baseline_dir=args.baseline,
+            write_summary=not args.no_write,
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if (not res.get("release_blocked") and not res.get("canary_incomplete")) else 1
+
+    if args.command == "kt4-budgets":
+        report = extract_kt4_role_budgets(args.sources, output_dir=args.output_dir)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.command == "next-experiment":
+        src_doc = json.loads(args.source_json.read_text(encoding="utf-8"))
+        comp_doc = (
+            json.loads(args.companion_json.read_text(encoding="utf-8"))
+            if args.companion_json is not None
+            else None
+        )
+        report = propose_section_82_experiments(
+            src_doc,
+            companion_summary=comp_doc,
+            catalog_overflow_observed=bool(args.catalog_overflow),
+            output_dir=args.output_dir,
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
 
     parser.print_help()
     return 2

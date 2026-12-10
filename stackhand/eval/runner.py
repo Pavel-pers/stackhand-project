@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -827,11 +828,20 @@ def _build_orchestrator_state(
         if not isinstance(item, Mapping):
             continue
         kind = str(item.get("kind") or item.get("action") or "")
-        if kind == "delegate":
+        if kind in ("delegate", "delegate_result"):
             cid = str(item.get("call_id") or f"pre-del-{idx + 1}")
             srv = str(item.get("server_name") or item.get("server-name") or "")
-            prompt = str(item.get("prompt") or item.get("task") or "")
+            prompt = str(item.get("prompt") or item.get("task") or question or "")
             res = item.get("result")
+            if kind == "delegate_result" and res is None:
+                res_obj: dict[str, Any] = {
+                    k: v
+                    for k, v in item.items()
+                    if k not in ("kind", "call_id", "server_name", "server-name", "prompt", "task")
+                }
+                if item.get("escalate_kind") and "kind" not in res_obj:
+                    res_obj["kind"] = item["escalate_kind"]
+                res = res_obj
             res_str = res if isinstance(res, str) else json.dumps(res or {}, ensure_ascii=False)
             history.append(
                 ExecutedActionEvent(
@@ -841,8 +851,22 @@ def _build_orchestrator_state(
                     result_content=res_str,
                 )
             )
-            outcome: Literal["ok", "error"] = (
-                "error" if isinstance(res, Mapping) and res.get("code") == "infra" else "ok"
+            err_dict = item.get("error") if isinstance(item.get("error"), Mapping) else None
+            is_infra = (
+                (isinstance(res, Mapping) and (res.get("code") == "infra" or res.get("escalate_kind") == "infra"))
+                or (err_dict is not None and err_dict.get("code") == "infra")
+                or str(item.get("escalate_kind") or "") == "infra"
+            )
+            outcome: Literal["ok", "error"] = "error" if is_infra else "ok"
+            err_payload = (
+                dict(err_dict)
+                if err_dict is not None
+                else (dict(res) if (outcome == "error" and isinstance(res, Mapping)) else None)
+            )
+            res_payload = (
+                dict(res)
+                if (outcome == "ok" and isinstance(res, Mapping))
+                else ({"text": res_str} if outcome == "ok" else None)
             )
             journal.record_tool_finished(
                 session_id,
@@ -850,8 +874,8 @@ def _build_orchestrator_state(
                 name="delegate",
                 args={"server-name": srv, "prompt": prompt},
                 outcome=outcome,
-                result=res if (outcome == "ok" and isinstance(res, Mapping)) else ({"text": res_str} if outcome == "ok" else None),
-                error=res if (outcome == "error" and isinstance(res, Mapping)) else None,
+                result=res_payload,
+                error=err_payload,
                 role="orchestrator",
                 turn_id=f"pre-turn-{idx + 1}",
                 server_id=srv or None,
@@ -868,6 +892,41 @@ def _build_orchestrator_state(
                     action_arguments={"question": str(item.get("question") or "")},
                     input_kind="reply",
                     text=str(item.get("reply") or ""),
+                    received_at=str(item.get("received_at") or now_str),
+                )
+            )
+        elif kind == "wait_resolution":
+            cid = str(item.get("call_id") or f"pre-wait-{idx + 1}")
+            raw_act = str(item.get("action_name") or "ask-user")
+            act_name: Literal["ask-user", "QA", "confirmation"] = (
+                raw_act if raw_act in ("ask-user", "QA", "confirmation") else "ask-user"
+            )  # type: ignore[assignment]
+            raw_ik = str(item.get("input_kind") or "reply")
+            ik: Literal["reply", "remark"] = "remark" if raw_ik == "remark" else "reply"
+            act_args = (
+                dict(item.get("action_arguments"))
+                if isinstance(item.get("action_arguments"), Mapping)
+                else {"question": str(item.get("question") or "Уточните, пожалуйста.")}
+            )
+            history.append(
+                WaitResolutionEvent(
+                    call_id=cid,
+                    action_name=act_name,
+                    action_arguments=act_args,
+                    input_kind=ik,
+                    text=str(item.get("text") or item.get("reply") or ""),
+                    received_at=str(item.get("received_at") or now_str),
+                )
+            )
+        elif kind == "user_context":
+            cid = str(item.get("call_id") or f"pre-ctx-{idx + 1}")
+            history.append(
+                WaitResolutionEvent(
+                    call_id=cid,
+                    action_name="ask-user",
+                    action_arguments={"question": "Уточните детали запроса."},
+                    input_kind="reply",
+                    text=str(item.get("text") or ""),
                     received_at=str(item.get("received_at") or now_str),
                 )
             )
@@ -939,6 +998,29 @@ def _build_inspector_state(
             env="eval",
         )
 
+    now_str = str(input_data.get("now") or datetime.now(UTC).isoformat())
+    for idx, item in enumerate(input_data.get("history") or ()):
+        if not isinstance(item, Mapping):
+            continue
+        kind = str(item.get("kind") or item.get("action") or "")
+        if kind == "wait_resolution":
+            cid = str(item.get("call_id") or f"pre-insp-wait-{idx + 1}")
+            act_args = (
+                dict(item.get("action_arguments"))
+                if isinstance(item.get("action_arguments"), Mapping)
+                else {"question": str(item.get("question") or "Уточните, пожалуйста, данные по серверу.")}
+            )
+            history.append(
+                WaitResolutionEvent(
+                    call_id=cid,
+                    action_name="ask-user",
+                    action_arguments=act_args,
+                    input_kind="reply",
+                    text=str(item.get("text") or item.get("reply") or ""),
+                    received_at=str(item.get("received_at") or now_str),
+                )
+            )
+
     events_so_far = journal.list_events(scope_kind="session", scope_id=session_id)
     baseline_seq = events_so_far[-1].seq if events_so_far else 0
 
@@ -976,6 +1058,40 @@ def _build_curator_state(
     if branch not in ("initial", "after_third_card_remark"):
         branch = "initial"
 
+    now_str = str(input_data.get("now") or datetime.now(UTC).isoformat())
+    curator_history: list[Any] = []
+    for idx, item in enumerate(input_data.get("history") or ()):
+        if not isinstance(item, Mapping):
+            continue
+        kind = str(item.get("kind") or item.get("action") or "")
+        if kind == "wait_resolution":
+            cid = str(item.get("call_id") or f"pre-cur-wait-{idx + 1}")
+            raw_act = str(item.get("action_name") or "QA")
+            act_name: Literal["ask-user", "QA", "confirmation"] = (
+                raw_act if raw_act in ("ask-user", "QA", "confirmation") else "QA"
+            )  # type: ignore[assignment]
+            raw_ik = str(item.get("input_kind") or ("remark" if act_name == "confirmation" else "reply"))
+            ik: Literal["reply", "remark"] = "remark" if raw_ik == "remark" else "reply"
+            act_args = (
+                dict(item.get("action_arguments"))
+                if isinstance(item.get("action_arguments"), Mapping)
+                else (
+                    {"question": str(item.get("question") or "Уточните, пожалуйста, детали сервера.")}
+                    if act_name == "QA"
+                    else {}
+                )
+            )
+            curator_history.append(
+                WaitResolutionEvent(
+                    call_id=cid,
+                    action_name=act_name,
+                    action_arguments=act_args,
+                    input_kind=ik,
+                    text=str(item.get("text") or item.get("reply") or ""),
+                    received_at=str(item.get("received_at") or now_str),
+                )
+            )
+
     events_so_far = journal.list_events(scope_kind="session", scope_id=session_id)
     baseline_seq = events_so_far[-1].seq if events_so_far else 0
 
@@ -990,6 +1106,7 @@ def _build_curator_state(
         others=others,
         curator_branch=branch,  # type: ignore[arg-type]
         curator_quotas=quotas,
+        curator_history=curator_history,
     )
     return state, baseline_seq
 
@@ -1107,6 +1224,7 @@ async def run_node_isolate_variant(
     scripted_fixture_ref: str | None = None,
     max_steps: int = 8,
     journal_store: JournalStore | None = None,
+    gpu_sampler: Any | None = None,
 ) -> NodeIsolateRunResult:
     """Execute one ``node-isolate`` variant through production Group A/H/I/U boundaries (``F03-T03``)."""
     test_id = pkg.test_id
@@ -1165,12 +1283,17 @@ async def run_node_isolate_variant(
 
     budget = SessionCallBudget.for_mode("add" if mode == "add" else "work")
     turn_observer = JournalStoreTurnObserver(journal_store)
+    turn_runner_kwargs: dict[str, Any] = {
+        "build_identity": build_identity,
+        "admission": budget,
+        "observer": turn_observer,
+    }
+    if gpu_sampler is not None and "gpu_sampler" in inspect.signature(TurnRunner.__init__).parameters:
+        turn_runner_kwargs["gpu_sampler"] = gpu_sampler
     turn_runner = TurnRunner(
         attempt_client,
         context_gate,
-        build_identity=build_identity,
-        admission=budget,
-        observer=turn_observer,
+        **turn_runner_kwargs,
     )
     dispatch_sink = EvalJournalDispatchSink(
         journal_store,
@@ -1181,8 +1304,9 @@ async def run_node_isolate_variant(
 
     model_inputs: list[ModelInput] = []
     decisions: list[DispatchDecision] = []
+    eff_max_steps = max(max_steps, 25) if role == "inspector" else max_steps
 
-    for step_idx in range(1, max_steps + 1):
+    for step_idx in range(1, eff_max_steps + 1):
         # Assemble ModelInput via REAL production Group A context assembly!
         if role == "local":
             assert isinstance(state, LocalAgentRunState)
@@ -1355,6 +1479,12 @@ async def run_node_isolate_variant(
                 )
                 continue
             criteria = mdata.get("criteria") or ALL_RUBRICS.get(mname, {})
+            passport_servers = (
+                input_data.get("available_servers")
+                or input_data.get("servers")
+                or input_data.get("records")
+                or ([input_data["server"]] if isinstance(input_data.get("server"), Mapping) and input_data["server"] else None)
+            )
             sys_p, user_j = build_judge_messages(
                 state_and_input=str(mdata.get("state_and_input") or input_data.get("task") or input_data.get("question") or ""),
                 goal=str(mdata.get("goal") or f"Реплика роли {role}"),
@@ -1369,6 +1499,7 @@ async def run_node_isolate_variant(
                     "facts": mdata,
                 },
                 candidate=cand_text,
+                available_servers=passport_servers if mname == "judge-orch-report" else None,
             )
             verdict = judge_client.evaluate(
                 rubric=mname,

@@ -1,0 +1,139 @@
+{
+  "candidate_reference_runs": [
+    "e17-qwen38-27b",
+    "e17-qwen36-35b-a3b-r38"
+  ],
+  "chosen_model": null,
+  "cycle_kind": "release_canary",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "dataset_version": "0.5",
+  "decision_status": "pending_authors",
+  "generated_at_utc": "2026-12-10T14:45:59.752722+00:00",
+  "judge": {
+    "baseline_codex_cli_version": "0.172.0",
+    "codex_cli_version": "0.172.0",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "provider": "codex-cli",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "methodology_version": "0.5",
+  "model": {
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "candidate_id": "qwen38-27b",
+    "canonical_compatible": true,
+    "display_name": "Qwen3.8-27B",
+    "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "name": "Qwen3.8-27B",
+    "ollama_version": "0.40.21",
+    "parameters": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "seed": 1,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "parser_name": "qwen3.5",
+    "renderer_name": "qwen3.8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "sampling_params": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "seed": 1,
+    "verified_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "version": "stackhand-qwen38-27b:q8"
+  },
+  "note": "Pre-ADR-008 Release Canary Gate: полная проверка 40/40 системных тестов E11, ворот сбоя установки clean/residual по 34-путевой описи Group H (toolkit_owned_file_inventory) и регрессионной самопроверки пакета E. Финальный выбор модели остаётся за авторами (decision_status='pending_authors').",
+  "role_prompt_hashes": {
+    "curator": "18c6b74b2e17a40af886a78aea73f65c6451cb1233e91370b5963a1a2df85273",
+    "inspector": "c42dbecb6f355218439218418d25e252f67008776c88ed85672a0f90cb11d7f4",
+    "local_agent": "4b2f5cf032b30e0d9245c0077e8ed40f80d7355d2b4c6455003001696d7730c0",
+    "orchestrator": "d5e2f34a3972fc6074c8f41a0a5d00ac690046d46e7e74f71c7bca311ea47b7e"
+  },
+  "run_id": "e18-canary",
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "system": "deterministic_fixture_suite_e11"
+  },
+  "selection": {
+    "modes": [
+      "system",
+      "package_e_self_check",
+      "install_failure_clean_residual_gate"
+    ],
+    "portion": "minimum_plus_system_v0.5",
+    "repeats": 1,
+    "selected_leaves": [
+      "init/e2e/bad-ssh/01-ssh-port-closed",
+      "init/e2e/bad-ssh/02-ssh-key-rejected",
+      "main/node-isolate/orchestrator/limits/02-ask-user-exhausted",
+      "system/add/access-lost",
+      "system/add/install-failure",
+      "system/add/insufficient-rights",
+      "system/chat-limit/01-third-answer-closes-chat",
+      "system/chat-limit/02-ten-over-limit-calls",
+      "system/chat-limit/03-curator-last-card-and-deny",
+      "system/delete/01-delete-button",
+      "system/delete/unreachable",
+      "system/infra-failure/01-engine-or-storage-down",
+      "system/infra-failure/02-handle-exception-vs-unreachable",
+      "system/infra-failure/03-context-window-overflow",
+      "system/infra-failure/04-three-invalid-calls",
+      "system/memory/readd",
+      "system/model-budget/cap",
+      "system/progress/01-status-messages",
+      "system/stop/01-stop-button"
+    ],
+    "total_system_variants": 40
+  }
+}

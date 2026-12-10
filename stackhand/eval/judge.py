@@ -380,6 +380,89 @@ def assert_stand_only_judge_material(value: Any, *, path: str = "$") -> None:
             assert_stand_only_judge_material(item, path=f"{path}[{idx}]")
 
 
+def build_server_passport(
+    servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None,
+) -> list[dict[str, str]]:
+    """Build a compact non-secret server passport for ``judge-orch-report`` ``Материал``.
+
+    Allowlists strictly non-secret fields (``name``, ``ip``, ``short_description``) so the judge
+    can verify server names, stand IPs/hosts, and concise server descriptions referenced by the
+    orchestrator without ever exposing SSH keys, passwords, credentials, or model ``thinking``.
+    """
+    if servers is None:
+        return []
+    raw_items: list[Mapping[str, Any]]
+    if isinstance(servers, Mapping):
+        raw_items = [servers]
+    elif isinstance(servers, Sequence) and not isinstance(servers, (str, bytes, bytearray)):
+        raw_items = [item for item in servers if isinstance(item, Mapping)]
+    else:
+        return []
+
+    passport: list[dict[str, str]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for item in raw_items:
+        name = ""
+        for k in ("name", "server-name", "server_name"):
+            val = item.get(k)
+            if isinstance(val, str) and val.strip():
+                name = val.strip()
+                break
+
+        ip_val = ""
+        for k in ("ip", "host", "conn-ip", "conn_ip", "stand_ip", "address"):
+            val = item.get(k)
+            if isinstance(val, str) and val.strip():
+                ip_val = val.strip()
+                break
+
+        short_desc = ""
+        for k in ("short_description", "short-desc", "short_desc", "description", "role"):
+            val = item.get(k)
+            if isinstance(val, str) and val.strip():
+                short_desc = val.strip()
+                break
+
+        if not name and not ip_val and not short_desc:
+            continue
+
+        dedup_key = (name, ip_val)
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+
+        entry: dict[str, str] = {}
+        if name:
+            entry["name"] = name
+        if ip_val:
+            entry["ip"] = ip_val
+        if short_desc:
+            entry["short_description"] = short_desc
+        passport.append(entry)
+
+    # Verify the resulting allowlisted passport still carries zero smuggled secrets or thinking!
+    assert_stand_only_judge_material(passport, path="$.Материал.available_servers")
+    return passport
+
+
+def attach_server_passport_to_material(
+    material: Any,
+    available_servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None,
+) -> Any:
+    """Attach compact non-secret ``available_servers`` passport to ``judge-orch-report`` material."""
+    passport = build_server_passport(available_servers)
+    if not passport:
+        return material
+    if isinstance(material, Mapping):
+        merged = dict(material)
+        merged["available_servers"] = passport
+        return merged
+    return {
+        "evidence": material,
+        "available_servers": passport,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Catalog Markdown Block Parser & Exact Single-Pass UTF-8 JSON Builder
 # ---------------------------------------------------------------------------
@@ -625,6 +708,7 @@ def build_judge_user_message(
     request: Any,
     evidence: Any,
     candidate: Any,
+    available_servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
     validate_stand_only: bool = True,
 ) -> str:
     """Assemble exact single-pass UTF-8 JSON ``user`` message per ``docs/evaluation/README.md:51-57``.
@@ -634,11 +718,18 @@ def build_judge_user_message(
     - Ordered string keys ``"1".."N"`` inside ``Критерии``.
     - Single-pass ``json.dumps(..., ensure_ascii=False, separators=(",", ":"))`` so ``{{...}}``
       inside runtime data is NEVER re-substituted and JSON types (str/dict/list) are preserved.
+    - When ``rubric == "judge-orch-report"`` and ``available_servers`` is provided, attaches a
+      compact non-secret server passport (``name``, ``ip``, ``short_description``) into
+      ``Материал`` so cited server IPs/names are grounded without leaking secrets or ``thinking``.
     - Rejects secrets and model ``thinking`` when ``validate_stand_only=True``.
     """
+    effective_evidence = evidence
+    if rubric == "judge-orch-report" and available_servers is not None:
+        effective_evidence = attach_server_passport_to_material(evidence, available_servers)
+
     if validate_stand_only:
         assert_stand_only_judge_material(request, path="$.Запрос")
-        assert_stand_only_judge_material(evidence, path="$.Материал")
+        assert_stand_only_judge_material(effective_evidence, path="$.Материал")
         assert_stand_only_judge_material(candidate, path="$.Реплика")
 
     ordered_criteria = {
@@ -652,7 +743,7 @@ def build_judge_user_message(
         "Рубрика": str(rubric),
         "Критерии": ordered_criteria,
         "Запрос": request,
-        "Материал": evidence,
+        "Материал": effective_evidence,
         "Реплика": candidate,
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -668,6 +759,7 @@ def build_judge_messages(
     request: Any,
     evidence: Any,
     candidate: Any,
+    available_servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
     system_prompt: str = JUDGE_SYSTEM_PROMPT,
 ) -> tuple[str, str]:
     """Return ``(system_prompt, user_json)`` pair for a single judge evaluation call."""
@@ -680,6 +772,7 @@ def build_judge_messages(
         request=request,
         evidence=evidence,
         candidate=candidate,
+        available_servers=available_servers,
         validate_stand_only=True,
     )
     return system_prompt, user_json

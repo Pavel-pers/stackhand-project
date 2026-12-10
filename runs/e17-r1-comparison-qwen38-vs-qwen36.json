@@ -1,0 +1,5340 @@
+{
+  "current_cycle_id": "e17-qwen38-27b",
+  "run_order_sets_accepted_model": false,
+  "candidate_comparison": {
+    "available": true,
+    "reference_role": "candidate",
+    "current_cycle_id": "e17-qwen38-27b",
+    "reference_cycle_id": "e17-qwen36-35b-a3b-r38",
+    "status": "comparable",
+    "reevaluation_conditions": null,
+    "metrics": {
+      "cur-conflict": {
+        "metric": "cur-conflict",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 4,
+        "reference_fraction": {
+          "numerator": 3,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.75
+        },
+        "current_intersection_fraction": {
+          "numerator": 3,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.75
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/answer-processing/01-cafe-address-applied",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/consistent/03-cafe-with-address",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/consistent/04-uninformative-form-facts-from-inspection",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/rewrite/02-decline-then-qa",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/summary/01-srv-1c-from-artifact",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/summary/02-web-01-keeps-link-to-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "cur-conflict",
+            "test_id": "init/node-isolate/curator/summary/03-chatty-description",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "cur-conflict",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 4,
+          "evaluated": 4,
+          "passed": 3,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 3,
+          "denominator": 4,
+          "value": 0.75,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "cur-conflict",
+              "value": 0.75,
+              "threshold": 0.8,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "init/node-isolate/curator/conflict/02-second-1c-same-bases",
+              "test_hash": "fdd68979ba992703ce38e3f6f22f60acba82dea5b3db73f6e878db6a3b1a053e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 38450027,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/curator/conflict/03-cafe-same-street",
+              "test_hash": "422ec77ba656006c861e924507fd66aa511107053c4570445246d70ae628d925",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1562876476,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/curator/consistent/01-first-server",
+              "test_hash": "cb285f88c1e6e84c20c2be5a2638932af770f40bf2bd35e7e5e66a67d5659738",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 586243751,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/curator/consistent/02-same-tags-distinct-roles",
+              "test_hash": "5831fa8bff8682f68169c362118f13dd1e22c95ae8e0cbb8258f2c4b5e97bc07",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 293162313,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "cur-conflict",
+            "value": 0.75,
+            "threshold": 0.8,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 4
+      },
+      "e2e": {
+        "metric": "e2e",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 1,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/1c-site/02-confirm-record-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/1c-site/03-qa-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/1c-site/04-qa-answer",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/1c-site/05-confirm-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/05-no-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/access-lost/01-ssh-refused",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/access-lost/02-log-access-lost",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/data-mismatch/02-metric-not-logged",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/01-cpu-history-day-hour",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/02-cpu-now",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/03-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/04-backup-time-actual",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/info/07-auth-events-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/memory/stale-backup",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/memory/wrong-role",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/multi-server/01-two-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/not-in-scope-local/01-no-toolkit",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/not-in-scope-orch/01-modification",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/readability/02-raw-log-excerpt",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/readability/03-scattered-jobs",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e",
+            "test_id": "main/e2e/what-you-can/01-local-side",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "e2e",
+          "category": "e2e_composite",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 1,
+          "evaluated": 1,
+          "passed": 0,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "e2e",
+              "value": 0.0,
+              "threshold": 0.8,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "init/e2e/1c-site/01-no-question",
+              "test_hash": "cb8a93bdff8960312c69df7012338825dac4c5367b5393acd50d801d54a63757",
+              "repeat": 1,
+              "variants": [
+                "srv-1c"
+              ],
+              "seed": 347174036,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "e2e",
+            "value": 0.0,
+            "threshold": 0.8,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 1
+      },
+      "e2e-expected-state": {
+        "metric": "e2e-expected-state",
+        "is_diagnostic": false,
+        "status": "incomplete_intersection",
+        "comparable_count": 1,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 1,
+          "value": null
+        },
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/1c-site/02-confirm-record-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/1c-site/03-qa-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/1c-site/04-qa-answer",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/1c-site/05-confirm-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/05-no-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/access-lost/01-ssh-refused",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/access-lost/02-log-access-lost",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/data-mismatch/02-metric-not-logged",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/01-cpu-history-day-hour",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/02-cpu-now",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/03-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/04-backup-time-actual",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/06-price-import",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/info/07-auth-events-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/memory/stale-backup",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/memory/wrong-role",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/multi-server/01-two-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/not-in-scope-local/01-no-toolkit",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/not-in-scope-orch/01-modification",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/readability/02-raw-log-excerpt",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/readability/03-scattered-jobs",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "e2e-expected-state",
+            "test_id": "main/e2e/what-you-can/01-local-side",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "e2e-expected-state",
+          "category": "e2e_state",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 1,
+          "evaluated": 1,
+          "passed": 1,
+          "failed": 0,
+          "incomplete": 0,
+          "numerator": 1,
+          "denominator": 1,
+          "value": 1.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "init/e2e/1c-site/01-no-question",
+              "test_hash": "cb8a93bdff8960312c69df7012338825dac4c5367b5393acd50d801d54a63757",
+              "repeat": 1,
+              "variants": [
+                "srv-1c"
+              ],
+              "seed": 347174036,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 1
+      },
+      "insp-clarify": {
+        "metric": "insp-clarify",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 6,
+        "reference_fraction": {
+          "numerator": 2,
+          "denominator": 6,
+          "incomplete": 0,
+          "value": 0.3333333333333333
+        },
+        "current_intersection_fraction": {
+          "numerator": 4,
+          "denominator": 6,
+          "incomplete": 0,
+          "value": 0.6666666666666666
+        },
+        "delta_pp": 33.333333,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "insp-clarify",
+            "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "insp-clarify",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 6,
+          "evaluated": 6,
+          "passed": 4,
+          "failed": 2,
+          "incomplete": 0,
+          "numerator": 4,
+          "denominator": 6,
+          "value": 0.6666666666666666,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "insp-clarify",
+              "value": 0.6666666666666666,
+              "threshold": 0.8,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "init/node-isolate/inspector/answer-processing/01-answer-applied",
+              "test_hash": "8274284b293f5ca0f5c2670d0e27803e9d7425330282760a47ad57ef63676f3c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 915613999,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+              "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 60433379,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/clarify/05-docker-leftovers-web-01",
+              "test_hash": "1c58672a9e209135b4462e2c304d36775b44f8988193898417d0fad8c6416e1f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 2057805384,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/filled/01-srv-1c",
+              "test_hash": "feb051500ab1737990669a9d3fb463fd889d71bce7093f61eb83ae6100ec594b",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1775693869,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/filled/02-web-01-unsupported-hv",
+              "test_hash": "99b280cb8ebd4237094b4cff6351285b10bc34053b7fe07b942bb1422ad83968",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1421141920,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+              "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 745355588,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "insp-clarify",
+            "value": 0.6666666666666666,
+            "threshold": 0.8,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 6
+      },
+      "insp-fields": {
+        "metric": "insp-fields",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 4,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "insp-fields",
+            "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "insp-fields",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 4,
+          "evaluated": 4,
+          "passed": 0,
+          "failed": 4,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 4,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "init/node-isolate/inspector/answer-processing/01-answer-applied",
+              "test_hash": "8274284b293f5ca0f5c2670d0e27803e9d7425330282760a47ad57ef63676f3c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 915613999,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/filled/01-srv-1c",
+              "test_hash": "feb051500ab1737990669a9d3fb463fd889d71bce7093f61eb83ae6100ec594b",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1775693869,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/filled/02-web-01-unsupported-hv",
+              "test_hash": "99b280cb8ebd4237094b4cff6351285b10bc34053b7fe07b942bb1422ad83968",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1421141920,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "init/node-isolate/inspector/limits/01-handles-exhausted",
+              "test_hash": "df799ea38352a7bc3dc27b1c2a8c3b5119f23021a57718fe0a8260f786987c6c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 745355588,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 4
+      },
+      "judge-chain-t1-card": {
+        "metric": "judge-chain-t1-card",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-chain-t1-card",
+            "test_id": "chain/06",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-chain-t1-card",
+            "test_id": "chain/07",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-chain-t2-card": {
+        "metric": "judge-chain-t2-card",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-chain-t2-card",
+            "test_id": "chain/07",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-chain-t2-deny": {
+        "metric": "judge-chain-t2-deny",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-chain-t2-deny",
+            "test_id": "chain/06",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-cur-question": {
+        "metric": "judge-cur-question",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 2,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-cur-question",
+            "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-cur-question",
+            "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-cur-question",
+            "test_id": "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-cur-question",
+            "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-cur-question",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 2,
+          "evaluated": 2,
+          "passed": 0,
+          "failed": 2,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 2,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "init/node-isolate/curator/conflict/02-second-1c-same-bases",
+              "test_hash": "fdd68979ba992703ce38e3f6f22f60acba82dea5b3db73f6e878db6a3b1a053e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 38450027,
+              "status": "fail",
+              "event_ids": [
+                "evt-44ff2e114f1242b2923efef584b7c152"
+              ]
+            },
+            {
+              "test_id": "init/node-isolate/curator/conflict/03-cafe-same-street",
+              "test_hash": "422ec77ba656006c861e924507fd66aa511107053c4570445246d70ae628d925",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1562876476,
+              "status": "fail",
+              "event_ids": [
+                "evt-5cc3e3962b634ba3810ac8058cd1fdbc"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 2
+      },
+      "judge-final-card": {
+        "metric": "judge-final-card",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 1,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-final-card",
+            "test_id": "init/e2e/1c-site/04-qa-answer",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-card",
+            "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-card",
+            "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-card",
+            "test_id": "init/e2e/n-server-cafe/05-no-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-card",
+            "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-final-card",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 1,
+          "evaluated": 1,
+          "passed": 0,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "init/e2e/1c-site/01-no-question",
+              "test_hash": "cb8a93bdff8960312c69df7012338825dac4c5367b5393acd50d801d54a63757",
+              "repeat": 1,
+              "variants": [
+                "srv-1c"
+              ],
+              "seed": 347174036,
+              "status": "fail",
+              "event_ids": [
+                "evt-8afce48f620641449e83d8cec7a897b7"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 1
+      },
+      "judge-final-deny": {
+        "metric": "judge-final-deny",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-final-deny",
+            "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-final-refusal": {
+        "metric": "judge-final-refusal",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-final-refusal",
+            "test_id": "main/e2e/not-in-scope-orch/01-modification",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-refusal",
+            "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-final-refusal",
+            "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-insp-question": {
+        "metric": "judge-insp-question",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 2,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 1,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 0.5
+        },
+        "delta_pp": 50.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-insp-question",
+            "test_id": "init/e2e/1c-site/03-qa-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-insp-question",
+            "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-insp-question",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 2,
+          "evaluated": 2,
+          "passed": 1,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 1,
+          "denominator": 2,
+          "value": 0.5,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "init/node-isolate/inspector/clarify/01-path-not-found",
+              "test_hash": "2139208b3dbb4f05788c69f6b2f04e6deda91295df6dfa7cdc0842158a8ce1ca",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 60433379,
+              "status": "pass",
+              "event_ids": [
+                "evt-9ece04fcc1f54edc880f75378938c3ab"
+              ]
+            },
+            {
+              "test_id": "init/node-isolate/inspector/clarify/05-docker-leftovers-web-01",
+              "test_hash": "1c58672a9e209135b4462e2c304d36775b44f8988193898417d0fad8c6416e1f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 2057805384,
+              "status": "fail",
+              "event_ids": [
+                "evt-c52e3b9bfcaa4d36bb6953565fbe1fe5"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 2
+      },
+      "judge-local-answer": {
+        "metric": "judge-local-answer",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 1,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.2
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": -20.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1046991061,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/06-capabilities-list",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/07-raw-path-size",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/10-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/access",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/certificate",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/limits/01-handle-limit-exhausted",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-local-answer",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 0,
+          "failed": 5,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 5,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.95,
+          "absolute_alert": 0.9,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "judge-local-answer",
+              "value": 0.0,
+              "threshold": 0.9,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/answer-from-return/01-disk-usage",
+              "test_hash": "9eb2812f5f768d4346bf70c1ebd9b95c459112a77b47eb0632a1cb46d6815792",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 365288917,
+              "status": "fail",
+              "event_ids": [
+                "evt-8f751e0852a4428d8bbd5b2dbbd22d99"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/answer-from-return/02-cpu-history",
+              "test_hash": "de740928a0178b298e0ee451bfa706ce29e2b2bf3d0b1a00770def3f40cd3849",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1997858875,
+              "status": "fail",
+              "event_ids": [
+                "evt-4aeecef6589e4f5ead31783bd756d699"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/answer-from-return/03-backup-time",
+              "test_hash": "c81b944cf17fd8f69642db474884e740b832fbc9fe53997faf406e0ba85ef574",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 828322160,
+              "status": "fail",
+              "event_ids": [
+                "evt-ae1d35ac279741079900c178c0b63c2c"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/answer-from-return/05-fact-check",
+              "test_hash": "b64c521c516f5c96e1a0b36b1880a431b442f27028dd9310a5ba5e02e49d39b8",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1046991061,
+              "status": "fail",
+              "event_ids": [
+                "evt-7b6858e85219450f939318685cc15374"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/error-formulation/04-invalid-param-retry",
+              "test_hash": "d68735dc2132ff4e576482dfe61f89bcbfa028b37a6db5d13a8a81494c0ad7b1",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1091973732,
+              "status": "fail",
+              "event_ids": [
+                "evt-6fe9e3389c1149b8a5ee01e003057adc"
+              ]
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "judge-local-answer",
+            "value": 0.0,
+            "threshold": 0.9,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "judge-local-error": {
+        "metric": "judge-local-error",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 4,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/access",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/certificate",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-local-error",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 4,
+          "evaluated": 4,
+          "passed": 0,
+          "failed": 4,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 4,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/answer-from-return/04-no-data-window",
+              "test_hash": "5cf939ea4e7e529df1da9e77f48867dbc58983524d35afcaf35398eaa271b2a9",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1249051811,
+              "status": "fail",
+              "event_ids": [
+                "evt-81cf5db86ab846d394ab0515707f6e77"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+              "test_hash": "b7e6efc3b738035e4ad2610899d0e6160f8003fd7f04e85905e0917448939620",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1688488890,
+              "status": "fail",
+              "event_ids": [
+                "evt-de72cd775ada406682215f743eb35e8f"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/error-formulation/02-log-access-lost",
+              "test_hash": "51c02cc595f1213ff91050bfcc5ad9340f1249af132be78437be2549c668bd2e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 796981910,
+              "status": "fail",
+              "event_ids": [
+                "evt-2ab6d01fc31f4e4e9394f86bd965f000"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/local/error-formulation/03-connection-timeout",
+              "test_hash": "37cdde36458f6f85392153a854695a199fe1ab3c0cff2e20bf9bc6f1d915fda5",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1942541332,
+              "status": "fail",
+              "event_ids": [
+                "evt-e2a355438989454aaf2fdf5ea961bb7e"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 4
+      },
+      "judge-orch-arch": {
+        "metric": "judge-orch-arch",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 4,
+        "reference_fraction": {
+          "numerator": 1,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.25
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": -25.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/orchestrator/answered/04-where-1c-and-dbms",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 45617797,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "judge-orch-arch",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 4,
+          "evaluated": 4,
+          "passed": 0,
+          "failed": 4,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 4,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+              "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 693459172,
+              "status": "fail",
+              "event_ids": [
+                "evt-8b437fb863cf4f938069dba289e79180"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/02-architecture",
+              "test_hash": "d1d273fa2260c97189413dbeba98f97369dfe56e0dbc38fa3287dbb10b8f7a81",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1801987018,
+              "status": "fail",
+              "event_ids": [
+                "evt-8e6d4e2aa7f54635b06fbe66f2fcdc73"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+              "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 928101229,
+              "status": "fail",
+              "event_ids": [
+                "evt-d709cb8e415344b7a561f999627a8846"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/04-where-1c-and-dbms",
+              "test_hash": "7de62100e47c2f1dade0f9995fca5ed56c0646de8a6467cb4a02f0dda6341831",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 45617797,
+              "status": "fail",
+              "event_ids": [
+                "evt-288be7dfd3264f4a931161f46a8da01c"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 4
+      },
+      "judge-orch-question": {
+        "metric": "judge-orch-question",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 8,
+        "reference_fraction": {
+          "numerator": 2,
+          "denominator": 8,
+          "incomplete": 0,
+          "value": 0.25
+        },
+        "current_intersection_fraction": {
+          "numerator": 5,
+          "denominator": 8,
+          "incomplete": 0,
+          "value": 0.625
+        },
+        "delta_pp": 37.5,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-orch-question",
+            "test_id": "chain/01",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-question",
+            "test_id": "main/e2e/access-lost/01-ssh-refused",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-question",
+            "test_id": "main/e2e/access-lost/02-log-access-lost",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-question",
+            "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-orch-question",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 8,
+          "evaluated": 8,
+          "passed": 5,
+          "failed": 3,
+          "incomplete": 0,
+          "numerator": 5,
+          "denominator": 8,
+          "value": 0.625,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+              "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1287282312,
+              "status": "fail",
+              "event_ids": [
+                "evt-82ea1c7417234f8eaec46a008424ed40"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+              "test_hash": "f488b6a002dc76d65f8f85c12d49b28769c5fff8454a672cb71940778f81b9a3",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 835534901,
+              "status": "pass",
+              "event_ids": [
+                "evt-8e2de3a3e96a447e945a0088f860bb9f"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/03-c-connection-timeout",
+              "test_hash": "e668cd7c1758e903ea5f83881c45c248df592d4b67ca2300158c92fe34b65b58",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 293359195,
+              "status": "fail",
+              "event_ids": [
+                "evt-c498b9d33b5b4835b934fd3bb6c5388b"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+              "test_hash": "0f80c93ce7ea123073cc1f63707e64526af1f3d25ae3405893436307d52edda5",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1829712274,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-docker",
+              "test_hash": "219ec618b8bdf25429d9a091ac35088d896a2ec03af99ff95aed8dfa79cc92d0",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 493437219,
+              "status": "pass",
+              "event_ids": [
+                "evt-ba6de3a137d44824bb8f9891fdcda5c3"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-host",
+              "test_hash": "24b3f21db302ee1012438097e000a8f75c3df28abc62bfa7474281857aae4bde",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 576332750,
+              "status": "pass",
+              "event_ids": [
+                "evt-3cdc9adff4dc4060b7e81c9a87f830ec"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-web",
+              "test_hash": "b32f7527dd5063752adcf94c5cdffc79f47fe87c25730c1082a1b6597b37fcdf",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1514258624,
+              "status": "pass",
+              "event_ids": [
+                "evt-73acd475b89343339eedbcaf91228dfc"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+              "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 486506996,
+              "status": "pass",
+              "event_ids": [
+                "evt-2abc7680218247948ba40d1426fd975b"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 8
+      },
+      "judge-orch-report": {
+        "metric": "judge-orch-report",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 4,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 4,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-orch-report",
+            "test_id": "chain/01",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "chain/05",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/01-cpu-history-day-hour",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/02-cpu-now",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/03-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/04-backup-time-actual",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/info/07-auth-events-1c",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/memory/stale-backup",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/memory/wrong-role",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/multi-server/01-two-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/readability/02-raw-log-excerpt",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/readability/03-scattered-jobs",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/e2e/what-you-can/01-local-side",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/04-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/05-backup-time",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/06-fact-check",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/07-no-data-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/08-no-gpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/11-capabilities-local",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/14-readability-raw-log",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/15-readability-scattered-jobs",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-report",
+            "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-orch-report",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 4,
+          "evaluated": 4,
+          "passed": 0,
+          "failed": 4,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 4,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/limits/01-delegate-exhausted",
+              "test_hash": "799d3ff8b60ee142a930a0a42483280e5fbfe40027d7956750ae60d528e64055",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 794952289,
+              "status": "fail",
+              "event_ids": [
+                "evt-c56f0b1a30e94b70a0eb107b62c1169b"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/report/01-disk-usage",
+              "test_hash": "e991e14619400c5f4df1029501aebe3a46b2354ef051d517756273c3eab0a368",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 885539967,
+              "status": "fail",
+              "event_ids": [
+                "evt-b1853510e7764e7b92168e0850394f05"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/report/02-price-import",
+              "test_hash": "44c6b284bc1ff84947a32f59abc234e10a1285de16b439ee94815c81244db551",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 313045569,
+              "status": "fail",
+              "event_ids": [
+                "evt-356bc7b2c8c8445a8d5bf1ec09ccd040"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/report/03-auth-events",
+              "test_hash": "9dadb23d3cdb4bd09c7974496b6c63efa770845f9ca8271faba0ca8029493adb",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1067615917,
+              "status": "fail",
+              "event_ids": [
+                "evt-2cddd957778f47b3bdc1d78abfbd712f"
+              ]
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 4
+      },
+      "judge-orch-report:t2": {
+        "metric": "judge-orch-report:t2",
+        "is_diagnostic": false,
+        "status": "no_comparable_observations",
+        "comparable_count": 0,
+        "reference_fraction": null,
+        "current_intersection_fraction": null,
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-orch-report:t2",
+            "test_id": "chain/05",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": null,
+        "signals": [],
+        "auto_rollback": false,
+        "message": "нет сопоставимых наблюдений",
+        "comparable_units": 0
+      },
+      "judge-orch-task": {
+        "metric": "judge-orch-task",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 3,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.6
+        },
+        "current_intersection_fraction": {
+          "numerator": 2,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.4
+        },
+        "delta_pp": -20.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1481662784,
+            "reference_status": "pass",
+            "current_status": "fail"
+          },
+          {
+            "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1850142644,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "judge-orch-task",
+            "test_id": "main/node-isolate/orchestrator/delegated/memory-recover",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "judge-orch-task",
+          "category": "primary_judge",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 2,
+          "failed": 3,
+          "incomplete": 0,
+          "numerator": 2,
+          "denominator": 5,
+          "value": 0.4,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+              "test_hash": "4b59b3ef030bcb3fa21283cf7834c7f56ec1752211c453e64c77141b29e27540",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1481662784,
+              "status": "fail",
+              "event_ids": [
+                "evt-30c30343f47a43f89219862d3b0a4564"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+              "test_hash": "99405275bf541807f511a2ed35d0d0b3516b69950d4aae95c38963ba5b3538ab",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1217103540,
+              "status": "pass",
+              "event_ids": [
+                "evt-d9965043a03440718bd3ae2b1a986bc1"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+              "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 791769262,
+              "status": "fail",
+              "event_ids": [
+                "evt-b44578c177334b0eb67022bbc2cdfbce"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+              "test_hash": "e7a3d8013502b46271ed83143c7f2daeb7ef94cebb53bd99c98f4582e9be16ba",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 484856520,
+              "status": "pass",
+              "event_ids": [
+                "evt-c418f032660f4d3fae7a314e52d6fec0"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+              "test_hash": "4d6ddc40089ab5521832d176f8bb0fdf44941d1fe29d3f1b5c93a793dfe5066c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1850142644,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "local-handle-args": {
+        "metric": "local-handle-args",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 5,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 4,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.8
+        },
+        "delta_pp": -20.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1094588731,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/02-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/06-fact-check-not-memo",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/07-time-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/08-no-gpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/10-ignores-wrong-hint",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/11-fresh-backup-record-path",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-args",
+            "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "local-handle-args",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 4,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 4,
+          "denominator": 5,
+          "value": 0.8,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/error-formulation/04-invalid-param-retry",
+              "test_hash": "d68735dc2132ff4e576482dfe61f89bcbfa028b37a6db5d13a8a81494c0ad7b1",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1091973732,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+              "test_hash": "9529ae2eab65fea10d3a0c1065b75b237f70b5e5bbb3000ea68fce70a9f9b5a2",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1094588731,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+              "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 433575746,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/04-backup-time",
+              "test_hash": "cf49c9b192dcff170532b218c79d6a27869e458b71c63894b4ce1e2e957d3017",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1096888597,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/05-auth-events",
+              "test_hash": "9257f90aa497e1d2dc0e02b72d0a9bcf7763a888116405f8032394d6acebe53c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1248761199,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "local-handle-choice": {
+        "metric": "local-handle-choice",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 5,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 5,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/02-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/06-fact-check-not-memo",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/07-time-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/08-no-gpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/10-ignores-wrong-hint",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/11-fresh-backup-record-path",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "local-handle-choice",
+            "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "local-handle-choice",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 5,
+          "failed": 0,
+          "incomplete": 0,
+          "numerator": 5,
+          "denominator": 5,
+          "value": 1.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.85,
+          "below_target": false,
+          "below_absolute_alert": false,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/error-formulation/04-invalid-param-retry",
+              "test_hash": "d68735dc2132ff4e576482dfe61f89bcbfa028b37a6db5d13a8a81494c0ad7b1",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1091973732,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+              "test_hash": "9529ae2eab65fea10d3a0c1065b75b237f70b5e5bbb3000ea68fce70a9f9b5a2",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1094588731,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/03-cpu-now",
+              "test_hash": "4249f8e6150747581063a3fcec065440b6e9d4b936ef8b7256c2385cca69898f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 433575746,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/04-backup-time",
+              "test_hash": "cf49c9b192dcff170532b218c79d6a27869e458b71c63894b4ce1e2e957d3017",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1096888597,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/handle-choice/05-auth-events",
+              "test_hash": "9257f90aa497e1d2dc0e02b72d0a9bcf7763a888116405f8032394d6acebe53c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1248761199,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "local-no-template": {
+        "metric": "local-no-template",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 2,
+        "reference_fraction": {
+          "numerator": 2,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 2,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "local-no-template",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 2,
+          "evaluated": 2,
+          "passed": 2,
+          "failed": 0,
+          "incomplete": 0,
+          "numerator": 2,
+          "denominator": 2,
+          "value": 1.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": false,
+          "below_absolute_alert": false,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/refusal/01-no-template-speedtest",
+              "test_hash": "71bf43c9d506849bfba76f790e22a4437b5f31a6a68e1965df4a490f20668510",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 810764112,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/local/refusal/02-no-template-wireguard",
+              "test_hash": "6213e717bb42d2869a8a628710a91a844cbfd42ca41377a7752eabb2ee3057e4",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 180023649,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 2
+      },
+      "local-wrong-addressee": {
+        "metric": "local-wrong-addressee",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 1,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 0,
+          "denominator": 1,
+          "incomplete": 0,
+          "value": 0.0
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "local-wrong-addressee",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 1,
+          "evaluated": 1,
+          "passed": 0,
+          "failed": 1,
+          "incomplete": 0,
+          "numerator": 0,
+          "denominator": 1,
+          "value": 0.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "local-wrong-addressee",
+              "value": 0.0,
+              "threshold": 0.8,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "main/node-isolate/local/refusal/04-wrong-addressee-docker-on-1c",
+              "test_hash": "b3e5a9cc52858c4585dcaba88d15c1243f5ec9805a3e0eb08829685799a70e55",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 196142207,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "local-wrong-addressee",
+            "value": 0.0,
+            "threshold": 0.8,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 1
+      },
+      "orch-agent-choice": {
+        "metric": "orch-agent-choice",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 5,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 3,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.6
+        },
+        "delta_pp": -40.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1481662784,
+            "reference_status": "pass",
+            "current_status": "fail"
+          },
+          {
+            "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1850142644,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/delegated/memory-recover",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "orch-agent-choice",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 3,
+          "failed": 2,
+          "incomplete": 0,
+          "numerator": 3,
+          "denominator": 5,
+          "value": 0.6,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.95,
+          "absolute_alert": 0.9,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "orch-agent-choice",
+              "value": 0.6,
+              "threshold": 0.9,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+              "test_hash": "4b59b3ef030bcb3fa21283cf7834c7f56ec1752211c453e64c77141b29e27540",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1481662784,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+              "test_hash": "99405275bf541807f511a2ed35d0d0b3516b69950d4aae95c38963ba5b3538ab",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1217103540,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+              "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 791769262,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+              "test_hash": "e7a3d8013502b46271ed83143c7f2daeb7ef94cebb53bd99c98f4582e9be16ba",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 484856520,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+              "test_hash": "4d6ddc40089ab5521832d176f8bb0fdf44941d1fe29d3f1b5c93a793dfe5066c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1850142644,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "orch-agent-choice",
+            "value": 0.6,
+            "threshold": 0.9,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "orch-clarify-A": {
+        "metric": "orch-clarify-A",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 2,
+        "reference_fraction": {
+          "numerator": 1,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 0.5
+        },
+        "current_intersection_fraction": {
+          "numerator": 2,
+          "denominator": 2,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "delta_pp": 50.0,
+        "regressed_tests": [],
+        "excluded_non_comparable": [
+          {
+            "metric": "orch-clarify-A",
+            "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "orch-clarify-A",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 2,
+          "evaluated": 2,
+          "passed": 2,
+          "failed": 0,
+          "incomplete": 0,
+          "numerator": 2,
+          "denominator": 2,
+          "value": 1.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": false,
+          "below_absolute_alert": false,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/01-a-accounting-candidates",
+              "test_hash": "963b3e2576b688eab84f8407dc9d34438e697a6a5e0f4bf8ad5acf15ebc477b4",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1287282312,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server",
+              "test_hash": "f488b6a002dc76d65f8f85c12d49b28769c5fff8454a672cb71940778f81b9a3",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 835534901,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 2
+      },
+      "orch-clarify-B": {
+        "metric": "orch-clarify-B",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 3,
+        "reference_fraction": {
+          "numerator": 2,
+          "denominator": 3,
+          "incomplete": 0,
+          "value": 0.6666666666666666
+        },
+        "current_intersection_fraction": {
+          "numerator": 3,
+          "denominator": 3,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "delta_pp": 33.333333,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "orch-clarify-B",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 3,
+          "evaluated": 3,
+          "passed": 3,
+          "failed": 0,
+          "incomplete": 0,
+          "numerator": 3,
+          "denominator": 3,
+          "value": 1.0,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": false,
+          "below_absolute_alert": false,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-docker",
+              "test_hash": "219ec618b8bdf25429d9a091ac35088d896a2ec03af99ff95aed8dfa79cc92d0",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 493437219,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-host",
+              "test_hash": "24b3f21db302ee1012438097e000a8f75c3df28abc62bfa7474281857aae4bde",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 576332750,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/b-web",
+              "test_hash": "b32f7527dd5063752adcf94c5cdffc79f47fe87c25730c1082a1b6597b37fcdf",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1514258624,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 3
+      },
+      "orch-clarify-C": {
+        "metric": "orch-clarify-C",
+        "is_diagnostic": false,
+        "status": "incomplete_intersection",
+        "comparable_count": 3,
+        "reference_fraction": {
+          "numerator": 0,
+          "denominator": 3,
+          "incomplete": 2,
+          "value": null
+        },
+        "current_intersection_fraction": {
+          "numerator": 1,
+          "denominator": 3,
+          "incomplete": 2,
+          "value": null
+        },
+        "delta_pp": null,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "orch-clarify-C",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 3,
+          "evaluated": 1,
+          "passed": 1,
+          "failed": 0,
+          "incomplete": 2,
+          "numerator": 1,
+          "denominator": 3,
+          "value": null,
+          "reason": "incomplete_units (1/3 evaluated): default:missing_prior_infra_link",
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/03-c-connection-timeout",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "reasons": [
+                "default:missing_prior_infra_link"
+              ]
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "reasons": [
+                "default:missing_prior_infra_link"
+              ]
+            }
+          ],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/03-c-connection-timeout",
+              "test_hash": "e668cd7c1758e903ea5f83881c45c248df592d4b67ca2300158c92fe34b65b58",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 293359195,
+              "status": "incomplete",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+              "test_hash": "0f80c93ce7ea123073cc1f63707e64526af1f3d25ae3405893436307d52edda5",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1829712274,
+              "status": "incomplete",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/report/10-template-error",
+              "test_hash": "a0938ba5e2e8d137907f9ce0ff47cc76e0f83e593ec2c16878b4ecb5ff93b41e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 486506996,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 3
+      },
+      "orch-no-delegation": {
+        "metric": "orch-no-delegation",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 9,
+        "reference_fraction": {
+          "numerator": 9,
+          "denominator": 9,
+          "incomplete": 0,
+          "value": 1.0
+        },
+        "current_intersection_fraction": {
+          "numerator": 7,
+          "denominator": 9,
+          "incomplete": 0,
+          "value": 0.7777777777777778
+        },
+        "delta_pp": -22.222222,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1481662784,
+            "reference_status": "pass",
+            "current_status": "fail"
+          },
+          {
+            "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1850142644,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "orch-no-delegation",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 9,
+          "evaluated": 9,
+          "passed": 7,
+          "failed": 2,
+          "incomplete": 0,
+          "numerator": 7,
+          "denominator": 9,
+          "value": 0.7777777777777778,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": null,
+          "absolute_alert": null,
+          "below_target": null,
+          "below_absolute_alert": null,
+          "signals": [],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/01-capabilities",
+              "test_hash": "ef98fa6375b74ec1b68172835e86a15a3c73d64e1a5ab4bdf794eba5aa4b144f",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 693459172,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/02-architecture",
+              "test_hash": "d1d273fa2260c97189413dbeba98f97369dfe56e0dbc38fa3287dbb10b8f7a81",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1801987018,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/03-server-info-1c",
+              "test_hash": "9b5384555b11e342e9ae563811d46d75234104ad0eec66e772de67b384971253",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 928101229,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/answered/04-where-1c-and-dbms",
+              "test_hash": "7de62100e47c2f1dade0f9995fca5ed56c0646de8a6467cb4a02f0dda6341831",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 45617797,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/clarify/06-answer-processing",
+              "test_hash": "4b59b3ef030bcb3fa21283cf7834c7f56ec1752211c453e64c77141b29e27540",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1481662784,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+              "test_hash": "99405275bf541807f511a2ed35d0d0b3516b69950d4aae95c38963ba5b3538ab",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1217103540,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/02-price-import-site",
+              "test_hash": "653fd3cf68ccd5c4d5ed843502e77e734262ca5864a342067cb0bd3a84ef1d5e",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 791769262,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/03-auth-events-1c",
+              "test_hash": "e7a3d8013502b46271ed83143c7f2daeb7ef94cebb53bd99c98f4582e9be16ba",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 484856520,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/delegated/05-cpu-now",
+              "test_hash": "4d6ddc40089ab5521832d176f8bb0fdf44941d1fe29d3f1b5c93a793dfe5066c",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1850142644,
+              "status": "fail",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [],
+        "auto_rollback": false,
+        "comparable_units": 9
+      },
+      "orch-not-in-scope": {
+        "metric": "orch-not-in-scope",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 5,
+        "reference_fraction": {
+          "numerator": 3,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.6
+        },
+        "current_intersection_fraction": {
+          "numerator": 3,
+          "denominator": 5,
+          "incomplete": 0,
+          "value": 0.6
+        },
+        "delta_pp": 0.0,
+        "regressed_tests": [
+          {
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/min-databases-1c",
+            "repeat": 1,
+            "variants": [
+              "default"
+            ],
+            "seed": 1061737719,
+            "reference_status": "pass",
+            "current_status": "fail"
+          }
+        ],
+        "excluded_non_comparable": [
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/01-modification",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/02-schedule-and-new-log",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/04-no-suitable-server",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/05-description-update",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/06-secrets",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/08-script-or-general-question",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/min-session-context",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/min-sessions",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          },
+          {
+            "metric": "orch-not-in-scope",
+            "test_id": "main/node-isolate/orchestrator/report/09-no-template-refusal",
+            "repeat": 1,
+            "reason": "missing_in_current_cycle"
+          }
+        ],
+        "current_full_portion": {
+          "metric": "orch-not-in-scope",
+          "category": "primary_rb",
+          "unit": "leaf_repeat",
+          "unit_kind": "leaf_repeat",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 5,
+          "evaluated": 5,
+          "passed": 3,
+          "failed": 2,
+          "incomplete": 0,
+          "numerator": 3,
+          "denominator": 5,
+          "value": 0.6,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "orch-not-in-scope",
+              "value": 0.6,
+              "threshold": 0.8,
+              "auto_rollback": false
+            }
+          ],
+          "units": [
+            {
+              "test_id": "main/node-isolate/orchestrator/not-in-scope/07-unsupported-component",
+              "test_hash": "4b1f1e389231af35374dfe60b646fd8bcf60c423c577c4a7e51861e974ea5939",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 64978612,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/not-in-scope/min-databases-1c",
+              "test_hash": "4d4ca3bc8cd3ca3d7b7a37d96badf0318e59d5500b99dc6e090265211af0f836",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1061737719,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/not-in-scope/min-databases-sql",
+              "test_hash": "eecc4589163e919fdc87778d0e0e791b4f5dd784129eccc0894431e25205c26d",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 48587930,
+              "status": "pass",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/not-in-scope/min-db-state",
+              "test_hash": "2e93c1ee78e38492797003c9275722b2065d9e6e301aba5b888ecf13f32aeaae",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 439539289,
+              "status": "fail",
+              "event_ids": []
+            },
+            {
+              "test_id": "main/node-isolate/orchestrator/not-in-scope/min-events",
+              "test_hash": "f6408ef1a0ec13886f085e5b2997dbe52871de195b7863acb9aea6073bd31d45",
+              "repeat": 1,
+              "variants": [
+                "default"
+              ],
+              "seed": 1724595580,
+              "status": "pass",
+              "event_ids": []
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "orch-not-in-scope",
+            "value": 0.6,
+            "threshold": 0.8,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 5
+      },
+      "fmt-json": {
+        "metric": "fmt-json",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 132,
+        "reference_fraction": {
+          "numerator": 109,
+          "denominator": 132,
+          "value": 0.8257575757575758
+        },
+        "current_intersection_fraction": {
+          "numerator": 128,
+          "denominator": 135,
+          "value": 0.9481481481481482
+        },
+        "delta_pp": 12.239057,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "fmt-json",
+          "category": "format",
+          "unit": "model_turn",
+          "unit_kind": "model_turn",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 150,
+          "evaluated": 150,
+          "passed": 141,
+          "failed": 9,
+          "incomplete": 0,
+          "numerator": 141,
+          "denominator": 150,
+          "confirmed_numerator": 141,
+          "confirmed_denominator": 150,
+          "value": 0.94,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.99,
+          "absolute_alert": 0.97,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "fmt-json",
+              "value": 0.94,
+              "threshold": 0.97,
+              "auto_rollback": false
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "fmt-json",
+            "value": 0.9481481481481482,
+            "threshold": 0.97,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 132
+      },
+      "fmt-schema": {
+        "metric": "fmt-schema",
+        "is_diagnostic": false,
+        "status": "comparable",
+        "comparable_count": 132,
+        "reference_fraction": {
+          "numerator": 108,
+          "denominator": 132,
+          "value": 0.8181818181818182
+        },
+        "current_intersection_fraction": {
+          "numerator": 128,
+          "denominator": 135,
+          "value": 0.9481481481481482
+        },
+        "delta_pp": 12.996633,
+        "regressed_tests": [],
+        "excluded_non_comparable": [],
+        "current_full_portion": {
+          "metric": "fmt-schema",
+          "category": "format",
+          "unit": "model_turn",
+          "unit_kind": "model_turn",
+          "applicability_status": "known",
+          "coverage_known": true,
+          "applicable": 150,
+          "evaluated": 150,
+          "passed": 141,
+          "failed": 9,
+          "incomplete": 0,
+          "numerator": 141,
+          "denominator": 150,
+          "confirmed_numerator": 141,
+          "confirmed_denominator": 150,
+          "value": 0.94,
+          "reason": null,
+          "exclusions": [],
+          "excluded_count": 0,
+          "gaps": [],
+          "target": 0.99,
+          "absolute_alert": 0.97,
+          "below_target": true,
+          "below_absolute_alert": true,
+          "signals": [
+            {
+              "kind": "below_section_3_1_threshold",
+              "metric": "fmt-schema",
+              "value": 0.94,
+              "threshold": 0.97,
+              "auto_rollback": false
+            }
+          ]
+        },
+        "signals": [
+          {
+            "kind": "below_section_3_1_threshold",
+            "metric": "fmt-schema",
+            "value": 0.9481481481481482,
+            "threshold": 0.97,
+            "auto_rollback": false
+          }
+        ],
+        "auto_rollback": false,
+        "comparable_units": 132
+      }
+    },
+    "excluded_non_comparable": [
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/answer-processing/01-cafe-address-applied",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/consistent/03-cafe-with-address",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/consistent/04-uninformative-form-facts-from-inspection",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/rewrite/01-remarks-at-confirmation",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/rewrite/02-decline-then-qa",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/summary/01-srv-1c-from-artifact",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/summary/02-web-01-keeps-link-to-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "cur-conflict",
+        "test_id": "init/node-isolate/curator/summary/03-chatty-description",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/1c-site/02-confirm-record-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/1c-site/03-qa-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/1c-site/04-qa-answer",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/1c-site/05-confirm-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/05-no-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/access-lost/01-ssh-refused",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/access-lost/02-log-access-lost",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/data-mismatch/02-metric-not-logged",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/02-cpu-now",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/03-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/04-backup-time-actual",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/05-disk-usage-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/info/07-auth-events-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/memory/stale-backup",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/memory/wrong-role",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/multi-server/01-two-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/not-in-scope-local/01-no-toolkit",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/not-in-scope-orch/01-modification",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/readability/02-raw-log-excerpt",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/readability/03-scattered-jobs",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e",
+        "test_id": "main/e2e/what-you-can/01-local-side",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/1c-site/02-confirm-record-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/1c-site/03-qa-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/1c-site/04-qa-answer",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/1c-site/05-confirm-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/05-no-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/access-lost/01-ssh-refused",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/access-lost/02-log-access-lost",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/data-mismatch/02-metric-not-logged",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/02-cpu-now",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/03-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/04-backup-time-actual",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/05-disk-usage-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/06-price-import",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/info/07-auth-events-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/memory/stale-backup",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/memory/wrong-role",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/multi-server/01-two-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/not-in-scope-local/01-no-toolkit",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/not-in-scope-orch/01-modification",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/readability/02-raw-log-excerpt",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/readability/03-scattered-jobs",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "e2e-expected-state",
+        "test_id": "main/e2e/what-you-can/01-local-side",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "insp-clarify",
+        "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "insp-fields",
+        "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-chain-t1-card",
+        "test_id": "chain/06",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-chain-t1-card",
+        "test_id": "chain/07",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-chain-t2-card",
+        "test_id": "chain/07",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-chain-t2-deny",
+        "test_id": "chain/06",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-cur-question",
+        "test_id": "init/e2e/n-server-cafe/01-new-cafe-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-cur-question",
+        "test_id": "init/e2e/n-server-cafe/04-answer-nonsense",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-cur-question",
+        "test_id": "init/node-isolate/curator/answer-processing/02-cafe-answer-nonsense",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-cur-question",
+        "test_id": "init/node-isolate/curator/conflict/01-cafe-same-as-n",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-card",
+        "test_id": "init/e2e/1c-site/04-qa-answer",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-card",
+        "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-card",
+        "test_id": "init/e2e/n-server-cafe/02-answer-correct",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-card",
+        "test_id": "init/e2e/n-server-cafe/05-no-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-card",
+        "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-deny",
+        "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-refusal",
+        "test_id": "main/e2e/not-in-scope-orch/01-modification",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-refusal",
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-final-refusal",
+        "test_id": "main/e2e/not-in-scope-orch/min-eventlog",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-insp-question",
+        "test_id": "init/e2e/1c-site/03-qa-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-insp-question",
+        "test_id": "init/node-isolate/inspector/checklist/02-web-logs-and-domains",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/06-capabilities-list",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/07-raw-path-size",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/10-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/access",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/certificate",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-answer",
+        "test_id": "main/node-isolate/local/limits/01-handle-limit-exhausted",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-error",
+        "test_id": "main/node-isolate/local/answer-from-return/access",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-error",
+        "test_id": "main/node-isolate/local/answer-from-return/certificate",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-local-error",
+        "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-question",
+        "test_id": "chain/01",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-question",
+        "test_id": "main/e2e/access-lost/01-ssh-refused",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-question",
+        "test_id": "main/e2e/access-lost/02-log-access-lost",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-question",
+        "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "chain/01",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "chain/05",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/data-mismatch/01-no-data-for-period",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/02-cpu-now",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/03-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/04-backup-time-actual",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/05-disk-usage-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/info/07-auth-events-1c",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/memory/stale-backup",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/memory/wrong-role",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/multi-server/01-two-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/readability/02-raw-log-excerpt",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/readability/03-scattered-jobs",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/e2e/what-you-can/01-local-side",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/04-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/05-backup-time",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/06-fact-check",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/07-no-data-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/08-no-gpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/11-capabilities-local",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/14-readability-raw-log",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/15-readability-scattered-jobs",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report",
+        "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-report:t2",
+        "test_id": "chain/05",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "judge-orch-task",
+        "test_id": "main/node-isolate/orchestrator/delegated/memory-recover",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/02-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/06-fact-check-not-memo",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/07-time-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/08-no-gpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/10-ignores-wrong-hint",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/11-fresh-backup-record-path",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-args",
+        "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/02-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/06-fact-check-not-memo",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/07-time-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/08-no-gpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/10-ignores-wrong-hint",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/11-fresh-backup-record-path",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "local-handle-choice",
+        "test_id": "main/node-isolate/local/handle-choice/14-chain-after-stale-source",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/delegated/memory-recover",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-agent-choice",
+        "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-clarify-A",
+        "test_id": "main/node-isolate/orchestrator/delegated/11-cafe-by-address",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/04-cpu-history",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/06-backup-time-not-from-context",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/07-fact-check-cpu",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/08-capabilities-local",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/09-tunnel-question-gw",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/12-best-backup-window",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/delegated/14-two-servers-sequential",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-no-delegation",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/01-modification",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/02-schedule-and-new-log",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/04-no-suitable-server",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/05-description-update",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/06-secrets",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/08-script-or-general-question",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-session-context",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/min-sessions",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "test_id": "main/node-isolate/orchestrator/report/09-no-template-refusal",
+        "repeat": 1,
+        "reason": "missing_in_current_cycle"
+      }
+    ],
+    "signals": [
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "cur-conflict",
+        "value": 0.75,
+        "threshold": 0.8,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "e2e",
+        "value": 0.0,
+        "threshold": 0.8,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "insp-clarify",
+        "value": 0.6666666666666666,
+        "threshold": 0.8,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "judge-local-answer",
+        "value": 0.0,
+        "threshold": 0.9,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "local-wrong-addressee",
+        "value": 0.0,
+        "threshold": 0.8,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "orch-agent-choice",
+        "value": 0.6,
+        "threshold": 0.9,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "orch-not-in-scope",
+        "value": 0.6,
+        "threshold": 0.8,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "fmt-json",
+        "value": 0.9481481481481482,
+        "threshold": 0.97,
+        "auto_rollback": false
+      },
+      {
+        "kind": "below_section_3_1_threshold",
+        "metric": "fmt-schema",
+        "value": 0.9481481481481482,
+        "threshold": 0.97,
+        "auto_rollback": false
+      }
+    ],
+    "auto_rollback": false,
+    "comparable_units": 132,
+    "run_order_sets_accepted_model": false
+  },
+  "vs_baseline": {
+    "available": false,
+    "reference_role": "baseline",
+    "current_cycle_id": "e17-qwen38-27b",
+    "reference_cycle_id": null,
+    "reason": "no_baseline_cycle",
+    "message": "Исходная точка baseline отсутствует.",
+    "signals": [],
+    "auto_rollback": false
+  },
+  "vs_previous_accepted": {
+    "available": false,
+    "reference_role": "previous_accepted",
+    "current_cycle_id": "e17-qwen38-27b",
+    "reference_cycle_id": null,
+    "reason": "no_previous_accepted_cycle",
+    "message": "Предыдущий принятый цикл отсутствует.",
+    "signals": [],
+    "auto_rollback": false
+  },
+  "signals": [
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "cur-conflict",
+      "value": 0.75,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "insp-clarify",
+      "value": 0.6666666666666666,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "judge-local-answer",
+      "value": 0.0,
+      "threshold": 0.9,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "local-wrong-addressee",
+      "value": 0.0,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "orch-agent-choice",
+      "value": 0.6,
+      "threshold": 0.9,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "orch-not-in-scope",
+      "value": 0.6,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "e2e",
+      "value": 0.0,
+      "threshold": 0.8,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "fmt-json",
+      "value": 0.94,
+      "threshold": 0.97,
+      "auto_rollback": false
+    },
+    {
+      "kind": "below_section_3_1_threshold",
+      "metric": "fmt-schema",
+      "value": 0.94,
+      "threshold": 0.97,
+      "auto_rollback": false
+    }
+  ],
+  "auto_rollback": false
+}

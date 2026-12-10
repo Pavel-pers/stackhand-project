@@ -2357,6 +2357,7 @@ async def run_live_e2e_disk_usage_and_replay(
                 "assistant_reply": e2e_assistant_reply,
             },
             candidate=e2e_assistant_reply,
+            available_servers=[srv_1c_rec],
         )
         e2e_judge_verdict = judge_client.evaluate(
             rubric="judge-orch-report",
