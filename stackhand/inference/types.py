@@ -23,22 +23,71 @@ ENGINE_DURATION_KEYS: tuple[str, ...] = (
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_NUM_CTX = 65536
 DEFAULT_NUM_PREDICT = 8192
+DEFAULT_MAX_INPUT_TOKENS = DEFAULT_NUM_CTX - DEFAULT_NUM_PREDICT
 DEFAULT_TEMPERATURE = 1.0
 DEFAULT_TOP_P = 0.95
 DEFAULT_TOP_K = 20
 DEFAULT_THINK: Literal["low"] = "low"
 DEFAULT_ATTEMPT_TIMEOUT_S = 120.0
+OLLAMA_TARGET_VERSION = "0.40.21"
 
 FailureKind = Literal["network", "timeout", "http", "protocol"]
 NotSentReason = Literal["context_overflow", "model_call_limit"]
+PreflightStep = Literal["prepare", "render", "tokenize"]
 
 
-class RequestPreparationError(ValueError):
-    """Raised when local request preparation or JSON serialization fails before POST."""
+class InferencePreflightError(ValueError):
+    """Base error for local preflight failures before admission/POST (`prepare`, `render`, `tokenize`)."""
 
-    def __init__(self, message: str, *, step: str = "prepare") -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str,
+        input_tokens: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.step = step
+        self.input_tokens = input_tokens
+
+
+class RequestPreparationError(InferencePreflightError):
+    """Raised when local request preparation or JSON serialization fails before POST."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str = "prepare",
+        input_tokens: int | None = None,
+    ) -> None:
+        super().__init__(message, step=step, input_tokens=input_tokens)
+
+
+class RequestRenderError(InferencePreflightError):
+    """Raised when local Ollama prompt rendering fails before tokenization."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str = "render",
+        input_tokens: int | None = None,
+    ) -> None:
+        super().__init__(message, step=step, input_tokens=input_tokens)
+
+
+class TokenizationError(InferencePreflightError):
+    """Raised when GGUF metadata verification, tokenizer loading, or tokenization fails."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str = "tokenize",
+        input_tokens: int | None = None,
+    ) -> None:
+        super().__init__(message, step=step, input_tokens=input_tokens)
 
 
 @dataclass(frozen=True)
