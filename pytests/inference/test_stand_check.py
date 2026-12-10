@@ -23,6 +23,7 @@ from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles import CATALOG, available, get_handle
 from stackhand.inference import (
     QWEN36_35B_A3B_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE,
     QWEN38_27B_PROFILE,
     BuildProfile,
     ContextBudgetGate,
@@ -60,6 +61,7 @@ from stackhand.inference.stand_check import (
 
 QWEN38_DIGEST = "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b"
 QWEN36_DIGEST = "1f00a0f1fdfef84a3b7d908077681ef7f2c15a9c19b1c6f262b1f36e6e951af1"
+QWEN36_R38_DIGEST = "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516"
 
 
 # ---------------------------------------------------------------------------
@@ -75,6 +77,7 @@ class MockOllamaStand:
         *,
         qwen38_digest: str = QWEN38_DIGEST,
         qwen36_digest: str = QWEN36_DIGEST,
+        qwen36_r38_digest: str = QWEN36_R38_DIGEST,
         qwen36_think_low_http_status: int = 200,
         qwen36_offload_bytes: int = 0,
         omit_usage_on_chat: bool = False,
@@ -82,9 +85,12 @@ class MockOllamaStand:
         wrong_qwen38_blob_sha: str | None = None,
         stringify_first_turn_window: bool = False,
         stringify_log_errors_window: bool = False,
+        plain_prose_native_turn2: bool = False,
+        plain_prose_full_20: bool = False,
     ) -> None:
         self.qwen38_digest = qwen38_digest
         self.qwen36_digest = qwen36_digest
+        self.qwen36_r38_digest = qwen36_r38_digest
         self.qwen36_think_low_http_status = qwen36_think_low_http_status
         self.qwen36_offload_bytes = qwen36_offload_bytes
         self.omit_usage_on_chat = omit_usage_on_chat
@@ -92,6 +98,8 @@ class MockOllamaStand:
         self.wrong_qwen38_blob_sha = wrong_qwen38_blob_sha
         self.stringify_first_turn_window = stringify_first_turn_window
         self.stringify_log_errors_window = stringify_log_errors_window
+        self.plain_prose_native_turn2 = plain_prose_native_turn2
+        self.plain_prose_full_20 = plain_prose_full_20
 
         self.active_model: str = QWEN38_27B_PROFILE.model_tag
         self.chat_requests: list[dict[str, Any]] = []
@@ -101,6 +109,7 @@ class MockOllamaStand:
         self._gates: dict[str, ContextBudgetGate] = {
             QWEN38_27B_PROFILE.model_tag: ContextBudgetGate(QWEN38_27B_PROFILE),
             QWEN36_35B_A3B_PROFILE.model_tag: ContextBudgetGate(QWEN36_35B_A3B_PROFILE),
+            QWEN36_35B_A3B_R38_PROFILE.model_tag: ContextBudgetGate(QWEN36_35B_A3B_R38_PROFILE),
         }
 
     def make_transport(self) -> httpx.MockTransport:
@@ -125,6 +134,13 @@ class MockOllamaStand:
                                 "model": QWEN36_35B_A3B_PROFILE.model_tag,
                                 "size": QWEN36_35B_A3B_PROFILE.gguf_size_bytes,
                                 "digest": self.qwen36_digest,
+                                "capabilities": ["completion", "tools", "thinking"],
+                            },
+                            {
+                                "name": QWEN36_35B_A3B_R38_PROFILE.model_tag,
+                                "model": QWEN36_35B_A3B_R38_PROFILE.model_tag,
+                                "size": QWEN36_35B_A3B_R38_PROFILE.gguf_size_bytes,
+                                "digest": self.qwen36_r38_digest,
                                 "capabilities": ["completion", "tools", "thinking"],
                             },
                         ]
@@ -178,6 +194,30 @@ class MockOllamaStand:
                             "serving_context_length": 65536,
                         },
                     )
+                if model == QWEN36_35B_A3B_R38_PROFILE.model_tag:
+                    blob = QWEN36_35B_A3B_R38_PROFILE.expected_gguf_sha256
+                    return httpx.Response(
+                        200,
+                        json={
+                            "thinking": {
+                                "values": [False, "low", "medium", "xhigh"],
+                                "default": "medium",
+                            },
+                            "modelfile": (
+                                f"FROM /mnt/storage/ollama/blobs/sha256-{blob}\n"
+                                "RENDERER qwen3.8\nPARSER qwen3.5\n"
+                                "PARAMETER num_ctx 65536\nPARAMETER num_predict 8192\n"
+                                "PARAMETER temperature 1\nPARAMETER top_p 0.95\nPARAMETER top_k 20\n"
+                            ),
+                            "parameters": "num_ctx 65536\nnum_predict 8192\ntemperature 1\ntop_k 20\ntop_p 0.95",
+                            "template": "{{ .Prompt }}",
+                            "renderer": "qwen3.8",
+                            "parser": "qwen3.5",
+                            "template_source": "renderer_parser",
+                            "capabilities": ["completion", "tools", "thinking"],
+                            "serving_context_length": 65536,
+                        },
+                    )
                 return httpx.Response(404, json={"error": f"model {model!r} not found"})
 
             if path == "/api/ps":
@@ -185,6 +225,10 @@ class MockOllamaStand:
                     size = 31_912_288_583
                     vram = size
                     digest = self.qwen38_digest
+                elif self.active_model == QWEN36_35B_A3B_R38_PROFILE.model_tag:
+                    size = 37_936_022_158
+                    vram = max(0, size - self.qwen36_offload_bytes)
+                    digest = self.qwen36_r38_digest
                 else:
                     size = 41_500_000_000
                     vram = max(0, size - self.qwen36_offload_bytes)
@@ -216,7 +260,10 @@ class MockOllamaStand:
                     model = payload["model"]
                     self.active_model = model
                     renderer_name = (
-                        "qwen3.8" if model == QWEN38_27B_PROFILE.model_tag else "qwen3.5"
+                        "qwen3.8"
+                        if model
+                        in (QWEN38_27B_PROFILE.model_tag, QWEN36_35B_A3B_R38_PROFILE.model_tag)
+                        else "qwen3.5"
                     )
                     if (
                         model == QWEN36_35B_A3B_PROFILE.model_tag
@@ -281,7 +328,8 @@ class MockOllamaStand:
 
         # Pick authentic native tool response matching the active Stackhand role & scenario.
         call_id = f"srv-call-{len(self.non_debug_chat_requests)}"
-        tool_call: dict[str, Any]
+        tool_call: dict[str, Any] | None = None
+        reply_content = ""
         thinking = "Анализирую контекст роли и выбираю единственный нативный вызов."
 
         if "submit" in tool_names:
@@ -356,19 +404,26 @@ class MockOllamaStand:
             has_tool_msg = any(m.get("role") == "tool" for m in messages)
             tool_msg_count = sum(1 for m in messages if m.get("role") == "tool")
             if tool_msg_count >= 20:
-                tool_call = {
-                    "id": call_id,
-                    "function": {
-                        "name": "answer",
-                        "arguments": {
-                            "text": (
-                                "На app-01 пик CPU достиг 94.3 % в интервале 18:10–18:20 UTC 6 декабря 2026; "
-                                "том /var занят на 88.4 %; сертификат portal.example.ru истекает через 11 дней "
-                                "(2026-12-18T12:00:00Z)."
-                            )
+                if self.plain_prose_full_20:
+                    reply_content = (
+                        "answer: По журналу измерений app-01 пик CPU 94,3 % (18:10-18:20 UTC), "
+                        "/var 88,4 %, сертификат portal.example.ru истекает через 11 дней."
+                    )
+                    tool_call = None
+                else:
+                    tool_call = {
+                        "id": call_id,
+                        "function": {
+                            "name": "answer",
+                            "arguments": {
+                                "text": (
+                                    "На app-01 пик CPU достиг 94.3 % в интервале 18:10–18:20 UTC 6 декабря 2026; "
+                                    "том /var занят на 88.4 %; сертификат portal.example.ru истекает через 11 дней "
+                                    "(2026-12-18T12:00:00Z)."
+                                )
+                            },
                         },
-                    },
-                }
+                    }
             elif tool_msg_count == 10 and "web.cert_expiry" in tool_names:
                 tool_call = {
                     "id": call_id,
@@ -378,18 +433,25 @@ class MockOllamaStand:
                     },
                 }
             elif has_tool_msg:
-                tool_call = {
-                    "id": call_id,
-                    "function": {
-                        "name": "answer",
-                        "arguments": {
-                            "text": (
-                                "На web-01 в 07:00 UTC разовая проверка показала CPU 24.6 %, "
-                                "память 61.2 %, самый активный процесс — worker."
-                            )
+                if self.plain_prose_native_turn2 and "24.6" in all_text:
+                    reply_content = (
+                        "По разовой проверке ресурсов web-01 (2026-10-27T07:00:00Z): "
+                        "CPU 24,6 %, память 61,2 %, процесс worker."
+                    )
+                    tool_call = None
+                else:
+                    tool_call = {
+                        "id": call_id,
+                        "function": {
+                            "name": "answer",
+                            "arguments": {
+                                "text": (
+                                    "На web-01 в 07:00 UTC разовая проверка показала CPU 24.6 %, "
+                                    "память 61.2 %, самый активный процесс — worker."
+                                )
+                            },
                         },
-                    },
-                }
+                    }
             elif "превышала 80" in user_text and "host.load_peaks" in tool_names:
                 peak_window: Any = {
                     "start": "2026-12-06T00:00:00+03:00",
@@ -436,17 +498,20 @@ class MockOllamaStand:
                 "function": {"name": "answer", "arguments": {"text": "Ок."}},
             }
 
+        message_obj: dict[str, Any] = {
+            "role": "assistant",
+            "content": reply_content,
+            "thinking": thinking,
+        }
+        if tool_call is not None:
+            message_obj["tool_calls"] = [tool_call]
+
         resp: dict[str, Any] = {
             "model": model,
             "created_at": "2026-12-10T03:00:00Z",
             "done": True,
             "done_reason": "stop",
-            "message": {
-                "role": "assistant",
-                "content": "",
-                "thinking": thinking,
-                "tool_calls": [tool_call],
-            },
+            "message": message_obj,
             "total_duration": 1_250_000_000,
             "load_duration": 120_000_000,
             "prompt_eval_duration": 640_000_000,
@@ -1259,6 +1324,150 @@ def test_canon_prompt_loaders_and_blob_sha_parser() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Phase I-5b (`RD-006`): `qwen36-35b-a3b-r38`, Turn 2 Failure Telemetry, Diagnostic I10
+# ---------------------------------------------------------------------------
+
+
+def test_qwen36_r38_rd006_three_candidate_preserve_existing_unlocks_pair(
+    tmp_path: Path,
+) -> None:
+    """RD-006: adding `qwen36-35b-a3b-r38` with `preserve_existing_candidates=True` keeps
+    `qwen38-27b.json` & `qwen36-35b-a3b.json` untouched and sets `i6_comparable_pair_ready=True`."""
+    out_dir = tmp_path / "stand_reports"
+    stand = MockOllamaStand()
+
+    # Step 1: initial two-candidate run (`qwen38-27b` compatible, stock `qwen36-35b-a3b` incompatible).
+    init_report = asyncio.run(
+        run_stand_verification(
+            StandCheckConfig(
+                candidates=("qwen38-27b", "qwen36-35b-a3b"),
+                seed=42,
+                run_i10=True,
+                run_incompatible_diagnostics=True,
+                tracing_enabled=False,
+                output_dir=out_dir,
+            ),
+            host_probe=_mock_host_probe(),
+            transport_factory=stand.make_transport,
+        )
+    )
+    assert init_report["compatible_candidates"] == ["qwen38-27b"]
+    assert init_report["i6_comparable_pair_ready"] is False
+
+    q38_bytes_before = (out_dir / "qwen38-27b.json").read_bytes()
+    q36_bytes_before = (out_dir / "qwen36-35b-a3b.json").read_bytes()
+
+    # Step 2: run ONLY `qwen36-35b-a3b-r38` with `preserve_existing_candidates=True`.
+    merged_report = asyncio.run(
+        run_stand_verification(
+            StandCheckConfig(
+                candidates=("qwen36-35b-a3b-r38",),
+                seed=42,
+                run_i10=True,
+                verify_gguf_sha256_via_ssh=True,
+                tracing_enabled=False,
+                output_dir=out_dir,
+                preserve_existing_candidates=True,
+            ),
+            host_probe=_mock_host_probe(),
+            transport_factory=stand.make_transport,
+        )
+    )
+
+    assert (out_dir / "qwen38-27b.json").read_bytes() == q38_bytes_before
+    assert (out_dir / "qwen36-35b-a3b.json").read_bytes() == q36_bytes_before
+    assert (out_dir / "qwen36-35b-a3b-r38.json").is_file()
+    assert merged_report["execution_order"] == [
+        "qwen38-27b",
+        "qwen36-35b-a3b",
+        "qwen36-35b-a3b-r38",
+    ]
+    assert merged_report["preserved_candidates"] == ["qwen36-35b-a3b", "qwen38-27b"]
+    assert merged_report["compatible_candidates"] == ["qwen38-27b", "qwen36-35b-a3b-r38"]
+    assert list(merged_report["incompatible_candidates"].keys()) == ["qwen36-35b-a3b"]
+    assert merged_report["i6_comparable_pair_ready"] is True
+
+    r38 = merged_report["candidates"]["qwen36-35b-a3b-r38"]
+    assert r38["compatible"] is True
+    assert r38["identity"]["actual_renderer"] == "qwen3.8"
+    assert r38["named_think_low"]["supported"] is True
+    assert r38["orchestrator_thinking_retention"]["all_cases_passed"] is True
+    assert r38["calibration"]["calibration_closed"] is True
+    assert r38["i10"]["executed"] is True
+    assert r38["i10"]["diagnostic_only"] is False
+    assert r38["i10"]["passed"] is True
+    assert_no_secrets(merged_report)
+
+
+def test_native_turn2_plain_prose_failure_telemetry_and_protocol_compatible_diagnostic_i10() -> None:
+    """Turn 2 `call_count_zero` failure keeps `compatible=False`; opt-in flag runs diagnostic-only I10."""
+    # 1. Default strict mode (`run_i10_on_protocol_compatible=False`): skips I10 when Step 4 fails.
+    stand_strict = MockOllamaStand(plain_prose_native_turn2=True, plain_prose_full_20=True)
+    strict_report = asyncio.run(
+        run_stand_verification(
+            StandCheckConfig(
+                candidates=("qwen36-35b-a3b-r38",),
+                seed=42,
+                run_i10=True,
+                run_i10_on_protocol_compatible=False,
+                tracing_enabled=False,
+            ),
+            host_probe=_mock_host_probe(),
+            transport_factory=stand_strict.make_transport,
+        )
+    )
+    r38_strict = strict_report["candidates"]["qwen36-35b-a3b-r38"]
+    assert r38_strict["compatible"] is False
+    assert strict_report["i6_comparable_pair_ready"] is False
+    assert "Native Russian local-agent chain failed" in r38_strict["incompatibility_reasons"]
+    nc = r38_strict["native_russian_local_agent"]
+    assert nc["passed"] is False
+    assert nc["turn1_ok"] is True
+    assert nc["turn2_ok"] is False
+    assert nc["turn2_action"] is None
+    assert nc["turn2_decision_kind"] == "retry"
+    assert nc["turn2_format_valid"] is False
+    assert nc["turn2_first_problem_code"] == "call_count_zero"
+    assert "CPU 24,6 %" in nc["turn2_reply_content_excerpt"]
+    assert nc["turn2_metrics"]["raw_tool_call_count"] == 0
+    assert r38_strict["i10"]["executed"] is False
+
+    # 2. Opt-in `--run-i10-on-protocol-compatible`: runs diagnostic-only I10 while keeping compatible=False.
+    stand_diag = MockOllamaStand(plain_prose_native_turn2=True, plain_prose_full_20=True)
+    diag_report = asyncio.run(
+        run_stand_verification(
+            StandCheckConfig(
+                candidates=("qwen36-35b-a3b-r38",),
+                seed=42,
+                run_i10=True,
+                run_i10_on_protocol_compatible=True,
+                tracing_enabled=False,
+            ),
+            host_probe=_mock_host_probe(),
+            transport_factory=stand_diag.make_transport,
+        )
+    )
+    r38_diag = diag_report["candidates"]["qwen36-35b-a3b-r38"]
+    assert r38_diag["compatible"] is False
+    assert diag_report["i6_comparable_pair_ready"] is False
+    assert r38_diag["i10"]["executed"] is True
+    assert r38_diag["i10"]["diagnostic_only"] is True
+    assert "compatible=False" in r38_diag["i10"]["diagnostic_reason"]
+    assert r38_diag["i10"]["passed"] is False
+    full20 = r38_diag["i10"]["local_agent_long_context"]["stages"]["full_accumulation_20"]
+    assert full20["passed"] is False
+    assert full20["first_problem_code"] == "call_count_zero"
+    assert full20["reply_content_excerpt"].startswith("answer: ")
+    assert r38_diag["i10"]["long_add_server"]["passed"] is True
+
+    md = render_stand_report_markdown(diag_report)
+    assert "DIAG-ONLY (FAIL)" in md
+    assert "Native Russian Local-Agent Chain Finding" in md
+    assert "I10 Long-Context Verification — Diagnostic-Only" in md
+    assert "first_problem=`call_count_zero`" in md
+
+
+# ---------------------------------------------------------------------------
 # Offline Integrity Check of Persisted Live L40 Stand Reports (Zero Network)
 # ---------------------------------------------------------------------------
 
@@ -1269,9 +1478,10 @@ def test_persisted_live_stand_reports_schema_integrity_and_zero_secrets() -> Non
     full_path = reports_dir / "stand_verification_report.json"
     q38_path = reports_dir / "qwen38-27b.json"
     q36_path = reports_dir / "qwen36-35b-a3b.json"
+    q36_r38_path = reports_dir / "qwen36-35b-a3b-r38.json"
     readme_path = reports_dir / "README.md"
 
-    for path in (full_path, q38_path, q36_path, readme_path):
+    for path in (full_path, q38_path, q36_path, q36_r38_path, readme_path):
         assert path.is_file(), f"Missing persisted Phase I-5 stand report artifact: {path}"
 
     report = json.loads(full_path.read_text(encoding="utf-8"))
@@ -1279,7 +1489,14 @@ def test_persisted_live_stand_reports_schema_integrity_and_zero_secrets() -> Non
     assert report["phase"] == "I-5"
     assert report["stand_config"]["env"] == "eval"
     assert report["stand_config"]["batch"] == 1
-    assert set(report["candidates"].keys()) == {"qwen38-27b", "qwen36-35b-a3b"}
+    assert set(report["candidates"].keys()) == {
+        "qwen38-27b",
+        "qwen36-35b-a3b",
+        "qwen36-35b-a3b-r38",
+    }
+    assert report["compatible_candidates"] == ["qwen38-27b", "qwen36-35b-a3b-r38"]
+    assert "qwen36-35b-a3b" in report["incompatible_candidates"]
+    assert report["i6_comparable_pair_ready"] is True
 
     # Verify qwen38-27b live stand calibration & I10 report completeness.
     q38 = json.loads(q38_path.read_text(encoding="utf-8"))
@@ -1331,9 +1548,51 @@ def test_persisted_live_stand_reports_schema_integrity_and_zero_secrets() -> Non
     assert q36["i10"]["executed"] is False
     assert len(q36["incompatibility_reasons"]) >= 1
 
+    # Verify qwen36-35b-a3b-r38 live RD-006 protocol pass + honest I10 full_accumulation_20 finding.
+    q36_r38 = json.loads(q36_r38_path.read_text(encoding="utf-8"))
+    assert_no_secrets(q36_r38)
+    assert q36_r38["identity"]["ollama_version"] == "0.40.21"
+    assert q36_r38["identity"]["gguf_identity_ok"] is True
+    assert q36_r38["identity"]["ssh_gguf_sha256_matches"] is True
+    assert q36_r38["identity"]["ollama_blob_sha256_matches"] is True
+    assert q36_r38["identity"]["runtime_tag_digest"] == QWEN36_R38_DIGEST
+    assert q36_r38["identity"]["actual_renderer"] == "qwen3.8"
+    assert q36_r38["identity"]["actual_parser"] == "qwen3.5"
+    assert q36_r38["identity"]["serving_context_length"] == 65536
+    assert q36_r38["compatible"] is True
+    assert q36_r38["named_think_low"]["supported"] is True
+    assert q36_r38["orchestrator_thinking_retention"]["all_cases_passed"] is True
+    assert q36_r38["native_russian_local_agent"]["passed"] is True
+    assert q36_r38["calibration"]["calibration_closed"] is True
+    assert q36_r38["calibration"]["cases"]["short"]["render_exact_match"] is True
+    assert q36_r38["calibration"]["cases"]["short"]["token_count_match"] is True
+    assert q36_r38["calibration"]["cases"]["boundary_ok_57344"]["render_exact_match"] is True
+    assert q36_r38["calibration"]["cases"]["boundary_ok_57344"]["token_count_match"] is True
+    assert q36_r38["calibration"]["cases"]["boundary_ok_57344"]["ollama_ps"]["full_vram_fit"] is True
+    assert q36_r38["calibration"]["cases"]["boundary_overflow_57345"]["passed"] is True
+    assert q36_r38["i10"]["executed"] is True
+    assert q36_r38["i10"]["catalog_parity"]["passed"] is True
+    assert q36_r38["i10"]["catalog_parity"]["no_ref_or_defs_in_wire_tools"] is True
+    r38_stages = q36_r38["i10"]["local_agent_long_context"]["stages"]
+    assert r38_stages["first_turn"]["passed"] is True
+    assert r38_stages["first_turn"]["chosen_action"] == "host.load_peaks"
+    assert r38_stages["first_turn"]["window_is_dict"] is True
+    assert r38_stages["optional_window_log_errors"]["passed"] is True
+    assert r38_stages["optional_window_log_errors"]["chosen_action"] == "host.log_errors"
+    assert r38_stages["optional_window_log_errors"]["window_is_dict"] is True
+    assert r38_stages["mid_accumulation_10"]["matches_reference_handle_and_args"] is True
+    assert r38_stages["overflow_guard"]["stopped_before_send"] is True
+    # Unvarnished live finding: full_accumulation_20 emitted plain prose ("answer: ...") -> call_count_zero.
+    assert r38_stages["full_accumulation_20"]["passed"] is False
+    assert r38_stages["full_accumulation_20"]["first_problem_code"] == "call_count_zero"
+    assert q36_r38["i10"]["passed"] is False
+    assert q36_r38["i10"]["long_add_server"]["passed"] is True
+
     # Ensure README matches non-empty Markdown summary and has no private key markers.
     readme_text = readme_path.read_text(encoding="utf-8")
     assert "Phase I-5" in readme_text
+    assert "`qwen36-35b-a3b-r38`" in readme_text
+    assert "call_count_zero" in readme_text
     assert "BEGIN OPENSSH PRIVATE KEY" not in readme_text
     assert ORCH_DIAGNOSTIC_D1 not in readme_text
     assert ORCH_DIAGNOSTIC_D2 not in readme_text

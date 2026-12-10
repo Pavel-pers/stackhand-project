@@ -2111,3 +2111,79 @@ def test_baseline_cli_analyze_and_compare_runs(
     assert out3["gpu_cost"]["total_cost_usd"] == pytest.approx(0.01, abs=1e-12)
     assert out3["latency"]["model_attempts"]["p50_s"] == pytest.approx(2.5)
     assert analyze_eval_cycle(c38).integrity.series_valid is True
+
+
+def test_load_stand_provenance_and_adr008_comparable_pair_with_real_qwen36_r38_report() -> None:
+    """RD-006: `load_stand_provenance` reads live `qwen36-35b-a3b-r38` report and pairs it canonically with `qwen38-27b`."""
+    prov_38 = load_stand_provenance(STAND_REPORTS_DIR / "qwen38-27b.json")
+    prov_r38 = load_stand_provenance(STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+    prov_r38_combined = load_stand_provenance(
+        STAND_REPORTS_DIR / "stand_verification_report.json",
+        candidate_id="qwen36-35b-a3b-r38",
+    )
+
+    assert prov_r38.candidate_id == "qwen36-35b-a3b-r38"
+    assert prov_r38.model_tag == "stackhand-qwen36-35b-a3b:q8-r38"
+    assert prov_r38.compatible is True
+    assert prov_r38.renderer_name == "qwen3.8"
+    assert prov_r38.parser_name == "qwen3.5"
+    assert prov_r38.named_think_low_supported is True
+    assert prov_r38.orchestrator_thinking_retention_passed is True
+    assert prov_r38.serving_context_length == 65536
+    assert prov_r38.vram_used_gib == pytest.approx(35.33, abs=0.05)
+    assert prov_r38.full_vram_fit is True
+    assert prov_r38.calibration_closed is True
+    assert prov_r38.calibration_diagnostic_only is False
+    assert prov_r38.i10_executed is True
+    assert prov_r38.i10_passed is False
+    assert prov_r38_combined.runtime_tag_digest == prov_r38.runtime_tag_digest
+    assert prov_r38.gguf_sha256 == "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570"
+
+    cycle_38 = _make_complete_cycle(
+        run_id="cp4-qwen38-canonical",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest=prov_38.runtime_tag_digest or "d38",
+        model_hash=prov_38.build_hash or "mh38",
+        gguf_sha256=prov_38.gguf_sha256 or ("3" * 64),
+        modelfile_sha256=prov_38.modelfile_sha256 or ("e" * 64),
+        minimal_durations_s=[55.0, 62.0, 70.0, 82.0],
+        metric_scores={
+            "orch-agent-choice": (4, 4),
+            "local-handle-choice": (4, 4),
+            "judge-local-answer": (4, 4),
+            "e2e": (4, 4),
+        },
+        gpu_s_per_attempt=14.0,
+        stand_provenance=prov_38,
+        is_diagnostic_only=False,
+    )
+    cycle_r38 = _make_complete_cycle(
+        run_id="cp4-qwen36-r38-canonical",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest=prov_r38.runtime_tag_digest or "dr38",
+        model_hash=prov_r38.build_hash or "mhr38",
+        gguf_sha256=prov_r38.gguf_sha256 or ("f" * 64),
+        modelfile_sha256=prov_r38.modelfile_sha256 or ("b" * 64),
+        minimal_durations_s=[14.0, 16.0, 18.0, 20.0],
+        metric_scores={
+            "orch-agent-choice": (4, 4),
+            "local-handle-choice": (4, 4),
+            "judge-local-answer": (3, 4),
+            "e2e": (3, 4),
+        },
+        gpu_s_per_attempt=3.5,
+        stand_provenance=prov_r38,
+        is_diagnostic_only=False,
+    )
+
+    decision = evaluate_adr008_decision(cycle_38, cycle_r38)
+    assert decision.canonical_candidates == ("qwen38-27b", "qwen36-35b-a3b-r38")
+    assert decision.diagnostic_only_candidates == ()
+    adr_md = render_adr008_markdown(decision)
+    assert "stackhand-qwen36-35b-a3b:q8-r38" in adr_md
+    assert "35.33" in adr_md
+    assert "29.72" in adr_md

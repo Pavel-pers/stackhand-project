@@ -84,6 +84,7 @@ from stackhand.inference.context import (
 from stackhand.inference.profiles import (
     BUILD_PROFILES,
     QWEN36_35B_A3B_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE,
     QWEN38_27B_PROFILE,
     BuildProfile,
     CandidateId,
@@ -248,6 +249,7 @@ __all__ = [
     "QWEN35_PRE_TOKENIZER_PATTERN",
     "QWEN35_TOOL_POSTAMBLE",
     "QWEN36_35B_A3B_PROFILE",
+    "QWEN36_35B_A3B_R38_PROFILE",
     "QWEN38_27B_PROFILE",
     "QWEN38_LOW_REASONING_INSTRUCTIONS",
     "QWEN38_XHIGH_REASONING_INSTRUCTIONS",

@@ -19,7 +19,7 @@ from stackhand.inference.types import (
     ModelConfig,
 )
 
-CandidateId = Literal["qwen38-27b", "qwen36-35b-a3b"]
+CandidateId = Literal["qwen38-27b", "qwen36-35b-a3b", "qwen36-35b-a3b-r38"]
 RendererName = Literal["qwen3.8", "qwen3.5"]
 ParserName = Literal["qwen3.5"]
 
@@ -253,9 +253,34 @@ QWEN36_35B_A3B_PROFILE = BuildProfile(
     expected_metadata_json_sha256="0291eb9df5e439af3ac8b5a19ba6ca90e22c4e956b89a40bfdf51d03f9c2918d",
 )
 
+# Controlled single-variable RD-006 build cycle (ollama-baseline.md §«Изменение конфигурации»):
+# identical verified Qwen3.6-35B-A3B Q8_0 GGUF weights and tokenizer metadata, switching ONLY
+# `RENDERER qwen3.5` -> `RENDERER qwen3.8` to verify named `think="low"` and thinking retention.
+QWEN36_35B_A3B_R38_PROFILE = BuildProfile(
+    candidate_id="qwen36-35b-a3b-r38",
+    display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+    model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+    quantization="Q8_0",
+    ollama_version=OLLAMA_TARGET_VERSION,
+    renderer_name="qwen3.8",
+    parser_name="qwen3.5",
+    gguf_repo="ggml-org/Qwen3.6-35B-A3B-GGUF",
+    gguf_commit="eb0b3cc",
+    gguf_commit_full="eb0b3cc97fecddab7eee6e6ffdbe92d2a00afcea",
+    gguf_filename="Qwen3.6-35B-A3B-Q8_0.gguf",
+    gguf_size_bytes=36_903_139_616,
+    expected_gguf_sha256="f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+    gguf_target_path="/mnt/storage/gguf/Qwen3.6-35B-A3B-Q8_0.gguf",
+    modelfile_relpath="models/inference/qwen36-35b-a3b-r38.Modelfile",
+    metadata_relpath="models/inference/metadata/qwen36-35b-a3b-gguf-meta.json.gz",
+    expected_metadata_gz_sha256="f2e41b9f77153f7b0b7b05dd3ffbd7993dd30449a3aae599413deaab876fb5f2",
+    expected_metadata_json_sha256="0291eb9df5e439af3ac8b5a19ba6ca90e22c4e956b89a40bfdf51d03f9c2918d",
+)
+
 BUILD_PROFILES: dict[CandidateId, BuildProfile] = {
     "qwen38-27b": QWEN38_27B_PROFILE,
     "qwen36-35b-a3b": QWEN36_35B_A3B_PROFILE,
+    "qwen36-35b-a3b-r38": QWEN36_35B_A3B_R38_PROFILE,
 }
 
 _PROFILE_LOOKUP: dict[str, BuildProfile] = {
@@ -265,6 +290,9 @@ _PROFILE_LOOKUP: dict[str, BuildProfile] = {
     QWEN36_35B_A3B_PROFILE.candidate_id: QWEN36_35B_A3B_PROFILE,
     QWEN36_35B_A3B_PROFILE.model_tag: QWEN36_35B_A3B_PROFILE,
     QWEN36_35B_A3B_PROFILE.display_name: QWEN36_35B_A3B_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE.candidate_id: QWEN36_35B_A3B_R38_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE.model_tag: QWEN36_35B_A3B_R38_PROFILE,
+    QWEN36_35B_A3B_R38_PROFILE.display_name: QWEN36_35B_A3B_R38_PROFILE,
 }
 
 
