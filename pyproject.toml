@@ -49,6 +49,7 @@ dev = [
 [project.scripts]
 stackhand-server = "stackhand.app.__main__:main"
 stackhand-eval = "stackhand.eval.cli:main"
+stackhand-sandbox = "stackhand.sandbox.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["stackhand"]

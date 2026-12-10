@@ -1,6 +1,6 @@
 # Планы реализации
 
-В пяти группах 34 фазы. Внутри каждой строки задания идут по порядку. Номера задач в [декомпозиции](decomposition.md) указывают на требования. Например, U01 и U02 входят в одну фазу U-P1.
+В шести группах 38 фаз. Внутри каждой строки задания идут по порядку. Номера задач в [декомпозиции](decomposition.md) указывают на требования. Например, U01 и U02 входят в одну фазу U-P1.
 
 | Группа и план | Задачи | Файлы фаз |
 |---|---|---|
@@ -9,6 +9,7 @@
 | [I · Инференс](I/README.md) | [I01–I12](decomposition.md#i) | [I-1-native](I/I-1-native.md) · [I-2-context](I/I-2-context.md) · [I-3-turn](I/I-3-turn.md) · [I-4-scripted](I/I-4-scripted.md) · [I-5-stand](I/I-5-stand.md) · [I-6-baseline](I/I-6-baseline.md) |
 | [U · Интерфейс и наблюдаемость](U/README.md) | [U01–U15](decomposition.md#u) | [U-P1](U/U-P1.md) · [U-P2](U/U-P2.md) · [U-P3](U/U-P3.md) · [U-P4](U/U-P4.md) · [U-P5](U/U-P5.md) · [U-P6](U/U-P6.md) · [U-P7](U/U-P7.md) |
 | [E · Оценка и песочницы](E/README.md) | [E01–E18](decomposition.md#e) | [E-F01](E/E-F01.md) · [E-F02](E/E-F02.md) · [E-F03](E/E-F03.md) · [E-F04](E/E-F04.md) · [E-F05](E/E-F05.md) · [E-F06](E/E-F06.md) · [E-F07](E/E-F07.md) |
+| [S · Песочница Stackhand](S/README.md) | S01–S12 | [S-P1](S/S-P1.md) · [S-P2](S/S-P2.md) · [S-P3](S/S-P3.md) · [S-P4](S/S-P4.md) |
 
 ## Межгрупповые зависимости
 
