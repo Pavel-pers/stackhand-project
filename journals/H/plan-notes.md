@@ -8,14 +8,15 @@
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 
 ## Phase Completion & Cross-Group Handoff Summary
-All 7 Group H phases (`H-P1`–`H-P7` / `H01`–`H15`) are **100% COMPLETE**:
+All 8 Group H phases (`H-P1`–`H-P8` / `H01`–`H15` + Axis C & `web.cert_expiry` Auto-Discovery) are **100% COMPLETE**:
 1. **H-P1 (Merged `eb2e0c4`):** 36-handle catalog, strict Pydantic schemas, Russian descriptions, semantic validation (`9`-row exact dictionary), `Observation`/`HandleError`, inspector checklist. Consumed by `A`, `I`, `U`, `E`.
 2. **H-P2 (Merged `84b2c21`):** AsyncSSH `HostReader`, `preflight`, `before_delegate`, 12 `insp.*`, 10 Type-B handles, `HandleExecutor`. Consumed by `U` (`H04PreflightChecker`) and `A` (`before_delegate`, `HandleExecutor`).
 3. **H-P3 (Merged `6ac1ce4`):** Live `H05` probe on `clean-probe` (`12/12` cold repeats, `0`-diff rollback); Root locked **`RD-005` (`120 s` install / `60 s` rollback & uninstall)**.
 4. **H-P4 (Merged `a385461`):** Production 17-`src` Telegraf `1.40.4-1` profiles, 6 stdlib collectors, `observations.py`, live 4 MiB rotation & disk footprint (`journals/H/h07-profiles-report.md`), plus Ollama `v0.40.21` `$ref` inlining fix (live-verified 9/9 PASS on L40, -764 tokens/turn).
 5. **H-P5 (Merged `28abfdf`):** Unified Type-A history engine (`history.py`) reading both live Telegraf 1.40 rotated archives and Group E `history_gen.py`; all **36/36** handles executable in `HandleExecutor`; real Group I `load_text_token_counter` verified.
 6. **H-P6 (Merged `0a71740`):** Production `SystemToolkitInstaller` (`H13`) & `SystemServerRemover` (`H14`) directly conforming to `stackhand.app` protocols (`U-P5`/`U-P6`/`A-06`), verified live on `clean-probe` (`0`-diff rollback/uninstall, re-add boundary isolation).
-7. **H-P7 (Complete at `group-H-code@d82ebb76`, awaiting Root merge):** `H15` 36-handle live acceptance ledger (`pytests/handles/fixtures/h15_acceptance_ledger.json`), formal H12 promotion (`host.log_errors`, `host.ssh_access`, `web.cert_expiry`), 14 offline tests covering all `H-P7-T01..T12` (`own` + `joint` A/I/U/E), critical real-Linux `procfs`/`sysfs` `st_size == 0` chunked-SFTP fix + WAN inspection parallelization, and spotless release of `clean-probe` in 0-diff E07 baseline for `A-07`/`U-P7`/CP3.
+7. **H-P7 (Merged `1c1a9c6`):** `H15` 36-handle live acceptance ledger (`pytests/handles/fixtures/h15_acceptance_ledger.json`), formal H12 promotion (`host.log_errors`, `host.ssh_access`, `web.cert_expiry`), 14 offline tests covering all `H-P7-T01..T12` (`own` + `joint` A/I/U/E), critical real-Linux `procfs`/`sysfs` `st_size == 0` chunked-SFTP fix + WAN inspection parallelization, and spotless release of `clean-probe` in 0-diff E07 baseline.
+8. **H-P8 (Complete at `group-H-code@7536d9ac`, awaiting Root merge):** Axis C Schema Token Diet (**`-4,345` tok / `-46.3%`** on 24 `local` schemas, **`-4,327` tok / `-40.6%`** per rendered turn under both `qwen38-27b` & `qwen36-35b-a3b`, **0 structural schema diffs**), 4 `E17`-grounded description guards (`web.cert_expiry.site`, `host.volumes_usage`, `host.sched_jobs`, `web.errors`), and read-only Nginx/Apache auto-discovery fallback in `web_cert_expiry` when `ctx.https_sites` is empty (fixing live browser simulation `U3` on `web-01`). Ready immediately for next `E17` / CP4 re-run!
 
 ## Deferred Checks — ALL CLOSED (0 Open)
 | Deferred Check | Phase Deferred From | Resolution & Closing Evidence | Status |

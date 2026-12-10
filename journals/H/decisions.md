@@ -162,6 +162,26 @@
   3. Confirm that `host.ssh_access` returning `HandleError(code="infra", subcode="permission-denied")` when `/etc/ssh/sshd_config.d/50-cloud-init.conf` is `0600 root:root` under non-root `evalbot` is exact canonical behavior (`docs/canon/contracts/handles.md` L155, `docs/canon/design/handle-argument-errors.md` L76): silently skipping an unreadable `Include` file would risk falsifying SSH access policy. Verified both branches live on `clean-probe` (`0600` → `infra/permission-denied`; `0644` → `h15anna` `permitted`, `h15igor` excluded; restored to `0600`).
 - **Rationale:** Gives Group E, Group A, Group U, and CP3/CP4 a machine-validated, secret-free 36-handle acceptance ledger and canonical toolkit file inventory (`33` paths excluding `PROTECTED_PATHS`) with zero hidden substitutions.
 
+## HD-015 · Axis C Schema Token Diet & 4 `E17`-Grounded Handle Description Guards (`catalog.py`)
+- **Date:** 2026-12-10
+- **Phase:** H-P8
+- **Context:** Live `E17` evaluation and failure root-cause analysis showed all 36 handles are functionally sufficient, but `_inline_local_refs` repeated verbose ~80-word `Window` / `Window.start` / `Window.end` and shared parameter descriptions across ~15 windowed `local` handles (`9,384` compact JSON tokens / `10,670` rendered prompt tokens per turn on `qwen38-27b` & `qwen36-35b-a3b`), diluting model attention, while 4 specific `E17` misinterpretations (`web.cert_expiry.site=""`, `host.volumes_usage.last_snapshot` vs `period.end`, `host.sched_jobs` `exit_code`/duration scope, and `web.errors.top_url` share) could be guarded directly in tool descriptions.
+- **Decision:** Apply the Schema Token Diet and 4 Russian `E17` clarifications **by default** in `stackhand/handles/catalog.py` (0 external test regressions across `pytests/inference`, `pytests/agents`, `pytests/app`, `pytests/eval`, `pytests/integration`):
+  1. Compress `Window.start`/`Window.end` to crisp 1-line Russian constraints (`48` chars each) and tighten `_WINDOW_24H_DESC`, `_WINDOW_7D_DESC`, `_WINDOW_EXCERPT_DESC`, `_FILTER_DESC`, `_MAX_LINES_DESC`, and parameter/function prose while preserving 100% structural JSON Schema parity (`0` diffs across all 36 handles when `description` is stripped), pure Russian descriptions, zero `$ref`/`$defs`, and `docs/canon/prompts/handle-descriptions.md` line 74 (each `window` description states its default period).
+  2. Add the 4 targeted Russian guards on `web.cert_expiry.site`, `host.volumes_usage`, `host.sched_jobs`, and `web.errors`.
+  3. Lock in the savings with `test_schema_token_diet_and_concise_window_descriptions` (`<= 5,500` tokens across 24 `local` schemas under both GGUF tokenizers; actual **`5,039` tokens**, saving **`-4,345` tok / `-46.3%`** compact JSON and **`-4,327` tok / `-40.6%`** per rendered turn!).
+- **Rationale:** Cuts ~4.3K tokens of redundant tool-schema noise from EVERY `local`-agent turn without changing any contract or schema structure, directly boosting 27B/35B-A3B attention budget and latency while preventing 4 concrete `E17` failure modes.
+
+## HD-016 · `web.cert_expiry` Read-Only Nginx/Apache Auto-Discovery Fallback (`oneshot.py`, `executor.py`)
+- **Date:** 2026-12-10
+- **Phase:** H-P8
+- **Context:** Live browser user simulation `U3` on `web-01` (`python -m stackhand.app`) caught that `web.cert_expiry` returned empty `data=[]` on a live HTTPS Nginx server (`example-trade.ru`) because `ctx.https_sites` in `production.py` is empty (especially across app restarts) and `web_cert_expiry` only inspected `ctx.https_sites`.
+- **Decision:**
+  1. Keep behavior and pre-SSH `site=` validation 100% unchanged whenever `ctx.https_sites` is non-empty.
+  2. When `ctx.https_sites` is empty, pass `configured_https_sites=None` in `HandleExecutor.execute` so `web_cert_expiry` runs `_discover_https_sites(session)` inside the **same** read-only SSH/SFTP session, reusing `stackhand/handles/inspection.py::collect_web_configs` (plus `_parse_nginx_config` fallback for `/etc/nginx/nginx.conf`) to extract `ssl_certificate` / `SSLCertificateFile` and `server_name` / `ServerName` / `ServerAlias` with clean deduplication and alias resolution.
+  3. If 0 HTTPS sites exist on the host, still return `Observation(data=[])`; if `site=` does not match any discovered site/alias, return canonical `HandleError(code="invalid-param")` citing a real discovered site in `example` (when available).
+- **Rationale:** Makes `web.cert_expiry` work out-of-the-box on any real SMB Nginx/Apache server even without persisted `https_sites` metadata, with zero shell execution, zero writes, and zero regressions on fixture/eval suites.
+
 
 
 
