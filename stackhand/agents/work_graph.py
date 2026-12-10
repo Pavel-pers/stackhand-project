@@ -78,6 +78,7 @@ from .local_agent import (
     parse_local_agent_output,
 )
 from .projections import (
+    CardFields,
     LocalAgentServerProjection,
     OrchestratorServerProjection,
     project_local_agent_server,
@@ -426,7 +427,7 @@ def work_state_from_dict(data: Mapping[str, Any]) -> WorkGraphState:
 def pending_wait_call_to_dict(pending: PendingWaitCall | None) -> dict[str, Any] | None:
     if pending is None:
         return None
-    return {
+    data: dict[str, Any] = {
         "call_id": pending.call_id,
         "action_name": pending.action_name,
         "arguments": deepcopy(dict(pending.arguments)),
@@ -444,6 +445,11 @@ def pending_wait_call_to_dict(pending: PendingWaitCall | None) -> dict[str, Any]
             else None
         ),
     }
+    if pending.card is not None:
+        data["card"] = pending.card.to_wire_dict()
+    if pending.card_revision is not None:
+        data["card_revision"] = pending.card_revision
+    return data
 
 
 def pending_wait_call_from_dict(data: Mapping[str, Any] | None) -> PendingWaitCall | None:
@@ -451,6 +457,19 @@ def pending_wait_call_from_dict(data: Mapping[str, Any] | None) -> PendingWaitCa
         return None
     raw_calls = data.get("raw_ollama_tool_calls")
     local_ids = data.get("local_tool_call_ids")
+    raw_card = data.get("card")
+    card: CardFields | None = (
+        CardFields(
+            server_name=str(raw_card["server-name"]),
+            short_desc=str(raw_card["short-desc"]),
+            tags=tuple(str(t) for t in raw_card["tags"]),
+            tags_short_desc={str(k): str(v) for k, v in raw_card["tags-short-desc"].items()},
+        )
+        if isinstance(raw_card, Mapping)
+        else None
+    )
+    raw_rev = data.get("card_revision")
+    card_revision = int(raw_rev) if type(raw_rev) is int else None
     return PendingWaitCall(
         call_id=str(data["call_id"]),
         action_name=cast(Literal["ask-user", "QA", "confirmation"], data["action_name"]),
@@ -462,6 +481,8 @@ def pending_wait_call_from_dict(data: Mapping[str, Any] | None) -> PendingWaitCa
             tuple(deepcopy(item) for item in raw_calls) if raw_calls is not None else None
         ),
         local_tool_call_ids=dict(local_ids) if local_ids is not None else None,
+        card=card,
+        card_revision=card_revision,
     )
 
 

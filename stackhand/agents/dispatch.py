@@ -215,19 +215,28 @@ def _resolve_model_for_validation(
 
     Explicit ``validators`` are always enforced strictly alongside the transmitted schema.
     Canonical H01/A01 models are enforced strictly when the transmitted schema matches their
-    canonical JSON Schema, and hydrated best-effort otherwise so custom test schemas remain
-    authoritative.
+    canonical JSON Schema (either ``Handle.tool_schema()["function"]["parameters"]`` — including
+    inlined ``Window`` definitions — or ``canonical.model_json_schema(by_alias=True)``), and
+    hydrated best-effort otherwise so custom test schemas remain authoritative.
     """
     if validators is not None and name in validators:
         return validators[name], True
     canonical = _canonical_pydantic_model(name, role)
     if canonical is None:
         return None, False
+    params_dict = dict(parameters_schema)
+    if name in HANDLES_BY_NAME:
+        try:
+            handle_params = HANDLES_BY_NAME[name].tool_schema()["function"]["parameters"]
+        except (KeyError, TypeError, ValueError):
+            handle_params = None
+        if handle_params is not None and handle_params == params_dict:
+            return canonical, True
     try:
         canonical_schema = canonical.model_json_schema(by_alias=True)
     except (TypeError, ValueError):
         return canonical, False
-    return canonical, canonical_schema == dict(parameters_schema)
+    return canonical, canonical_schema == params_dict
 
 
 def _validate_args_for_action(
