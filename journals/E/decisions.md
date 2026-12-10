@@ -49,5 +49,16 @@
   - Ignore macOS `.DS_Store` across all tree/hash walkers (`package.py`, `inventory.py`, `tests/_generator/`, `pytests/eval/test_inventory.py`).
 - **Rationale:** Satisfies every `E-F02` invariant (`F02-T01..T13`), preserves all E01 regression traps (`F01-T01..T04`), and gives `E-F03..E-F07` and sibling groups A/H/U a single contract-verified package loader.
 
+## ED-006 · Unified `stackhand-eval` Runner, Codex CLI Judge Isolation & Direct `I06` Wiring
+- **Date:** 2026-12-10
+- **Phase:** `E-F03` (`155550f`)
+- **Decision:**
+  - Implement `stackhand/eval/judge.py` (`CodexJudgeClient`) running local authenticated `codex exec` inside an isolated empty temporary working directory (`-C <empty_tmpdir>`) with exact `RD-001` flags (`--ephemeral --sandbox read-only --ignore-user-config --skip-git-repo-check -m gpt-6.2-astra -c model_reasoning_effort="low"`), dynamic runtime `codex --version` capture (`codex_cli_version`), normalized order-insensitive execution-flag comparability, single-pass UTF-8 JSON user payload construction, strict secret + `thinking` rejection, and dual-format (structured JSON + numbered Russian rubric) strict verdict validation.
+  - Implement `stackhand/eval/scoring.py` scoring all 4 role RB metrics, Q18 tolerances, `(scope_kind, scope_id, model_call_id)` deduplicated `fmt-json`/`fmt-schema` (excluding `is_fixture=True`, preflight refusals, and failed sends), composite mandatory aggregation (proven `fail` ALWAYS dominates `incomplete`), and summary output separating primary, 7 diagnostic, `(handle, code, subcode)` `judge-local-error`, `system`, and `chain` sections.
+  - Implement `stackhand/eval/runner.py` & `cli.py` (`stackhand-eval {run,score,judge-control-pair,verify-dataset}`) wiring `node-isolate` directly through real `stackhand.agents` (`A-01`/`A-02`), `stackhand.handles` (`H-P1`), `stackhand.inference` (`TurnRunner`, `OllamaAttempt`, `RunBuildIdentity`), and `stackhand.app.journal.JournalStore`, and wiring `system` directly to Group I's merged `stackhand.inference.scripted.ScriptedAttemptClient` (`I-4`) with zero custom queue duplication.
+  - Keep standard `pytests/eval/` offline/deterministic while committing sanitized live verification proofs in `runs/e-f03-judge-control-pair/control-pair-report.json` and `runs/e-f03-live-node-isolate/`.
+- **Rationale:** Guarantees reproducible CI runs without network flakiness while proving real live end-to-end integration with both `codex-cli 0.172.0` (`gpt-6.2-astra`) and live L40 Ollama (`stackhand-qwen38-27b:q8`).
+
+
 
 

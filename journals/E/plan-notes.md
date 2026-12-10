@@ -1,18 +1,21 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
 ## Upcoming Phases & Cross-Group Dependencies
-- **E-F02 (COMPLETE — `01d6762`, awaiting Root merge into `main`):**
-  - All `F02-T01..T13` + E01 regressions verified green (300/300 repo tests passing after merging `main@dc498df`, `ruff check` clean).
-  - Exported `stackhand.eval.package` (`load_test_package`, `compute_test_hash`, `resolve_chain`, `validate_package_contracts`, `compute_denominators`, `trace_v041_to_v05`) and rebuilt executable `tests/` v0.5 corpus (203 active leaves / 290 variants, `tests/migration.json`, `tests/inventory.jsonl` with contract `test_hash`).
-  - Notify peer Seniors A, H, U upon merge so they can use executable v0.5 packages directly if helpful for integration testing.
-- **Canon Update `canon-E-codex-judge` (COMPLETE — merged on `main@3a059d0`):**
-  - Root Decision `RD-001` reflected across all 10 Group E docs (`judge.md`, `scoring.md`, `eval-results.md`, `runner.md`, `evaluation/README.md`, `evaluation/eval-catalog.md`, `E-F03/05/06/07.md`), audited & `APPROVED` by independent `canon-reviewer`, merged by Root at `main@3a059d0`.
-- **E-F03 (Next after E-F02 — E05, E06, E12):**
-  - Dependencies: E-F02 executable packages, merged `canon-E-codex-judge` (done at `3a059d0`), A production nodes, I client + scripted model (`I06`, coming in `I-4`), H wrapper (`H02`), U journal (`U02`).
-  - **Already merged in `main@3a059d0` (from Senior I `I-2`):** `stackhand.inference` exports `BuildProfile`, `QWEN38_27B_PROFILE`, `QWEN36_35B_A3B_PROFILE`, `BUILD_PROFILES`, `get_build_profile`, `profile.manifest_identity()` (`expected_gguf_sha256`, `modelfile_sha256`, `metadata_gz_sha256`, `ollama_version="0.40.21"`, `renderer`, `parser`, baseline sampling/window, `runtime_tag_digest` via `with_runtime_tag_digest`). Tracked Modelfiles/checksums live in `models/inference/`.
+- **E-F02 (Merged `main@e710eb4`):**
+  - All `F02-T01..T13` + E01 regressions verified green; notified Seniors A, H, U of `stackhand.eval.package` & v0.5 executable `tests/` on `main`.
+- **Canon Update `canon-E-codex-judge` (Merged `main@3a059d0`):**
+  - Root Decision `RD-001` reflected across all 10 Group E docs, audited & `APPROVED` by independent `canon-reviewer`.
+- **E-F03 (COMPLETE — `155550f`, awaiting Root merge into `main`):**
+  - All `F03-T01..T12` verified green (432/432 repo tests passing after merging `main@de44c12`, `ruff check` clean).
+  - Live `codex exec` (`codex-cli 0.172.0`, `gpt-6.2-astra`, `low`) verified on BOTH halves of `judge-orch-report` control pair (`runs/e-f03-judge-control-pair/control-pair-report.json`); live Ollama `stackhand-qwen38-27b:q8` + Codex judge verified on `F03-T03` `node-isolate` (`runs/e-f03-live-node-isolate/`).
+  - Exported `stackhand.eval.{judge,scoring,runner,cli}` (`stackhand-eval {run,score,judge-control-pair,verify-dataset}`).
 - **E-F04 (E08, E09, E10):**
-  - Dependencies: 6 stand VPSes (`infra/topology.json`), H07 Telegraf profiles, H13/H14 install/remove, U05 SQLite journal copy.
+  - Dependencies: 6 stand VPSes (`infra/topology.json`), H07 Telegraf profiles, H13/H14 install/remove, U05 SQLite journal copy (`U-P3` `export_observations_bundle` already merged on `main@9f17496`!).
   - **Trigger before E-F04 (P-E04 — RD-002 Canon Alignment):** Review `docs/canon/design/sandbox.md` and, if needed, open a canon branch aligning snapshot/restoration language with RD-002 (coordinating with Senior H if H05/H07 sections are touched).
+- **E-F05 (E16, E14) — Upstream `U-P3` Exports Already Merged on `main@9f17496`:**
+  - `stackhand.app.replay`: `BuildIdentity`, `ManifestIdentity`, `compare_manifest_identities`, `ScopeCompleteness`, `ObservationsBundle`, `export_observations_bundle`, `save_observations_bundle`, `load_observations_bundle`, `extract_replay_from_bundle`, `ReplayedHandleExecutor`, `diagnose_turn_divergence`.
+  - `stackhand.app.metrics`: `compute_sli_report`, `compute_latency_stats`, `compute_resource_stats` (RD-003 `$0.50/h` default, measured-only GPU).
+  - `stackhand.app.telemetry` & `config`: `build_stand_config`, `TelemetryRecorder`, `check_phoenix_otlp_smoke` (live L40 Phoenix verified!).
 
 ## Active Promises / Watchpoints
 - [x] **P-E01 (Closed 2026-12-10 in `E-F01`):** `clean-probe` (`164.92.107.75`) provisioned by Root; live `F01-T06` & `F01-T07` verified green (`runs/e07-clean-probe/*`).
