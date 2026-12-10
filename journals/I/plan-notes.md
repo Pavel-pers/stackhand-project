@@ -9,20 +9,26 @@
 
 ## Upcoming Phases & Dependencies
 1. **I-1 (`I-1-native.md`, CP1) — MERGED (`2493df8`):** Adopted live by Group A `A-01`.
-2. **I-2 (`I-2-context.md`, CP1) — DONE (pending merge):** Code on `group-I-code` (`4394072`), docs on `group-I-docs`. As soon as Root merges `group-I-code` into `main`, notify Senior H (`load_text_token_counter(profile) -> Callable[[str], int]`) and Senior E (Modelfile/profile manifest identity helpers).
-3. **I-3 (`I-3-turn.md`, CP1) — NEXT:** Depends on I-1 + I-2. Implements `run_turn`:
-   - Single-source `ContextBudgetGate` check prior to admission (`57344`/`57345` + step-tagged `InferencePreflightError` propagation with `input_tokens=None`).
-   - Atomic A06 admission protocol before EVERY physical send (100 work / 400 add cap), single active slot (`batch=1`), 120s overall deadline AFTER slot acquisition, single `network`-only byte-identical retry (NEVER retry `timeout`/`http`/`protocol`), Stop/cancellation propagation (0 budget spent if cancelled before POST, 1 accounted cancelled attempt if cancelled mid-POST, slot always released).
-   - Direct U02 journal observation protocol + adapter for merged `stackhand.app.journal.JournalStore` (`record_model_preflight`, `record_model_started`, `record_model_finished`, timezone-aware UTC timestamps, nullable engine usage, `format_valid` left to A03/U02).
-   - Run build identity helper (`BuildIdentity` / `manifest_identity()`) distinguishing two digests under one tag and identical prompt hashes across distinct histories.
-4. **I-4 (`I-4-scripted.md`, CP1):** Depends on I-3. Finite-queue scripted source (`I06`) on the same `AttemptClient`/`run_turn` seam, immutable input snapshots, leftover/exhaustion test failure enforcement, `is_fixture=true` + leaf/fixture provenance, and live cross-group integration verification with A, H, U, E. Deliver executable example to Seniors A & E immediately on local pass.
-5. **I-5 (`I-5-stand.md`, CP2):** Depends on I-2..I-4 + L40 Ollama `0.40.21` (already ready!). Create both tags via `ollama create`, capture `runtime_tag_digest`, check `/api/show` `thinking.values` (`low` vs boolean-only on MoE!), verify tool→result→tool and thinking preservation after user clarification (note: `qwen3.5` renderer drops pre-clarification thinking in Ollama `0.40.21` source — test empirically on live L40 tag and record finding per `ollama-baseline.md`!), calibrate `build_calibration_cases` (`short`, `57344`, `57345`) against `_debug_render_only` and `prompt_eval_count`, and measure long context with real A/H inputs.
-6. **I-6 (`I-6-baseline.md`, CP4):** Depends on I-5 + E15–E17 comparable runs on L40 (`$0.50/h`). Latency/VRAM/GPU-time/cost table + joint ADR 008 with Senior E.
+2. **I-2 (`I-2-context.md`, CP1) — MERGED (`867f027`):** Shared with Seniors H & E; L40 `ollama create` for both Modelfiles launched in background by Root.
+3. **I-3 (`I-3-turn.md`, CP1) — DONE (pending merge):** Code on `group-I-code` (`ea946b1`), docs on `group-I-docs`. Upon merge into `main`, notify:
+   - **Senior A:** `TurnRunner` / `run_turn`, `AttemptAdmission` / `AdmissionPermit` / `SessionCallBudget`, `TurnContext` (accepts `"local_agent"` natively!), and `hash_prompt_instruction` ready for `A-03`/A06.
+   - **Senior U:** `JournalStoreTurnObserver` verified live against `JournalStore` + `ev` view + `SLI_SQL_QUERY` (note `"local_agent" -> "local"` normalization).
+   - **Senior E:** `RunBuildIdentity` (`.manifest_dict()`, `.build_hash`, `.same_series_configuration()`) ready for `E16`.
+4. **I-4 (`I-4-scripted.md`, CP1) — NEXT:** Depends on I-3. Implements finite-queue scripted source (`I06`) on the EXACT `AttemptClient` / `TurnRunner.run_turn` seam:
+   - Immutable deep-copied snapshots of `(messages, tools, prepared.body)` per attempt (immune to post-hoc history mutation!).
+   - Each started imitation spends 1 admission permit and consumes 1 element (`Reply` or `Failure`); pre-send refusal (`context_overflow` / `model_call_limit`) preserves remaining queue untouched.
+   - Exhausted-queue extra attempt AND leftover elements at scenario end fail the test cleanly (even if graph caught an error!); missing mandatory fixture before start marks check incomplete (0 attempts).
+   - `is_fixture=True`, leaf version, and `fixture_ref` on EVERY scripted observation (including scripted failures), real build fields absent; real-model + stubbed-handle marks fixture only on handle result.
+   - Provide executable integration example for A & E (covering 10 quota-exceeded calls, questions, cards, network retry, ceilings 100/400).
+   - Cross-group integration checks against ALL real sibling components already merged on `main` (`A-01` + `A-02`/`A-03` if merged, `H-P1`/`H-P2`, `U-P1`/`U-P2` including SSE disconnect + thinking isolation!, and `E` case format/runner if merged). Explicitly record any still-unmerged sibling check as deferred with its revisit trigger!
+5. **I-5 (`I-5-stand.md`, CP2):** Live L40 Ollama `0.40.21` stand verification on `stackhand-qwen38-27b:q8` and `stackhand-qwen36-35b-a3b:q8` (already being created on L40!). Capture live `runtime_tag_digest`, `/api/show` `thinking.values`, native Russian tool→result→tool, thinking retention after user clarification & `[Граф]` marker, `_debug_render_only` & `prompt_eval_count` calibration on `short`/`57344`/`57345`, and long context (first agent call, 20-handle accumulation, long add-server) with real A/H inputs.
+6. **I-6 (`I-6-baseline.md`, CP4):** Comparable baseline runs on L40 (`$0.50/h`) with Group E + joint ADR 008.
 
 ## Deferred Checks & Triggers
-- [x] **Trigger: I-1 merged to `main`** → Notified Senior A (`2493df8`); `A-01` already integrated.
-- [x] **Trigger: I-2 start** → Root provided verified GGUF header metadata & Ollama `v0.40.21` Go renderer sources on `main` (`2493df8`); verified 100% token-ID parity locally.
-- [ ] **Trigger: I-2 merged to `main`** → Notify Senior H of `load_text_token_counter(profile) -> Callable[[str], int]` (already verified against `Observation.bounded`) and Senior E of `BuildProfile.manifest_identity()`.
-- [ ] **Trigger: I-3 start** → Inspect merged `stackhand.app.journal.JournalStore` (already on `main`) and check whether Group A's `A-02`/`A-03` has merged an A06 admission interface yet; align `run_turn` admission protocol with A06 and event emission with `JournalStore`.
-- [ ] **Trigger: I-5 stand check** → Close I-1 & I-2 live-engine checks on L40 Ollama `0.40.21`: `ollama create` for both Modelfiles, live `runtime_tag_digest`, `/api/show` `thinking.values` (`think="low"` on `Qwen3.8-27B` vs `Qwen3.6-35B-A3B`), thinking preservation after user clarification and `[Граф]` marker, `_debug_render_only` & `prompt_eval_count` calibration on `short` and `57344`, and 0 POSTs on `57345`.
+- [x] **Trigger: I-1 merged** → Notified Senior A (`2493df8`); `A-01` integrated.
+- [x] **Trigger: I-2 merged** → Notified Seniors H & E (`867f027`).
+- [x] **Trigger: I-3 start** → Integrated directly against real `stackhand.app.journal.JournalStore` + `ev` view + `SLI_SQL_QUERY` and Group A `assemble_orchestrator_input`.
+- [ ] **Trigger: I-3 merged to `main`** → Notify Seniors A, U, and E of `TurnRunner`/`run_turn`, `AttemptAdmission`/`SessionCallBudget`, `JournalStoreTurnObserver`, and `RunBuildIdentity`.
+- [ ] **Trigger: I-4 start / merge** → Immediately deliver executable I06 scripted queue example to Seniors A & E; run real-component cross-group checks against every merged sibling (`A`, `H`, `U`, `E`) and list any still-unmerged check (e.g., `A06` live graph or `E05` runner) with revisit trigger.
+- [ ] **Trigger: I-5 stand check** → Close I-1 & I-2 live-engine checks on L40 Ollama `0.40.21`: live `runtime_tag_digest`, `/api/show` `thinking.values` (`low` vs boolean-only on MoE), thinking retention after user clarification & `[Граф]` marker, `_debug_render_only` & `prompt_eval_count` calibration on `short`/`57344`, 0 POSTs on `57345`, VRAM/latency measurements.
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
