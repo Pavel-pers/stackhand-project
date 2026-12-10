@@ -63,6 +63,7 @@ class OllamaAttempt:
         transport: httpx.AsyncBaseTransport | None = None,
         clock_ns: Callable[[], int] = monotonic_ns,
         local_id_factory: Callable[[], str] | None = None,
+        slot: asyncio.Lock | None = None,
     ) -> None:
         if not isinstance(config, ModelConfig):
             raise TypeError(f"Expected ModelConfig, got {type(config).__name__}")
@@ -70,6 +71,8 @@ class OllamaAttempt:
             raise ValueError("base_url must be a non-empty string")
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError("timeout_s must be a positive number")
+        if slot is not None and not isinstance(slot, asyncio.Lock):
+            raise TypeError(f"Expected asyncio.Lock or None for slot, got {type(slot).__name__}")
 
         self._config = config
         self._base_url = base_url
@@ -82,7 +85,7 @@ class OllamaAttempt:
             http_timeout=http_timeout if http_timeout is not None else httpx.Timeout(self._timeout_s),
             transport=transport,
         )
-        self._slot = asyncio.Lock()
+        self._slot = slot if slot is not None else asyncio.Lock()
 
     @classmethod
     def for_model(
@@ -103,6 +106,7 @@ class OllamaAttempt:
         transport: httpx.AsyncBaseTransport | None = None,
         clock_ns: Callable[[], int] = monotonic_ns,
         local_id_factory: Callable[[], str] | None = None,
+        slot: asyncio.Lock | None = None,
     ) -> OllamaAttempt:
         """Convenience constructor building `ModelConfig` inline."""
         config = ModelConfig(
@@ -124,6 +128,7 @@ class OllamaAttempt:
             transport=transport,
             clock_ns=clock_ns,
             local_id_factory=local_id_factory,
+            slot=slot,
         )
 
     @property
@@ -138,12 +143,29 @@ class OllamaAttempt:
     def timeout_s(self) -> float:
         return self._timeout_s
 
+    @property
+    def slot(self) -> asyncio.Lock:
+        """Single-active-generation (`batch=1`) lock shared with `TurnRunner`."""
+        return self._slot
+
+    @property
+    def clock_ns(self) -> Callable[[], int]:
+        """Monotonic nanosecond clock used for post-slot attempt timing."""
+        return self._clock_ns
+
     def prepare(self, request: ModelInput) -> PreparedRequest:
         """Prepare canonical `/api/chat` JSON payload and exact UTF-8 wire bytes."""
         return prepare_request_with_model(request, self._model, self._config)
 
-    async def attempt_prepared(self, prepared: PreparedRequest) -> AttemptOutcome:
-        """Execute strictly one `POST /api/chat` using already-prepared canonical bytes."""
+    async def _attempt_prepared_unlocked(
+        self,
+        prepared: PreparedRequest,
+        *,
+        start_ns: int | None = None,
+        timeout_s: float | None = None,
+        clock_ns: Callable[[], int] | None = None,
+    ) -> AttemptOutcome:
+        """Execute one `POST /api/chat` assuming the caller already holds `self._slot`."""
         if not isinstance(prepared, PreparedRequest):
             raise RequestPreparationError(
                 f"Expected PreparedRequest, got {type(prepared).__name__}"
@@ -152,63 +174,73 @@ class OllamaAttempt:
         if async_client is None:
             raise RuntimeError("Ollama async client is not initialized")
 
-        async with self._slot:
-            start_ns = self._clock_ns()
-            http_status: int | None = None
-            try:
-                async with asyncio.timeout(self._timeout_s):
-                    response = await async_client._request_raw(
-                        "POST",
-                        "/api/chat",
-                        content=prepared.body,
-                        headers={"content-type": "application/json"},
-                    )
-                    http_status = response.status_code
-                    data = response.json()
-                    message = decode_ollama_reply(
-                        data,
-                        local_id_factory=self._local_id_factory,
-                    )
-            except (TimeoutError, httpx.TimeoutException) as exc:
-                return Failure(
-                    kind="timeout",
-                    detail=_exception_detail(exc, "Attempt timed out"),
-                    elapsed_ns=max(0, self._clock_ns() - start_ns),
-                    status=None,
+        effective_clock = self._clock_ns if clock_ns is None else clock_ns
+        effective_timeout_s = self._timeout_s if timeout_s is None else float(timeout_s)
+        effective_start_ns = effective_clock() if start_ns is None else start_ns
+        http_status: int | None = None
+        try:
+            async with asyncio.timeout(effective_timeout_s):
+                response = await async_client._request_raw(
+                    "POST",
+                    "/api/chat",
+                    content=prepared.body,
+                    headers={"content-type": "application/json"},
                 )
-            except (ConnectionError, httpx.TransportError) as exc:
-                return Failure(
-                    kind="network",
-                    detail=_exception_detail(exc, "Network transport error"),
-                    elapsed_ns=max(0, self._clock_ns() - start_ns),
-                    status=None,
+                http_status = response.status_code
+                data = response.json()
+                message = decode_ollama_reply(
+                    data,
+                    local_id_factory=self._local_id_factory,
                 )
-            except ResponseError as exc:
-                return Failure(
-                    kind="http",
-                    detail=_response_error_detail(exc),
-                    elapsed_ns=max(0, self._clock_ns() - start_ns),
-                    status=exc.status_code,
-                )
-            except httpx.HTTPStatusError as exc:
-                return Failure(
-                    kind="http",
-                    detail=_exception_detail(exc, f"HTTP {exc.response.status_code}"),
-                    elapsed_ns=max(0, self._clock_ns() - start_ns),
-                    status=exc.response.status_code,
-                )
-            except (TypeError, ValueError, httpx.DecodingError) as exc:
-                return Failure(
-                    kind="protocol",
-                    detail=_exception_detail(exc, "Invalid Ollama response envelope"),
-                    elapsed_ns=max(0, self._clock_ns() - start_ns),
-                    status=http_status,
-                )
-
-            return Reply(
-                message=message,
-                elapsed_ns=max(0, self._clock_ns() - start_ns),
+        except (TimeoutError, httpx.TimeoutException) as exc:
+            return Failure(
+                kind="timeout",
+                detail=_exception_detail(exc, "Attempt timed out"),
+                elapsed_ns=max(0, effective_clock() - effective_start_ns),
+                status=None,
             )
+        except (ConnectionError, httpx.TransportError) as exc:
+            return Failure(
+                kind="network",
+                detail=_exception_detail(exc, "Network transport error"),
+                elapsed_ns=max(0, effective_clock() - effective_start_ns),
+                status=None,
+            )
+        except ResponseError as exc:
+            return Failure(
+                kind="http",
+                detail=_response_error_detail(exc),
+                elapsed_ns=max(0, effective_clock() - effective_start_ns),
+                status=exc.status_code,
+            )
+        except httpx.HTTPStatusError as exc:
+            return Failure(
+                kind="http",
+                detail=_exception_detail(exc, f"HTTP {exc.response.status_code}"),
+                elapsed_ns=max(0, effective_clock() - effective_start_ns),
+                status=exc.response.status_code,
+            )
+        except (TypeError, ValueError, httpx.DecodingError) as exc:
+            return Failure(
+                kind="protocol",
+                detail=_exception_detail(exc, "Invalid Ollama response envelope"),
+                elapsed_ns=max(0, effective_clock() - effective_start_ns),
+                status=http_status,
+            )
+
+        return Reply(
+            message=message,
+            elapsed_ns=max(0, effective_clock() - effective_start_ns),
+        )
+
+    async def attempt_prepared(self, prepared: PreparedRequest) -> AttemptOutcome:
+        """Execute strictly one `POST /api/chat` using already-prepared canonical bytes."""
+        if not isinstance(prepared, PreparedRequest):
+            raise RequestPreparationError(
+                f"Expected PreparedRequest, got {type(prepared).__name__}"
+            )
+        async with self._slot:
+            return await self._attempt_prepared_unlocked(prepared)
 
     async def attempt(self, request: ModelInput) -> AttemptOutcome:
         """Prepare `request` locally and execute strictly one `POST /api/chat`."""

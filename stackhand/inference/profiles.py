@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -275,3 +276,250 @@ def get_build_profile(profile: str | BuildProfile) -> BuildProfile:
         return _PROFILE_LOOKUP[profile]
     known = ", ".join(sorted(BUILD_PROFILES))
     raise KeyError(f"Unknown Stackhand inference build profile {profile!r}; expected one of: {known}")
+
+
+def hash_prompt_instruction(instruction: str) -> str:
+    """Compute canonical lowercase SHA-256 hex digest of a role's static prompt instruction.
+
+    Two turns of the same role with different histories or dynamic quotas/diagnostics
+    produce the exact same `prompt_hash` when the static role instruction is unchanged.
+    """
+    if not isinstance(instruction, str) or not instruction.strip():
+        raise ValueError("instruction must be a non-empty string")
+    return sha256_bytes(instruction.encode("utf-8"))
+
+
+@dataclass(frozen=True)
+class RunBuildIdentity:
+    """Immutable build, weights, Ollama version, and generation-parameter identity for a run.
+
+    Cleanly distinguishes two different `runtime_tag_digest` values under the same model tag
+    and any drift in GGUF SHA-256, Modelfile SHA-256, Ollama version, or generation parameters.
+    Supplies U02 journal (`model`, `model_hash`) and E16 `manifest` provenance.
+    """
+
+    candidate_id: str | None
+    model_tag: str
+    runtime_tag_digest: str | None
+    gguf_sha256: str
+    modelfile_sha256: str
+    ollama_version: str
+    num_ctx: int
+    num_predict: int
+    temperature: float
+    top_p: float
+    top_k: int
+    think: str | bool | None
+    truncate: bool | None
+    seed: int
+    gguf_sha256_verified: bool = False
+    modelfile_path: str | None = None
+    renderer_name: str | None = None
+    parser_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.model_tag, str) or not self.model_tag.strip():
+            raise ValueError("RunBuildIdentity.model_tag must be a non-empty string")
+        if self.runtime_tag_digest is not None and (
+            not isinstance(self.runtime_tag_digest, str) or not self.runtime_tag_digest.strip()
+        ):
+            raise ValueError("RunBuildIdentity.runtime_tag_digest must be a non-empty string or None")
+        if not isinstance(self.gguf_sha256, str) or not self.gguf_sha256.strip():
+            raise ValueError("RunBuildIdentity.gguf_sha256 must be a non-empty string")
+        if not isinstance(self.modelfile_sha256, str) or not self.modelfile_sha256.strip():
+            raise ValueError("RunBuildIdentity.modelfile_sha256 must be a non-empty string")
+        if not isinstance(self.ollama_version, str) or not self.ollama_version.strip():
+            raise ValueError("RunBuildIdentity.ollama_version must be a non-empty string")
+        if type(self.seed) is not int:
+            raise TypeError("RunBuildIdentity.seed must be an int")
+        if type(self.num_ctx) is not int or self.num_ctx <= 0:
+            raise ValueError("RunBuildIdentity.num_ctx must be a positive int")
+        if type(self.num_predict) is not int or self.num_predict <= 0:
+            raise ValueError("RunBuildIdentity.num_predict must be a positive int")
+        if self.num_predict >= self.num_ctx:
+            raise ValueError("RunBuildIdentity.num_predict must be smaller than num_ctx")
+        if isinstance(self.temperature, bool) or not isinstance(self.temperature, (int, float)):
+            raise TypeError("RunBuildIdentity.temperature must be a number")
+        if isinstance(self.top_p, bool) or not isinstance(self.top_p, (int, float)):
+            raise TypeError("RunBuildIdentity.top_p must be a number")
+        if type(self.top_k) is not int or self.top_k <= 0:
+            raise ValueError("RunBuildIdentity.top_k must be a positive int")
+        if self.think is not None and not isinstance(self.think, (str, bool)):
+            raise TypeError("RunBuildIdentity.think must be a str, bool, or None")
+        if self.truncate is not None and type(self.truncate) is not bool:
+            raise TypeError("RunBuildIdentity.truncate must be a bool or None")
+        if type(self.gguf_sha256_verified) is not bool:
+            raise TypeError("RunBuildIdentity.gguf_sha256_verified must be a bool")
+
+    @classmethod
+    def from_profile(
+        cls,
+        profile: str | BuildProfile,
+        config: ModelConfig | None = None,
+        *,
+        seed: int | None = None,
+        runtime_tag_digest: str | None = None,
+        verified_gguf_sha256: str | None = None,
+        ollama_version: str | None = None,
+        repo_root: Path | None = None,
+    ) -> RunBuildIdentity:
+        """Build a `RunBuildIdentity` from a pinned `BuildProfile` and optional `ModelConfig`."""
+        resolved_profile = get_build_profile(profile)
+        if config is None:
+            if seed is None:
+                raise ValueError("Either config or seed must be provided to RunBuildIdentity.from_profile")
+            resolved_config = resolved_profile.to_model_config(seed=seed)
+        else:
+            if not isinstance(config, ModelConfig):
+                raise TypeError(f"Expected ModelConfig, got {type(config).__name__}")
+            if seed is not None and config.seed != seed:
+                raise ValueError(
+                    f"Conflicting seed ({seed}) and config.seed ({config.seed})"
+                )
+            resolved_config = config
+
+        resolved_digest = (
+            runtime_tag_digest.strip()
+            if runtime_tag_digest is not None
+            else resolved_profile.runtime_tag_digest
+        )
+        if verified_gguf_sha256 is not None:
+            gguf_hash = verified_gguf_sha256.strip()
+            gguf_verified = True
+        else:
+            gguf_hash = resolved_profile.expected_gguf_sha256
+            gguf_verified = False
+
+        return cls(
+            candidate_id=resolved_profile.candidate_id,
+            model_tag=resolved_config.model,
+            runtime_tag_digest=resolved_digest,
+            gguf_sha256=gguf_hash,
+            modelfile_sha256=resolved_profile.modelfile_sha256(repo_root),
+            ollama_version=(
+                ollama_version.strip()
+                if ollama_version is not None
+                else resolved_profile.ollama_version
+            ),
+            num_ctx=resolved_config.num_ctx,
+            num_predict=resolved_config.num_predict,
+            temperature=float(resolved_config.temperature),
+            top_p=float(resolved_config.top_p),
+            top_k=resolved_config.top_k,
+            think=resolved_config.think,
+            truncate=resolved_config.truncate,
+            seed=resolved_config.seed,
+            gguf_sha256_verified=gguf_verified,
+            modelfile_path=resolved_profile.modelfile_relpath,
+            renderer_name=resolved_profile.renderer_name,
+            parser_name=resolved_profile.parser_name,
+        )
+
+    @property
+    def expected_gguf_sha256(self) -> str:
+        """GGUF SHA-256 hash (pinned expected or live-verified in Phase I-5)."""
+        return self.gguf_sha256
+
+    @property
+    def max_input_tokens(self) -> int:
+        return self.num_ctx - self.num_predict
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        """Generation parameters including per-run `seed`."""
+        return {
+            "num_ctx": self.num_ctx,
+            "num_predict": self.num_predict,
+            "max_input_tokens": self.max_input_tokens,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "top_k": self.top_k,
+            "think": self.think,
+            "truncate": self.truncate,
+            "seed": self.seed,
+        }
+
+    @property
+    def build_hash(self) -> str:
+        """Deterministic 64-char SHA-256 hex identifying build + generation config (excluding seed).
+
+        Changes immediately if `runtime_tag_digest`, GGUF SHA-256, Modelfile SHA-256,
+        Ollama version, model tag, or any sampling/context parameter changes.
+        """
+        fingerprint = {
+            "model_tag": self.model_tag,
+            "runtime_tag_digest": self.runtime_tag_digest,
+            "gguf_sha256": self.gguf_sha256,
+            "modelfile_sha256": self.modelfile_sha256,
+            "ollama_version": self.ollama_version,
+            "renderer_name": self.renderer_name,
+            "parser_name": self.parser_name,
+            "parameters": {
+                "num_ctx": self.num_ctx,
+                "num_predict": self.num_predict,
+                "temperature": self.temperature,
+                "top_p": self.top_p,
+                "top_k": self.top_k,
+                "think": self.think,
+                "truncate": self.truncate,
+            },
+        }
+        canonical = json.dumps(fingerprint, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return sha256_bytes(canonical.encode("utf-8"))
+
+    @property
+    def model_hash(self) -> str:
+        """Canonical 64-char SHA-256 build hash recorded in U02 journal `model_hash`."""
+        return self.build_hash
+
+    def same_series_configuration(self, other: RunBuildIdentity) -> bool:
+        """Return True iff `other` belongs to the exact same build & generation config (ignoring seed)."""
+        if not isinstance(other, RunBuildIdentity):
+            return False
+        return self.build_hash == other.build_hash
+
+    def with_seed(self, seed: int) -> RunBuildIdentity:
+        """Return a copy bound to a new per-repeat `seed` under the same build configuration."""
+        if type(seed) is not int:
+            raise TypeError("seed must be an int")
+        return replace(self, seed=seed)
+
+    def with_runtime_tag_digest(self, digest: str) -> RunBuildIdentity:
+        """Return a copy bound to a live Ollama `/api/tags` digest."""
+        if not isinstance(digest, str) or not digest.strip():
+            raise ValueError("runtime_tag_digest must be a non-empty string")
+        return replace(self, runtime_tag_digest=digest.strip())
+
+    def to_model_config(self) -> ModelConfig:
+        """Build a matching `ModelConfig` for `OllamaAttempt` / `prepare_request`."""
+        return ModelConfig(
+            model=self.model_tag,
+            seed=self.seed,
+            think=self.think,
+            num_ctx=self.num_ctx,
+            num_predict=self.num_predict,
+            temperature=self.temperature,
+            top_p=self.top_p,
+            top_k=self.top_k,
+            truncate=self.truncate,
+        )
+
+    def manifest_dict(self) -> dict[str, Any]:
+        """Return JSON-serializable build & generation record for E16 `runs/<id>/manifest`."""
+        return {
+            "candidate_id": self.candidate_id,
+            "model_tag": self.model_tag,
+            "runtime_tag_digest": self.runtime_tag_digest,
+            "gguf_sha256": self.gguf_sha256,
+            "expected_gguf_sha256": self.gguf_sha256,
+            "gguf_sha256_verified": self.gguf_sha256_verified,
+            "modelfile_path": self.modelfile_path,
+            "modelfile_sha256": self.modelfile_sha256,
+            "ollama_version": self.ollama_version,
+            "renderer_name": self.renderer_name,
+            "parser_name": self.parser_name,
+            "seed": self.seed,
+            "parameters": self.parameters,
+            "build_hash": self.build_hash,
+            "model_hash": self.model_hash,
+        }
