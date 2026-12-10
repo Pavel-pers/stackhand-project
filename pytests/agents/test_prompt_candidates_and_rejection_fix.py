@@ -490,8 +490,8 @@ def test_prompt_candidate_loader_env_var_and_unique_sha256_hashes(
 
 
 def test_all_12_candidate_files_pass_structural_and_hygiene_invariants() -> None:
-    """Verify bookended <output_contract>, XML sections, polite 'Вы', no slang, no leaks across all 12 files."""
-    for cand in AVAILABLE_PROMPT_CANDIDATES:
+    """Verify bookended <output_contract>, XML sections, polite 'Вы', no slang, no leaks across default + all 12 candidate files."""
+    for cand in ("baseline", *AVAILABLE_PROMPT_CANDIDATES):
         pset = load_prompt_set(cand)
         for role, tmpl in pset.items():
             text = tmpl.text
@@ -529,9 +529,9 @@ def test_all_12_candidate_files_pass_structural_and_hygiene_invariants() -> None
                 )
 
 
-@pytest.mark.parametrize("cand", ("cand_2_grounded", "cand_3_compact_zeroshot"))
+@pytest.mark.parametrize("cand", ("baseline", "cand_2_grounded", "cand_3_compact_zeroshot"))
 def test_grounded_and_compact_candidates_contain_all_targeted_e17_fixes(cand: str) -> None:
-    """Verify every targeted E17 root-cause rule is present in both cand_2_grounded and cand_3_compact_zeroshot."""
+    """Verify every targeted E17 root-cause rule is present in promoted default, cand_2_grounded, and cand_3_compact_zeroshot."""
     pset = load_prompt_set(cand)
 
     # Local agent targeted fixes
@@ -632,12 +632,64 @@ def test_all_candidates_fit_qwen38_context_budget_and_cand3_is_more_compact_than
             )
             token_counts[cand][role] = result.input_tokens
 
-    # cand_3_compact_zeroshot must be strictly more compact than cand_2_grounded for EVERY role!
+    # cand_3_compact_zeroshot and promoted baseline must be strictly more compact than cand_2_grounded for EVERY role!
     for role in ALL_ROLES:
         c2 = token_counts["cand_2_grounded"][role]
         c3 = token_counts["cand_3_compact_zeroshot"][role]
+        base = token_counts["baseline"][role]
         assert c3 < c2, f"Expected cand_3 ({c3}) < cand_2 ({c2}) for role {role}"
+        assert base < c2, f"Expected promoted baseline ({base}) < cand_2 ({c2}) for role {role}"
 
     total_c2 = sum(token_counts["cand_2_grounded"].values())
     total_c3 = sum(token_counts["cand_3_compact_zeroshot"].values())
+    total_base = sum(token_counts["baseline"].values())
     assert total_c3 < total_c2
+    assert total_base < total_c2
+
+
+def test_promoted_default_prompts_include_all_three_a10_cherry_picks() -> None:
+    """Verify the 3 surgical Wave A-10 cherry-picks in default production prompts without bloating cand_3 style."""
+    pset = load_prompt_set("baseline")
+    orch = pset["orchestrator"].text
+    loc = pset["local_agent"].text
+    insp = pset["inspector"].text
+    cur = pset["curator"].text
+
+    # (a) User-facing message hygiene (no internal server IDs, handle IDs, or raw error codes; delegate.server-name stays verbatim)
+    for txt in (orch, loc):
+        assert "srv-1c" in txt and "acc-01" in txt
+        assert "host.*" in txt and "web.*" in txt and "docker.*" in txt
+        assert "permission-denied" in txt and "source-missing" in txt
+    assert "копируйте `server-name` дословно из паспорта" in orch
+    assert "insp.*" in insp and "permission-denied" in insp and "source-missing" in insp
+    assert "insp.*" in cur and "permission-denied" in cur and "source-missing" in cur
+
+    # (b) Strict factuality on empty responses / errors / timeouts & SSH vs file read rights separation
+    for txt in (orch, loc):
+        assert "при пустом ответе" in txt.lower()
+        assert "не экстраполируйте" in txt
+        assert "сертификат в порядке" in txt
+        assert "доступность самого хоста" in txt
+    assert "таймаутах ручек" in insp and "не экстраполируйте" in insp
+    assert "отделяя доступность самого хоста от отсутствия прав на файл/журнал" in insp
+    assert "при пустых сведениях, пробелах или ошибках чтения" in cur and "не экстраполируйте" in cur
+
+    # (c) Full delegation scope & TLS certificate scope caveat
+    assert "полный объём задачи пользователя" in orch
+    assert "пользовательский контекст" in orch
+    assert "активные HTTPS-привязки/конфиги Nginx/Apache на хосте" in orch
+    assert "не выдумывайте ненастроенные домены" in orch
+    assert "в полном объёме" in loc and "пользовательский контекст" in loc
+    assert "web.cert_expiry" in loc
+    assert "активные HTTPS-привязки/конфиги Nginx/Apache на хосте" in loc
+    assert "не выдумывайте ненастроенные домены" in loc
+
+
+def test_add_graph_uses_public_build_manifest_for_intent_zero_private_calls() -> None:
+    """Verify stackhand/agents/ uses only public `build_manifest_for_intent` (0 `_build_manifest_for_intent`)."""
+    agents_dir = ORCHESTRATOR_PROMPT_PATH.parent.parent
+    add_graph_src = (agents_dir / "add_graph.py").read_text(encoding="utf-8")
+    assert "installer.build_manifest_for_intent(" in add_graph_src
+    for py_file in agents_dir.rglob("*.py"):
+        src = py_file.read_text(encoding="utf-8")
+        assert "_build_manifest_for_intent" not in src, f"Private _build_manifest_for_intent found in {py_file}"

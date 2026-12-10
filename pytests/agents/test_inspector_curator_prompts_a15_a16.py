@@ -71,33 +71,47 @@ def test_a15_inspector_prompt_file_rules_example_and_boundaries(tmp_path: Path) 
     assert tmpl_v2.version_hash != tmpl.version_hash
 
     text = tmpl.text
-    # Core rules & actions
-    assert "# Инструкция инспектору" in text
-    assert "один нативный вызов" in text
+    # Bookended <output_contract> and clean XML sections
+    assert text.startswith("<output_contract>\n")
+    assert text.endswith("\n</output_contract>")
+    assert text.count("<output_contract>") == 2
+    assert text.count("</output_contract>") == 2
+    for section in ("<role>", "</role>", "<decision_rules>", "</decision_rules>", "<reporting>", "</reporting>"):
+        assert section in text
+
+    # Core rules & actions (polite «Вы», single native call, empty content)
+    assert "ровно один нативный вызов" in text
+    assert "строго пустым `content`" in text
     assert "insp.*" in text
-    assert "ask-user(question)" in text
+    assert "ask-user" in text
     assert "submit(full-desc, tags, tags-full-desc)" in text
-    assert "по-русски, на «вы», без внутренних имён инструментов" in text
+    assert "по-русски, на «Вы»" in text
 
     # Checklist & tag evidence rules
     assert "insp.path_check" in text
     assert "insp.account_rights" in text
+    assert "insp.web_logs" in text
     assert "host" in text and "web" in text and "docker" in text
-    assert "Сам по себе установленный пакет не подтверждает наличие настроенного сайта" in text
-    assert "unsupported:1c" in text and "unsupported:db" in text
-    assert "Вопрос о бэкапах уместен, только когда их подразумевает описание или тег" in text
-    assert "до 40 вызовов ручек осмотра и до 10 вопросов" in text
+    assert "один пакет не подтверждает сайт" in text
+    assert "unsupported:1c" in text and "unsupported:db" in text and "unsupported:provider-hv" in text
+    assert "PostgreSQL" in text and "MariaDB" in text and "MySQL" in text
+    assert "о бэкапах спрашивайте, только если их подразумевает описание или тег" in text
+    assert "до 40 вызовов осмотра и до 10 вопросов" in text
 
-    # Canonical educational example (/backup -> /mnt/nas/pg)
-    assert "# Учебный пример одного уточнения" in text
-    assert "/backup" in text
-    assert "/mnt/nas/pg" in text
-    assert "Да, это наш NAS" in text
+    # Boundaries & E17 factuality rules
+    assert "не переписывайте путь самовольно" in text
+    assert "Потерю доступа и установку обрабатывает система" in text
+    assert "логи не ведутся" in text
+    assert "журналы не обнаружены при осмотре" in text
 
-    # Counterexamples & boundaries
-    assert "не переписывай путь самовольно" in text
-    assert "Установка логгера" in text
-    assert "`host` и `unsupported:1c`" in text
+    # Wave A-10 cherry-pick (a): ask-user hygiene
+    assert "permission-denied" in text and "source-missing" in text
+    assert "на естественном русском языке" in text
+
+    # Wave A-10 cherry-pick (b): strict factuality on empty / error / timeout & SSH vs file rights
+    assert "таймаутах ручек" in text
+    assert "не экстраполируйте" in text
+    assert "отделяя доступность самого хоста от отсутствия прав на файл/журнал" in text
 
 
 def test_a16_curator_prompt_file_rules_example_and_table(tmp_path: Path) -> None:
@@ -118,42 +132,52 @@ def test_a16_curator_prompt_file_rules_example_and_table(tmp_path: Path) -> None
     assert tmpl_v2.version_hash != tmpl.version_hash
 
     text = tmpl.text
-    # Core rules & actions
-    assert "# Инструкция куратору" in text
-    assert "один нативный вызов" in text
+    # Bookended <output_contract> and clean XML sections
+    assert text.startswith("<output_contract>\n")
+    assert text.endswith("\n</output_contract>")
+    assert text.count("<output_contract>") == 2
+    assert text.count("</output_contract>") == 2
+    for section in ("<role>", "</role>", "<decision_rules>", "</decision_rules>", "<reporting>", "</reporting>"):
+        assert section in text
+
+    # Core rules & actions (polite «Вы», single native call, zero hardcoded street names)
+    assert "ровно один нативный вызов" in text
+    assert "строго пустым `content`" in text
     assert "`QA`, `confirmation` или `deny`" in text
-    assert "по-русски, на «вы», без внутренних терминов" in text
+    assert "по-русски, на «Вы»" in text
+    assert "Тверск" not in text
+    assert "Ленинградск" not in text
 
     # Word limits & quota rules
-    assert "от одного до четырёх слов" in text
-    assert "от одного до 49 слов" in text
-    assert "длиной до 30 слов" in text
     assert "1–4 слова" in text
-    assert "1–49" in text
-    assert "1–30" in text
-    assert "Лимит — пять `QA`" in text
-    assert "до трёх вызовов `confirmation`" in text
+    assert "1–49 слов" in text
+    assert "1–30 слов" in text
+    assert "Лимит `QA` — 5" in text
+    assert "до 3 вызовов `confirmation`" in text
     assert "last_card" in text
-    assert "Совпадение тегов само по себе не требует вопроса" in text
+    assert "совпадение тегов само по себе не требует вопроса" in text
 
-    # Remark rules (name & short-desc only; else deny)
-    assert "В этой карточке можно поправить название и общее описание. Изменить тег здесь нельзя. Добавление отменено" in text
-    assert "`QA` на этом переходе недоступен" in text
+    # Conflicting-group QA & anti-hallucination rules
+    assert "конфликтующую группу серверов" in text
+    assert "не все серверы подряд" in text
+    assert "добавляемый сервер" in text
+    assert "Строго запрещено выдумывать адреса, улицы и номера домов" in text
+    assert "публикация обмена с сайтом" in text
 
-    # Canonical educational example (Tverskaya 12 vs 18)
-    assert "# Учебный пример от уточнения до карточки" in text
-    assert "Кафе Тверская 12" in text
-    assert "У нового кафе дом 18" in text
-    assert "Кафе Тверская 18" in text
-    assert "Кассовый сервер кафе на Тверской, 18" in text
+    # Remark rules (name & short-desc only; else deny with factual reason; no QA on 3rd card)
+    assert "remark" in text
+    assert "deny(reason)" in text
+    assert "фактическую причину" in text
+    assert "без `QA`" in text
 
-    # Disambiguation pair: missing house number vs different exact addresses 12 & 18
-    assert "Если у нового кафе нет номера дома" in text
-    assert "разные точные адреса 12 и 18" in text
-    assert "Касса Тверская 18" in text
-    assert "Уберите тег Docker" in text
-    assert "Передумал, не добавляйте" in text
-    assert "`decline`" in text
+    # Wave A-10 cherry-pick (a): user-facing hygiene
+    assert "host.*" in text and "web.*" in text and "docker.*" in text and "insp.*" in text
+    assert "permission-denied" in text and "source-missing" in text
+    assert "на естественном русском языке" in text
+
+    # Wave A-10 cherry-pick (b): strict factuality on gaps / empty fields / read errors
+    assert "при пустых сведениях, пробелах или ошибках чтения" in text
+    assert "не экстраполируйте" in text
 
 
 async def test_row02_first_turns_both_roles_schemas_no_ssh_key_and_journal_hashes(
