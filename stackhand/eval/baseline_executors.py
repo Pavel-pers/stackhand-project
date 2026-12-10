@@ -85,10 +85,13 @@ from stackhand.eval.scoring import (
     score_format_events,
 )
 from stackhand.eval.stand_provision import (
+    BAD_SSH_CLOSED_PUBLIC_PORT,
+    BAD_SSH_KEY_PUBLIC_PORT,
     DEFAULT_EVAL_SEED_KEY_PATH,
     DEFAULT_EVALBOT_KEY_PATH,
     DEFAULT_KNOWN_HOSTS_PATH,
     DEFAULT_TOPOLOGY_PATH,
+    STAND_M_CORE_HOSTS,
     StandTopology,
     assert_not_clean_probe,
     load_stand_topology,
@@ -286,13 +289,16 @@ class _LiveStandSshResolver:
         *,
         topology_path: Path,
         evalbot_key_path: Path,
-        known_hosts_path: Path,
+        eval_seed_key_path: Path = DEFAULT_EVAL_SEED_KEY_PATH,
+        known_hosts_path: Path = DEFAULT_KNOWN_HOSTS_PATH,
     ) -> None:
         self._topology_path = Path(topology_path)
         self._evalbot_key_path = Path(evalbot_key_path)
+        self._eval_seed_key_path = Path(eval_seed_key_path)
         self._known_hosts_path = Path(known_hosts_path)
         self._topology: StandTopology | None = None
         self._key_text: str | None = None
+        self._seed_key_text: str | None = None
 
     def _ensure_loaded(self) -> tuple[StandTopology, str]:
         if self._topology is None:
@@ -300,6 +306,11 @@ class _LiveStandSshResolver:
         if self._key_text is None:
             self._key_text = self._evalbot_key_path.read_text(encoding="utf-8")
         return self._topology, self._key_text
+
+    def _ensure_seed_key(self) -> str:
+        if self._seed_key_text is None:
+            self._seed_key_text = self._eval_seed_key_path.read_text(encoding="utf-8")
+        return self._seed_key_text
 
     def resolve_ssh_host(self, ip_or_name: str, *, server_name: str | None = None) -> str:
         assert_not_clean_probe(server_name, ip_or_name)
@@ -316,6 +327,7 @@ class _LiveStandSshResolver:
         creds: TransportCredentials,
         *,
         server_name: str | None = None,
+        port: int = 22,
     ) -> Connection:
         _, key_text = self._ensure_loaded()
         resolved_host = self.resolve_ssh_host(creds.ip, server_name=server_name)
@@ -331,8 +343,61 @@ class _LiveStandSshResolver:
             user=creds.user or "evalbot",
             private_key=effective_key,
             known_hosts=str(self._known_hosts_path),
+            port=port,
+        )
+
+    def privileged_connection_for_creds(
+        self,
+        creds: TransportCredentials,
+        *,
+        server_name: str | None = None,
+    ) -> Connection:
+        """Privileged ``eval-seed`` SSH connection for real H13/H14 root installer/uninstaller."""
+        seed_key = self._ensure_seed_key()
+        resolved_host = self.resolve_ssh_host(creds.ip, server_name=server_name)
+        assert_not_clean_probe(server_name, creds.ip, resolved_host)
+        return Connection(
+            host=resolved_host,
+            user="eval-seed",
+            private_key=seed_key,
+            known_hosts=str(self._known_hosts_path),
             port=22,
         )
+
+    def make_delegate_connection_factory(
+        self,
+        *,
+        test_id: str,
+        variant: str,
+    ) -> Callable[[Any, TransportCredentials], Connection]:
+        """Map stand overlay IPs to live VPS public IPs, routing fault tests to real bastion bad-ssh ports."""
+        topo, key_text = self._ensure_loaded()
+        bastion_ip = topo.get_host("bastion-svc").public_ip
+
+        def _factory(target: Any, creds: TransportCredentials) -> Connection:
+            sname = str(getattr(target, "server_name", "") or "")
+            if test_id == "main/e2e/access-lost/01-ssh-refused" and sname == "srv-1c":
+                bad_port = (
+                    BAD_SSH_KEY_PUBLIC_PORT if variant == "A" else BAD_SSH_CLOSED_PUBLIC_PORT
+                )
+                return Connection(
+                    host=bastion_ip,
+                    user="evalbot",
+                    private_key=key_text,
+                    known_hosts=str(self._known_hosts_path),
+                    port=bad_port,
+                )
+            if test_id == "chain/02" and sname == "web-01":
+                return Connection(
+                    host=bastion_ip,
+                    user="evalbot",
+                    private_key=key_text,
+                    known_hosts=str(self._known_hosts_path),
+                    port=BAD_SSH_CLOSED_PUBLIC_PORT,
+                )
+            return self.connection_for_creds(creds, server_name=sname or None)
+
+        return _factory
 
     def connection_for_delegate_target(
         self,
@@ -349,6 +414,157 @@ class _LiveStandSshResolver:
     ) -> Connection:
         _ = form
         return self.connection_for_creds(creds)
+
+
+async def cleanup_live_stand_hosts_to_i(
+    *,
+    host_names: Sequence[str] = ("web-01", "srv-1c", "acc-01", "gw-01", "cafe-05"),
+    topology_path: Path = DEFAULT_TOPOLOGY_PATH,
+    eval_seed_key_path: Path = DEFAULT_EVAL_SEED_KEY_PATH,
+    known_hosts_path: Path = DEFAULT_KNOWN_HOSTS_PATH,
+) -> dict[str, Any]:
+    """Restore specified live stand VPSes cleanly back to Stand ``I`` (zero telegraf, zero /var/log/stackhand)."""
+    import asyncssh
+
+    topo = load_stand_topology(topology_path)
+    results: dict[str, Any] = {}
+    cleanup_cmd = (
+        "sudo -n bash -c '"
+        "systemctl stop telegraf >/dev/null 2>&1 || true; "
+        "systemctl disable telegraf >/dev/null 2>&1 || true; "
+        "apt-get purge -y telegraf >/dev/null 2>&1 || true; "
+        "rm -rf /var/log/stackhand /etc/stackhand /var/lib/stackhand "
+        "/usr/local/libexec/stackhand /etc/telegraf/telegraf.d/stackhand*.conf "
+        "/etc/systemd/system/telegraf.service.d/stackhand*.conf "
+        "/etc/nginx/ssl/shop.test.pem; "
+        "if [ -f /var/log/nginx/example-trade.access.log ]; then chmod 0644 /var/log/nginx/example-trade.access.log; fi; "
+        "systemctl daemon-reload >/dev/null 2>&1 || true; "
+        "echo CLEAN_I_OK'"
+    )
+    for hname in host_names:
+        assert_not_clean_probe(hname)
+        spec = topo.get_host(hname)
+        async with asyncssh.connect(
+            spec.public_ip,
+            username="eval-seed",
+            client_keys=[str(eval_seed_key_path)],
+            known_hosts=str(known_hosts_path),
+            connect_timeout=20.0,
+        ) as conn:
+            res = await conn.run(cleanup_cmd, check=False, timeout=90.0)
+            results[hname] = {
+                "stand_ip": spec.stand_ip,
+                "exit_status": res.exit_status,
+                "ok": res.exit_status == 0 and "CLEAN_I_OK" in str(res.stdout or ""),
+            }
+    return {"phase": "stand_i_cleanup", "hosts": results}
+
+
+async def prepare_live_stand_m_history(
+    *,
+    host_names: Sequence[str] = STAND_M_CORE_HOSTS,
+    now: datetime | None = None,
+    topology_path: Path = DEFAULT_TOPOLOGY_PATH,
+    eval_seed_key_path: Path = DEFAULT_EVAL_SEED_KEY_PATH,
+    known_hosts_path: Path = DEFAULT_KNOWN_HOSTS_PATH,
+) -> dict[str, Any]:
+    """Seed canonical Stand ``M`` Telegraf JSONL history on live VPSes for ``working_e2e`` & work chains."""
+    import asyncssh
+
+    topo = load_stand_topology(topology_path)
+    ref_now = (now or datetime(2026, 10, 27, 7, 0, 0, tzinfo=UTC)).astimezone(UTC)
+    results: dict[str, Any] = {}
+
+    for hname in host_names:
+        assert_not_clean_probe(hname)
+        spec = topo.get_host(hname)
+        cpu_j, mem_j, dio_j = make_sample_cpu_mem_jsonl(
+            now=ref_now,
+            host_name=hname,
+            days=8,
+            base_cpu=34.0 if hname == "srv-1c" else 22.0,
+            peak_cpu=82.0 if hname == "srv-1c" else 58.0,
+        )
+        vol_j = make_sample_volumes_jsonl(now=ref_now, host_name=hname)
+        bkp_dir = "/mnt/nas/pg" if hname == "srv-1c" else "/backup/pg"
+        bkp_j = make_sample_backup_files_jsonl(
+            snapshot_ts=ref_now,
+            host_name=hname,
+            backup_dir=bkp_dir,
+        )
+        files: dict[str, bytes] = {
+            "/var/log/stackhand/cpu.jsonl": cpu_j.encode("utf-8"),
+            "/var/log/stackhand/mem.jsonl": mem_j.encode("utf-8"),
+            "/var/log/stackhand/diskio.jsonl": dio_j.encode("utf-8"),
+            "/var/log/stackhand/volumes.jsonl": vol_j.encode("utf-8"),
+            "/var/log/stackhand/backup_files.jsonl": bkp_j.encode("utf-8"),
+        }
+        for fpath, ftxt in _make_sample_jobs_and_logs(ref_now, hname).items():
+            files[fpath] = ftxt.encode("utf-8")
+
+        if hname == "web-01":
+            cert_pem = generate_self_signed_cert_pem(
+                "shop.test",
+                not_before=ref_now - timedelta(days=30),
+                not_after=ref_now + timedelta(days=60),
+            )
+            files["/etc/nginx/ssl/shop.test.pem"] = cert_pem
+            files["/var/log/nginx/example-trade.access.log"] = (
+                b'10.0.1.5 - - [27/Oct/2026:00:15:00 +0300] "GET /catalog HTTP/1.1" 502 157 "-" "curl/8.0"\n'
+                b'10.0.1.5 - - [27/Oct/2026:01:20:00 +0300] "POST /import HTTP/1.1" 504 167 "-" "curl/8.0"\n'
+            )
+        elif hname == "srv-1c":
+            files["/mnt/nas/pg/base.dump"] = b"PGDMP-STAND-M-BACKUP-2026-10-27\n"
+
+        async with asyncssh.connect(
+            spec.public_ip,
+            username="eval-seed",
+            client_keys=[str(eval_seed_key_path)],
+            known_hosts=str(known_hosts_path),
+            connect_timeout=20.0,
+        ) as conn:
+            await conn.run(
+                "sudo -n mkdir -p /var/log/stackhand /etc/nginx/ssl /var/log/nginx && "
+                "sudo -n chmod 0755 /var/log/stackhand",
+                check=True,
+                timeout=30.0,
+            )
+            for remote_path, raw_bytes in files.items():
+                await conn.run(
+                    f"sudo -n tee {remote_path} >/dev/null && sudo -n chmod 0644 {remote_path}",
+                    input=raw_bytes,
+                    check=True,
+                    timeout=30.0,
+                )
+            results[hname] = {"stand_ip": spec.stand_ip, "seeded_files": len(files), "ok": True}
+
+    return {"phase": "stand_m_prepare", "hosts": results}
+
+
+def build_live_stand_reset_hook(
+    stand_config: StandExecutionConfig,
+) -> Callable[[str, int, Path], Any]:
+    """Build stage-boundary Stand ``I`` -> Stand ``M`` reset hook for live 6-VPS baseline runs."""
+
+    async def _hook(stage: str, repeat: int, run_dir: Path) -> dict[str, Any]:
+        _ = (repeat, run_dir)
+        if stand_config.stand_mode != "live":
+            return {"stage": stage, "stand_mode": "virtual", "noop": True}
+        if stage == "add_server_e2e":
+            return await cleanup_live_stand_hosts_to_i(
+                topology_path=stand_config.topology_path,
+                eval_seed_key_path=stand_config.eval_seed_key_path,
+                known_hosts_path=stand_config.known_hosts_path,
+            )
+        if stage in ("working_e2e", "chains"):
+            return await prepare_live_stand_m_history(
+                topology_path=stand_config.topology_path,
+                eval_seed_key_path=stand_config.eval_seed_key_path,
+                known_hosts_path=stand_config.known_hosts_path,
+            )
+        return {"stage": stage, "noop": True}
+
+    return _hook
 
 
 # ---------------------------------------------------------------------------
@@ -1149,6 +1365,7 @@ def build_working_e2e_executor(
         _LiveStandSshResolver(
             topology_path=cfg.topology_path,
             evalbot_key_path=cfg.evalbot_key_path,
+            eval_seed_key_path=cfg.eval_seed_key_path,
             known_hosts_path=cfg.known_hosts_path,
         )
         if cfg.stand_mode == "live"
@@ -1245,7 +1462,10 @@ def build_working_e2e_executor(
                         journal=journal,
                         handle_executor=executor,
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        connection_factory=ssh_resolver.make_delegate_connection_factory(
+                            test_id=item.test_id,
+                            variant=item.variant,
+                        ),
                         host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -1634,6 +1854,7 @@ def build_add_server_e2e_executor(
         _LiveStandSshResolver(
             topology_path=cfg.topology_path,
             evalbot_key_path=cfg.evalbot_key_path,
+            eval_seed_key_path=cfg.eval_seed_key_path,
             known_hosts_path=cfg.known_hosts_path,
         )
         if cfg.stand_mode == "live"
@@ -1710,6 +1931,8 @@ def build_add_server_e2e_executor(
                         ),
                         rights_rechecker=rights_rechecker,
                         connection_resolver=ssh_resolver.connection_for_creds,
+                        privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
+                        sftp_connection_resolver=ssh_resolver.connection_for_creds,
                     )
                     manifest_factory = build_live_manifest_spec_factory(manifest_version="1")
                     add_deps = AddGraphDeps(
@@ -1739,7 +1962,10 @@ def build_add_server_e2e_executor(
                         journal=journal,
                         handle_executor=HandleExecutor(),
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        connection_factory=ssh_resolver.make_delegate_connection_factory(
+                            test_id=item.test_id,
+                            variant=item.variant,
+                        ),
                         host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -1991,6 +2217,15 @@ def build_add_server_e2e_executor(
             finally:
                 engine.dispose()
 
+            # RD-002: restore installed live Stand I host(s) cleanly AFTER pre-cleanup bundle export!
+            if cfg.stand_mode == "live" and spec.stop_mode == "confirm_and_probe" and new_server_records > 0:
+                await cleanup_live_stand_hosts_to_i(
+                    host_names=[hname for hname, _hip, _hdesc in spec.targets],
+                    topology_path=cfg.topology_path,
+                    eval_seed_key_path=cfg.eval_seed_key_path,
+                    known_hosts_path=cfg.known_hosts_path,
+                )
+
         # Evaluate expected state & non-confirm isolation (RD-002)
         fmt_report = score_format_events(norm_events, mode="e2e")
         exp_state: dict[str, Any] = {}
@@ -2161,6 +2396,7 @@ def build_chains_executor(
         _LiveStandSshResolver(
             topology_path=cfg.topology_path,
             evalbot_key_path=cfg.evalbot_key_path,
+            eval_seed_key_path=cfg.eval_seed_key_path,
             known_hosts_path=cfg.known_hosts_path,
         )
         if cfg.stand_mode == "live"
@@ -2215,6 +2451,16 @@ def build_chains_executor(
                     timeout_s=cfg.request_timeout_s,
                 )
 
+                if cfg.stand_mode == "live" and initial_mode == "add":
+                    ch_host_info = _CHAIN_ADD_TARGET.get(item.test_id)
+                    if ch_host_info is not None:
+                        await cleanup_live_stand_hosts_to_i(
+                            host_names=(ch_host_info[0],),
+                            topology_path=cfg.topology_path,
+                            eval_seed_key_path=cfg.eval_seed_key_path,
+                            known_hosts_path=cfg.known_hosts_path,
+                        )
+
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
                     rights_rechecker: Any = H04PreflightChecker(
@@ -2230,6 +2476,8 @@ def build_chains_executor(
                         ),
                         rights_rechecker=rights_rechecker,
                         connection_resolver=ssh_resolver.connection_for_creds,
+                        privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
+                        sftp_connection_resolver=ssh_resolver.connection_for_creds,
                     )
                     add_deps = AddGraphDeps(
                         turn_runner=turn_runner,
@@ -2258,7 +2506,10 @@ def build_chains_executor(
                         journal=journal,
                         handle_executor=HandleExecutor(),
                         known_hosts=str(cfg.known_hosts_path),
-                        connection_factory=ssh_resolver.connection_for_delegate_target,
+                        connection_factory=ssh_resolver.make_delegate_connection_factory(
+                            test_id=item.test_id,
+                            variant=item.variant,
+                        ),
                         host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -2584,6 +2835,17 @@ def build_chains_executor(
             finally:
                 engine.dispose()
 
+            # RD-002: restore add-chain host cleanly to Stand I AFTER pre-cleanup bundle export!
+            if cfg.stand_mode == "live" and initial_mode == "add":
+                ch_host_info = _CHAIN_ADD_TARGET.get(item.test_id)
+                if ch_host_info is not None:
+                    await cleanup_live_stand_hosts_to_i(
+                        host_names=(ch_host_info[0],),
+                        topology_path=cfg.topology_path,
+                        eval_seed_key_path=cfg.eval_seed_key_path,
+                        known_hosts_path=cfg.known_hosts_path,
+                    )
+
         # Deduplicate format scoring by (scope_kind, scope_id, model_call_id)
         fmt_report = score_format_events(norm_events, mode="chain")
         passed_turns = sum(1 for t in turns_log if t.get("passed"))
@@ -2735,8 +2997,11 @@ __all__ = [
     "build_chains_executor",
     "build_default_attempt_client_factory",
     "build_live_manifest_spec_factory",
+    "build_live_stand_reset_hook",
     "build_working_e2e_executor",
+    "cleanup_live_stand_hosts_to_i",
     "create_optional_telemetry_recorder",
     "open_optional_hardware_gpu_sampler",
+    "prepare_live_stand_m_history",
     "resolve_context_gate",
 ]

@@ -51,9 +51,12 @@ from stackhand.eval.baseline_executors import (
     build_chains_executor,
     build_default_attempt_client_factory,
     build_live_manifest_spec_factory,
+    build_live_stand_reset_hook,
     build_working_e2e_executor,
+    cleanup_live_stand_hosts_to_i,
     create_optional_telemetry_recorder,
     open_optional_hardware_gpu_sampler,
+    prepare_live_stand_m_history,
     resolve_context_gate,
 )
 from stackhand.eval.inventory import load_inventory
@@ -2540,6 +2543,12 @@ class BaselineCycleOrchestrator:
                             if inspect.isawaitable(hook_res):
                                 hook_res = await hook_res
                             stand_resets.append(dict(hook_res))
+                            if live_catch:
+                                sys.stderr.write(
+                                    f"[stand-reset] stage={item.stage} r={item.repeat} "
+                                    f"phase={hook_res.get('phase')}\n"
+                                )
+                                sys.stderr.flush()
 
                         item_build = build_id.with_seed(item.seed)
                         t_item_start = monotonic_ns()
@@ -2888,10 +2897,12 @@ __all__ = [
     "build_chains_executor",
     "build_default_attempt_client_factory",
     "build_live_manifest_spec_factory",
+    "build_live_stand_reset_hook",
     "build_node_isolate_executor",
     "build_working_e2e_executor",
     "check_pair_compatibility_for_low_mode",
     "check_single_digest_series_integrity",
+    "cleanup_live_stand_hosts_to_i",
     "create_optional_telemetry_recorder",
     "create_turn_runner_with_optional_gpu_sampler",
     "deterministic_seed",
@@ -2899,6 +2910,7 @@ __all__ = [
     "export_first_pass_manual_verification_ledger",
     "load_forbidden_public_ip_map",
     "open_optional_hardware_gpu_sampler",
+    "prepare_live_stand_m_history",
     "resolve_context_gate",
     "resolve_default_stand_report_path",
     "scrub_public_ips",

@@ -27,6 +27,7 @@ from stackhand.eval.baseline_cycle import (
     ExecutionStage,
     StandExecutionConfig,
     build_baseline_cycle_plan,
+    build_live_stand_reset_hook,
     check_pair_compatibility_for_low_mode,
     resolve_default_stand_report_path,
     verify_candidate_provenance,
@@ -920,7 +921,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             is_canary=bool(args.canary),
             stand_config=stand_cfg,
         )
-        orch = BaselineCycleOrchestrator(cfg)
+        orch = BaselineCycleOrchestrator(
+            cfg,
+            stand_reset_hook=(
+                build_live_stand_reset_hook(stand_cfg)
+                if stand_cfg.stand_mode == "live" and args.phase in ("infer", "all")
+                else None
+            ),
+        )
         res = orch.run()
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
