@@ -72,3 +72,21 @@
 - **Context:** `design_doc.md` §4.4 / §9.1 and `A-03.md` require role prompts stored as separate tracked Russian files in Git with their version hash recorded in journal `model.started`/`model.finished` events.
 - **Decision:** Store tracked prompt files under `stackhand/agents/prompts/` (starting with `orchestrator.md`, with `local_agent.md`, `inspector.md`, `curator.md` to follow in `A-04`/`A-05`) loaded via `load_orchestrator_prompt()` / `load_role_prompt()` computing `version_hash = stackhand.inference.hash_prompt_instruction(text)`. Enforce via automated regex test that `orchestrator.md` never references internal handle names (`host.*`, `web.*`, `docker.*`, `insp.*`).
 - **Rationale:** Deterministic prompt version tracking shared identically with Group I (`TurnContext.prompt_version_hash`) and Group E (`runs/<id>/manifest`).
+
+## AD-010 · Per-Invocation Local Agent Subgraph, `HandleExecutionOutput` & Mid-Subgraph SLI Accounting (`A-04`)
+- **Date:** 2026-12-10
+- **Phase:** `A-04`
+- **Context:** Connecting `delegate` in `work_graph.py` to real `H-P2` SSH preflight (`HostReader.before_delegate`), `HandleExecutor`, per-invocation LangGraph subgraphs, `U02` `JournalStore` (`agent.started`/`agent.finished`, `ModelDispatchValidationRow`), and `Group E` `scoring.py` (`evaluate_orch_clarify_b`/`c`).
+- **Decision:**
+  1. Compile `local_agent` subgraph with `checkpointer=None, name="local_agent"` and JSON-native `LocalAgentLangGraphState`, invoked per-invocation from `execute_delegate` so it inherits the parent's `InMemorySaver` under an isolated per-invocation namespace while passing `LANGGRAPH_STRICT_MSGPACK=true` with 0 warnings.
+  2. Introduce `HandleExecutionOutput(result, is_fixture, fixture_ref)` in `executor.py` + `LocalHandleDispatcher` in `local_agent.py` so real `H-P2` Type B executions record `is_fixture=False` while Type A fixture hooks record `is_fixture=True` (and always run real `validate_handle_arguments` before any fixture hook!).
+  3. On terminal session close inside the subgraph (e.g., 100th POST `model_limit`, `tool_limit`, `internal_error`), immediately propagate the close to the parent work graph (0 partial answers, 0 handle executions) AND backfill `journal.record_dispatch_validation` for the parent `delegate`'s `model_call_id` so U02 SLI coverage remains 100%.
+  4. Format `format_delegate_outcome` with structured `result["kind"]` for escalations and wire `HandleError` for pre-launch SSH `infra` so Group E's `scoring.py` evaluates `wrong_addressee`, `no_template`, `ambiguous`, and `infra` unambiguously.
+- **Rationale:** Preserves exact canon isolation, 100% SLI completeness, strict msgpack checkpointer hygiene, and zero-adapter interoperability with `H-P2`, `U-P1..U-P4`, `I-4`, and `E-F03`.
+
+## AD-011 · Date + Time + Timezone Preservation in `orchestrator.md` (`A13`) & `local_agent.md` (`A14`)
+- **Date:** 2026-12-10
+- **Phase:** `A-04`
+- **Context:** Root Agent's live CP1 probe on L40 `stackhand-qwen38-27b:q8` + Codex CLI judge (`judge-orch-report`) scored 5/6 on `orchestrator.md` — the single UX catch was summarizing `2026-12-10T06:15:00Z` as «в 06:15 UTC» without the date, hurting readability of archived chats.
+- **Decision:** Explicitly instruct both `stackhand/agents/prompts/local_agent.md` (`A14`) and `stackhand/agents/prompts/orchestrator.md` (`A13`) to always report **both date and time with timezone/offset** (never time-only) for observation moments and period boundaries, locked in with automated prompt assertions.
+- **Rationale:** Directly improves end-user clarity in both live responses and read-only chat archives without changing any contract or schema.
