@@ -675,15 +675,16 @@ async def test_h_p2_t10_cert_expiry_errors_and_empty_catalog() -> None:
         host.denied_open_paths.add("/etc/ssl/certs/denied.pem")
         reader = host.make_reader()
 
-        # 1. Empty HTTPS catalog with site omitted -> data=[] without even opening SSH
+        # 1. Empty HTTPS catalog on host with no Nginx/Apache HTTPS configs -> data=[], zero writes
         res_empty = await executor.execute(
             "web.cert_expiry", {}, reader, _ctx(https_sites={}), role="local", tags=("host", "web")
         )
         assert isinstance(res_empty, Observation)
         assert res_empty.data == []
-        assert host.auth_attempts == []
+        assert host.write_operations == []
 
-        # 2. Unknown site -> canonical invalid-param ("сайт") BEFORE SSH
+        # 2. Unknown site against non-empty configured catalog -> canonical invalid-param ("сайт") BEFORE SSH
+        attempts_before_unknown = len(host.auth_attempts)
         res_unknown = await executor.execute(
             "web.cert_expiry",
             {"site": "ghost"},
@@ -695,7 +696,7 @@ async def test_h_p2_t10_cert_expiry_errors_and_empty_catalog() -> None:
         assert isinstance(res_unknown, HandleError)
         assert res_unknown.code == "invalid-param"
         assert res_unknown.comment == INVALID_PARAM_MESSAGES["site_unknown"].comment
-        assert host.auth_attempts == []
+        assert len(host.auth_attempts) == attempts_before_unknown
 
         # 3. Configured site with missing certificate file -> infra/source-missing
         res_missing = await executor.execute(
@@ -903,4 +904,168 @@ async def test_oneshot_edge_cases_syslog_offset_multisite_cert_and_sshd_fallback
         assert ssh_res.data[0]["account"] == "dmitry"
         assert ssh_res.data[0]["status"] == "permitted"
         assert "password" in str(ssh_res.data[0]["basis"])
+        assert host.write_operations == []
+
+
+async def test_h_p8_web_cert_expiry_autodiscovers_nginx_and_apache_when_context_empty() -> None:
+    """H-P8: when ctx.https_sites is empty, web.cert_expiry auto-discovers Nginx/Apache TLS certs read-only."""
+    executor = HandleExecutor()
+    read_time = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
+    trade_cert = generate_test_cert_pem(
+        "example-trade.ru",
+        datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC),
+        datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC),
+    )
+    shop_cert = generate_test_cert_pem(
+        "shop.example.ru",
+        datetime(2026, 10, 1, 12, 0, 0, tzinfo=UTC),
+        datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC),
+    )
+    nginx_site_conf = """
+server {
+    listen 80;
+    server_name example-trade.ru www.example-trade.ru;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl default_server;
+    server_name example-trade.ru www.example-trade.ru _;
+    ssl_certificate /etc/nginx/ssl/example-trade.crt;
+    ssl_certificate_key /etc/nginx/ssl/example-trade.key;
+}
+server {
+    listen [::]:443 ssl;
+    server_name example-trade.ru www.example-trade.ru;
+    ssl_certificate /etc/nginx/ssl/example-trade.crt;
+}
+"""
+    apache_site_conf = """
+<VirtualHost *:443>
+    ServerName shop.example.ru
+    ServerAlias www.shop.example.ru
+    SSLCertificateFile /etc/ssl/certs/shop.crt
+</VirtualHost>
+"""
+
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/nginx/sites-enabled/example-trade.ru", nginx_site_conf)
+        host.write_fixture_file("/etc/nginx/ssl/example-trade.crt", trade_cert)
+        reader = host.make_reader()
+        empty_ctx = HostRuntimeContext(https_sites={}, clock=lambda: read_time)
+
+        # 1. Omitted site discovers example-trade.ru cleanly (deduplicated to 1 row, 1 SSH session)
+        attempts_0 = len(host.auth_attempts)
+        res_all = await executor.execute(
+            "web.cert_expiry", {}, reader, empty_ctx, role="local", tags=("host", "web")
+        )
+        assert isinstance(res_all, Observation)
+        assert len(host.auth_attempts) == attempts_0 + 1
+        assert len(res_all.data) == 1
+        row = res_all.data[0]
+        assert row["site"] == "example-trade.ru"
+        assert row["remaining_days"] == 12
+        assert row["remaining_seconds"] == 12 * 86400
+        assert row["validity"] == "valid"
+        assert res_all.observed_at == "2026-12-08T12:00:00Z"
+
+        # 2. Explicit primary server_name succeeds via HandleExecutor (not rejected pre-SSH!)
+        res_primary = await executor.execute(
+            "web.cert_expiry",
+            {"site": "example-trade.ru"},
+            reader,
+            empty_ctx,
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_primary, Observation)
+        assert len(res_primary.data) == 1
+        assert res_primary.data[0]["site"] == "example-trade.ru"
+        assert res_primary.data[0]["remaining_days"] == 12
+
+        # 3. Explicit alias server_name resolves to canonical site_id
+        res_alias = await executor.execute(
+            "web.cert_expiry",
+            {"site": "www.example-trade.ru"},
+            reader,
+            empty_ctx,
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_alias, Observation)
+        assert len(res_alias.data) == 1
+        assert res_alias.data[0]["site"] == "example-trade.ru"
+
+        # 4. Unknown site returns canonical invalid-param citing a real discovered site in example
+        res_unknown = await executor.execute(
+            "web.cert_expiry",
+            {"site": "unknown.invalid"},
+            reader,
+            empty_ctx,
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_unknown, HandleError)
+        assert res_unknown.code == "invalid-param"
+        assert res_unknown.comment == INVALID_PARAM_MESSAGES["site_unknown"].comment
+        assert "example-trade.ru" in res_unknown.example
+
+        # 5. Adding Apache HTTPS vhost is discovered alongside Nginx in sorted canonical order
+        host.write_fixture_file("/etc/apache2/sites-enabled/shop.conf", apache_site_conf)
+        host.write_fixture_file("/etc/ssl/certs/shop.crt", shop_cert)
+        res_both = await executor.execute(
+            "web.cert_expiry", {}, reader, empty_ctx, role="local", tags=("host", "web")
+        )
+        assert isinstance(res_both, Observation)
+        assert [r["site"] for r in res_both.data] == ["example-trade.ru", "shop.example.ru"]
+        assert res_both.data[1]["remaining_days"] == 7
+        assert res_both.data[1]["validity"] == "valid"
+
+        res_apache_alias = await executor.execute(
+            "web.cert_expiry",
+            {"site": "www.shop.example.ru"},
+            reader,
+            empty_ctx,
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_apache_alias, Observation)
+        assert len(res_apache_alias.data) == 1
+        assert res_apache_alias.data[0]["site"] == "shop.example.ru"
+        assert host.write_operations == []
+
+
+async def test_h_p8_web_cert_expiry_autodiscovery_http_only_returns_empty() -> None:
+    """H-P8: HTTP-only Nginx config (no ssl_certificate) returns data=[] and canonical unknown-site error."""
+    executor = HandleExecutor()
+    read_time = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
+    http_only_conf = """
+server {
+    listen 80 default_server;
+    server_name plain.example.ru;
+    root /var/www/html;
+}
+"""
+    async with FixtureHost() as host:
+        host.write_fixture_file("/etc/nginx/sites-enabled/plain.conf", http_only_conf)
+        reader = host.make_reader()
+        empty_ctx = HostRuntimeContext(https_sites={}, clock=lambda: read_time)
+
+        res_empty = await executor.execute(
+            "web.cert_expiry", {}, reader, empty_ctx, role="local", tags=("host", "web")
+        )
+        assert isinstance(res_empty, Observation)
+        assert res_empty.data == []
+
+        res_unknown = await executor.execute(
+            "web.cert_expiry",
+            {"site": "plain.example.ru"},
+            reader,
+            empty_ctx,
+            role="local",
+            tags=("host", "web"),
+        )
+        assert isinstance(res_unknown, HandleError)
+        assert res_unknown.code == "invalid-param"
+        assert res_unknown.comment == INVALID_PARAM_MESSAGES["site_unknown"].comment
+        assert res_unknown.example == INVALID_PARAM_MESSAGES["site_unknown"].example
         assert host.write_operations == []
