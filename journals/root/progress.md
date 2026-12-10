@@ -14,7 +14,7 @@
 ## Group Status Matrix
 | Group | Senior Conversation ID | Current Phase | Last Merged Commit | Notes |
 |---|---|---|---|---|
-| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | A-06 (launching) | `c033749` | **A-05 merged** (`add_graph.py` inspector+curator, `inspector.md`, `curator.md`, Window `$ref`-inline compat, 201 agents tests!) |
+| A | `7b866296-d9ff-4079-a7cc-b0baba58fa9c` | Standing by for `A-07` (once `H-P5`/`H-P6` merge) | `c60678f` | **A-06 merged** (`A12` protected install/save boundary over `U-P5`, live uvicorn SSE disconnect, `RD-005` `120 s`/`60 s`, `H-P5` `type_a_handler` guard, 236 agents tests!) |
 | H | `b6daab61-b7b4-481f-97a2-e34dc9023f53` | H-P5 (launching) | `ddd71f7` | **H-P4 merged** (`H07` 17-`src` Telegraf profiles + 6 collectors + coverage engine + live 4 MiB rotation & `16/17` `src` ready + Ollama `$ref` inlining fix, 119 handles tests!) |
 | I | `6f5202fa-d593-43ad-b178-c29e9bc2c642` | Post-`H-P4` live `$ref` I10 re-check (launching) | `49f44e1` | **I-6 Part 1 merged**; triggering quick live L40 `host.load_peaks` / `host.log_errors` `$ref` re-check on `stackhand-qwen38-27b:q8`! |
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | Standing by for `U-P7` (once `A-06`/`H-P6` merge) | `e8e31d0` | **U-P6 merged** (`U10` deletion/re-add `ServerDeletionService` + `U11` all 12 §2.2 outcomes & SQLite outage recovery, 101 app tests, 28 Vitest; all CP2 Group U phases done!) |
@@ -48,3 +48,4 @@
 - `c033749` / `693e269` (2026-12-10 07:13): **A-05** merged (`stackhand/agents/add_graph.py`, `prompts/{inspector,curator}.md`, `Window` inlining compat, 31 new / 201 agents tests, ruff + mypy clean).
 - `e8e31d0` / `372a590` (2026-12-10 07:32): **U-P6** merged (`stackhand/app/removal.py` `ServerDeletionService`, zero-restart SQLite/engine outage recovery, `U10` delete/re-add & `U11` all 12 §2.2 outcomes, 31 new / 101 app tests, 28/28 Vitest, ruff + mypy clean).
 - `ddd71f7` / `26e0b2b` (2026-12-10 07:38): **H-P4** merged (`stackhand/handles/{profiles,collectors,observations,catalog}.py` — 17-`src` Telegraf profiles, 6 stdlib collectors, coverage/volume engine, live 4 MiB rotation & `16/17` `src` ready on `clean-probe`, Ollama `v0.40.21` `$ref` inlining fix, 27 new / 119 handles tests, ruff + mypy clean).
+- `c60678f` / `c3073bf` (2026-12-10 07:52): **A-06** merged (`stackhand/agents/add_graph.py` `A12` protected `install_toolkit`->`save_server` boundary over `U-P5` + `RD-005` `120 s`/`60 s` timeouts, `local_agent.py` `type_a_handler` precedence guard, 35 new / 236 agents tests, ruff + mypy clean).
