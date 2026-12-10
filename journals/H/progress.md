@@ -1,7 +1,7 @@
 # Group H (Handles, Toolkits & Telegraf) — Progress Log
 
 ## Current Status
-- **ALL 9 PHASES COMPLETE (`H-P1`–`H-P9` / `H01`–`H15` + Axis C Optimization + Targeted Refactoring & Cleanliness)!**
+- **ALL 10 PHASES COMPLETE (`H-P1`–`H-P10` / `H01`–`H15` + Axis C + Audit Refactoring + Sandbox Web Discovery & Reset)!**
   - `H-P1` (H01–H03, H06) — **MERGED** into `main@eb2e0c4`
   - `H-P2` (H04, H09, H10, type B part of H11–H12) — **MERGED** into `main@84b2c21`
   - `H-P3` (H05: live clean-VM install/rollback probe on `clean-probe` & §11 timeout proposal) — **MERGED** into `main@6ac1ce4`; Root locked **`RD-005` (`120 s` install / `60 s` rollback & uninstall)**
@@ -10,7 +10,8 @@
   - `H-P6` (H13–H14: production `SystemToolkitInstaller`, `reconcile_install`, `compensate_install`, `SystemServerRemover`, `installer_script.py`, re-add boundary + live verification on `clean-probe`) — **MERGED** into `main@0a71740`
   - `H-P7` (H15: end-to-end live-data acceptance across all 36 handles, H12 production promotion, joint A/I/U/E checks, critical Linux `procfs`/`sysfs` `st_size == 0` chunked-SFTP fix + WAN inspection parallelization) — **MERGED** into `main@1c1a9c6`
   - `H-P8` (Axis C: Schema Token Diet **`-4,345` tokens / `-46.3%`** on 24 `local` schemas + 4 `E17`-grounded description guards + `web.cert_expiry` read-only Nginx/Apache auto-discovery fallback when `ctx.https_sites` is empty) — **MERGED** into `main` (`7536d9ac` + `0d52424b`)
-  - `H-P9` (Targeted refactoring & cleanliness: path-drift elimination in `profiles.py`, public `SystemToolkitInstaller.build_manifest_for_intent`, FD-leak fixes & `_INFLUX_ESCAPE_SNIPPET` in `collectors.py`, `_scan_web_config_dirs`, `h05_probe_script.py` cleanup, `history.py` zero `PLW2901` & zero `# type: ignore`, `_lifecycle_fixture.py` extraction) — **COMPLETE, ready for Root merge** (`group-H-code@6d0a485c`, based on `main@8478929`)
+  - `H-P9` (Targeted refactoring & cleanliness: path-drift elimination in `profiles.py`, public `SystemToolkitInstaller.build_manifest_for_intent`, FD-leak fixes & `_INFLUX_ESCAPE_SNIPPET` in `collectors.py`, `_scan_web_config_dirs`, `h05_probe_script.py` cleanup, `history.py` zero `PLW2901` & zero `# type: ignore`, `_lifecycle_fixture.py` extraction) — **MERGED** into `main` (`6d0a485c` + `7aee6e24`)
+  - `H-P10` (Sandbox prerequisite for `S-P2` & `U-P10`: read-only auto-discovery fallbacks in `web.now_probe` & `web.access_excerpt`, Apache `${APACHE_LOG_DIR}` expansion in `inspection.py`, public `SystemToolkitInstaller.clear_runtime_state()` in `lifecycle.py`) — **COMPLETE, ready for Root merge** (`group-H-code@143cb025`, merged with `main@f2db0d78`)
 - **Worktrees:**
   - Senior (docs/journals only): `/Users/ppers/self-projects/stackhand-worktrees/senior-H` (`group-H-docs`)
   - Coder (application code): `/Users/ppers/self-projects/stackhand-worktrees/coder-H` (`group-H-code`)
@@ -28,7 +29,8 @@
 | H-P6 | H13–H14: System install, rollback, receipts, reconcile/compensate, uninstall & re-add boundary | Merged (`0a71740`) | `d314df9` | `46e186d` | H-P6-T01..T12 + live `clean-probe` install/fault-rollback/reconcile/re-add/uninstall `0`-diff (157/157 handles, 765/765 repo, ruff + mypy green) |
 | H-P7 | H15: End-to-end real-data acceptance (36-handle live ledger, H12 promotion, joint A/I/U/E checks) + Linux `procfs` SFTP fix + WAN inspection parallelization | Merged (`1c1a9c6`) | `d82ebb76` | `c2b04938` | H-P7-T01..T12 + live `clean-probe` 36/36 + `procfs` live verify + 0-diff restore (172/172 handles, 858 passed / 4 GPU-only skipped / 0 failed repo, ruff + mypy green) |
 | H-P8 | Axis C: Schema Token Diet (`-4,345` tok / `-46.3%` on 24 `local` schemas) + 4 `E17` guards + `web.cert_expiry` Nginx/Apache auto-discovery | Merged | `7536d9ac` | `0d52424b` | 0 structural schema diffs, `-4,327` tok (`-40.6%`) rendered prompt savings (both tokenizers), 176/176 handles, 899 passed / 4 GPU-only skipped / 0 failed repo, ruff + mypy green |
-| H-P9 | Audit-driven refactoring & cleanliness (`profiles.py` path aliases, `build_manifest_for_intent`, `collectors.py` FD fixes & `_INFLUX_ESCAPE_SNIPPET`, `inspection.py`, `h05_probe_script.py`, `history.py` 0 `PLW2901`/0 `# type: ignore`, `_lifecycle_fixture.py`) | Complete (awaiting Root merge) | `6d0a485c` | `group-H-docs` (H-P9) | 179/179 handles, 17/17 U15, 926 passed / 4 skipped / 0 failed full repo, ruff (`+PLW2901`) + mypy (37 files) green, `installer_script.py` 100% standalone stdlib |
+| H-P9 | Audit-driven refactoring & cleanliness (`profiles.py` path aliases, `build_manifest_for_intent`, `collectors.py` FD fixes & `_INFLUX_ESCAPE_SNIPPET`, `inspection.py`, `h05_probe_script.py`, `history.py` 0 `PLW2901`/0 `# type: ignore`, `_lifecycle_fixture.py`) | Merged | `6d0a485c` | `7aee6e24` | 179/179 handles, 17/17 U15, 926 passed / 4 skipped / 0 failed full repo, ruff (`+PLW2901`) + mypy (37 files) green, `installer_script.py` 100% standalone stdlib |
+| H-P10 | Sandbox prerequisite (`S-P2`/`U-P10`): read-only `web.now_probe` & `web.access_excerpt` auto-discovery, Apache `${APACHE_LOG_DIR}` expansion, `SystemToolkitInstaller.clear_runtime_state()` | Complete (awaiting Root merge) | `143cb025` | `group-H-docs` (H-P10) | 183/183 handles, full `pytests` 0 failures, ruff + mypy (37 files) green |
 
 ## Completed Phase History
 
@@ -75,3 +77,12 @@
   - `pytests/handles/_lifecycle_fixture.py` & `pytests/handles/test_lifecycle.py`: Extracted `LifecycleFixtureHost` + helpers into `_lifecycle_fixture.py` and re-exported all 4 externally imported names (`TEST_INSTALLER_PATH`, `TEST_INSTALL_POLICIES`, `LifecycleFixtureHost`, `_build_ready_records_for_manifest`) in `test_lifecycle.py`.
 - **Verification:** `pytests/handles`: **179 passed, 0 failed, 0 skipped**; `pytests/app/test_production_acceptance_u15.py`: **17 passed** (`pytests/app`: **119 passed**); `pytests/{integration,eval,agents,inference}`: **628 passed, 4 skipped, 0 failed** (full repo: **926 passed, 4 skipped, 0 failed**); `ruff check` + `--select PLW2901`: clean; `mypy`: **Success: no issues found in 37 source files**; `installer_script.py` isolated `python -S -I` AST + execution check PASS.
 - **Coder Hygiene:** Phase H-P9 coder (`5d270c31-3d18-4830-943b-24887ddffe19`) terminated after verification.
+
+### Phase H-P10 (2026-12-10, ready for merge at `143cb0256dfaa5373a1f26ba226f19be45af20c6`, 100% CPU-only)
+- **Implemented Modules (`stackhand/handles/` & `pytests/handles/` — 6 files, zero schema changes, zero mocks):**
+  - `stackhand/handles/inspection.py`: Added `_DEFAULT_APACHE_LOG_DIR = "/var/log/apache2"` and `_expand_apache_log_path(raw_path)` expanding unquoted/quoted `${APACHE_LOG_DIR}` directives in Apache `CustomLog` / `ErrorLog` before `startswith("/")`, ensuring `srv-1c`'s `CustomLog ${APACHE_LOG_DIR}/1c-access.log` resolves cleanly to `/var/log/apache2/1c-access.log`.
+  - `stackhand/handles/oneshot.py`: Extracted shared `_collect_web_configs_with_nginx_fallback(session)` and added read-only single-session auto-discovery fallbacks `_discover_web_targets(session)` (for `web.now_probe` when `ctx.web_targets` is empty, preferring plain local HTTP `http://127.0.0.1:<port>/` with port deduplication) and `_discover_web_access_logs(session)` (for `web.access_excerpt` when `ctx.web_access_logs` is empty, collecting `kind == "access"` logs incl. expanded `${APACHE_LOG_DIR}` and `/etc/nginx/nginx.conf` global `http { access_log ...; }` fallback). Preserves 100% existing behavior when `ctx` is populated and `infra/source-missing` when 0 targets/logs exist.
+  - `stackhand/handles/lifecycle.py`: Added public `SystemToolkitInstaller.clear_runtime_state(self) -> None` clearing all 5 mutable runtime state dicts (`_op_locks`, `_confirmed_receipts`, `_metadata_by_server`, `_metadata_by_op`, `_install_start_counts`) for Group U (`U-P10`).
+  - `pytests/handles/test_{inspection,oneshot,lifecycle}.py`: Added unit tests covering all 3 items (`test_h_p10_*`).
+- **Verification:** `pytests/handles`: **183 passed, 0 failed, 0 skipped**; full repo `pytests`: **0 failures**; `ruff check`: clean; `mypy`: **Success: no issues found in 37 source files**.
+- **Coder Hygiene:** Phase H-P10 coder (`ea82bd86-86a2-4927-985d-09cd91e4e79e`) terminated after verification.

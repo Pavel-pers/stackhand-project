@@ -193,6 +193,19 @@
   4. Extract `_scan_web_config_dirs` (`inspection.py`), remove dead `WebSiteSpec`/`Literal` (`h05_probe_script.py`), eliminate 2 `PLW2901` shadows + all 7 `# type: ignore` annotations (`history.py`), and extract `LifecycleFixtureHost` to `pytests/handles/_lifecycle_fixture.py` with 4-name backwards-compatible re-exports in `test_lifecycle.py`. Do NOT split monoliths `history.py` or `installer_script.py`.
 - **Rationale:** Eliminates real path drift and collector FD leaks, exposes a clean public cross-group boundary for Group A, keeps `installer_script.py` self-contained for remote Linux hosts, and passes all 926 repo tests (`179/179` handles, `17/17` U15) with zero lint/mypy warnings.
 
+## HD-018 · Phase H-P10 Read-Only Web Discovery Fallbacks (`web.now_probe`, `web.access_excerpt`), `${APACHE_LOG_DIR}` Expansion & `SystemToolkitInstaller.clear_runtime_state()`
+- **Date:** 2026-12-10
+- **Phase:** H-P10
+- **Context:** Group S (`S-P2` Sandbox) and Group U (`U-P10` sandbox runtime reset) require: (1) `web.now_probe` and `web.access_excerpt` to work out-of-the-box on live Nginx/Apache servers (e.g. `web-01` `:80`, `srv-1c` `:8080` with Apache `CustomLog ${APACHE_LOG_DIR}/1c-access.log`) even when `ctx.web_targets` / `ctx.web_access_logs` are empty after a process restart or sandbox reset; (2) a clean public method on `SystemToolkitInstaller` to reset in-memory runtime caches without touching private `_` attributes.
+- **Decision:**
+  1. In `stackhand/handles/inspection.py`, expand `${APACHE_LOG_DIR}` → `/var/log/apache2` (stripping surrounding quotes) for `CustomLog` / `ErrorLog` before the leading-`/` check so Debian/Ubuntu Apache logs resolve cleanly in both `insp.web_logs` and `web.access_excerpt`.
+  2. In `stackhand/handles/oneshot.py`, reuse `_collect_web_configs_with_nginx_fallback(session)` (matching `H-P8`'s `_discover_https_sites` pattern) inside the same read-only SSH/SFTP session:
+     - `web_now_probe`: when `ctx.web_targets` is empty, discover active local HTTP targets (`http://127.0.0.1:<http_port>/`, preferring plain HTTP ports over SSL ports to avoid missing `/etc/hosts` DNS & self-signed TLS failures without `-k`, deduplicating by local port, falling back to `https://127.0.0.1:<port>/` only on HTTPS-only hosts, and raising `source-missing` only if 0 sites/ports exist).
+     - `web_access_excerpt`: when `ctx.web_access_logs` is empty, discover deduplicated `kind == "access"` logs (including expanded `${APACHE_LOG_DIR}` logs and `/etc/nginx/nginx.conf` global `http { access_log ...; }` fallback), raising `source-missing` only if 0 access logs exist.
+     - Both handles preserve 100% existing behavior when `ctx` is populated.
+  3. In `stackhand/handles/lifecycle.py`, add `SystemToolkitInstaller.clear_runtime_state(self) -> None` clearing all 5 mutable runtime dicts (`_op_locks`, `_confirmed_receipts`, `_metadata_by_server`, `_metadata_by_op`, `_install_start_counts`).
+- **Rationale:** Completes out-of-the-box zero-mock web handle operation across all 3 Type-B web handles (`web.cert_expiry`, `web.now_probe`, `web.access_excerpt`) and exposes a clean public lifecycle reset API for `U-P10` & `S-P2` with zero schema changes and 183/183 passing handle tests.
+
 
 
 
