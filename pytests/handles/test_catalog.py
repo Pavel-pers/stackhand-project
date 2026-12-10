@@ -66,13 +66,40 @@ def _assert_rejected_both(model_cls: type[Any], payload: dict[str, Any]) -> None
         model_cls.model_validate_json(raw_json)
 
 
-def _iter_object_schemas(schema: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    """Collect root object schema and every object schema under $defs."""
-    objects: list[tuple[str, dict[str, Any]]] = [("root", schema)]
+def _iter_object_schemas(schema: dict[str, Any], prefix: str = "root") -> list[tuple[str, dict[str, Any]]]:
+    """Recursively collect root and every nested object schema (properties, anyOf/oneOf/allOf, $defs)."""
+    objects: list[tuple[str, dict[str, Any]]] = []
+    if schema.get("type") == "object":
+        objects.append((prefix, schema))
+    for prop_name, prop_schema in schema.get("properties", {}).items():
+        if isinstance(prop_schema, dict):
+            objects.extend(_iter_object_schemas(prop_schema, f"{prefix}.properties.{prop_name}"))
+    for branch_key in ("anyOf", "oneOf", "allOf"):
+        branches = schema.get(branch_key)
+        if isinstance(branches, list):
+            for idx, branch in enumerate(branches):
+                if isinstance(branch, dict):
+                    objects.extend(_iter_object_schemas(branch, f"{prefix}.{branch_key}[{idx}]"))
+    items = schema.get("items")
+    if isinstance(items, dict):
+        objects.extend(_iter_object_schemas(items, f"{prefix}.items"))
     for def_name, def_schema in schema.get("$defs", {}).items():
-        if isinstance(def_schema, dict) and def_schema.get("type") == "object":
-            objects.append((f"$defs.{def_name}", def_schema))
+        if isinstance(def_schema, dict):
+            objects.extend(_iter_object_schemas(def_schema, f"{prefix}.$defs.{def_name}"))
     return objects
+
+
+def _find_keys_recursive(node: Any, target_keys: frozenset[str], path: str = "root") -> list[str]:
+    hits: list[str] = []
+    if isinstance(node, dict):
+        for key, val in node.items():
+            if key in target_keys:
+                hits.append(f"{path}.{key}")
+            hits.extend(_find_keys_recursive(val, target_keys, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            hits.extend(_find_keys_recursive(item, target_keys, f"{path}[{idx}]"))
+    return hits
 
 
 def _has_cyrillic(text: str) -> bool:
@@ -565,10 +592,11 @@ def test_iso_datetime_edge_cases_and_group_a_schema_contracts() -> None:
         _assert_rejected_both(Window, {"start": bad, "end": "2026-12-31T23:59:59Z"})
 
     # Group A validation-feedback.md exact schema contract checks:
-    # 1. host.load_profile property order: resource, window, step; Window order: start, end with format: date-time
+    # 1. host.load_profile property order: resource, window, step; inline Window order: start, end with format: date-time
     profile_params = get_handle("host.load_profile").tool_schema()["function"]["parameters"]
     assert list(profile_params["properties"].keys()) == ["resource", "window", "step"]
-    window_def = profile_params["$defs"]["Window"]
+    window_def = profile_params["properties"]["window"]
+    assert window_def["type"] == "object"
     assert list(window_def["properties"].keys()) == ["start", "end"]
     assert window_def["properties"]["start"]["format"] == "date-time"
     assert window_def["properties"]["end"]["format"] == "date-time"
@@ -590,3 +618,58 @@ def test_iso_datetime_edge_cases_and_group_a_schema_contracts() -> None:
     for opt_only in ("host.backup_files", "host.log_errors", "web.cert_expiry"):
         cls = get_handle(opt_only).arguments
         assert cls.model_validate({}) == cls.model_validate_json("{}")
+
+
+def test_ollama_v04021_no_refs_and_inlined_window_schemas() -> None:
+    """Regression for Ollama v0.40.21 qwen3.5 XML parser: 0 $ref/$defs, explicit inline object schemas."""
+    required_window_handles: list[str] = []
+    optional_window_handles: list[str] = []
+
+    for handle in CATALOG:
+        direct_schema = handle.arguments.model_json_schema()
+        tool_params = handle.tool_schema()["function"]["parameters"]
+        assert direct_schema == tool_params, f"{handle.name}: model_json_schema != tool_schema parameters"
+
+        # Strictly zero $ref and zero $defs anywhere in the schema tree
+        leaked_refs = _find_keys_recursive(tool_params, frozenset({"$ref", "$defs"}))
+        assert leaked_refs == [], f"{handle.name}: leaked $ref/$defs at {leaked_refs}"
+
+        # Must remain valid Draft 2020-12 JSON Schema
+        Draft202012Validator.check_schema(tool_params)
+
+        props = tool_params.get("properties", {})
+        if "window" in props:
+            win_prop = props["window"]
+            assert isinstance(win_prop.get("description"), str) and _has_cyrillic(win_prop["description"])
+            if "window" in tool_params.get("required", []):
+                required_window_handles.append(handle.name)
+                assert win_prop["type"] == "object"
+                assert list(win_prop["properties"].keys()) == ["start", "end"]
+                assert win_prop["required"] == ["start", "end"]
+                assert win_prop["additionalProperties"] is False
+                assert win_prop["properties"]["start"]["format"] == "date-time"
+                assert win_prop["properties"]["end"]["format"] == "date-time"
+            else:
+                optional_window_handles.append(handle.name)
+
+    assert len(required_window_handles) == 14
+    assert optional_window_handles == ["host.log_errors"]
+
+    # host.log_errors: anyOf[0] is inline Window object schema (no $ref), anyOf[1] is null
+    log_err_win = get_handle("host.log_errors").tool_schema()["function"]["parameters"]["properties"]["window"]
+    assert log_err_win["default"] is None
+    assert "anyOf" in log_err_win and len(log_err_win["anyOf"]) == 2
+    win_branch, null_branch = log_err_win["anyOf"]
+    assert win_branch["type"] == "object"
+    assert list(win_branch["properties"].keys()) == ["start", "end"]
+    assert win_branch["required"] == ["start", "end"]
+    assert win_branch["additionalProperties"] is False
+    assert _has_cyrillic(win_branch["description"])
+    assert null_branch == {"type": "null"}
+
+    # web.errors: status preserves anyOf[integer 400..599, null]
+    status_schema = get_handle("web.errors").tool_schema()["function"]["parameters"]["properties"]["status"]
+    assert status_schema["anyOf"] == [
+        {"maximum": 599, "minimum": 400, "type": "integer"},
+        {"type": "null"},
+    ]
