@@ -72,15 +72,18 @@ from stackhand.handles import (
     HandleExecutor,
     HandleImpl,
     HandleResult,
+    HostObservationProfile,
     HostReader,
     HostRuntimeContext,
     InstallPolicy,
     Observation,
     ProfileInstallPolicies,
+    SystemToolkitInstaller,
     TransportFailure,
     ValidationContext,
     available,
     get_handle,
+    manifest_to_install_spec,
     normalize_tags,
     validate_handle_arguments,
 )
@@ -2709,12 +2712,56 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         # 0. Resolve exact InstallManifestSpec & verify alignment with confirmed card supported tags.
         #    Informational `unsupported:*` tags remain in the passport but NEVER enter supported_tags.
+        inspected_on = (
+            deps.inspected_on_factory()
+            if deps.inspected_on_factory is not None
+            else deps.utc_now().date()
+        )
         try:
             clean_tags = validate_tags(add_state.current_card.tags)
             if deps.manifest_spec is not None:
                 manifest_spec = deps.manifest_spec
             elif deps.manifest_spec_factory is not None:
                 manifest_spec = deps.manifest_spec_factory(payload)
+            elif isinstance(installer, SystemToolkitInstaller):
+                eff_version = (
+                    deps.manifest_version
+                    if deps.manifest_version in installer.catalog.versions
+                    else installer.catalog.active_version
+                )
+                if (
+                    installer._manifest_builder is not None
+                    or installer._observation_profile_resolver is not None
+                ):
+                    now_preview_iso = deps.utc_now().astimezone(UTC).isoformat()
+                    preview_intent = InstallIntent(
+                        operation_id=operation_id,
+                        session_id=add_state.thread_id,
+                        server_id=deps.fixed_server_id or "preview",
+                        card_revision=revision,
+                        manifest_version=eff_version,
+                        ip=credentials.ip,
+                        user=credentials.user,
+                        server_name=add_state.current_card.server_name,
+                        short_desc=add_state.current_card.short_desc,
+                        full_desc=add_state.artifact.full_desc,
+                        tags=tuple(clean_tags),
+                        tags_short_desc=dict(add_state.current_card.tags_short_desc),
+                        tags_full_desc=dict(add_state.artifact.tags_full_desc),
+                        inspected_on=inspected_on,
+                        install_spec=None,
+                        status="pending",
+                        created_at=now_preview_iso,
+                        updated_at=now_preview_iso,
+                    )
+                    toolkit_manifest = installer._build_manifest_for_intent(preview_intent)
+                else:
+                    profile = HostObservationProfile(tags=tuple(clean_tags))
+                    toolkit_manifest = installer.catalog.build_manifest(
+                        profile,
+                        version=eff_version,
+                    )
+                manifest_spec = manifest_to_install_spec(toolkit_manifest)
             else:
                 manifest_spec = build_default_manifest_spec(deps.manifest_version, clean_tags)
         except Exception as exc:  # noqa: BLE001 — invalid manifest spec aborts before host mutation
@@ -2785,11 +2832,6 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             }
 
         # 1. Persist InstallIntent BEFORE touching the host.
-        inspected_on = (
-            deps.inspected_on_factory()
-            if deps.inspected_on_factory is not None
-            else deps.utc_now().date()
-        )
         try:
             intent = server_repo.create_install_intent(
                 operation_id=operation_id,
