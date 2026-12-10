@@ -25,7 +25,7 @@ import asyncio
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -34,6 +34,7 @@ from pytests.handles._ssh_fixture import FixtureHost
 from stackhand.agents import (
     LOCAL_AGENT_EXEC_CONFIG_KEY,
     MODEL_LIMIT_USER_MESSAGE,
+    ActionExecutionRequest,
     FixtureHandleOverride,
     InMemoryAgentRunSink,
     LocalAgentExecutionContext,
@@ -50,7 +51,17 @@ from stackhand.app.graph_adapter import LangGraphSessionRunner
 from stackhand.app.journal import INTERNAL_ERROR_USER_MESSAGE
 from stackhand.app.schemas import SessionInputRequest, StopInput
 from stackhand.app.sessions import SessionManager
-from stackhand.handles import Arguments, HostReader, HostRuntimeContext, Observation
+from stackhand.handles import (
+    Arguments,
+    HandleError,
+    HandleExecutor,
+    HandleResult,
+    HostReader,
+    HostRuntimeContext,
+    Observation,
+    Window,
+    get_handle,
+)
 from stackhand.inference import (
     ScriptedStep,
     SessionCallBudget,
@@ -980,3 +991,171 @@ async def test_network_failure_twice_inside_local_agent_propagates_internal_erro
             assert INTERNAL_ERROR_USER_MESSAGE in snapshot_messages(snap, speaker="system")
         finally:
             engine.dispose()
+
+
+async def test_local_handle_dispatcher_type_a_handler_precedence_and_validation() -> None:
+    """Regression for H-P5: `type_a_handler` intercepts `kind='A'` after `validate_handle_arguments`
+    even when `HandleExecutor.is_implemented(...)` is True, falls through to `HandleExecutor` when
+    `type_a_handler is None`, and never intercepts `kind='B'`.
+    """
+    executor_calls: list[str] = []
+    hook_calls: list[str] = []
+    valid_window = {
+        "start": "2026-12-06T00:00:00Z",
+        "end": "2026-12-07T00:00:00Z",
+    }
+
+    async def real_type_a_impl(
+        args: Arguments,
+        reader: HostReader,
+        ctx: HostRuntimeContext,
+        timeout_s: float,
+    ) -> HandleResult:
+        _ = (args, reader, ctx, timeout_s)
+        executor_calls.append("host.load_peaks")
+        return Observation(
+            data=[{"source": "executor", "cpu_pct": 77}],
+            period=Window(**valid_window),
+            warnings=[],
+            truncated=False,
+        )
+
+    async def real_type_b_impl(
+        args: Arguments,
+        reader: HostReader,
+        ctx: HostRuntimeContext,
+        timeout_s: float,
+    ) -> HandleResult:
+        _ = (args, reader, timeout_s)
+        executor_calls.append("host.now_resources")
+        return Observation(
+            data=[{"source": "executor", "cpu_pct": 12}],
+            observed_at=ctx.now_iso(),
+            warnings=[],
+            truncated=False,
+        )
+
+    async def type_a_hook(
+        name: str,
+        args: Arguments,
+        reader: HostReader | None,
+        ctx: HostRuntimeContext,
+        timeout_s: float,
+    ) -> HandleResult | None:
+        _ = (args, reader, ctx, timeout_s)
+        hook_calls.append(name)
+        return Observation(
+            data=[{"source": "type_a_hook", "cpu_pct": 91}],
+            period=Window(**valid_window),
+            warnings=[],
+            truncated=False,
+        )
+
+    executor = HandleExecutor()
+    executor.register("host.load_peaks", real_type_a_impl)
+    executor.register("host.now_resources", real_type_b_impl)
+
+    assert get_handle("host.load_peaks").kind == "A"
+    assert executor.is_implemented("host.load_peaks") is True
+    assert get_handle("host.now_resources").kind == "B"
+    assert executor.is_implemented("host.now_resources") is True
+
+    ctx = HostRuntimeContext(
+        clock=lambda: datetime(2026, 12, 7, 10, 0, 0, tzinfo=UTC),
+        cpu_sample_interval_s=0.0,
+    )
+    dummy_reader = cast(HostReader, object())
+
+    valid_type_a_req = ActionExecutionRequest(
+        role="local_agent",
+        name="host.load_peaks",
+        call_id="c-a-valid",
+        arguments={"resource": "cpu", "threshold_pct": 80, "window": valid_window},
+        is_handle=True,
+    )
+    invalid_type_a_req = ActionExecutionRequest(
+        role="local_agent",
+        name="host.load_peaks",
+        call_id="c-a-invalid",
+        arguments={
+            "resource": "cpu",
+            "threshold_pct": 80,
+            "window": {
+                "start": "2026-12-07T10:00:00Z",
+                "end": "2026-12-07T09:00:00Z",
+            },
+        },
+        is_handle=True,
+    )
+    type_b_req = ActionExecutionRequest(
+        role="local_agent",
+        name="host.now_resources",
+        call_id="c-b-valid",
+        arguments={},
+        is_handle=True,
+    )
+
+    dispatcher_with_hook = LocalHandleDispatcher(
+        handle_executor=executor,
+        type_a_handler=type_a_hook,
+    )
+
+    # (a1) With type_a_handler != None and kind == "A": hook wins over implemented HandleExecutor!
+    out_hook = await dispatcher_with_hook.execute(
+        valid_type_a_req,
+        reader=dummy_reader,
+        context=ctx,
+        server_tags=("host",),
+    )
+    assert out_hook.is_fixture is True
+    assert out_hook.fixture_ref == "fixture://handle/host.load_peaks"
+    assert isinstance(out_hook.result, Observation)
+    assert out_hook.result.data == [{"source": "type_a_hook", "cpu_pct": 91}]
+    assert hook_calls == ["host.load_peaks"]
+    assert executor_calls == []
+
+    # (a2) Real validate_handle_arguments still runs strictly BEFORE type_a_handler!
+    out_bad = await dispatcher_with_hook.execute(
+        invalid_type_a_req,
+        reader=dummy_reader,
+        context=ctx,
+        server_tags=("host",),
+    )
+    assert out_bad.is_fixture is False
+    assert out_bad.fixture_ref is None
+    assert isinstance(out_bad.result, HandleError)
+    assert out_bad.result.code == "invalid-param"
+    assert hook_calls == ["host.load_peaks"]
+    assert executor_calls == []
+
+    # (c) For kind == "B", type_a_handler NEVER intercepts HandleExecutor!
+    out_b = await dispatcher_with_hook.execute(
+        type_b_req,
+        reader=dummy_reader,
+        context=ctx,
+        server_tags=("host",),
+    )
+    assert out_b.is_fixture is False
+    assert out_b.fixture_ref is None
+    assert isinstance(out_b.result, Observation)
+    assert out_b.result.data == [{"source": "executor", "cpu_pct": 12}]
+    assert hook_calls == ["host.load_peaks"]
+    assert executor_calls == ["host.now_resources"]
+
+    # (b) With type_a_handler is None, kind == "A" executes via real HandleExecutor.execute(...)!
+    dispatcher_no_hook = LocalHandleDispatcher(
+        handle_executor=executor,
+        type_a_handler=None,
+    )
+    out_real_a = await dispatcher_no_hook.execute(
+        valid_type_a_req,
+        reader=dummy_reader,
+        context=ctx,
+        server_tags=("host",),
+    )
+    assert out_real_a.is_fixture is False
+    assert out_real_a.fixture_ref is None
+    assert isinstance(out_real_a.result, Observation)
+    assert out_real_a.result.data == [{"source": "executor", "cpu_pct": 77}]
+    assert hook_calls == ["host.load_peaks"]
+    assert executor_calls == ["host.now_resources", "host.load_peaks"]
