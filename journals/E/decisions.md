@@ -59,6 +59,16 @@
   - Keep standard `pytests/eval/` offline/deterministic while committing sanitized live verification proofs in `runs/e-f03-judge-control-pair/control-pair-report.json` and `runs/e-f03-live-node-isolate/`.
 - **Rationale:** Guarantees reproducible CI runs without network flakiness while proving real live end-to-end integration with both `codex-cli 0.172.0` (`gpt-6.2-astra`) and live L40 Ollama (`stackhand-qwen38-27b:q8`).
 
+## ED-007 · 6-VPS Stand `I` Architecture, `clean-probe` Guardrail & Live Provisioning Fixes
+- **Date:** 2026-12-10
+- **Phase:** `E-F04` (`d63ed44`)
+- **Decision:**
+  - Implement `stackhand/eval/stand_provision.py`, `history_gen.py`, and `sandbox.py` managing the 6 dedicated stand VPSes (`bastion-svc`, `web-01`, `srv-1c`, `acc-01`, `gw-01`, `cafe-05`) over Curve25519 WireGuard overlay `wg-stand` (`10.0.1.x` / `10.30.5.10` + `gpu-l40` `10.0.1.250`) while programmatically forbidding `clean-probe` (`164.92.107.75` / `10.124.0.8` / `10.0.1.50`, `ForbiddenStandHostError`) across every topology/provisioning/verification entrypoint.
+  - Patch all 4 real-world Ubuntu 22.04 provisioning findings with regression tests: (1) `install -d /etc/exports.d` on `bastion-svc`, (2) single-quoted `<<'SQL'` heredocs on `srv-1c` preventing bash `$$` PID expansion, (3) `systemctl restart php8.1-fpm nginx` on `web-01` so HTTPS 443 binds cleanly after replacing `sites-enabled/default`, and (4) utility-host `toolkit_absent_checks` scoping on `bastion-svc` so `stackhand-bad-ssh-key.service` remains tracked in `paths`/`unit_files`/`services` without false-positive toolkit detection while preserving strict `DEFAULT_PROBE_SCOPE` on all 5 monitored hosts.
+  - Enforce strict GPU-only temporary handle override (`TemporaryGpuOverride`, exclusively `host.now_resources` on `acc-01`, `Observation.wire()`, `is_fixture=True`, guaranteed `__exit__` cleanup) and mandatory pre-cleanup journal export via stdlib `sqlite3.Connection.backup` + real `U-P3` `stackhand.app.replay.export_observations_bundle` before any host/DB reset.
+- **Rationale:** Delivers a reproducible, live-verified 6-VPS stand with zero secrets in git (`runs/e08-stand/`) and cleanly isolates stand preparation failures from product defects.
+
+
 
 
 
