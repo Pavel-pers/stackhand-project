@@ -1035,7 +1035,10 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
     # 2. Simulate Group H-P4 inlining `Window` in `Handle.tool_schema()` (no `$defs`, no `$ref`).
     inlined_lp_tool = copy.deepcopy(orig_tool)
     inlined_lp_params = inlined_lp_tool["function"]["parameters"]
-    window_def = copy.deepcopy(inlined_lp_params.pop("$defs")["Window"])
+    defs_lp = inlined_lp_params.pop("$defs", None)
+    window_def = copy.deepcopy(
+        defs_lp["Window"] if isinstance(defs_lp, dict) and "Window" in defs_lp else inlined_lp_params["properties"]["window"]
+    )
     inlined_lp_params["properties"]["window"] = window_def
 
     # Patch Handle.tool_schema for this test to simulate H-P4 inlined output!
@@ -1047,7 +1050,17 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
         if self.name == "host.log_errors":
             t = copy.deepcopy(orig_tool_schema_method(self))
             p = t["function"]["parameters"]
-            w_def = copy.deepcopy(p.pop("$defs")["Window"])
+            defs_le = p.pop("$defs", None)
+            if isinstance(defs_le, dict) and "Window" in defs_le:
+                w_def = copy.deepcopy(defs_le["Window"])
+            else:
+                win_prop = p["properties"]["window"]
+                w_def = copy.deepcopy(
+                    next(
+                        (item for item in win_prop.get("anyOf", []) if item.get("type") == "object"),
+                        win_prop,
+                    )
+                )
             # Simulate nullable inlined window using type: ["object", "null"]
             nullable_win = copy.deepcopy(w_def)
             nullable_win["type"] = ["object", "null"]
@@ -1130,7 +1143,17 @@ def test_row16_window_inlining_compatibility_ref_inline_and_nullable(
     # Also check `anyOf` with inline object branch (another valid JSON Schema inlining form)
     anyof_tool = copy.deepcopy(orig_tool_schema_method(HANDLES_BY_NAME["host.log_errors"]))
     anyof_params = anyof_tool["function"]["parameters"]
-    w_def_2 = copy.deepcopy(anyof_params.pop("$defs")["Window"])
+    defs_2 = anyof_params.pop("$defs", None)
+    if isinstance(defs_2, dict) and "Window" in defs_2:
+        w_def_2 = copy.deepcopy(defs_2["Window"])
+    else:
+        win_prop_2 = anyof_params["properties"]["window"]
+        w_def_2 = copy.deepcopy(
+            next(
+                (item for item in win_prop_2.get("anyOf", []) if item.get("type") == "object"),
+                win_prop_2,
+            )
+        )
     anyof_params["properties"]["window"]["anyOf"] = [w_def_2, {"type": "null"}]
     bad_end_msg = make_scripted_tool_reply(
         "host.log_errors",
