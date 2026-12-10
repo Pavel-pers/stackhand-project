@@ -13,6 +13,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from stackhand.eval.admission import (
+    BASELINE_PLANNED_REPEATS,
+    compute_baseline_admission_plan,
+    run_live_f06_admission,
+)
+from stackhand.eval.chains_runner import (
+    run_all_chains,
+    run_memory_scenarios,
+    run_new_handles_verification,
+)
 from stackhand.eval.history_gen import validate_jsonl_stream
 from stackhand.eval.inventory import verify_eval_tree
 from stackhand.eval.judge import CodexJudgeClient, run_judge_control_pair
@@ -43,6 +53,12 @@ from stackhand.eval.stand_provision import (
     render_host_provision_script,
     render_stand_provision_plan,
     verify_all_stand_hosts,
+)
+from stackhand.eval.system_suite import (
+    list_system_variants,
+    run_full_system_suite,
+    run_system_variant,
+    verify_model_shares_exclude_system_fixtures,
 )
 
 
@@ -287,6 +303,75 @@ def _build_parser() -> argparse.ArgumentParser:
     p_sb_base.add_argument("--known-hosts", type=Path, default=DEFAULT_KNOWN_HOSTS_PATH)
     p_sb_base.add_argument("--out-dir", type=Path, default=Path("runs/e08-stand"))
 
+    # 6. E11 Full System Suite, E13 7 Multi-Turn Chains & E15 Baseline Admission Gate
+    p_sys = sub.add_parser(
+        "system-suite",
+        help="Run E11 system verification suite across all 40 applicable v0.5 system variants (F06-T01..T09, T12, T18).",
+    )
+    p_sys.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
+    p_sys.add_argument("--work-dir", type=Path, default=None, help="Optional scratch directory for SQLite/exports.")
+    p_sys.add_argument("--test-id", action="append", default=[], help="Optional system test_id filter (repeatable).")
+    p_sys.add_argument("--variant", action="append", default=[], help="Optional variant filter (repeatable).")
+    p_sys.add_argument("--output", type=Path, default=None, help="Optional sanitized JSON output path.")
+
+    p_ch = sub.add_parser(
+        "chains",
+        help="Run E13 all 7 §7.4 multi-turn chains (8 variants + decline branch), optional F06-T17 & F06-T19.",
+    )
+    p_ch.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
+    p_ch.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Role prompts directory.")
+    p_ch.add_argument("--work-dir", type=Path, default=None, help="Optional scratch directory for SQLite/exports.")
+    p_ch.add_argument("--with-memory", action="store_true", help="Also execute F06-T17 memory verification scenarios.")
+    p_ch.add_argument("--with-new-handles", action="store_true", help="Also execute F06-T19 3 new handles & 12 H12 cards.")
+    p_ch.add_argument("--output", type=Path, default=None, help="Optional sanitized JSON output path.")
+
+    p_adm = sub.add_parser(
+        "admit",
+        help="Run E15 baseline admission gate (E11 + E13 + F06-T17/T19/T20/T21 + optional live Ollama/SSH/Codex).",
+    )
+    p_adm.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("runs/e-f06-admission"),
+        help="Output directory for manifest, observations, summary, admission-report & judge-spot-check.md.",
+    )
+    p_adm.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
+    p_adm.add_argument("--prompts-dir", type=Path, default=Path("docs/canon/prompts"), help="Role prompts directory.")
+    p_adm.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Compute F06-T20/T21 baseline admission plan & planned 5-repeat denominators without running E11/E13.",
+    )
+    p_adm.add_argument(
+        "--repeats",
+        type=int,
+        default=BASELINE_PLANNED_REPEATS,
+        help=f"Planned baseline repeats for --plan-only (default: {BASELINE_PLANNED_REPEATS}).",
+    )
+    p_adm.add_argument(
+        "--live-ollama",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable live L40 Ollama verification slice (default: disabled).",
+    )
+    p_adm.add_argument(
+        "--live-ssh",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable live read-only stand SSH probes (never touches clean-probe; default: disabled).",
+    )
+    p_adm.add_argument(
+        "--codex-judge",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable live local Codex CLI judge spot-check verdicts (default: disabled).",
+    )
+    p_adm.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="Local Ollama base URL.")
+    p_adm.add_argument("--codex-bin", default="codex", help="Local codex CLI binary path.")
+    p_adm.add_argument("--topology", type=Path, default=DEFAULT_TOPOLOGY_PATH)
+    p_adm.add_argument("--evalbot-key", type=Path, default=DEFAULT_EVALBOT_KEY_PATH)
+    p_adm.add_argument("--known-hosts", type=Path, default=DEFAULT_KNOWN_HOSTS_PATH)
+
     return parser
 
 
@@ -479,6 +564,111 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             print(json.dumps(manifest, ensure_ascii=False, indent=2))
             return 0
+
+    if args.command == "system-suite":
+        if args.test_id or args.variant:
+            specs = list_system_variants(args.tests_dir)
+            if args.test_id:
+                wanted_ids = set(args.test_id)
+                specs = [s for s in specs if s.test_id in wanted_ids]
+            if args.variant:
+                wanted_vars = set(args.variant)
+                specs = [s for s in specs if s.variant in wanted_vars]
+
+            async def _run_subset() -> dict[str, object]:
+                results = []
+                for idx, sp in enumerate(specs, start=1):
+                    sub_dir = (args.work_dir / f"s{idx:02d}") if args.work_dir is not None else None
+                    results.append(await run_system_variant(sp, work_dir=sub_dir))
+                return {
+                    "subset": True,
+                    "executed": len(results),
+                    "passed": sum(1 for r in results if r.status == "pass"),
+                    "failed": sum(1 for r in results if r.status == "fail"),
+                    "incomplete": sum(1 for r in results if r.status == "incomplete"),
+                    "results": [
+                        {
+                            "test_id": r.test_id,
+                            "variant": r.variant,
+                            "acceptance_id": r.acceptance_id,
+                            "status": r.status,
+                            "reason": r.reason,
+                            "details": r.details,
+                        }
+                        for r in results
+                    ],
+                }
+
+            payload = asyncio.run(_run_subset())
+            if args.output is not None:
+                write_sanitized_json(args.output, payload)
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0 if payload["failed"] == 0 and payload["incomplete"] == 0 else 1
+
+        report = asyncio.run(run_full_system_suite(args.tests_dir, work_dir=args.work_dir))
+        payload = {
+            **report.to_dict(),
+            "fixture_exclusion": verify_model_shares_exclude_system_fixtures(report),
+        }
+        if args.output is not None:
+            write_sanitized_json(args.output, payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if (not report.release_blocked and not report.release_incomplete) else 1
+
+    if args.command == "chains":
+        async def _run_chains_cmd() -> dict[str, object]:
+            crep = await run_all_chains(args.tests_dir, work_dir=args.work_dir)
+            out: dict[str, object] = {"chains": crep.to_dict()}
+            all_ok = crep.failed == 0 and crep.incomplete == 0 and bool(crep.decline_branch_result.get("passed"))
+            if args.with_memory:
+                mrep = await run_memory_scenarios(
+                    args.tests_dir,
+                    prompts_dir=args.prompts_dir,
+                    work_dir=(args.work_dir / "t17") if args.work_dir is not None else None,
+                )
+                out["memory_t17"] = mrep.to_dict()
+                all_ok = all_ok and mrep.all_passed
+            if args.with_new_handles:
+                nrep = await run_new_handles_verification(
+                    args.tests_dir,
+                    prompts_dir=args.prompts_dir,
+                    work_dir=(args.work_dir / "t19") if args.work_dir is not None else None,
+                )
+                out["new_handles_t19"] = nrep.to_dict()
+                all_ok = all_ok and nrep.all_passed
+            out["all_passed"] = all_ok
+            return out
+
+        payload = asyncio.run(_run_chains_cmd())
+        if args.output is not None:
+            write_sanitized_json(args.output, payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if payload["all_passed"] else 1
+
+    if args.command == "admit":
+        if args.plan_only:
+            plan = compute_baseline_admission_plan(args.tests_dir, repeats=int(args.repeats))
+            payload = plan.to_dict()
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0 if plan.srv_1c_portioning.get("portioning_ok") else 1
+
+        res = asyncio.run(
+            run_live_f06_admission(
+                output_dir=args.output_dir,
+                tests_dir=args.tests_dir,
+                prompts_dir=args.prompts_dir,
+                topology_path=args.topology,
+                evalbot_key_path=args.evalbot_key,
+                known_hosts_path=args.known_hosts,
+                ollama_url=str(args.ollama_url),
+                codex_bin=str(args.codex_bin),
+                use_live_ollama=bool(args.live_ollama),
+                use_live_ssh=bool(args.live_ssh),
+                use_codex_judge=bool(args.codex_judge),
+            )
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("admitted") else 1
 
     parser.print_help()
     return 2
