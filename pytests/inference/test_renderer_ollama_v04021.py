@@ -422,8 +422,9 @@ def test_qwen35_renderer_differs_from_qwen38_on_low_guidance_and_prior_thinking(
     assert "ACTIVE_THINKING_MARKER_AFTER_CLARIFICATION" in rendered_38
     assert "ACTIVE_THINKING_MARKER_AFTER_CLARIFICATION" in rendered_35
 
-    # 4. Non-string nested tool argument is formatted as JSON with spaces; consecutive tool responses share one user turn.
-    expected_nested = '{"start": "2026-10-27T00:00:00Z", "end": "2026-10-28T00:00:00Z"}'
+    # 4. Non-string nested tool argument matches Ollama 0.40.21 Go json.Marshal (compact, sorted keys);
+    #    consecutive tool responses share one user turn.
+    expected_nested = '{"end":"2026-10-28T00:00:00Z","start":"2026-10-27T00:00:00Z"}'
     assert expected_nested in rendered_38
     assert expected_nested in rendered_35
     grouped_tools = (

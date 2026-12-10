@@ -17,14 +17,14 @@ import inspect
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from langchain_core.messages import ToolMessage
 from pydantic import BaseModel
 
-from stackhand.app.journal import JournalStore, redact_secrets
+from stackhand.app.journal import JournalStorageError, JournalStore, redact_secrets
 from stackhand.handles import HandleError, HandleResult, Observation
 from stackhand.inference import NotSent, TurnOutcome
 
@@ -138,6 +138,15 @@ ActionExecutor = Callable[[ActionExecutionRequest], Any]
 AsyncActionExecutor = Callable[[ActionExecutionRequest], Awaitable[Any] | Any]
 
 
+@dataclass(frozen=True)
+class HandleExecutionOutput:
+    """Optional wrapper returned by handle executors to attach per-observation fixture metadata."""
+
+    result: HandleResult
+    is_fixture: bool | None = None
+    fixture_ref: str | None = None
+
+
 # ---------------------------------------------------------------------------
 # U02 Event Sinks (In-Memory & Real JournalStore Adapter)
 # ---------------------------------------------------------------------------
@@ -249,6 +258,7 @@ class DispatchEventSink(Protocol):
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None: ...
 
@@ -427,9 +437,17 @@ class InMemoryDispatchEventSink:
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None:
         safe_detail = str(redact_secrets(detail))
+        payload: dict[str, Any] = {
+            "step": step,
+            "detail": safe_detail,
+            "exception_type": exception_type,
+        }
+        if context is not None:
+            payload["context"] = redact_secrets(dict(context))
         self.events.append(
             DispatchEventRecord(
                 kind="system.error",
@@ -441,11 +459,7 @@ class InMemoryDispatchEventSink:
                 parent_call_id=None,
                 call_id=call_id,
                 server_id=None,
-                payload={
-                    "step": step,
-                    "detail": safe_detail,
-                    "exception_type": exception_type,
-                },
+                payload=payload,
             )
         )
         if format_valid is not None and fmt_json is not None and fmt_schema is not None:
@@ -470,6 +484,10 @@ class JournalStoreDispatchSink:
     ) -> None:
         self._store = store
         self._close_session_on_system_error = close_session_on_system_error
+
+    @property
+    def store(self) -> JournalStore:
+        return self._store
 
     def on_tool_started(
         self,
@@ -620,10 +638,12 @@ class JournalStoreDispatchSink:
         fmt_schema: bool | None = None,
         call_id: str | None = None,
         run_id: str | None = None,
+        context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None:
         ts = _resolve_ts(meta.ts if meta is not None else None)
         safe_detail = str(redact_secrets(detail))
+        safe_context = redact_secrets(dict(context)) if context is not None else None
         if self._close_session_on_system_error:
             outcome = self._store.record_system_error_safe(
                 scope_kind="session",
@@ -631,6 +651,7 @@ class JournalStoreDispatchSink:
                 step=step,
                 detail=safe_detail,
                 exception_type=exception_type,
+                context=safe_context,
                 role=_to_journal_role(role),
                 turn_id=turn_id,
                 run_id=run_id,
@@ -646,6 +667,7 @@ class JournalStoreDispatchSink:
                 step=step,
                 detail=safe_detail,
                 exception_type=exception_type,
+                context=safe_context,
                 role=_to_journal_role(role),
                 turn_id=turn_id,
                 run_id=run_id,
@@ -1419,8 +1441,34 @@ def _finalize_admitted_execution(
 
     # 1. Working or inspection handle execution
     if is_handle:
+        effective_meta = meta
+        unwrapped_result = raw_exec_result
+        if isinstance(raw_exec_result, HandleExecutionOutput):
+            unwrapped_result = raw_exec_result.result
+            if raw_exec_result.is_fixture is not None or raw_exec_result.fixture_ref is not None:
+                base_meta = meta if meta is not None else TurnMetadata(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    model_call_id=model_call_id,
+                    run_id=run_id,
+                    parent_call_id=parent_call_id,
+                    server_id=server_id,
+                )
+                effective_meta = replace(
+                    base_meta,
+                    is_fixture=(
+                        raw_exec_result.is_fixture
+                        if raw_exec_result.is_fixture is not None
+                        else base_meta.is_fixture
+                    ),
+                    fixture_ref=(
+                        raw_exec_result.fixture_ref
+                        if raw_exec_result.is_fixture is not False
+                        else None
+                    ),
+                )
         outcome, result_dict, error_dict, wire_str, typed_res = _normalize_handle_result(
-            raw_exec_result
+            unwrapped_result
         )
         if event_sink is not None:
             event_sink.on_tool_finished(
@@ -1437,7 +1485,7 @@ def _finalize_admitted_execution(
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
-                meta=meta,
+                meta=effective_meta,
             )
         exec_event = ExecutedActionEvent(
             call_id=call_id,
@@ -2073,6 +2121,8 @@ def dispatch_turn(
             event_sink=event_sink,
             meta=meta,
         )
+    except JournalStorageError:
+        raise
     except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
         return _handle_execution_exception(
             exc,
@@ -2179,6 +2229,8 @@ async def adispatch_turn(
             event_sink=event_sink,
             meta=meta,
         )
+    except JournalStorageError:
+        raise
     except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
         return _handle_execution_exception(
             exc,
@@ -2255,6 +2307,7 @@ def apply_delegate_result(
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
     error: HandleError | None = None,
+    result_payload: Mapping[str, Any] | None = None,
 ) -> ExecutedActionEvent:
     """Attach a completed subgraph or SSH preflight result to a deferred ``delegate`` without re-deducting quota."""
     if decision.kind != "delegate" or decision.action_name != "delegate" or decision.call_id is None:
@@ -2284,6 +2337,18 @@ def apply_delegate_result(
                 meta=meta,
             )
         else:
+            finished_payload: dict[str, Any] = (
+                dict(result_payload)
+                if result_payload is not None
+                else {
+                    "text": final_content,
+                    "server_id": (
+                        decision.delegate_target.server_id
+                        if decision.delegate_target is not None
+                        else None
+                    ),
+                }
+            )
             event_sink.on_tool_finished(
                 session_id=session_id,
                 role="orchestrator",
@@ -2293,14 +2358,7 @@ def apply_delegate_result(
                 name="delegate",
                 args=raw_args,
                 outcome="ok",
-                result={
-                    "text": final_content,
-                    "server_id": (
-                        decision.delegate_target.server_id
-                        if decision.delegate_target is not None
-                        else None
-                    ),
-                },
+                result=finished_payload,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
@@ -2334,6 +2392,7 @@ __all__ = [
     "DispatchEventRecord",
     "DispatchEventSink",
     "DispatchValidationRecord",
+    "HandleExecutionOutput",
     "InMemoryDispatchEventSink",
     "JournalStoreDispatchSink",
     "PendingWaitCall",

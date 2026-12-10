@@ -59,19 +59,175 @@ QWEN35_TOOL_POSTAMBLE = (
 )
 
 
-def _marshal_with_spaces(obj: Any) -> str:
-    """Serialize JSON matching Ollama's `marshalWithSpaces` and Python/Jinja `tojson`."""
+def _escape_go_html(serialized: str) -> str:
+    """Mirror Go `encoding/json.Marshal` default HTML escaping of `<`, `>`, and `&`."""
+    return (
+        serialized.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+    )
+
+
+def _marshal_go_compact(obj: Any) -> str:
+    """Serialize JSON matching Go `encoding/json.Marshal` (sorted map keys, compact, HTML-escaped)."""
     try:
-        return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(", ", ": "))
+        raw = json.dumps(
+            obj,
+            ensure_ascii=False,
+            allow_nan=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
     except (TypeError, ValueError) as exc:
         raise RequestRenderError(f"Failed to serialize JSON in renderer: {exc}") from exc
+    return _escape_go_html(raw)
+
+
+def _marshal_with_spaces(obj: Any) -> str:
+    """Serialize JSON matching Ollama's `marshalWithSpaces` (Go struct order + spaces + HTML-escaped)."""
+    try:
+        raw = json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(", ", ": "))
+    except (TypeError, ValueError) as exc:
+        raise RequestRenderError(f"Failed to serialize JSON in renderer: {exc}") from exc
+    return _escape_go_html(raw)
+
+
+def _sort_arbitrary_json(value: Any) -> Any:
+    """Recursively sort mapping keys to mirror Go `map[string]any` JSON marshaling."""
+    if isinstance(value, Mapping):
+        return {k: _sort_arbitrary_json(value[k]) for k in sorted(value.keys())}
+    if isinstance(value, list):
+        return [_sort_arbitrary_json(item) for item in value]
+    if isinstance(value, tuple):
+        return [_sort_arbitrary_json(item) for item in value]
+    return value
+
+
+def _normalize_ollama_tool_property(prop: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize a JSON Schema property dict into Ollama 0.40.21 `api.ToolProperty` marshal order."""
+    out: dict[str, Any] = {}
+    known = {"anyOf", "type", "items", "description", "enum", "properties", "required"}
+
+    any_of = prop.get("anyOf")
+    if isinstance(any_of, Sequence) and not isinstance(any_of, (str, bytes)) and len(any_of) > 0:
+        out["anyOf"] = [
+            _normalize_ollama_tool_property(item) if isinstance(item, Mapping) else _sort_arbitrary_json(item)
+            for item in any_of
+        ]
+
+    prop_type = prop.get("type")
+    if prop_type is not None and prop_type != "" and prop_type != []:
+        out["type"] = list(prop_type) if isinstance(prop_type, tuple) else prop_type
+
+    if "items" in prop and prop["items"] is not None:
+        out["items"] = _sort_arbitrary_json(prop["items"])
+
+    description = prop.get("description")
+    if isinstance(description, str) and description != "":
+        out["description"] = description
+
+    enum_vals = prop.get("enum")
+    if isinstance(enum_vals, Sequence) and not isinstance(enum_vals, (str, bytes)) and len(enum_vals) > 0:
+        out["enum"] = [_sort_arbitrary_json(v) for v in enum_vals]
+
+    nested_props = prop.get("properties")
+    if isinstance(nested_props, Mapping):
+        out["properties"] = {
+            k: (
+                _normalize_ollama_tool_property(v)
+                if isinstance(v, Mapping)
+                else _sort_arbitrary_json(v)
+            )
+            for k, v in nested_props.items()
+        }
+
+    required = prop.get("required")
+    if isinstance(required, Sequence) and not isinstance(required, (str, bytes)) and len(required) > 0:
+        out["required"] = list(required)
+
+    for extra_key in sorted(k for k in prop if k not in known):
+        out[extra_key] = _sort_arbitrary_json(prop[extra_key])
+
+    return out
+
+
+def _normalize_ollama_tool_parameters(params: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize `function.parameters` into Ollama 0.40.21 `api.ToolFunctionParameters` marshal order."""
+    out: dict[str, Any] = {}
+    known = {"type", "$defs", "items", "required", "properties"}
+
+    out["type"] = params.get("type", "")
+
+    defs = params.get("$defs")
+    if isinstance(defs, Mapping) and len(defs) > 0:
+        out["$defs"] = _sort_arbitrary_json(defs)
+
+    if "items" in params and params["items"] is not None:
+        out["items"] = _sort_arbitrary_json(params["items"])
+
+    required = params.get("required")
+    if isinstance(required, Sequence) and not isinstance(required, (str, bytes)) and len(required) > 0:
+        out["required"] = list(required)
+
+    raw_props = params.get("properties")
+    if isinstance(raw_props, Mapping):
+        out["properties"] = {
+            k: (
+                _normalize_ollama_tool_property(v)
+                if isinstance(v, Mapping)
+                else _sort_arbitrary_json(v)
+            )
+            for k, v in raw_props.items()
+        }
+    else:
+        out["properties"] = None
+
+    for extra_key in sorted(k for k in params if k not in known):
+        out[extra_key] = _sort_arbitrary_json(params[extra_key])
+
+    return out
+
+
+def _normalize_ollama_tool(tool: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize an incoming `/api/chat` tool dict to match Ollama 0.40.21 Go `api.Tool` marshaling."""
+    out: dict[str, Any] = {}
+    if "type" in tool:
+        out["type"] = tool["type"]
+    if "items" in tool and tool["items"] is not None:
+        out["items"] = _sort_arbitrary_json(tool["items"])
+
+    fn = tool.get("function")
+    if isinstance(fn, Mapping):
+        fn_out: dict[str, Any] = {}
+        if "name" in fn:
+            fn_out["name"] = fn["name"]
+        desc = fn.get("description")
+        if isinstance(desc, str) and desc != "":
+            fn_out["description"] = desc
+        params = fn.get("parameters")
+        if isinstance(params, Mapping):
+            fn_out["parameters"] = _normalize_ollama_tool_parameters(params)
+        elif "parameters" in fn:
+            fn_out["parameters"] = _sort_arbitrary_json(params)
+        for extra_key in sorted(k for k in fn if k not in {"name", "description", "parameters"}):
+            fn_out[extra_key] = _sort_arbitrary_json(fn[extra_key])
+        out["function"] = fn_out
+
+    for extra_key in sorted(k for k in tool if k not in {"type", "items", "function"}):
+        out[extra_key] = _sort_arbitrary_json(tool[extra_key])
+    return out
 
 
 def format_tool_call_argument(value: Any) -> str:
-    """Format one tool call argument value for `<parameter=name>...</parameter>`."""
+    """Format one tool call argument value for `<parameter=name>...</parameter>`.
+
+    Matches Ollama 0.40.21 Go `formatToolCallArgument`: strings are emitted raw;
+    non-string JSON values are marshaled via Go `encoding/json.Marshal` (compact,
+    sorted map keys, HTML-escaped `<`, `>`, `&`).
+    """
     if isinstance(value, str):
         return value
-    return _marshal_with_spaces(value)
+    return _marshal_go_compact(value)
 
 
 def _validate_think_value(think: Any) -> None:
@@ -300,7 +456,7 @@ class Qwen35Renderer:
             parts.append("# Tools\n\nYou have access to the following functions:\n\n<tools>")
             for tool in validated_tools:
                 parts.append("\n")
-                parts.append(_marshal_with_spaces(dict(tool)))
+                parts.append(_marshal_with_spaces(_normalize_ollama_tool(tool)))
             parts.append(QWEN35_TOOL_POSTAMBLE)
             if validated_messages and validated_messages[0]["role"] == "system":
                 system_content = _render_message_content(validated_messages[0]).strip()

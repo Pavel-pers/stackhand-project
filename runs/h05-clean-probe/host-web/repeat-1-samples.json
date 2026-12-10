@@ -1,0 +1,539 @@
+{
+  "evidences": [
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/cpu.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:14Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "usage_active": 2.721774193552768,
+          "usage_guest": 0,
+          "usage_guest_nice": 0,
+          "usage_idle": 97.27822580644724,
+          "usage_iowait": 0.10080645161281081,
+          "usage_irq": 0,
+          "usage_nice": 0,
+          "usage_softirq": 0,
+          "usage_steal": 0.10080645161290033,
+          "usage_system": 1.0080645161291109,
+          "usage_user": 1.5120967741935947
+        },
+        "name": "cpu",
+        "tags": {
+          "cpu": "cpu-total",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "cpu",
+          "v": "1"
+        },
+        "timestamp": 1796872094
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:cpu:metric:v=1",
+      "src": "cpu",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/mem.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "active": 676118528,
+          "available": 3608293376,
+          "available_percent": 87.96783380466216,
+          "buffered": 39739392,
+          "cached": 1246969856,
+          "commit_limit": 2050916352,
+          "committed_as": 599629824,
+          "dirty": 73199616,
+          "free": 2577289216,
+          "high_free": 0,
+          "high_total": 0,
+          "huge_page_size": 2097152,
+          "huge_pages_free": 0,
+          "huge_pages_total": 0,
+          "inactive": 639348736,
+          "low_free": 0,
+          "low_total": 0,
+          "mapped": 222208000,
+          "page_tables": 3137536,
+          "shared": 4308992,
+          "slab": 106033152,
+          "sreclaimable": 65617920,
+          "sunreclaim": 40415232,
+          "swap_cached": 0,
+          "swap_free": 0,
+          "swap_total": 0,
+          "total": 4101832704,
+          "used": 493539328,
+          "used_percent": 12.032166195337838,
+          "vmalloc_chunk": 0,
+          "vmalloc_total": 35184372087808,
+          "vmalloc_used": 16781312,
+          "write_back": 0,
+          "write_back_tmp": 0
+        },
+        "name": "mem",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "mem",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:mem:metric:v=1",
+      "src": "mem",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/diskio.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "io_time": 3068,
+          "iops_in_progress": 0,
+          "merged_reads": 0,
+          "merged_writes": 0,
+          "read_bytes": 3354624,
+          "read_time": 2981,
+          "reads": 284,
+          "weighted_io_time": 2981,
+          "write_bytes": 0,
+          "write_time": 0,
+          "writes": 0
+        },
+        "name": "diskio",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "name": "loop0",
+          "src": "diskio",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:diskio:metric:v=1",
+      "src": "diskio",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/process.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "child_major_faults": 3082,
+          "child_minor_faults": 4604554,
+          "cmdline": "/sbin/init",
+          "cpu_time_iowait": 0,
+          "cpu_time_system": 22.77,
+          "cpu_time_user": 11.39,
+          "created_at": 1796865910240000000,
+          "involuntary_context_switches": 14383,
+          "major_faults": 167,
+          "memory_rss": 13500416,
+          "memory_usage": 0.3291313052177429,
+          "memory_vms": 171679744,
+          "minor_faults": 147026,
+          "num_threads": 1,
+          "pid": 1,
+          "ppid": 0,
+          "status": "sleep",
+          "user": "root",
+          "voluntary_context_switches": 13631
+        },
+        "name": "procstat",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "pattern": ".",
+          "process_name": "systemd",
+          "src": "process",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:process:metric:v=1",
+      "src": "process",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/volumes.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "free": 28284510208,
+          "inodes_free": 3766408,
+          "inodes_total": 3870720,
+          "inodes_used": 104312,
+          "inodes_used_percent": 2.69489914021164,
+          "total": 31024283648,
+          "used": 2722996224,
+          "used_percent": 8.781732352363058
+        },
+        "name": "disk",
+        "tags": {
+          "device": "vda1",
+          "fstype": "ext4",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "label": "cloudimg-rootfs",
+          "mode": "rw",
+          "path": "/",
+          "src": "volumes",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:volumes:metric:v=1",
+      "src": "volumes",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/dirs.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "count": 38,
+          "incomplete": true,
+          "size_bytes": 26551919
+        },
+        "name": "dirs",
+        "tags": {
+          "dir": "/var/log",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "dirs",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:dirs:metric:v=1",
+      "src": "dirs",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/jobs.jsonl",
+      "kind": "snapshot",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "jobs_count": 26,
+          "jobs_json": "[{\"source\": \"/etc/crontab\", \"entry\": \"17 *\\t* * *\\troot    cd / && run-parts --report /etc/cron.hourly\"}, {\"source\": \"/etc/crontab\", \"entry\": \"25 6\\t* * *\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )\"}, {\"source\": \"/etc/crontab\", \"entry\": \"47 6\\t* * 7\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.weekly )\"}, {\"source\": \"/etc/crontab\", \"entry\": \"52 6\\t1 * *\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.monthly )\"}, {\"source\": \"/etc/cron.d\", \"name\": \"e2scrub_all\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"apport\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"apt-compat\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"dpkg\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"logrotate\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"man-db\"}, {\"source\": \"/etc/cron.weekly\", \"name\": \"man-db\"}, {\"source\": \"systemd-timer\", \"name\": \"droplet-agent-update.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apt-daily-upgrade.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apt-daily.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"motd-news.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"dpkg-db-backup.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"logrotate.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"update-notifier-download.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"systemd-tmpfiles-clean.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"man-db.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"e2scrub_all.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"fstrim.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"update-notifier-motd.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apport-autoreport.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"snapd.snap-repair.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"ua-timer.timer\"}]",
+          "snapshot_complete": true
+        },
+        "name": "jobs",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "snapshot",
+          "src": "jobs",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:jobs:snapshot:v=1",
+      "src": "jobs",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/services.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=16f2;b=1987a9cb169845d4be23034512f0ae46;m=17042e031;t=6623ee297394d;x=28824c9f3183f419",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "services",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:services:event:v=1",
+      "src": "services",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/auth.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=16f2;b=1987a9cb169845d4be23034512f0ae46;m=17042e031;t=6623ee297394d;x=28824c9f3183f419",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "auth",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:auth:event:v=1",
+      "src": "auth",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/log_errors.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=16f2;b=1987a9cb169845d4be23034512f0ae46;m=17042e031;t=6623ee297394d;x=28824c9f3183f419",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "log_errors",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:log_errors:event:v=1",
+      "src": "log_errors",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/job_runs.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=16f2;b=1987a9cb169845d4be23034512f0ae46;m=17042e031;t=6623ee297394d;x=28824c9f3183f419",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "job_runs",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:job_runs:event:v=1",
+      "src": "job_runs",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/web_probe.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "web",
+      "raw_record": {
+        "fields": {
+          "content_length": 9,
+          "http_response_code": 200,
+          "response_time": 0.001799657,
+          "result_code": 0,
+          "result_type": "success"
+        },
+        "name": "http_response",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "method": "GET",
+          "result": "success",
+          "server": "http://127.0.0.1:18081/health",
+          "site": "front",
+          "src": "web_probe",
+          "status_code": "200",
+          "target": "front",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "web:web_probe:metric:v=1:target=front",
+      "src": "web_probe",
+      "target": "front",
+      "v": "1"
+    },
+    {
+      "byte_offset": 391,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/web_probe.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "web",
+      "raw_record": {
+        "fields": {
+          "content_length": 7,
+          "http_response_code": 200,
+          "response_time": 0.00046717,
+          "result_code": 0,
+          "result_type": "success"
+        },
+        "name": "http_response",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "method": "GET",
+          "result": "success",
+          "server": "http://127.0.0.1:18082/health",
+          "site": "api",
+          "src": "web_probe",
+          "status_code": "200",
+          "target": "api",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "periodic",
+      "requirement_id": "web:web_probe:metric:v=1:target=api",
+      "src": "web_probe",
+      "target": "api",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/web_errors.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "web",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "file-516198@187",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "site": "front",
+          "src": "web_errors",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "web:web_errors:event:v=1:site=front",
+      "site": "front",
+      "src": "web_errors",
+      "v": "1"
+    },
+    {
+      "byte_offset": 271,
+      "confirmed_mono_s": 392817.067713,
+      "file_path": "/var/log/stackhand/web_errors.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T03:08:09Z",
+      "profile": "web",
+      "raw_record": {
+        "fields": {
+          "from": 1796872089,
+          "position": "file-516199@187",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796872089
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "site": "api",
+          "src": "web_errors",
+          "v": "1"
+        },
+        "timestamp": 1796872089
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "web:web_errors:event:v=1:site=api",
+      "site": "api",
+      "src": "web_errors",
+      "v": "1"
+    }
+  ],
+  "profile": "host-web",
+  "telegraf_version": "1.40.4-1",
+  "trial_id": "host-web-cold-r1"
+}

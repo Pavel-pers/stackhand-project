@@ -1,0 +1,2265 @@
+{
+  "schema_version": 1,
+  "phase": "I-5",
+  "started_at": "2026-12-10T03:18:37.556165Z",
+  "finished_at": "2026-12-10T03:33:01.548783Z",
+  "stand_config": {
+    "env": "eval",
+    "ollama_base_url": "http://127.0.0.1:11434",
+    "tracing_enabled": true,
+    "phoenix_otlp_endpoint": "http://127.0.0.1:6006/v1/traces",
+    "service_name": "stackhand-i5-stand-check",
+    "seed": 42,
+    "attempt_timeout_s": 120.0,
+    "batch": 1,
+    "baseline_parameters": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false
+    }
+  },
+  "client_versions": {
+    "python": "3.12.3",
+    "langchain-ollama": "1.2.0",
+    "langchain-core": "1.9.2",
+    "ollama": "0.6.5",
+    "httpx": "0.28.1",
+    "tokenizers": "0.23.3",
+    "pydantic": "2.14.4",
+    "sqlalchemy": "2.1.10"
+  },
+  "execution_order": [
+    "qwen38-27b",
+    "qwen36-35b-a3b"
+  ],
+  "compatible_candidates": [
+    "qwen38-27b"
+  ],
+  "incompatible_candidates": {
+    "qwen36-35b-a3b": [
+      "/api/show thinking.values=[False, True] does not declare named 'low'",
+      "qwen3.5 renderer supports only boolean thinking [false, true]; HTTP 200 or boolean true does not confirm named 'low'",
+      "Orchestrator thinking-marker retention failed: first_rejection (missing=['T_REJ_1_FIRST_REJECTION_MARKER'], status=200); rejection_after_executed_pair (missing=['T_EXEC_1_EXECUTED_PAIR_MARKER', 'T_REJ_AFTER_EXEC_MARKER'], status=200); two_consecutive_rejections (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); diagnostic_cleared_after_acceptance (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); post_clarification_prompt (missing=['T_CLARIFY_DELEGATE_MARKER', 'T_CLARIFY_DELIVERED_ANSWER_MARKER'], status=200)"
+    ]
+  },
+  "i6_comparable_pair_ready": false,
+  "candidates": {
+    "qwen38-27b": {
+      "candidate_id": "qwen38-27b",
+      "model_tag": "stackhand-qwen38-27b:q8",
+      "run_id": "i5-qwen38-27b-eb1f7449",
+      "compatible": true,
+      "incompatibility_reasons": [],
+      "prompt_hashes": {
+        "orchestrator": {
+          "path": "docs/canon/prompts/orchestrator.md",
+          "sha256": "c95c530e96b27e0c0765c4192d3c69cc457c36ff6c153e4bc0f3a7cd12f9d00a"
+        },
+        "local_agent": {
+          "path": "docs/canon/prompts/local-agent.md",
+          "sha256": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e"
+        },
+        "inspector": {
+          "path": "docs/canon/prompts/inspector.md",
+          "sha256": "8c5265434b19957625d4275d7926c744b7122c5ed58a99b51a9437f091184684"
+        },
+        "curator": {
+          "path": "docs/canon/prompts/curator.md",
+          "sha256": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39"
+        }
+      },
+      "identity": {
+        "candidate_id": "qwen38-27b",
+        "display_name": "Qwen3.8-27B",
+        "model_tag": "stackhand-qwen38-27b:q8",
+        "tag_found": true,
+        "ollama_version": "0.40.21",
+        "expected_ollama_version": "0.40.21",
+        "ollama_version_matches": true,
+        "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+        "gguf_repo": "ggml-org/Qwen3.8-27B-GGUF",
+        "gguf_commit": "04022f6",
+        "gguf_commit_full": "04022f64f79dd60cc01a1916a0021683f6bf5a06",
+        "gguf_filename": "Qwen3.8-27B-Q8_0.gguf",
+        "expected_gguf_size_bytes": 28595758336,
+        "observed_gguf_size_bytes": 28595758336,
+        "gguf_size_matches": true,
+        "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+        "sha256sums_matches": true,
+        "observed_ssh_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+        "ssh_gguf_sha256_matches": true,
+        "observed_ollama_blob_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+        "ollama_blob_sha256_matches": true,
+        "gguf_identity_ok": true,
+        "stopped_on_gguf_mismatch": false,
+        "gguf_mismatch_reasons": [],
+        "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+        "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+        "modelfile_parsed": {
+          "from_target": "/mnt/storage/gguf/Qwen3.8-27B-Q8_0.gguf",
+          "renderer": "qwen3.8",
+          "parser": "qwen3.5",
+          "parameters": {
+            "num_ctx": 65536,
+            "num_predict": 8192,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
+          }
+        },
+        "expected_renderer": "qwen3.8",
+        "actual_renderer": "qwen3.8",
+        "actual_parser": "qwen3.5",
+        "template": "{{ .Prompt }}",
+        "template_source": "renderer_parser",
+        "serving_context_length": 65536,
+        "serving_context_matches_65536": true,
+        "capabilities": [
+          "completion",
+          "tools",
+          "thinking"
+        ],
+        "tools_supported": true,
+        "thinking_show": {
+          "values": [
+            false,
+            "low",
+            "medium",
+            "xhigh"
+          ],
+          "default": "medium"
+        },
+        "api_show": {
+          "thinking": {
+            "values": [
+              false,
+              "low",
+              "medium",
+              "xhigh"
+            ],
+            "default": "medium"
+          },
+          "modelfile": "# Modelfile generated by \"ollama show\"\n# To build a new Modelfile based on this, replace FROM with:\n# FROM stackhand-qwen38-27b:q8\n\nFROM /mnt/storage/ollama/blobs/sha256-33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7\nTEMPLATE {{ .Prompt }}\nRENDERER qwen3.8\nPARSER qwen3.5\nPARAMETER num_predict 8192\nPARAMETER temperature 1\nPARAMETER top_k 20\nPARAMETER top_p 0.95\nPARAMETER num_ctx 65536\n",
+          "parameters": "num_ctx                        65536\nnum_predict                    8192\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+          "template": "{{ .Prompt }}",
+          "renderer": "qwen3.8",
+          "parser": "qwen3.5",
+          "template_source": "renderer_parser",
+          "details": {
+            "parent_model": "Qwen3.8-27B-Q8_0.gguf",
+            "format": "gguf",
+            "family": "qwen35",
+            "families": [
+              "qwen35"
+            ],
+            "parameter_size": "26.9B",
+            "quantization_level": "Q8_0",
+            "runner": "llamacpp"
+          },
+          "capabilities": [
+            "completion",
+            "tools",
+            "thinking"
+          ],
+          "modified_at": "2026-12-10T02:16:14.722991156Z",
+          "serving_context_length": 65536
+        },
+        "host_probe": {
+          "gpu_name": "NVIDIA L40",
+          "gpu_memory_used_mib": 30955,
+          "gpu_memory_total_mib": 49140,
+          "gguf_size_bytes": 28595758336,
+          "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+          "probe_source": "ssh:ubuntu@62.169.158.50",
+          "error": null
+        },
+        "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+        "manifest_identity": {
+          "candidate_id": "qwen38-27b",
+          "model_tag": "stackhand-qwen38-27b:q8",
+          "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+          "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+          "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+          "gguf_sha256_verified": true,
+          "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+          "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+          "ollama_version": "0.40.21",
+          "renderer_name": "qwen3.8",
+          "parser_name": "qwen3.5",
+          "seed": 42,
+          "parameters": {
+            "num_ctx": 65536,
+            "num_predict": 8192,
+            "max_input_tokens": 57344,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "think": "low",
+            "truncate": false,
+            "seed": 42
+          },
+          "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+          "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e"
+        }
+      },
+      "named_think_low": {
+        "supported": true,
+        "wire_think": "low",
+        "wire_seed": 42,
+        "show_thinking_values": [
+          false,
+          "low",
+          "medium",
+          "xhigh"
+        ],
+        "show_thinking_default": "medium",
+        "declares_named_low": true,
+        "boolean_only_thinking": false,
+        "actual_renderer": "qwen3.8",
+        "debug_render_http_status": 200,
+        "debug_render_error": null,
+        "low_instruction_present_in_render": true,
+        "rendered_excerpt": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\nИнструкция локального агента Stackhand. Используй только подтверждённые наблюдения ручек и возвращай итог вызовом answer.<|im_end|>\n<|im_start|>user\n[Поручение оркестратора]\n{\"prompt\":\"Собери профиль загрузки CPU на web-01 за последние сутки и",
+        "reasons": []
+      },
+      "orchestrator_thinking_retention": {
+        "all_cases_passed": true,
+        "think_used": "low",
+        "diagnostic_only": false,
+        "prompt_hash": "c95c530e96b27e0c0765c4192d3c69cc457c36ff6c153e4bc0f3a7cd12f9d00a",
+        "cases": {
+          "first_rejection": {
+            "passed": true,
+            "wire_invariants_ok": true,
+            "server_markers_ok": true,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 1,
+            "d2_count": 0,
+            "graph_marker_count": 1,
+            "tool_message_count": 0,
+            "wire_tool_names": [],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": true
+            },
+            "local_render_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": true
+            },
+            "server_render_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": true
+            },
+            "missing_markers_in_server_render": [],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "e5895b24fa40ef511380ec17e563b3152c7edb71e3622f98ac1b72cc9bc84385",
+            "server_rendered_sha256": "e5895b24fa40ef511380ec17e563b3152c7edb71e3622f98ac1b72cc9bc84385",
+            "render_diff_excerpt": []
+          },
+          "rejection_after_executed_pair": {
+            "passed": true,
+            "wire_invariants_ok": true,
+            "server_markers_ok": true,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 1,
+            "graph_marker_count": 1,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": true,
+              "T_REJ_AFTER_EXEC_MARKER": true
+            },
+            "local_render_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": true,
+              "T_REJ_AFTER_EXEC_MARKER": true
+            },
+            "server_render_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": true,
+              "T_REJ_AFTER_EXEC_MARKER": true
+            },
+            "missing_markers_in_server_render": [],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "d85fa99341ae1c701c2a2a695a4a8c9bd21809676d299df86c11b311e4e3a849",
+            "server_rendered_sha256": "d85fa99341ae1c701c2a2a695a4a8c9bd21809676d299df86c11b311e4e3a849",
+            "render_diff_excerpt": []
+          },
+          "two_consecutive_rejections": {
+            "passed": true,
+            "wire_invariants_ok": true,
+            "server_markers_ok": true,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 1,
+            "graph_marker_count": 2,
+            "tool_message_count": 0,
+            "wire_tool_names": [],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true
+            },
+            "local_render_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true
+            },
+            "server_render_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true
+            },
+            "missing_markers_in_server_render": [],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "94a29f197e3201402dfca6130643118c711e53e079e3584260149f92e32acabf",
+            "server_rendered_sha256": "94a29f197e3201402dfca6130643118c711e53e079e3584260149f92e32acabf",
+            "render_diff_excerpt": []
+          },
+          "diagnostic_cleared_after_acceptance": {
+            "passed": true,
+            "wire_invariants_ok": true,
+            "server_markers_ok": true,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 0,
+            "graph_marker_count": 2,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "local_render_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "server_render_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "missing_markers_in_server_render": [],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "bb4c01b355be3a5fb633f7dc24d62d169047db0b10101c1411250831a3a85153",
+            "server_rendered_sha256": "bb4c01b355be3a5fb633f7dc24d62d169047db0b10101c1411250831a3a85153",
+            "render_diff_excerpt": []
+          },
+          "post_clarification_prompt": {
+            "passed": true,
+            "wire_invariants_ok": true,
+            "server_markers_ok": true,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 0,
+            "graph_marker_count": 0,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": true,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": true
+            },
+            "local_render_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": true,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": true
+            },
+            "server_render_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": true,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": true
+            },
+            "missing_markers_in_server_render": [],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "329510a2530ad2b291f1f8f5e49e9f1f05bd0fb3b24f07691a170ff8a0e7970b",
+            "server_rendered_sha256": "329510a2530ad2b291f1f8f5e49e9f1f05bd0fb3b24f07691a170ff8a0e7970b",
+            "render_diff_excerpt": []
+          }
+        }
+      },
+      "native_russian_local_agent": {
+        "passed": true,
+        "turn1_ok": true,
+        "turn1_action": "host.now_resources",
+        "turn1_call_id": "call_ne696anf",
+        "turn1_metrics": {
+          "model_call_id": "mc-6fe5a0ac9f41",
+          "attempt_no": 1,
+          "role": "local_agent",
+          "turn_id": "i09-local-turn-1",
+          "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+          "trace_id": "cbcec63728021e2f6e991f91aaf0d20b",
+          "span_id": "8888acf054b5779b",
+          "local_input_tokens": 11569,
+          "server_prompt_eval_count": 11569,
+          "server_eval_count": 79,
+          "missing_usage_reason": null,
+          "client_elapsed_ns": 5327399917,
+          "engine_durations_ns": {
+            "total_duration": 3845644046,
+            "load_duration": 3772131,
+            "prompt_eval_duration": 418405000,
+            "eval_duration": 2883665000
+          },
+          "outcome_type": "Reply",
+          "has_thinking": true,
+          "raw_tool_call_count": 1
+        },
+        "turn2_wire_roles_order": [
+          "system",
+          "user",
+          "assistant",
+          "tool"
+        ],
+        "turn2_wire_preserves_order": true,
+        "turn2_wire_tool_name": "host.now_resources",
+        "turn2_wire_preserves_tool_name": true,
+        "turn2_call_id_preserved": true,
+        "turn2_wire_prior_thinking_present": true,
+        "turn2_ok": true,
+        "turn2_action": "answer",
+        "turn2_answer_text": "Разовая проверка ресурсов web-01 на момент 2026-10-27T07:00:00Z (07:00 UTC) показала:\n\n- Загрузка CPU: 24,6 %\n- Использование памяти: 61,2 %\n- Нагрузка (load average 1 мин): 1,42\n- Наиболее активный процесс: worker\n\nПредупреждений нет, усечения данных не произошло.",
+        "turn2_value_grounded": true,
+        "turn2_process_grounded": true,
+        "turn2_time_grounded": true,
+        "turn2_metrics": {
+          "model_call_id": "mc-8142e15ff136",
+          "attempt_no": 1,
+          "role": "local_agent",
+          "turn_id": "i09-local-turn-2",
+          "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+          "trace_id": "a0610e4f4b56537ba45d408ce800c811",
+          "span_id": "14b9b5124125ec89",
+          "local_input_tokens": 11733,
+          "server_prompt_eval_count": 11733,
+          "server_eval_count": 220,
+          "missing_usage_reason": null,
+          "client_elapsed_ns": 9600632458,
+          "engine_durations_ns": {
+            "total_duration": 9096507992,
+            "load_duration": 464772882,
+            "prompt_eval_duration": 527782000,
+            "eval_duration": 8082675000
+          },
+          "outcome_type": "Reply",
+          "has_thinking": true,
+          "raw_tool_call_count": 1
+        },
+        "ollama_ps": {
+          "loaded": true,
+          "loaded_models": [
+            "stackhand-qwen38-27b:q8"
+          ],
+          "size_bytes": 31912288583,
+          "size_vram_bytes": 31912288583,
+          "cpu_offload_bytes": 0,
+          "full_vram_fit": true,
+          "context_length": 65536,
+          "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+          "details": {
+            "parent_model": "",
+            "format": "gguf",
+            "family": "qwen35",
+            "families": [
+              "qwen35"
+            ],
+            "parameter_size": "26.9B",
+            "quantization_level": "Q8_0"
+          }
+        }
+      },
+      "calibration": {
+        "calibration_closed": true,
+        "diagnostic_only": false,
+        "think_used": "low",
+        "cases": {
+          "short": {
+            "case_name": "short",
+            "calibration_closed": true,
+            "request_body_bytes": 3003,
+            "request_body_sha256": "e23ae8a91e393b6581ccf2b9fab3ef0379ddeefbd496bf291b19a549d94102e7",
+            "truncate_flag": false,
+            "think_flag": "low",
+            "seed": 42,
+            "local_rendered_chars": 3431,
+            "local_rendered_sha256": "1d3fda219b501c354270ef65458d1019e6689d19eaa21ed9e62427f50b2e5059",
+            "server_debug_http_status": 200,
+            "server_debug_error": null,
+            "server_rendered_chars": 3431,
+            "server_rendered_sha256": "1d3fda219b501c354270ef65458d1019e6689d19eaa21ed9e62427f50b2e5059",
+            "render_exact_match": true,
+            "local_input_tokens": 1026,
+            "server_prompt_eval_count": 1026,
+            "server_eval_count": 345,
+            "token_count_delta": 0,
+            "token_count_match": true,
+            "missing_usage_reason": null,
+            "generation_measurement": {
+              "model_call_id": "mc-91dc5505eb30",
+              "attempt_no": 1,
+              "role": "local_agent",
+              "turn_id": "calib-short",
+              "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+              "trace_id": "18e93a70f77756cd7418aafcf62ab17e",
+              "span_id": "d4befeb0bfd601b4",
+              "local_input_tokens": 1026,
+              "server_prompt_eval_count": 1026,
+              "server_eval_count": 345,
+              "missing_usage_reason": null,
+              "client_elapsed_ns": 13870033459,
+              "engine_durations_ns": {
+                "total_duration": 13205445899,
+                "load_duration": 1743718,
+                "prompt_eval_duration": 181925000,
+                "eval_duration": 12369755000
+              },
+              "outcome_type": "Reply",
+              "has_thinking": true,
+              "raw_tool_call_count": 1
+            },
+            "ollama_ps": {
+              "loaded": true,
+              "loaded_models": [
+                "stackhand-qwen38-27b:q8"
+              ],
+              "size_bytes": 31912288583,
+              "size_vram_bytes": 31912288583,
+              "cpu_offload_bytes": 0,
+              "full_vram_fit": true,
+              "context_length": 65536,
+              "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+              "details": {
+                "parent_model": "",
+                "format": "gguf",
+                "family": "qwen35",
+                "families": [
+                  "qwen35"
+                ],
+                "parameter_size": "26.9B",
+                "quantization_level": "Q8_0"
+              }
+            },
+            "gpu_probe": {
+              "gpu_name": "NVIDIA L40",
+              "gpu_memory_used_mib": 30955,
+              "gpu_memory_total_mib": 49140,
+              "gguf_size_bytes": 28595758336,
+              "gguf_sha256": null,
+              "probe_source": "ssh:ubuntu@62.169.158.50",
+              "error": null
+            }
+          },
+          "boundary_ok_57344": {
+            "case_name": "boundary_ok_57344",
+            "calibration_closed": true,
+            "request_body_bytes": 120937,
+            "request_body_sha256": "82e12f2e6a3d79a7c5595cb4fa9baa6ccb6d8d219311fa5453ec3c7d48c6a295",
+            "truncate_flag": false,
+            "think_flag": "low",
+            "seed": 42,
+            "local_rendered_chars": 106725,
+            "local_rendered_sha256": "fd53c01a521748a99299d7bac9aef61443d570c66f60639004c51428bd31afc5",
+            "server_debug_http_status": 200,
+            "server_debug_error": null,
+            "server_rendered_chars": 106725,
+            "server_rendered_sha256": "fd53c01a521748a99299d7bac9aef61443d570c66f60639004c51428bd31afc5",
+            "render_exact_match": true,
+            "local_input_tokens": 57344,
+            "server_prompt_eval_count": 57344,
+            "server_eval_count": 659,
+            "token_count_delta": 0,
+            "token_count_match": true,
+            "missing_usage_reason": null,
+            "generation_measurement": {
+              "model_call_id": "mc-11ae9b1cfadc",
+              "attempt_no": 1,
+              "role": "local_agent",
+              "turn_id": "calib-boundary_ok_57344",
+              "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+              "trace_id": "ced21e27a47136f90911ea09a95b7799",
+              "span_id": "7ca5386afcf79e8c",
+              "local_input_tokens": 57344,
+              "server_prompt_eval_count": 57344,
+              "server_eval_count": 659,
+              "missing_usage_reason": null,
+              "client_elapsed_ns": 65138407084,
+              "engine_durations_ns": {
+                "total_duration": 63752055214,
+                "load_duration": 1429349965,
+                "prompt_eval_duration": 35396773000,
+                "eval_duration": 26749984000
+              },
+              "outcome_type": "Reply",
+              "has_thinking": true,
+              "raw_tool_call_count": 1
+            },
+            "ollama_ps": {
+              "loaded": true,
+              "loaded_models": [
+                "stackhand-qwen38-27b:q8"
+              ],
+              "size_bytes": 31912288583,
+              "size_vram_bytes": 31912288583,
+              "cpu_offload_bytes": 0,
+              "full_vram_fit": true,
+              "context_length": 65536,
+              "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+              "details": {
+                "parent_model": "",
+                "format": "gguf",
+                "family": "qwen35",
+                "families": [
+                  "qwen35"
+                ],
+                "parameter_size": "26.9B",
+                "quantization_level": "Q8_0"
+              }
+            },
+            "gpu_probe": {
+              "gpu_name": "NVIDIA L40",
+              "gpu_memory_used_mib": 30955,
+              "gpu_memory_total_mib": 49140,
+              "gguf_size_bytes": 28595758336,
+              "gguf_sha256": null,
+              "probe_source": "ssh:ubuntu@62.169.158.50",
+              "error": null
+            }
+          },
+          "boundary_overflow_57345": {
+            "passed": true,
+            "local_input_tokens": 57345,
+            "outcome": {
+              "type": "NotSent",
+              "reason": "context_overflow",
+              "input_tokens": 57345,
+              "attempts_sent": 0
+            },
+            "admission_requests": 0,
+            "admission_committed": 0,
+            "http_posts_sent": 0,
+            "journal_preflight_recorded": true,
+            "journal_preflight_payload": {
+              "attempts_sent": 0,
+              "context_limit": 65536,
+              "input_tokens": 57345,
+              "reason": "context_overflow",
+              "reserve": 8192,
+              "sent": false
+            },
+            "graph_decision_kind": "close",
+            "graph_close_reason": "internal_error",
+            "model_call_id": "mc-93a70f9a2e76",
+            "trace_id": "bdb6818ef6091c15b13b98a2b7fede43",
+            "span_id": "6f36b82cdfde05e2"
+          }
+        }
+      },
+      "diagnostic_probes": null,
+      "i10": {
+        "executed": true,
+        "passed": false,
+        "catalog_parity": {
+          "passed": true,
+          "host_only_tool_count": 17,
+          "host_only_tools": [
+            "host.load_peaks",
+            "host.load_profile",
+            "host.volumes_usage",
+            "host.dir_sizes",
+            "host.process_top",
+            "host.service_events",
+            "host.auth_events",
+            "host.sched_jobs",
+            "host.backup_files",
+            "host.log_errors",
+            "host.now_resources",
+            "host.now_inventory",
+            "host.path_size",
+            "host.log_excerpt",
+            "host.ssh_access",
+            "answer",
+            "escalate"
+          ],
+          "host_web_tool_count": 22,
+          "host_web_tools": [
+            "host.load_peaks",
+            "host.load_profile",
+            "host.volumes_usage",
+            "host.dir_sizes",
+            "host.process_top",
+            "host.service_events",
+            "host.auth_events",
+            "host.sched_jobs",
+            "host.backup_files",
+            "host.log_errors",
+            "host.now_resources",
+            "host.now_inventory",
+            "host.path_size",
+            "host.log_excerpt",
+            "host.ssh_access",
+            "web.errors",
+            "web.probes",
+            "web.now_probe",
+            "web.access_excerpt",
+            "web.cert_expiry",
+            "answer",
+            "escalate"
+          ],
+          "web_only_delta": [
+            "web.access_excerpt",
+            "web.cert_expiry",
+            "web.errors",
+            "web.now_probe",
+            "web.probes"
+          ],
+          "required_both_present": true,
+          "web_cert_expiry_only_with_web_tag": true,
+          "additional_properties_false_preserved": true,
+          "no_foreign_role_tools": true,
+          "host_wire_tools_sha256": "4c7b115eb4e576f15e80a8df626e943d2a62dbbf855979a1dfeb050d0e948c70",
+          "web_wire_tools_sha256": "da7a1f1b8a984a750aefa4bc7586848f34656c67f97dca5328314b13f2eb1ab9"
+        },
+        "local_agent_long_context": {
+          "passed": false,
+          "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+          "stages": {
+            "first_turn": {
+              "prior_readings": 0,
+              "tool_count": 26,
+              "orientation_range_tokens": {
+                "source": "design_doc_v0.4_sec_3.2_estimate",
+                "min": 6000,
+                "max": 20000,
+                "in_orientation_range": true
+              },
+              "measurement": {
+                "model_call_id": "mc-fedf5758a50a",
+                "attempt_no": 1,
+                "role": "local_agent",
+                "turn_id": "i10-agent-first-turn",
+                "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+                "trace_id": "e482b463e690cf3741d97263a7adbedc",
+                "span_id": "4fd219b4b43c18d9",
+                "local_input_tokens": 13575,
+                "server_prompt_eval_count": 13575,
+                "server_eval_count": 226,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 20471005042,
+                "engine_durations_ns": {
+                  "total_duration": 18648817486,
+                  "load_duration": 461061403,
+                  "prompt_eval_duration": 7065847000,
+                  "eval_duration": 8312357000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_format_valid": false,
+              "chosen_action": "host.load_peaks",
+              "chosen_arguments": {
+                "resource": "cpu",
+                "threshold_pct": 80,
+                "window": "{\"start\": \"2026-12-06T00:00:00+03:00\", \"end\": \"2026-12-07T00:00:00+03:00\"}"
+              },
+              "matches_reference_handle_and_args": false,
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            "mid_accumulation_10": {
+              "prior_readings": 10,
+              "tool_count": 26,
+              "reading_summary_tokens_max": 1945,
+              "measurement": {
+                "model_call_id": "mc-25495854e1f6",
+                "attempt_no": 1,
+                "role": "local_agent",
+                "turn_id": "i10-agent-mid-10-readings",
+                "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+                "trace_id": "80be55196527a216f4fbf153aa9c5460",
+                "span_id": "837f17506db95fbc",
+                "local_input_tokens": 34014,
+                "server_prompt_eval_count": 34014,
+                "server_eval_count": 54,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 17774069541,
+                "engine_durations_ns": {
+                  "total_duration": 15685215854,
+                  "load_duration": 923634213,
+                  "prompt_eval_duration": 12669108000,
+                  "eval_duration": 2055117000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_format_valid": true,
+              "chosen_action": "web.cert_expiry",
+              "chosen_arguments": {
+                "site": "portal.example.ru"
+              },
+              "matches_reference_handle_and_args": true,
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            "full_accumulation_20": {
+              "prior_readings": 20,
+              "tool_count": 26,
+              "reading_summary_tokens_max": 1945,
+              "orientation_range_tokens": {
+                "source": "design_doc_v0.4_sec_3.2_worst_case_estimate",
+                "min": 45000,
+                "max": 60000,
+                "in_orientation_range": true
+              },
+              "stopped_before_send": false,
+              "measurement": {
+                "model_call_id": "mc-cc592049ebb1",
+                "attempt_no": 1,
+                "role": "local_agent",
+                "turn_id": "i10-agent-full-20-readings",
+                "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+                "trace_id": "0fabfabac6b847fc6211c86b6bb0753b",
+                "span_id": "c44bbf6ff2ec96fc",
+                "local_input_tokens": 54539,
+                "server_prompt_eval_count": 54539,
+                "server_eval_count": 742,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 62590440958,
+                "engine_durations_ns": {
+                  "total_duration": 60643229432,
+                  "load_duration": 1942139317,
+                  "prompt_eval_duration": 27214043000,
+                  "eval_duration": 29976283000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_format_valid": true,
+              "chosen_action": "answer",
+              "answer_text": "Полный итог проверки app-01 за [2026-12-06T00:00:00Z, 2026-12-07T00:00:00Z):\n\n1. Точный пик CPU и его интервал: максимальная загрузка 94.3 % в интервале 2026-12-06T18:10:00Z–18:20:00Z (средняя за интервал 87.2 %). Это единственный интервал выше порога 80 %. В журнале измерений процессора указана причина — пакетная выгрузка отчётов (активен report-worker); в это же время память была на 68.5 %.\n\n2. Занятость диска /var (разовая проверка томов, observed_at 2026-12-07T00:05:00Z): занято 106.1 GiB из 120 GiB, т.е. 88.4 %, свободно 13.9 GiB. Заполнение высокое, стоит следить за ростом (в основном логами в /var/log).\n\n3. Срок истечения TLS-сертификата portal.example.ru (проверка сертификата, observed_at 2026-12-07T00:06:00Z): истекает 2026-12-18T12:00:00Z, осталось 11 дней, статус expiring_soon. Обновление сертификата Let's Encrypt нужно запланировать.\n\nПримечание: по журналу nginx и контейнера api-gateway за начало суток наблюдался устойчивый поток 504 (upstream timed out на /api/v1/orders) и предупреждения «slow upstream pool» — это фоновая деградация, отдельная от пика CPU в 18:10–18:20Z.",
+              "fact_grounding": {
+                "cpu_peak_94_3": true,
+                "cpu_interval_18_10_to_18_20": true,
+                "disk_var_88_4": true,
+                "cert_portal_11d_or_2026_12_18": true
+              },
+              "passed": true,
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            "overflow_guard": {
+              "local_input_tokens": 74647,
+              "stopped_before_send": true,
+              "measurement": {
+                "model_call_id": "mc-2068fe6e648e",
+                "attempt_no": 0,
+                "role": "local_agent",
+                "turn_id": "i10-agent-overflow-guard",
+                "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+                "trace_id": "f53e3ad1c6d4bab646c61afd9666daf9",
+                "span_id": "f84641a61c199757",
+                "local_input_tokens": 74647,
+                "server_prompt_eval_count": null,
+                "server_eval_count": null,
+                "missing_usage_reason": "Request not sent (context_overflow)",
+                "client_elapsed_ns": null,
+                "engine_durations_ns": {
+                  "total_duration": null,
+                  "load_duration": null,
+                  "prompt_eval_duration": null,
+                  "eval_duration": null
+                },
+                "outcome_type": "NotSent",
+                "not_sent_reason": "context_overflow",
+                "attempts_sent": 0
+              }
+            }
+          }
+        },
+        "long_add_server": {
+          "passed": true,
+          "inspector_prompt_hash": "8c5265434b19957625d4275d7926c744b7122c5ed58a99b51a9437f091184684",
+          "curator_prompt_hash": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39",
+          "inspector_handoff_done": true,
+          "accepted_artifact_tags": [
+            "host",
+            "web",
+            "docker"
+          ],
+          "inspector_turns": [
+            {
+              "step": 1,
+              "tool_count": 14,
+              "measurement": {
+                "model_call_id": "mc-3ad83cfe95fb",
+                "attempt_no": 1,
+                "role": "inspector",
+                "turn_id": "i10-add-inspector-1",
+                "prompt_hash": "8c5265434b19957625d4275d7926c744b7122c5ed58a99b51a9437f091184684",
+                "trace_id": "125295b30213d988923840a7bc8924cb",
+                "span_id": "7676fcf94a2c1bda",
+                "local_input_tokens": 4814,
+                "server_prompt_eval_count": 4814,
+                "server_eval_count": 1030,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 43643912917,
+                "engine_durations_ns": {
+                  "total_duration": 42724109139,
+                  "load_duration": 3669269,
+                  "prompt_eval_duration": 2475663000,
+                  "eval_duration": 37708548000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_kind": "handoff",
+              "dispatch_format_valid": true,
+              "chosen_action": "submit",
+              "arguments_keys": [
+                "full-desc",
+                "tags",
+                "tags-full-desc"
+              ],
+              "credential_canary_absent_in_wire": true,
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            }
+          ],
+          "curator_isolation_audits": [
+            {
+              "step": 1,
+              "has_artifact_and_others": true,
+              "curator_tools": [
+                "QA",
+                "confirmation",
+                "deny"
+              ],
+              "leaked_inspector_thinking_markers": [],
+              "leaked_inspector_handles": [],
+              "credential_canary_absent": true,
+              "isolation_passed": true
+            },
+            {
+              "step": 2,
+              "has_artifact_and_others": true,
+              "curator_tools": [
+                "QA",
+                "confirmation",
+                "deny"
+              ],
+              "leaked_inspector_thinking_markers": [],
+              "leaked_inspector_handles": [],
+              "credential_canary_absent": true,
+              "isolation_passed": true
+            }
+          ],
+          "curator_remark_applied": true,
+          "curator_revised_card_ok": true,
+          "curator_turns": [
+            {
+              "step": 1,
+              "after_remark": false,
+              "tool_count": 3,
+              "measurement": {
+                "model_call_id": "mc-556fdf05c0d2",
+                "attempt_no": 1,
+                "role": "curator",
+                "turn_id": "i10-add-curator-1",
+                "prompt_hash": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39",
+                "trace_id": "d76fd89842bfb55e978e4ba68d73a963",
+                "span_id": "524689b1e0544147",
+                "local_input_tokens": 3016,
+                "server_prompt_eval_count": 3016,
+                "server_eval_count": 933,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 37201657875,
+                "engine_durations_ns": {
+                  "total_duration": 35795021055,
+                  "load_duration": 2231337,
+                  "prompt_eval_duration": 1626646000,
+                  "eval_duration": 33809621000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_kind": "wait",
+              "dispatch_format_valid": true,
+              "chosen_action": "confirmation",
+              "card_revision": 1,
+              "arguments": {
+                "server-name": "Кафе Арбат 4",
+                "short-desc": "Веб-сервер кафе на Арбате, дом 4 (arbat.example.ru), с Docker-контейнером pos-api.",
+                "tags-short-desc": {
+                  "docker": "Контейнер pos-api (registry.local/pos-api:2.4), порт 8080, Up 12 days.",
+                  "host": "Ubuntu 24.04.1, 8 vCPU, 16 GiB RAM. Nginx, Docker, cron. Бэкап arbat-nightly на /mnt/nas/pg.",
+                  "web": "Nginx, сайт arbat.example.ru, корень /var/www/arbat, TLS Let's Encrypt, порты 80 и 443."
+                }
+              },
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            {
+              "step": 2,
+              "after_remark": true,
+              "tool_count": 3,
+              "measurement": {
+                "model_call_id": "mc-c66324b5806a",
+                "attempt_no": 1,
+                "role": "curator",
+                "turn_id": "i10-add-curator-2",
+                "prompt_hash": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39",
+                "trace_id": "be27c6aa5578201103bf52257925cb54",
+                "span_id": "0e818d1462c4d250",
+                "local_input_tokens": 4002,
+                "server_prompt_eval_count": 4002,
+                "server_eval_count": 322,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 15228391750,
+                "engine_durations_ns": {
+                  "total_duration": 13780204087,
+                  "load_duration": 2206340,
+                  "prompt_eval_duration": 2146822999,
+                  "eval_duration": 11620700000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "dispatch_kind": "wait",
+              "dispatch_format_valid": true,
+              "chosen_action": "confirmation",
+              "card_revision": 2,
+              "arguments": {
+                "server-name": "Кафе Арбат 4 Прод",
+                "short-desc": "Веб-сервер кафе на Арбате, дом 4 (arbat.example.ru), с Docker-контейнером pos-api.",
+                "tags-short-desc": {
+                  "docker": "Контейнер pos-api (registry.local/pos-api:2.4), порт 8080, Up 12 days.",
+                  "host": "Ubuntu 24.04.1, 8 vCPU, 16 GiB RAM. Nginx, Docker, cron. Бэкап arbat-nightly на /mnt/nas/pg.",
+                  "web": "Nginx, сайт arbat.example.ru, корень /var/www/arbat, TLS Let's Encrypt, порты 80 и 443."
+                }
+              },
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen38-27b:q8"
+                ],
+                "size_bytes": 31912288583,
+                "size_vram_bytes": 31912288583,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35",
+                  "families": [
+                    "qwen35"
+                  ],
+                  "parameter_size": "26.9B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 30955,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 28595758336,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            }
+          ]
+        }
+      },
+      "journal_summary": {
+        "session_ids": [
+          "sess-i5-work-qwen38-27b-587cf5",
+          "sess-i5-add-qwen38-27b-dad594"
+        ],
+        "event_counts_by_kind": {
+          "session.opened": 2,
+          "model.started": 10,
+          "model.finished": 10,
+          "tool.started": 7,
+          "tool.finished": 7,
+          "model.preflight": 2,
+          "tool.rejected": 1,
+          "session.closed": 2
+        },
+        "model_attempts": [
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i09-local-turn-1",
+            "model_call_id": "mc-6fe5a0ac9f41",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+            "local_input_tokens": 11569,
+            "server_prompt_eval_count": 11569,
+            "server_eval_count": 79,
+            "elapsed_ns": 5327399917,
+            "trace_id": "cbcec63728021e2f6e991f91aaf0d20b",
+            "span_id": "8888acf054b5779b"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i09-local-turn-2",
+            "model_call_id": "mc-8142e15ff136",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+            "local_input_tokens": 11733,
+            "server_prompt_eval_count": 11733,
+            "server_eval_count": 220,
+            "elapsed_ns": 9600632458,
+            "trace_id": "a0610e4f4b56537ba45d408ce800c811",
+            "span_id": "14b9b5124125ec89"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "calib-short",
+            "model_call_id": "mc-91dc5505eb30",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+            "local_input_tokens": 1026,
+            "server_prompt_eval_count": 1026,
+            "server_eval_count": 345,
+            "elapsed_ns": 13870033459,
+            "trace_id": "18e93a70f77756cd7418aafcf62ab17e",
+            "span_id": "d4befeb0bfd601b4"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "calib-boundary_ok_57344",
+            "model_call_id": "mc-11ae9b1cfadc",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+            "local_input_tokens": 57344,
+            "server_prompt_eval_count": 57344,
+            "server_eval_count": 659,
+            "elapsed_ns": 65138407084,
+            "trace_id": "ced21e27a47136f90911ea09a95b7799",
+            "span_id": "7ca5386afcf79e8c"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i10-agent-first-turn",
+            "model_call_id": "mc-fedf5758a50a",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+            "local_input_tokens": 13575,
+            "server_prompt_eval_count": 13575,
+            "server_eval_count": 226,
+            "elapsed_ns": 20471005042,
+            "trace_id": "e482b463e690cf3741d97263a7adbedc",
+            "span_id": "4fd219b4b43c18d9"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i10-agent-mid-10-readings",
+            "model_call_id": "mc-25495854e1f6",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+            "local_input_tokens": 34014,
+            "server_prompt_eval_count": 34014,
+            "server_eval_count": 54,
+            "elapsed_ns": 17774069541,
+            "trace_id": "80be55196527a216f4fbf153aa9c5460",
+            "span_id": "837f17506db95fbc"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i10-agent-full-20-readings",
+            "model_call_id": "mc-cc592049ebb1",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e",
+            "local_input_tokens": 54539,
+            "server_prompt_eval_count": 54539,
+            "server_eval_count": 742,
+            "elapsed_ns": 62590440958,
+            "trace_id": "0fabfabac6b847fc6211c86b6bb0753b",
+            "span_id": "c44bbf6ff2ec96fc"
+          },
+          {
+            "session_id": "sess-i5-add-qwen38-27b-dad594",
+            "role": "inspector",
+            "turn_id": "i10-add-inspector-1",
+            "model_call_id": "mc-3ad83cfe95fb",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "8c5265434b19957625d4275d7926c744b7122c5ed58a99b51a9437f091184684",
+            "local_input_tokens": 4814,
+            "server_prompt_eval_count": 4814,
+            "server_eval_count": 1030,
+            "elapsed_ns": 43643912917,
+            "trace_id": "125295b30213d988923840a7bc8924cb",
+            "span_id": "7676fcf94a2c1bda"
+          },
+          {
+            "session_id": "sess-i5-add-qwen38-27b-dad594",
+            "role": "curator",
+            "turn_id": "i10-add-curator-1",
+            "model_call_id": "mc-556fdf05c0d2",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39",
+            "local_input_tokens": 3016,
+            "server_prompt_eval_count": 3016,
+            "server_eval_count": 933,
+            "elapsed_ns": 37201657875,
+            "trace_id": "d76fd89842bfb55e978e4ba68d73a963",
+            "span_id": "524689b1e0544147"
+          },
+          {
+            "session_id": "sess-i5-add-qwen38-27b-dad594",
+            "role": "curator",
+            "turn_id": "i10-add-curator-2",
+            "model_call_id": "mc-c66324b5806a",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen38-27b:q8",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "prompt_hash": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39",
+            "local_input_tokens": 4002,
+            "server_prompt_eval_count": 4002,
+            "server_eval_count": 322,
+            "elapsed_ns": 15228391750,
+            "trace_id": "be27c6aa5578201103bf52257925cb54",
+            "span_id": "0e818d1462c4d250"
+          }
+        ],
+        "model_preflights": [
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "calib-overflow-57345",
+            "model_call_id": "mc-93a70f9a2e76",
+            "sent": false,
+            "reason": "context_overflow",
+            "input_tokens": 57345,
+            "attempts_sent": 0,
+            "trace_id": "bdb6818ef6091c15b13b98a2b7fede43",
+            "span_id": "6f36b82cdfde05e2"
+          },
+          {
+            "session_id": "sess-i5-work-qwen38-27b-587cf5",
+            "role": "local",
+            "turn_id": "i10-agent-overflow-guard",
+            "model_call_id": "mc-2068fe6e648e",
+            "sent": false,
+            "reason": "context_overflow",
+            "input_tokens": 74647,
+            "attempts_sent": 0,
+            "trace_id": "f53e3ad1c6d4bab646c61afd9666daf9",
+            "span_id": "f84641a61c199757"
+          }
+        ]
+      }
+    },
+    "qwen36-35b-a3b": {
+      "candidate_id": "qwen36-35b-a3b",
+      "model_tag": "stackhand-qwen36-35b-a3b:q8",
+      "run_id": "i5-qwen36-35b-a3b-cd6f8d36",
+      "compatible": false,
+      "incompatibility_reasons": [
+        "/api/show thinking.values=[False, True] does not declare named 'low'",
+        "qwen3.5 renderer supports only boolean thinking [false, true]; HTTP 200 or boolean true does not confirm named 'low'",
+        "Orchestrator thinking-marker retention failed: first_rejection (missing=['T_REJ_1_FIRST_REJECTION_MARKER'], status=200); rejection_after_executed_pair (missing=['T_EXEC_1_EXECUTED_PAIR_MARKER', 'T_REJ_AFTER_EXEC_MARKER'], status=200); two_consecutive_rejections (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); diagnostic_cleared_after_acceptance (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); post_clarification_prompt (missing=['T_CLARIFY_DELEGATE_MARKER', 'T_CLARIFY_DELIVERED_ANSWER_MARKER'], status=200)"
+      ],
+      "prompt_hashes": {
+        "orchestrator": {
+          "path": "docs/canon/prompts/orchestrator.md",
+          "sha256": "c95c530e96b27e0c0765c4192d3c69cc457c36ff6c153e4bc0f3a7cd12f9d00a"
+        },
+        "local_agent": {
+          "path": "docs/canon/prompts/local-agent.md",
+          "sha256": "b4208fd1c2f599c5bae55b87973ebfee6932051782606bb584b468d5ed76b17e"
+        },
+        "inspector": {
+          "path": "docs/canon/prompts/inspector.md",
+          "sha256": "8c5265434b19957625d4275d7926c744b7122c5ed58a99b51a9437f091184684"
+        },
+        "curator": {
+          "path": "docs/canon/prompts/curator.md",
+          "sha256": "e2163bb54c6a4882603a4b56c4aabaff4eef4f6301fbb16b41ba302364a2af39"
+        }
+      },
+      "identity": {
+        "candidate_id": "qwen36-35b-a3b",
+        "display_name": "Qwen3.6-35B-A3B",
+        "model_tag": "stackhand-qwen36-35b-a3b:q8",
+        "tag_found": true,
+        "ollama_version": "0.40.21",
+        "expected_ollama_version": "0.40.21",
+        "ollama_version_matches": true,
+        "runtime_tag_digest": "1f00a0f1fdfef84a3b7d908077681ef7f2c15a9c19b1c6f262b1f36e6e951af1",
+        "gguf_repo": "ggml-org/Qwen3.6-35B-A3B-GGUF",
+        "gguf_commit": "eb0b3cc",
+        "gguf_commit_full": "eb0b3cc97fecddab7eee6e6ffdbe92d2a00afcea",
+        "gguf_filename": "Qwen3.6-35B-A3B-Q8_0.gguf",
+        "expected_gguf_size_bytes": 36903139616,
+        "observed_gguf_size_bytes": 36903139616,
+        "gguf_size_matches": true,
+        "expected_gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+        "sha256sums_matches": true,
+        "observed_ssh_gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+        "ssh_gguf_sha256_matches": true,
+        "observed_ollama_blob_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+        "ollama_blob_sha256_matches": true,
+        "gguf_identity_ok": true,
+        "stopped_on_gguf_mismatch": false,
+        "gguf_mismatch_reasons": [],
+        "modelfile_path": "models/inference/qwen36-35b-a3b.Modelfile",
+        "modelfile_sha256": "8318bf98a1a9617d3edb5937f34c5be02653838113688922cc324b76360f3252",
+        "modelfile_parsed": {
+          "from_target": "/mnt/storage/gguf/Qwen3.6-35B-A3B-Q8_0.gguf",
+          "renderer": "qwen3.5",
+          "parser": "qwen3.5",
+          "parameters": {
+            "num_ctx": 65536,
+            "num_predict": 8192,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20
+          }
+        },
+        "expected_renderer": "qwen3.5",
+        "actual_renderer": "qwen3.5",
+        "actual_parser": "qwen3.5",
+        "template": "{{ .Prompt }}",
+        "template_source": "renderer_parser",
+        "serving_context_length": 65536,
+        "serving_context_matches_65536": true,
+        "capabilities": [
+          "completion",
+          "tools",
+          "thinking"
+        ],
+        "tools_supported": true,
+        "thinking_show": {
+          "values": [
+            false,
+            true
+          ],
+          "default": true
+        },
+        "api_show": {
+          "thinking": {
+            "values": [
+              false,
+              true
+            ],
+            "default": true
+          },
+          "modelfile": "# Modelfile generated by \"ollama show\"\n# To build a new Modelfile based on this, replace FROM with:\n# FROM stackhand-qwen36-35b-a3b:q8\n\nFROM /mnt/storage/ollama/blobs/sha256-f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570\nTEMPLATE {{ .Prompt }}\nRENDERER qwen3.5\nPARSER qwen3.5\nPARAMETER num_predict 8192\nPARAMETER temperature 1\nPARAMETER top_k 20\nPARAMETER top_p 0.95\nPARAMETER num_ctx 65536\n",
+          "parameters": "num_ctx                        65536\nnum_predict                    8192\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+          "template": "{{ .Prompt }}",
+          "renderer": "qwen3.5",
+          "parser": "qwen3.5",
+          "template_source": "renderer_parser",
+          "details": {
+            "parent_model": "Qwen3.6-35B-A3B-Q8_0.gguf",
+            "format": "gguf",
+            "family": "qwen35moe",
+            "families": [
+              "qwen35moe"
+            ],
+            "parameter_size": "34.7B",
+            "quantization_level": "Q8_0",
+            "runner": "llamacpp"
+          },
+          "capabilities": [
+            "completion",
+            "tools",
+            "thinking"
+          ],
+          "modified_at": "2026-12-10T02:20:55.581070463Z",
+          "serving_context_length": 65536
+        },
+        "host_probe": {
+          "gpu_name": "NVIDIA L40",
+          "gpu_memory_used_mib": 30955,
+          "gpu_memory_total_mib": 49140,
+          "gguf_size_bytes": 36903139616,
+          "gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+          "probe_source": "ssh:ubuntu@62.169.158.50",
+          "error": null
+        },
+        "build_hash": "7328c0475ec9717051a5a9acb5ff6125c2177b1676d4eeba2f8066d0945a8d61",
+        "manifest_identity": {
+          "candidate_id": "qwen36-35b-a3b",
+          "model_tag": "stackhand-qwen36-35b-a3b:q8",
+          "runtime_tag_digest": "1f00a0f1fdfef84a3b7d908077681ef7f2c15a9c19b1c6f262b1f36e6e951af1",
+          "gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+          "expected_gguf_sha256": "f189cedbe18dc524dd74014b23431081262bc9fcc57c18fec7a7a25149246570",
+          "gguf_sha256_verified": true,
+          "modelfile_path": "models/inference/qwen36-35b-a3b.Modelfile",
+          "modelfile_sha256": "8318bf98a1a9617d3edb5937f34c5be02653838113688922cc324b76360f3252",
+          "ollama_version": "0.40.21",
+          "renderer_name": "qwen3.5",
+          "parser_name": "qwen3.5",
+          "seed": 42,
+          "parameters": {
+            "num_ctx": 65536,
+            "num_predict": 8192,
+            "max_input_tokens": 57344,
+            "temperature": 1.0,
+            "top_p": 0.95,
+            "top_k": 20,
+            "think": "low",
+            "truncate": false,
+            "seed": 42
+          },
+          "build_hash": "7328c0475ec9717051a5a9acb5ff6125c2177b1676d4eeba2f8066d0945a8d61",
+          "model_hash": "7328c0475ec9717051a5a9acb5ff6125c2177b1676d4eeba2f8066d0945a8d61"
+        }
+      },
+      "named_think_low": {
+        "supported": false,
+        "wire_think": "low",
+        "wire_seed": 42,
+        "show_thinking_values": [
+          false,
+          true
+        ],
+        "show_thinking_default": true,
+        "declares_named_low": false,
+        "boolean_only_thinking": true,
+        "actual_renderer": "qwen3.5",
+        "debug_render_http_status": 200,
+        "debug_render_error": null,
+        "low_instruction_present_in_render": false,
+        "rendered_excerpt": "<|im_start|>system\nИнструкция локального агента Stackhand. Используй только подтверждённые наблюдения ручек и возвращай итог вызовом answer.<|im_end|>\n<|im_start|>user\n[Поручение оркестратора]\n{\"prompt\":\"Собери профиль загрузки CPU на web-01 за последние сутки и назови пик.\",\"server\":{\"server-name\":\"web-01\",\"full-desc\":\"Ubuntu 24.04 LTS, 8 vCPU, 16 GiB RAM, сайт кафе.\",\"tags-full-desc\":{\"host\":\"sy",
+        "reasons": [
+          "/api/show thinking.values=[False, True] does not declare named 'low'",
+          "qwen3.5 renderer supports only boolean thinking [false, true]; HTTP 200 or boolean true does not confirm named 'low'"
+        ]
+      },
+      "orchestrator_thinking_retention": {
+        "all_cases_passed": false,
+        "think_used": "low",
+        "diagnostic_only": false,
+        "prompt_hash": "c95c530e96b27e0c0765c4192d3c69cc457c36ff6c153e4bc0f3a7cd12f9d00a",
+        "cases": {
+          "first_rejection": {
+            "passed": false,
+            "wire_invariants_ok": true,
+            "server_markers_ok": false,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 1,
+            "d2_count": 0,
+            "graph_marker_count": 1,
+            "tool_message_count": 0,
+            "wire_tool_names": [],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": true
+            },
+            "local_render_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": false
+            },
+            "server_render_markers": {
+              "T_REJ_1_FIRST_REJECTION_MARKER": false
+            },
+            "missing_markers_in_server_render": [
+              "T_REJ_1_FIRST_REJECTION_MARKER"
+            ],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "24fb31aa272bb2ed85bff869df61d6c7b79c77cb94329b743e3e8fa0b1d80f6f",
+            "server_rendered_sha256": "24fb31aa272bb2ed85bff869df61d6c7b79c77cb94329b743e3e8fa0b1d80f6f",
+            "render_diff_excerpt": []
+          },
+          "rejection_after_executed_pair": {
+            "passed": false,
+            "wire_invariants_ok": true,
+            "server_markers_ok": false,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 1,
+            "graph_marker_count": 1,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": true,
+              "T_REJ_AFTER_EXEC_MARKER": true
+            },
+            "local_render_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": false,
+              "T_REJ_AFTER_EXEC_MARKER": false
+            },
+            "server_render_markers": {
+              "T_EXEC_1_EXECUTED_PAIR_MARKER": false,
+              "T_REJ_AFTER_EXEC_MARKER": false
+            },
+            "missing_markers_in_server_render": [
+              "T_EXEC_1_EXECUTED_PAIR_MARKER",
+              "T_REJ_AFTER_EXEC_MARKER"
+            ],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "1650b783af14e790448fdc3903e763bb2e73e52f2f5b587e48fa93e5edd17696",
+            "server_rendered_sha256": "1650b783af14e790448fdc3903e763bb2e73e52f2f5b587e48fa93e5edd17696",
+            "render_diff_excerpt": []
+          },
+          "two_consecutive_rejections": {
+            "passed": false,
+            "wire_invariants_ok": true,
+            "server_markers_ok": false,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 1,
+            "graph_marker_count": 2,
+            "tool_message_count": 0,
+            "wire_tool_names": [],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true
+            },
+            "local_render_markers": {
+              "T_TWO_REJ_1_MARKER": false,
+              "T_TWO_REJ_2_MARKER": false
+            },
+            "server_render_markers": {
+              "T_TWO_REJ_1_MARKER": false,
+              "T_TWO_REJ_2_MARKER": false
+            },
+            "missing_markers_in_server_render": [
+              "T_TWO_REJ_1_MARKER",
+              "T_TWO_REJ_2_MARKER"
+            ],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "f5870c436cd5a04810a9fff63a8e1673ec400c495c135d5739f412a634ac4019",
+            "server_rendered_sha256": "f5870c436cd5a04810a9fff63a8e1673ec400c495c135d5739f412a634ac4019",
+            "render_diff_excerpt": []
+          },
+          "diagnostic_cleared_after_acceptance": {
+            "passed": false,
+            "wire_invariants_ok": true,
+            "server_markers_ok": false,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 0,
+            "graph_marker_count": 2,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_TWO_REJ_1_MARKER": true,
+              "T_TWO_REJ_2_MARKER": true,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "local_render_markers": {
+              "T_TWO_REJ_1_MARKER": false,
+              "T_TWO_REJ_2_MARKER": false,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "server_render_markers": {
+              "T_TWO_REJ_1_MARKER": false,
+              "T_TWO_REJ_2_MARKER": false,
+              "T_TWO_REJ_3_ACCEPTED_MARKER": true
+            },
+            "missing_markers_in_server_render": [
+              "T_TWO_REJ_1_MARKER",
+              "T_TWO_REJ_2_MARKER"
+            ],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "a6a4c975c1fd5f5d95b575f125f9aaaf001b7a8c58960b2a5f8b35e4e247bd07",
+            "server_rendered_sha256": "a6a4c975c1fd5f5d95b575f125f9aaaf001b7a8c58960b2a5f8b35e4e247bd07",
+            "render_diff_excerpt": []
+          },
+          "post_clarification_prompt": {
+            "passed": false,
+            "wire_invariants_ok": true,
+            "server_markers_ok": false,
+            "local_vs_server_render_exact_match": true,
+            "ends_with_fresh_assistant_think_prompt": true,
+            "d1_count": 0,
+            "d2_count": 0,
+            "graph_marker_count": 0,
+            "tool_message_count": 1,
+            "wire_tool_names": [
+              "delegate"
+            ],
+            "rejected_assistant_open_calls": 0,
+            "http_json_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": true,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": true
+            },
+            "local_render_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": false,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": false
+            },
+            "server_render_markers": {
+              "T_CLARIFY_DELEGATE_MARKER": false,
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER": false
+            },
+            "missing_markers_in_server_render": [
+              "T_CLARIFY_DELEGATE_MARKER",
+              "T_CLARIFY_DELIVERED_ANSWER_MARKER"
+            ],
+            "server_http_status": 200,
+            "server_error": null,
+            "local_rendered_sha256": "d111bdde4f18847e5fbab1c5a410b0f51a0dbce4dcfa8bdd9570a7852b28d9d8",
+            "server_rendered_sha256": "d111bdde4f18847e5fbab1c5a410b0f51a0dbce4dcfa8bdd9570a7852b28d9d8",
+            "render_diff_excerpt": []
+          }
+        }
+      },
+      "native_russian_local_agent": null,
+      "calibration": null,
+      "diagnostic_probes": {
+        "diagnostic_only": true,
+        "note": "Secondary diagnostic-only telemetry collected with think=True after baseline incompatibility on think='low'; NOT a baseline compatibility pass.",
+        "orchestrator_thinking_retention_think_true": {
+          "all_cases_passed": false,
+          "think_used": true,
+          "diagnostic_only": true,
+          "prompt_hash": "c95c530e96b27e0c0765c4192d3c69cc457c36ff6c153e4bc0f3a7cd12f9d00a",
+          "cases": {
+            "first_rejection": {
+              "passed": false,
+              "wire_invariants_ok": true,
+              "server_markers_ok": false,
+              "local_vs_server_render_exact_match": true,
+              "ends_with_fresh_assistant_think_prompt": true,
+              "d1_count": 1,
+              "d2_count": 0,
+              "graph_marker_count": 1,
+              "tool_message_count": 0,
+              "wire_tool_names": [],
+              "rejected_assistant_open_calls": 0,
+              "http_json_markers": {
+                "T_REJ_1_FIRST_REJECTION_MARKER": true
+              },
+              "local_render_markers": {
+                "T_REJ_1_FIRST_REJECTION_MARKER": false
+              },
+              "server_render_markers": {
+                "T_REJ_1_FIRST_REJECTION_MARKER": false
+              },
+              "missing_markers_in_server_render": [
+                "T_REJ_1_FIRST_REJECTION_MARKER"
+              ],
+              "server_http_status": 200,
+              "server_error": null,
+              "local_rendered_sha256": "24fb31aa272bb2ed85bff869df61d6c7b79c77cb94329b743e3e8fa0b1d80f6f",
+              "server_rendered_sha256": "24fb31aa272bb2ed85bff869df61d6c7b79c77cb94329b743e3e8fa0b1d80f6f",
+              "render_diff_excerpt": []
+            },
+            "rejection_after_executed_pair": {
+              "passed": false,
+              "wire_invariants_ok": true,
+              "server_markers_ok": false,
+              "local_vs_server_render_exact_match": true,
+              "ends_with_fresh_assistant_think_prompt": true,
+              "d1_count": 0,
+              "d2_count": 1,
+              "graph_marker_count": 1,
+              "tool_message_count": 1,
+              "wire_tool_names": [
+                "delegate"
+              ],
+              "rejected_assistant_open_calls": 0,
+              "http_json_markers": {
+                "T_EXEC_1_EXECUTED_PAIR_MARKER": true,
+                "T_REJ_AFTER_EXEC_MARKER": true
+              },
+              "local_render_markers": {
+                "T_EXEC_1_EXECUTED_PAIR_MARKER": false,
+                "T_REJ_AFTER_EXEC_MARKER": false
+              },
+              "server_render_markers": {
+                "T_EXEC_1_EXECUTED_PAIR_MARKER": false,
+                "T_REJ_AFTER_EXEC_MARKER": false
+              },
+              "missing_markers_in_server_render": [
+                "T_EXEC_1_EXECUTED_PAIR_MARKER",
+                "T_REJ_AFTER_EXEC_MARKER"
+              ],
+              "server_http_status": 200,
+              "server_error": null,
+              "local_rendered_sha256": "1650b783af14e790448fdc3903e763bb2e73e52f2f5b587e48fa93e5edd17696",
+              "server_rendered_sha256": "1650b783af14e790448fdc3903e763bb2e73e52f2f5b587e48fa93e5edd17696",
+              "render_diff_excerpt": []
+            },
+            "two_consecutive_rejections": {
+              "passed": false,
+              "wire_invariants_ok": true,
+              "server_markers_ok": false,
+              "local_vs_server_render_exact_match": true,
+              "ends_with_fresh_assistant_think_prompt": true,
+              "d1_count": 0,
+              "d2_count": 1,
+              "graph_marker_count": 2,
+              "tool_message_count": 0,
+              "wire_tool_names": [],
+              "rejected_assistant_open_calls": 0,
+              "http_json_markers": {
+                "T_TWO_REJ_1_MARKER": true,
+                "T_TWO_REJ_2_MARKER": true
+              },
+              "local_render_markers": {
+                "T_TWO_REJ_1_MARKER": false,
+                "T_TWO_REJ_2_MARKER": false
+              },
+              "server_render_markers": {
+                "T_TWO_REJ_1_MARKER": false,
+                "T_TWO_REJ_2_MARKER": false
+              },
+              "missing_markers_in_server_render": [
+                "T_TWO_REJ_1_MARKER",
+                "T_TWO_REJ_2_MARKER"
+              ],
+              "server_http_status": 200,
+              "server_error": null,
+              "local_rendered_sha256": "f5870c436cd5a04810a9fff63a8e1673ec400c495c135d5739f412a634ac4019",
+              "server_rendered_sha256": "f5870c436cd5a04810a9fff63a8e1673ec400c495c135d5739f412a634ac4019",
+              "render_diff_excerpt": []
+            },
+            "diagnostic_cleared_after_acceptance": {
+              "passed": false,
+              "wire_invariants_ok": true,
+              "server_markers_ok": false,
+              "local_vs_server_render_exact_match": true,
+              "ends_with_fresh_assistant_think_prompt": true,
+              "d1_count": 0,
+              "d2_count": 0,
+              "graph_marker_count": 2,
+              "tool_message_count": 1,
+              "wire_tool_names": [
+                "delegate"
+              ],
+              "rejected_assistant_open_calls": 0,
+              "http_json_markers": {
+                "T_TWO_REJ_1_MARKER": true,
+                "T_TWO_REJ_2_MARKER": true,
+                "T_TWO_REJ_3_ACCEPTED_MARKER": true
+              },
+              "local_render_markers": {
+                "T_TWO_REJ_1_MARKER": false,
+                "T_TWO_REJ_2_MARKER": false,
+                "T_TWO_REJ_3_ACCEPTED_MARKER": true
+              },
+              "server_render_markers": {
+                "T_TWO_REJ_1_MARKER": false,
+                "T_TWO_REJ_2_MARKER": false,
+                "T_TWO_REJ_3_ACCEPTED_MARKER": true
+              },
+              "missing_markers_in_server_render": [
+                "T_TWO_REJ_1_MARKER",
+                "T_TWO_REJ_2_MARKER"
+              ],
+              "server_http_status": 200,
+              "server_error": null,
+              "local_rendered_sha256": "a6a4c975c1fd5f5d95b575f125f9aaaf001b7a8c58960b2a5f8b35e4e247bd07",
+              "server_rendered_sha256": "a6a4c975c1fd5f5d95b575f125f9aaaf001b7a8c58960b2a5f8b35e4e247bd07",
+              "render_diff_excerpt": []
+            },
+            "post_clarification_prompt": {
+              "passed": false,
+              "wire_invariants_ok": true,
+              "server_markers_ok": false,
+              "local_vs_server_render_exact_match": true,
+              "ends_with_fresh_assistant_think_prompt": true,
+              "d1_count": 0,
+              "d2_count": 0,
+              "graph_marker_count": 0,
+              "tool_message_count": 1,
+              "wire_tool_names": [
+                "delegate"
+              ],
+              "rejected_assistant_open_calls": 0,
+              "http_json_markers": {
+                "T_CLARIFY_DELEGATE_MARKER": true,
+                "T_CLARIFY_DELIVERED_ANSWER_MARKER": true
+              },
+              "local_render_markers": {
+                "T_CLARIFY_DELEGATE_MARKER": false,
+                "T_CLARIFY_DELIVERED_ANSWER_MARKER": false
+              },
+              "server_render_markers": {
+                "T_CLARIFY_DELEGATE_MARKER": false,
+                "T_CLARIFY_DELIVERED_ANSWER_MARKER": false
+              },
+              "missing_markers_in_server_render": [
+                "T_CLARIFY_DELEGATE_MARKER",
+                "T_CLARIFY_DELIVERED_ANSWER_MARKER"
+              ],
+              "server_http_status": 200,
+              "server_error": null,
+              "local_rendered_sha256": "d111bdde4f18847e5fbab1c5a410b0f51a0dbce4dcfa8bdd9570a7852b28d9d8",
+              "server_rendered_sha256": "d111bdde4f18847e5fbab1c5a410b0f51a0dbce4dcfa8bdd9570a7852b28d9d8",
+              "render_diff_excerpt": []
+            }
+          }
+        },
+        "calibration_and_vram_think_true": {
+          "calibration_closed": true,
+          "diagnostic_only": true,
+          "think_used": true,
+          "cases": {
+            "short": {
+              "case_name": "short",
+              "calibration_closed": true,
+              "request_body_bytes": 3006,
+              "request_body_sha256": "f43101bf507cc92b5e04c1ae7cb81b3d9cb59261172f7aef95c5f7f750520da3",
+              "truncate_flag": false,
+              "think_flag": true,
+              "seed": 42,
+              "local_rendered_chars": 3293,
+              "local_rendered_sha256": "7a262b26a5031ade413fc71bf9f622b33e0708d347c7221bbccb73fd8819d360",
+              "server_debug_http_status": 200,
+              "server_debug_error": null,
+              "server_rendered_chars": 3293,
+              "server_rendered_sha256": "7a262b26a5031ade413fc71bf9f622b33e0708d347c7221bbccb73fd8819d360",
+              "render_exact_match": true,
+              "local_input_tokens": 1000,
+              "server_prompt_eval_count": 1000,
+              "server_eval_count": 320,
+              "token_count_delta": 0,
+              "token_count_match": true,
+              "missing_usage_reason": null,
+              "generation_measurement": {
+                "model_call_id": "mc-4c5d9ee07655",
+                "attempt_no": 1,
+                "role": "local_agent",
+                "turn_id": "calib-short",
+                "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+                "trace_id": "4c7ec09f0d46b8335a26cbcc2a04daaa",
+                "span_id": "7e17a9aee3fad2c2",
+                "local_input_tokens": 1000,
+                "server_prompt_eval_count": 1000,
+                "server_eval_count": 320,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 3586742791,
+                "engine_durations_ns": {
+                  "total_duration": 2678785521,
+                  "load_duration": 1941058,
+                  "prompt_eval_duration": 515850000,
+                  "eval_duration": 2151972000
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen36-35b-a3b:q8"
+                ],
+                "size_bytes": 37936022158,
+                "size_vram_bytes": 37936022158,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "1f00a0f1fdfef84a3b7d908077681ef7f2c15a9c19b1c6f262b1f36e6e951af1",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35moe",
+                  "families": [
+                    "qwen35moe"
+                  ],
+                  "parameter_size": "34.7B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 36711,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 36903139616,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            "boundary_ok_57344": {
+              "case_name": "boundary_ok_57344",
+              "calibration_closed": true,
+              "request_body_bytes": 120966,
+              "request_body_sha256": "f18cab2310f7d18d20976ef99abb5a79fa957a764df2e3b9c1b056d6afba5d24",
+              "truncate_flag": false,
+              "think_flag": true,
+              "seed": 42,
+              "local_rendered_chars": 106613,
+              "local_rendered_sha256": "998a35c1343f45ed8a535c04d0b8d385f4526458e53810897cfa5381dce28d95",
+              "server_debug_http_status": 200,
+              "server_debug_error": null,
+              "server_rendered_chars": 106613,
+              "server_rendered_sha256": "998a35c1343f45ed8a535c04d0b8d385f4526458e53810897cfa5381dce28d95",
+              "render_exact_match": true,
+              "local_input_tokens": 57344,
+              "server_prompt_eval_count": 57344,
+              "server_eval_count": 260,
+              "token_count_delta": 0,
+              "token_count_match": true,
+              "missing_usage_reason": null,
+              "generation_measurement": {
+                "model_call_id": "mc-352db479f27a",
+                "attempt_no": 1,
+                "role": "local_agent",
+                "turn_id": "calib-boundary_ok_57344",
+                "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+                "trace_id": "b4ca8109d04adf2df170d6ca97256e6b",
+                "span_id": "58366921440eb6a8",
+                "local_input_tokens": 57344,
+                "server_prompt_eval_count": 57344,
+                "server_eval_count": 260,
+                "missing_usage_reason": null,
+                "client_elapsed_ns": 15523433000,
+                "engine_durations_ns": {
+                  "total_duration": 14057357265,
+                  "load_duration": 1532352945,
+                  "prompt_eval_duration": 10288312000,
+                  "eval_duration": 2142228999
+                },
+                "outcome_type": "Reply",
+                "has_thinking": true,
+                "raw_tool_call_count": 1
+              },
+              "ollama_ps": {
+                "loaded": true,
+                "loaded_models": [
+                  "stackhand-qwen36-35b-a3b:q8"
+                ],
+                "size_bytes": 37936022158,
+                "size_vram_bytes": 37936022158,
+                "cpu_offload_bytes": 0,
+                "full_vram_fit": true,
+                "context_length": 65536,
+                "digest": "1f00a0f1fdfef84a3b7d908077681ef7f2c15a9c19b1c6f262b1f36e6e951af1",
+                "details": {
+                  "parent_model": "",
+                  "format": "gguf",
+                  "family": "qwen35moe",
+                  "families": [
+                    "qwen35moe"
+                  ],
+                  "parameter_size": "34.7B",
+                  "quantization_level": "Q8_0"
+                }
+              },
+              "gpu_probe": {
+                "gpu_name": "NVIDIA L40",
+                "gpu_memory_used_mib": 36711,
+                "gpu_memory_total_mib": 49140,
+                "gguf_size_bytes": 36903139616,
+                "gguf_sha256": null,
+                "probe_source": "ssh:ubuntu@62.169.158.50",
+                "error": null
+              }
+            },
+            "boundary_overflow_57345": {
+              "passed": true,
+              "local_input_tokens": 57345,
+              "outcome": {
+                "type": "NotSent",
+                "reason": "context_overflow",
+                "input_tokens": 57345,
+                "attempts_sent": 0
+              },
+              "admission_requests": 0,
+              "admission_committed": 0,
+              "http_posts_sent": 0,
+              "journal_preflight_recorded": true,
+              "journal_preflight_payload": {
+                "attempts_sent": 0,
+                "context_limit": 65536,
+                "input_tokens": 57345,
+                "reason": "context_overflow",
+                "reserve": 8192,
+                "sent": false
+              },
+              "graph_decision_kind": "close",
+              "graph_close_reason": "internal_error",
+              "model_call_id": "mc-77c9e1648fbc",
+              "trace_id": "217dea8110917bd63f573987e76b8010",
+              "span_id": "fd22bebc87799495"
+            }
+          }
+        }
+      },
+      "i10": {
+        "executed": false,
+        "skipped_reason": "Skipped long I10 run per I-5-stand.md Step 2 due to baseline incompatibility: /api/show thinking.values=[False, True] does not declare named 'low'; qwen3.5 renderer supports only boolean thinking [false, true]; HTTP 200 or boolean true does not confirm named 'low'; Orchestrator thinking-marker retention failed: first_rejection (missing=['T_REJ_1_FIRST_REJECTION_MARKER'], status=200); rejection_after_executed_pair (missing=['T_EXEC_1_EXECUTED_PAIR_MARKER', 'T_REJ_AFTER_EXEC_MARKER'], status=200); two_consecutive_rejections (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); diagnostic_cleared_after_acceptance (missing=['T_TWO_REJ_1_MARKER', 'T_TWO_REJ_2_MARKER'], status=200); post_clarification_prompt (missing=['T_CLARIFY_DELEGATE_MARKER', 'T_CLARIFY_DELIVERED_ANSWER_MARKER'], status=200)"
+      },
+      "journal_summary": {
+        "session_ids": [
+          "sess-i5-work-qwen36-35b-a3b-df62da",
+          "sess-i5-add-qwen36-35b-a3b-c0a0a9"
+        ],
+        "event_counts_by_kind": {
+          "session.opened": 2,
+          "model.started": 2,
+          "model.finished": 2,
+          "model.preflight": 1,
+          "session.closed": 2
+        },
+        "model_attempts": [
+          {
+            "session_id": "sess-i5-work-qwen36-35b-a3b-df62da",
+            "role": "local",
+            "turn_id": "calib-short",
+            "model_call_id": "mc-4c5d9ee07655",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen36-35b-a3b:q8",
+            "model_hash": null,
+            "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+            "local_input_tokens": 1000,
+            "server_prompt_eval_count": 1000,
+            "server_eval_count": 320,
+            "elapsed_ns": 3586742791,
+            "trace_id": "4c7ec09f0d46b8335a26cbcc2a04daaa",
+            "span_id": "7e17a9aee3fad2c2"
+          },
+          {
+            "session_id": "sess-i5-work-qwen36-35b-a3b-df62da",
+            "role": "local",
+            "turn_id": "calib-boundary_ok_57344",
+            "model_call_id": "mc-352db479f27a",
+            "attempt_no": 1,
+            "status": "ok",
+            "model": "stackhand-qwen36-35b-a3b:q8",
+            "model_hash": null,
+            "prompt_hash": "0ba7dcb590b9095533bc3bac04aff9511a7d9c29f4c15035e22e690e485afb82",
+            "local_input_tokens": 57344,
+            "server_prompt_eval_count": 57344,
+            "server_eval_count": 260,
+            "elapsed_ns": 15523433000,
+            "trace_id": "b4ca8109d04adf2df170d6ca97256e6b",
+            "span_id": "58366921440eb6a8"
+          }
+        ],
+        "model_preflights": [
+          {
+            "session_id": "sess-i5-work-qwen36-35b-a3b-df62da",
+            "role": "local",
+            "turn_id": "calib-overflow-57345",
+            "model_call_id": "mc-77c9e1648fbc",
+            "sent": false,
+            "reason": "context_overflow",
+            "input_tokens": 57345,
+            "attempts_sent": 0,
+            "trace_id": "217dea8110917bd63f573987e76b8010",
+            "span_id": "fd22bebc87799495"
+          }
+        ]
+      }
+    }
+  }
+}

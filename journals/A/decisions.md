@@ -48,3 +48,45 @@
 - **Context:** Merged `stackhand.app.journal.JournalStore` (`U-P1`) defines `VALID_ROLES = {"orchestrator", "local", "inspector", "curator"}`, enforces single terminal outcome per `(scope, run_id, call_id)` across `tool.finished` & `tool.rejected`, maintains append-only `ModelDispatchValidationRow`, and runs `assert_no_secrets` before persistence.
 - **Decision:** Implemented `DispatchEventSink` protocol with `InMemoryDispatchEventSink` (for fast isolated tests) and `JournalStoreDispatchSink` (for live SQLite `JournalStore`), bridging `"local_agent" -> "local"`, sanitizing `args`/`first_problem`/`detail` via `redact_secrets(...)` prior to persistence, and recording `record_dispatch_validation` for both rejected and executed turns (including `count=0` text replies and Priority 7 quota refusals).
 - **Rationale:** Ensures `SecretLeakageError` can never break error journaling if an LLM hallucinates key-like tokens in invalid arguments, while keeping SLI (`format_valid`, `fmt_json`, `fmt_schema`, `executed`) 100% accurate in SQLite views.
+
+## AD-007 · JSON-Native LangGraph State Serialization (`A-03` / `LANGGRAPH_STRICT_MSGPACK`)
+- **Date:** 2026-12-10
+- **Phase:** `A-03`
+- **Context:** LangGraph 1.3.1 `InMemorySaver` warns on custom dataclass types (`Deserializing unregistered type ... from checkpoint`) and fails under `LANGGRAPH_STRICT_MSGPACK=true`.
+- **Decision:** Store graph state (`WorkGraphState`, `WaitState`, `PendingWaitCall`, `PendingDelegateCall`) as pure JSON-native dicts inside `WorkLangGraphState` via dedicated reversible converters (`work_state_to_dict`/`from_dict`, etc.).
+- **Rationale:** Zero msgpack warnings, 100% compatibility with `LANGGRAPH_STRICT_MSGPACK=true`, and direct compatibility with `U-P2`'s stock `LangGraphSessionRunner(checkpointer=InMemorySaver())`.
+
+## AD-008 · Separated `prepare_wait` vs Pure `interrupt()` Nodes & Cycle-Free Runtime Protocol (`A-03` ↔ `U-P2`)
+- **Date:** 2026-12-10
+- **Phase:** `A-03`
+- **Context:** LangGraph re-executes the `interrupt()` node from line 1 upon `Command(resume=...)`. Also `stackhand.app.__init__` → `api` → `graph_adapter` → `stackhand.agents` creates an import cycle if `work_graph.py` imports `SessionRuntimeContext` at runtime.
+- **Decision:**
+  1. Separate `prepare_wait` (which persists `wait_kind`, `wait_target_role`, fresh `wait_id`, display payload, quota deduction, and published message/question events) from pure `wait_question` and `wait_prompt` nodes that ONLY read already-persisted state and call `interrupt(...)`.
+  2. Guard `SessionRuntimeContext` in `work_graph.py` under `TYPE_CHECKING` and depend on structural `_WorkRuntimeProtocol` at runtime.
+  3. Extract shared `execute_role_turn(...)` + `TrackedAttemptAdmission` + `SessionBudgetRegistry` into `stackhand/agents/runtime.py` so `A-04` (`local_agent` subgraph) and `A-05` (`inspector`/`curator` `add` graph, 400-call ceiling) reuse the exact same turn/admission/ceiling/Stop engine.
+- **Rationale:** Prevents duplicate question publication / double quota deduction on `Command(resume=...)`, eliminates circular imports in all 4 import orders, and gives all 4 roles one single-sourced turn execution path.
+
+## AD-009 · Versioned Prompt Storage & `hash_prompt_instruction` (`A13`)
+- **Date:** 2026-12-10
+- **Phase:** `A-03`
+- **Context:** `design_doc.md` §4.4 / §9.1 and `A-03.md` require role prompts stored as separate tracked Russian files in Git with their version hash recorded in journal `model.started`/`model.finished` events.
+- **Decision:** Store tracked prompt files under `stackhand/agents/prompts/` (starting with `orchestrator.md`, with `local_agent.md`, `inspector.md`, `curator.md` to follow in `A-04`/`A-05`) loaded via `load_orchestrator_prompt()` / `load_role_prompt()` computing `version_hash = stackhand.inference.hash_prompt_instruction(text)`. Enforce via automated regex test that `orchestrator.md` never references internal handle names (`host.*`, `web.*`, `docker.*`, `insp.*`).
+- **Rationale:** Deterministic prompt version tracking shared identically with Group I (`TurnContext.prompt_version_hash`) and Group E (`runs/<id>/manifest`).
+
+## AD-010 · Per-Invocation Local Agent Subgraph, `HandleExecutionOutput` & Mid-Subgraph SLI Accounting (`A-04`)
+- **Date:** 2026-12-10
+- **Phase:** `A-04`
+- **Context:** Connecting `delegate` in `work_graph.py` to real `H-P2` SSH preflight (`HostReader.before_delegate`), `HandleExecutor`, per-invocation LangGraph subgraphs, `U02` `JournalStore` (`agent.started`/`agent.finished`, `ModelDispatchValidationRow`), and `Group E` `scoring.py` (`evaluate_orch_clarify_b`/`c`).
+- **Decision:**
+  1. Compile `local_agent` subgraph with `checkpointer=None, name="local_agent"` and JSON-native `LocalAgentLangGraphState`, invoked per-invocation from `execute_delegate` so it inherits the parent's `InMemorySaver` under an isolated per-invocation namespace while passing `LANGGRAPH_STRICT_MSGPACK=true` with 0 warnings.
+  2. Introduce `HandleExecutionOutput(result, is_fixture, fixture_ref)` in `executor.py` + `LocalHandleDispatcher` in `local_agent.py` so real `H-P2` Type B executions record `is_fixture=False` while Type A fixture hooks record `is_fixture=True` (and always run real `validate_handle_arguments` before any fixture hook!).
+  3. On terminal session close inside the subgraph (e.g., 100th POST `model_limit`, `tool_limit`, `internal_error`), immediately propagate the close to the parent work graph (0 partial answers, 0 handle executions) AND backfill `journal.record_dispatch_validation` for the parent `delegate`'s `model_call_id` so U02 SLI coverage remains 100%.
+  4. Format `format_delegate_outcome` with structured `result["kind"]` for escalations and wire `HandleError` for pre-launch SSH `infra` so Group E's `scoring.py` evaluates `wrong_addressee`, `no_template`, `ambiguous`, and `infra` unambiguously.
+- **Rationale:** Preserves exact canon isolation, 100% SLI completeness, strict msgpack checkpointer hygiene, and zero-adapter interoperability with `H-P2`, `U-P1..U-P4`, `I-4`, and `E-F03`.
+
+## AD-011 · Date + Time + Timezone Preservation in `orchestrator.md` (`A13`) & `local_agent.md` (`A14`)
+- **Date:** 2026-12-10
+- **Phase:** `A-04`
+- **Context:** Root Agent's live CP1 probe on L40 `stackhand-qwen38-27b:q8` + Codex CLI judge (`judge-orch-report`) scored 5/6 on `orchestrator.md` — the single UX catch was summarizing `2026-12-10T06:15:00Z` as «в 06:15 UTC» without the date, hurting readability of archived chats.
+- **Decision:** Explicitly instruct both `stackhand/agents/prompts/local_agent.md` (`A14`) and `stackhand/agents/prompts/orchestrator.md` (`A13`) to always report **both date and time with timezone/offset** (never time-only) for observation moments and period boundaries, locked in with automated prompt assertions.
+- **Rationale:** Directly improves end-user clarity in both live responses and read-only chat archives without changing any contract or schema.

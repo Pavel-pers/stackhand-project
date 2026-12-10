@@ -1,0 +1,497 @@
+{
+  "applied_steps": [
+    "record_state",
+    "configure_apt_repo",
+    "install_packages",
+    "configure_groups",
+    "write_manifest_and_dirs",
+    "install_collectors",
+    "write_telegraf_config",
+    "start_logger"
+  ],
+  "apply_invoked": true,
+  "apt_cache_state": "cold",
+  "cleanup_audit": {
+    "artifacts": {
+      "cleanup_diff": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/host/repeat-1-audit/cleanup-diff.json",
+      "restore_diff": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/host/repeat-1-audit/restore-diff.json",
+      "restored": "/Users/ppers/self-projects/stackhand-worktrees/coder-H/runs/h05-clean-probe/host/repeat-1-audit/restored.json"
+    },
+    "cleanup_clean": true,
+    "cleanup_invalid_reasons": [],
+    "cleanup_total_changes": 0,
+    "cleanup_valid": true,
+    "cleanup_verdict": "clean",
+    "host_address_match": true,
+    "restore_clean": true,
+    "restore_valid": true,
+    "restore_verdict": "clean"
+  },
+  "environment": {
+    "apt_cache_state": "cold",
+    "hardware": {
+      "disk_bytes": 31024283648,
+      "disk_gib": 28.89,
+      "memory_bytes": 4101832704,
+      "memory_gib": 3.82,
+      "vcpu": 2
+    },
+    "host_address": "164.92.107.75",
+    "image_id": "ubuntu-22.04-5.15.0-204-generic",
+    "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+    "kernel": "5.15.0-204-generic",
+    "manifest_version": "h05-probe-v1",
+    "os_release": "Ubuntu 22.04.5 LTS",
+    "package_versions": {},
+    "snapshot_id": "h05-profile-host-v1",
+    "vm_id": "do-628282545-ef6d38742745"
+  },
+  "error_message": null,
+  "evidences": [
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/cpu.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T03:00:00Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "usage_active": 2.206619859590155,
+          "usage_guest": 0,
+          "usage_guest_nice": 0,
+          "usage_idle": 97.79338014040985,
+          "usage_iowait": 0.6018054162485562,
+          "usage_irq": 0,
+          "usage_nice": 0,
+          "usage_softirq": 0,
+          "usage_steal": 0,
+          "usage_system": 0.9027081243729769,
+          "usage_user": 0.7021063189567914
+        },
+        "name": "cpu",
+        "tags": {
+          "cpu": "cpu-total",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "cpu",
+          "v": "1"
+        },
+        "timestamp": 1796871600
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:cpu:metric:v=1",
+      "src": "cpu",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/mem.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "active": 643010560,
+          "available": 3606593536,
+          "available_percent": 87.92639281662912,
+          "buffered": 32186368,
+          "cached": 1200340992,
+          "commit_limit": 2050916352,
+          "committed_as": 588189696,
+          "dirty": 72794112,
+          "free": 2622853120,
+          "high_free": 0,
+          "high_total": 0,
+          "huge_page_size": 2097152,
+          "huge_pages_free": 0,
+          "huge_pages_total": 0,
+          "inactive": 625422336,
+          "low_free": 0,
+          "low_total": 0,
+          "mapped": 219049984,
+          "page_tables": 2875392,
+          "shared": 4210688,
+          "slab": 90755072,
+          "sreclaimable": 51982336,
+          "sunreclaim": 38772736,
+          "swap_cached": 0,
+          "swap_free": 0,
+          "swap_total": 0,
+          "total": 4101832704,
+          "used": 495239168,
+          "used_percent": 12.07360718337088,
+          "vmalloc_chunk": 0,
+          "vmalloc_total": 35184372087808,
+          "vmalloc_used": 16678912,
+          "write_back": 0,
+          "write_back_tmp": 0
+        },
+        "name": "mem",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "mem",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:mem:metric:v=1",
+      "src": "mem",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/diskio.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "io_time": 352,
+          "iops_in_progress": 0,
+          "merged_reads": 661,
+          "merged_writes": 0,
+          "read_bytes": 9255936,
+          "read_time": 458,
+          "reads": 210,
+          "weighted_io_time": 461,
+          "write_bytes": 1024,
+          "write_time": 2,
+          "writes": 2
+        },
+        "name": "diskio",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "name": "vda15",
+          "src": "diskio",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:diskio:metric:v=1",
+      "src": "diskio",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/process.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "child_major_faults": 1558,
+          "child_minor_faults": 2678614,
+          "cmdline": "/sbin/init",
+          "cpu_time_iowait": 0,
+          "cpu_time_system": 14.77,
+          "cpu_time_user": 7.12,
+          "created_at": 1796865910240000000,
+          "involuntary_context_switches": 9036,
+          "major_faults": 167,
+          "memory_rss": 13488128,
+          "memory_usage": 0.3288317322731018,
+          "memory_vms": 171675648,
+          "minor_faults": 98165,
+          "num_threads": 1,
+          "pid": 1,
+          "ppid": 0,
+          "status": "sleep",
+          "user": "root",
+          "voluntary_context_switches": 8947
+        },
+        "name": "procstat",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "pattern": ".",
+          "process_name": "systemd",
+          "src": "process",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:process:metric:v=1",
+      "src": "process",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/volumes.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "free": 28294893568,
+          "inodes_free": 3766663,
+          "inodes_total": 3870720,
+          "inodes_used": 104057,
+          "inodes_used_percent": 2.6883112185846563,
+          "total": 31024283648,
+          "used": 2712612864,
+          "used_percent": 8.748245751230616
+        },
+        "name": "disk",
+        "tags": {
+          "device": "vda1",
+          "fstype": "ext4",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "label": "cloudimg-rootfs",
+          "mode": "rw",
+          "path": "/",
+          "src": "volumes",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:volumes:metric:v=1",
+      "src": "volumes",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/dirs.jsonl",
+      "kind": "metric",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "count": 30,
+          "incomplete": true,
+          "size_bytes": 26316875
+        },
+        "name": "dirs",
+        "tags": {
+          "dir": "/var/log",
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "metric",
+          "src": "dirs",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:dirs:metric:v=1",
+      "src": "dirs",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/jobs.jsonl",
+      "kind": "snapshot",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "jobs_count": 26,
+          "jobs_json": "[{\"source\": \"/etc/crontab\", \"entry\": \"17 *\\t* * *\\troot    cd / && run-parts --report /etc/cron.hourly\"}, {\"source\": \"/etc/crontab\", \"entry\": \"25 6\\t* * *\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.daily )\"}, {\"source\": \"/etc/crontab\", \"entry\": \"47 6\\t* * 7\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.weekly )\"}, {\"source\": \"/etc/crontab\", \"entry\": \"52 6\\t1 * *\\troot\\ttest -x /usr/sbin/anacron || ( cd / && run-parts --report /etc/cron.monthly )\"}, {\"source\": \"/etc/cron.d\", \"name\": \"e2scrub_all\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"apport\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"apt-compat\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"dpkg\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"logrotate\"}, {\"source\": \"/etc/cron.daily\", \"name\": \"man-db\"}, {\"source\": \"/etc/cron.weekly\", \"name\": \"man-db\"}, {\"source\": \"systemd-timer\", \"name\": \"droplet-agent-update.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apt-daily-upgrade.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apt-daily.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"motd-news.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"dpkg-db-backup.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"logrotate.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"update-notifier-download.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"systemd-tmpfiles-clean.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"man-db.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"e2scrub_all.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"fstrim.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"update-notifier-motd.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"apport-autoreport.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"snapd.snap-repair.timer\"}, {\"source\": \"systemd-timer\", \"name\": \"ua-timer.timer\"}]",
+          "snapshot_complete": true
+        },
+        "name": "jobs",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "snapshot",
+          "src": "jobs",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "periodic",
+      "requirement_id": "host:jobs:snapshot:v=1",
+      "src": "jobs",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/services.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796871595,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=10b3;b=1987a9cb169845d4be23034512f0ae46;m=152d24c59;t=6623ec526a576;x=22cab38395245c89",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796871595
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "services",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:services:event:v=1",
+      "src": "services",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/auth.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796871595,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=10b3;b=1987a9cb169845d4be23034512f0ae46;m=152d24c59;t=6623ec526a576;x=22cab38395245c89",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796871595
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "auth",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:auth:event:v=1",
+      "src": "auth",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/log_errors.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796871595,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=10b3;b=1987a9cb169845d4be23034512f0ae46;m=152d24c59;t=6623ec526a576;x=22cab38395245c89",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796871595
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "log_errors",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:log_errors:event:v=1",
+      "src": "log_errors",
+      "v": "1"
+    },
+    {
+      "byte_offset": 0,
+      "confirmed_mono_s": 392322.980154,
+      "file_path": "/var/log/stackhand/job_runs.jsonl",
+      "kind": "event",
+      "new_write": true,
+      "observed": "2026-12-10T02:59:55Z",
+      "profile": "host",
+      "raw_record": {
+        "fields": {
+          "from": 1796871595,
+          "position": "journald:s=853dc206baf045a3a039ccf235e27af6;i=10b3;b=1987a9cb169845d4be23034512f0ae46;m=152d24c59;t=6623ec526a576;x=22cab38395245c89",
+          "record_class": "coverage",
+          "state": "open",
+          "through": 1796871595
+        },
+        "name": "coverage",
+        "tags": {
+          "host": "ubuntu-s5-2vcpu-4gb-30gb-sfo3-02",
+          "kind": "event",
+          "src": "job_runs",
+          "v": "1"
+        },
+        "timestamp": 1796871595
+      },
+      "record_kind": "coverage_open",
+      "requirement_id": "host:job_runs:event:v=1",
+      "src": "job_runs",
+      "v": "1"
+    }
+  ],
+  "failure_step": null,
+  "missing_requirements": [],
+  "outcome": "ready",
+  "preflight_passed": true,
+  "profile": "host",
+  "required_inputs": [
+    "host:cpu:metric:v=1",
+    "host:mem:metric:v=1",
+    "host:diskio:metric:v=1",
+    "host:process:metric:v=1",
+    "host:volumes:metric:v=1",
+    "host:dirs:metric:v=1",
+    "host:jobs:snapshot:v=1",
+    "host:services:event:v=1",
+    "host:auth:event:v=1",
+    "host:log_errors:event:v=1",
+    "host:job_runs:event:v=1"
+  ],
+  "rollback_exit_status": 0,
+  "rollback_invoked": true,
+  "server_records_added": 0,
+  "tags": [
+    "host"
+  ],
+  "telegraf_version": "1.40.4-1",
+  "timing": {
+    "cleanup_done_mono_s": 392336.149524,
+    "cleanup_duration_s": 12.794582,
+    "cleanup_start_mono_s": 392323.354942,
+    "first_record_confirmed_mono_s": {
+      "host:auth:event:v=1": 392322.980154,
+      "host:cpu:metric:v=1": 392322.980154,
+      "host:dirs:metric:v=1": 392322.980154,
+      "host:diskio:metric:v=1": 392322.980154,
+      "host:job_runs:event:v=1": 392322.980154,
+      "host:jobs:snapshot:v=1": 392322.980154,
+      "host:log_errors:event:v=1": 392322.980154,
+      "host:mem:metric:v=1": 392322.980154,
+      "host:process:metric:v=1": 392322.980154,
+      "host:services:event:v=1": 392322.980154,
+      "host:volumes:metric:v=1": 392322.980154
+    },
+    "install_start_mono_s": 392296.391321,
+    "logger_start_duration_s": 12.855844,
+    "logger_started_mono_s": 392309.247165,
+    "packages_done_mono_s": 392308.810467,
+    "packages_duration_s": 12.419146,
+    "readiness_duration_s": 26.588834,
+    "ready_mono_s": 392322.980154
+  },
+  "trial_id": "host-cold-r1"
+}

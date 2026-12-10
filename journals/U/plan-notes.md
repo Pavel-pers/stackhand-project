@@ -7,33 +7,32 @@
 - Senior I (Inference): `6f5202fa-d593-43ad-b178-c29e9bc2c642`
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 
-## Immediate Handovers Once `U-P3` Merges to `main`
-- **Notify Senior I (`I-5`, `I-6`):** Share `build_stand_config` (`ollama_base_url`, `phoenix_otlp_endpoint="http://127.0.0.1:6006/v1/traces"`, `gpu_hourly_rate_usd=0.50`), `TelemetryRecorder` (`trace_model_call` verified live against L40 Phoenix), and `compute_sli_report` / `compute_latency_stats` / `compute_resource_stats` (`stackhand.app.metrics`).
-- **Notify Senior E (`E-F04`, `E-F05`):** Share `export_observations_bundle`, `save_observations_bundle`, `load_observations_bundle`, `ReplayedHandleExecutor`, `diagnose_turn_divergence`, `ManifestIdentity` / `compare_manifest_identities` (`stackhand.app.replay`), plus `stackhand.app.metrics` and `TelemetryRecorder` (live Phoenix smoke verified `trace_id=a2913f9724b842af7307753f4c23dc86`).
+## Immediate Handovers Once `U-P4` Merges to `main`
+- **Notify Senior A (`A-04`/`A-05`/`A-07`):** `LangGraphSessionRunner(recursion_limit=1000)` is merged on `main`, and `U-P4-T13` already verified real compiled `A-03` `build_work_graph` + `I-4` + `H-P2` + `U` end-to-end; `AddServerFormView` & `add` session entry are ready for `A-05` + `U-P5`!
+- **Notify Senior H (`H-P3`..`H-P6`):** `H04PreflightChecker` (`stackhand/app/preflight.py`) is wired live onto `H-P2` `HostReader.preflight` & verified over loopback `AsyncSSH` (`U-P4-T10`/`T11`).
 
 ## Upcoming Phases & Notes
-1. **Phase U-P4 (`U06`, `U07` — React/TS/Vite Workspace Chat, Server List/Detail & Add Form):**
-   - Read `docs/plans/U/U-P4.md`, `docs/mockups/README.md` (and all 8 HTML mockups!), `docs/canon/design/screens.md`, `frontend-shell.md`, `frontend-chat.md`, `frontend-servers.md`, `frontend-state.md`, `frontend-scenarios.md`.
-   - Build the real React 19 + TypeScript + Vite 6 client in `frontend/` using generated `frontend/src/api/generated.ts` & `types.ts`, test with Vitest + `@testing-library/react` + `jsdom` (already pre-installed in `frontend/node_modules`!) AND verify `vite build` output served from FastAPI `StaticFiles` (`U-P3` static check closure!).
-   - Wire real **`H04`** preflight (`stackhand.handles`: `Connection(host=creds.ip, user=creds.user, private_key=creds.get_ssh_key(), known_hosts=...)`, `HostReader(conn).preflight(policies, applicable_tags=None, timeout_s=30.0)`) into `PreflightChecker` (`POST /servers/preflight`)!
-   - Wire real Group A (`A-03..A-04`) + Group I (`I-4`) once merged (or inspect what's merged on `main` when `U-P4` starts).
-2. **Phase U-P5 (`U08`, `U09` — Card Consent, Single-Run Install & Commit Reconciliation):**
-   - Wire real `HostReader(conn).recheck_install_rights(...)`, real `H13` installer (`H-P6`), and `U09` commit/reconciliation once `H05` timeout & `H-P6` land.
-3. **Phase U-P6 (`U10`, `U11` — Deletion, Re-add & §2.2 Public Outcomes):**
-   - Wire real `H14` `ServerRemover` (`H-P6`) + transitions `A09`/`A11` + verify all §2.2 outcomes.
-4. **Phase U-P7 (`U15` — Full E2E Acceptance & Operator Guide):**
-   - Close all deferred stand checks (real A/H/I/E integration, long-lived SSE reconnect & real OS process-kill durability, full live stand `U-P3-T12`, both engineer paths, operator runbook).
+1. **Phase U-P5 (`U08`, `U09` — Card Consent UI, Single-Run Install & Atomic Commit/Reconciliation):**
+   - Extends `AddSessionBody` in `frontend/src/components/ChatSessionView.tsx` with full interactive card revisions 1..3 (`Карточка сервера`, `Редакция N из 3`, `Подтвердить` / `Отправить возражение` toggle on `Возражение к карточке`, `Отказаться`, 3rd-card warning, compact prior revisions with objection quotes, protected install lock, `added` / `deny` / `last_card` / `install_failed` / `internal_error` outcomes, and archive add-chat rendering).
+   - Implements full `U09` installation-to-DB commit & reconciliation orchestration (`ServerRepository.create_install_intent` -> `HostReader.recheck_install_rights` -> `ToolkitInstaller` -> strict `ready` receipt validation across all required sources/targets -> atomic `commit_server_from_intent` -> independent-connection `reconcile_commit` + compensation on proven absence + `unknown` preserving uncertainty without auto-cleanup).
+   - External inputs (`docs/plans/U/U-P5.md`): `A-05` / `A-06` add-graph, `H13` (`H-P6`) + `H05` measured install timeout decision, and `clean-probe` VM (can verify `U-P5` contract/UI/reconciliation cleanly with scripted `ToolkitInstaller` / `A-05` if `H-P6` isn't merged yet, or directly with real `H13` & `A-05` once merged — confirm sequencing with Root!).
+2. **Phase U-P6 (`U10`, `U11` — Server Deletion, Re-add & §2.2 Public Outcomes):**
+   - Wires real `H14` `ServerRemover` (`H-P6`) into `DELETE /servers/{server_id}` + `ServerListView` delete flow + verifies every single §2.2 public outcome (`U-P6-T01`..`T18`).
+3. **Phase U-P7 (`U15` — Full E2E Acceptance & Operator Guide):**
+   - Closes all deferred stand checks on real DigitalOcean VMs + L40 Ollama + live Phoenix + compiled `A`/`H`/`I`/`E`/`U` stack, delivers operator runbook & pilot criteria agreement.
 
 ## Promises & Deferred Checks Tracking
 | Check / Item | Deferred From | Status / Trigger to Revisit & Close | Target Phase | Owner |
 |---|---|---|---|---|
-| Real `A02` context assembly & `JournalStoreDispatchSink` against `ServerRepository` / `JournalStore` | U-P1 | **CLOSED** on `main@e710eb4` (`A-02` `fdc647a`) | — | Group U + A |
-| Real `I08` `run_turn` telemetry (`JournalStoreTurnObserver`) into `JournalStore` + `ev` + `SLI_SQL_QUERY` | U-P1 | **CLOSED** on `main@e710eb4` (`I-3` `0c9dc73`) | — | Group U + I |
-| Live Phoenix OTLP HTTP ingestion smoke (`http://127.0.0.1:6006/v1/traces`) | U-P1 | **CLOSED** in `U-P3` (`trace_id=a2913f9724b842af7307753f4c23dc86`, `phoenix_trace_verified=True`) | — | Group U |
-| Built React/Vite production static bundle served on single FastAPI `127.0.0.1` port | U-P3 (synthetic static dir) | Vite build in `U-P4` | U-P4 (`U06`) | Group U |
-| Real `H04` `HostReader.preflight` wired into `PreflightChecker` (`POST /servers/preflight`) | U-P2 (`H-P2` merged `main@f10af22`) | Start of `U-P4` | U-P4 (`U07`) / U-P7 | Group U + H |
-| Real `A-03..A-06` LangGraph runtime wired into `LangGraphSessionRunner` | U-P2 (scripted LangGraph) | After `A-03..A-06` merge | U-P4 / U-P5 / U-P7 | Group U + A |
+| Real `A02` context assembly & `JournalStoreDispatchSink` | U-P1 | **CLOSED** (`A-02`, `main@e710eb4`) | — | Group U + A |
+| Real `I08` `run_turn` telemetry into `JournalStore` | U-P1 | **CLOSED** (`I-3`, `main@e710eb4`) | — | Group U + I |
+| Live Phoenix OTLP HTTP ingestion smoke (`127.0.0.1:6006`) | U-P1 | **CLOSED** (`U-P3`, `trace_id=a2913f9724b842af7307753f4c23dc86`) | — | Group U |
+| Built React/Vite production static bundle served on single FastAPI `127.0.0.1` port | U-P3 | **CLOSED** (`U-P4`, `test_u_p4_t01_fastapi_serves_built_spa_with_rest_and_sse`) | — | Group U |
+| Real `H04` `HostReader.preflight` wired into `POST /servers/preflight` (loopback `AsyncSSH`) | U-P2 | **CLOSED (local loopback AsyncSSH)** in `U-P4` (`H04PreflightChecker`, `U-P4-T10`) | — | Group U + H |
+| Real compiled `A-03` `build_work_graph` + `I-4` + `H-P2` wired through `SessionManager` & `create_app` | U-P2 | **CLOSED (work graph + scripted model + loopback SSH)** in `U-P4` (`U-P4-T13`) | — | Group U + A + I + H |
+| `DC-U-P4-T10-VM`: Live Ubuntu 22.04 DO stand VM `H04` preflight (real `nginx`, `/etc/sudoers.d/`, 5 s connect retry) | U-P4 | Stand VM deployment | U-P7 (`U15`) | Group U + H |
+| `DC-U-P4-T13-LIVE`: Full working & add graphs with live L40 Ollama (`Qwen`) + `A-04`/`A-05` + stand VM | U-P4 | After `A-04`/`A-05`, `I-5`, stand VMs | U-P5 / U-P7 | Group U + A + H + I |
 | Real `H13` `ToolkitInstaller` + `recheck_install_rights` + `U09` commit/reconciliation | U-P1 / U-P2 | After `H05` timeout & `H-P6` merge | U-P5 (`U09`) / U-P7 | Group U + H |
 | Real `H14` `ServerRemover` (`DELETE /servers/{id}`) | U-P1 / U-P2 | After `H-P6` merge | U-P6 (`U10`) / U-P7 | Group U + H |
-| Full multi-group stand e2e `U-P3-T12` / `F05-T08..T11` (`A-04` + `H` + `I-5` + `E-F04` + live Phoenix) | U-P3 (local offline + live Phoenix smoke passed) | Stand integration with `A-04`, `H`, `I-5`, `E-F04` | E-F05 / U-P7 | Group U + E + I + A + H |
-| Stand-scale long-lived SSE disconnect & real OS process-kill durability | U-P2 (local live uvicorn TCP + simulated SQLite restart) | Full stand assembly | U-P7 (`U15`) | Group U |
+| Full multi-group stand e2e `U-P3-T12` / `F05-T08..T11` (`A-04` + `H` + `I-5` + `E-F04` + live Phoenix) | U-P3 | Stand integration with `A-04`, `H`, `I-5`, `E-F04` | E-F05 / U-P7 | Group U + E + I + A + H |
+| Stand-scale long-lived SSE disconnect & real OS process-kill durability | U-P2 | Full stand assembly | U-P7 (`U15`) | Group U |
