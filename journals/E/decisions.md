@@ -110,6 +110,17 @@
   - Preserve `tests/` dataset immutability (`test_hash` 100% unchanged) and document the 3 frozen v0.5 generated leaves with empty `"history": []` (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) transparently in `runs/e18-release/adr008-evidence.md`.
 - **Rationale:** Proves the value of `F07-T04` first-pass manual auditing by eliminating harness distortion across all 22 primary metrics while keeping candidate quality findings (`fmt-json` `94.8%` vs `82.6%` on intersection, `2.5–5.7×` speed trade-off, `< 99%` §8.2 constrained-decoding trigger) 100% unvarnished and apples-to-apples.
 
+## ED-012 · Wave `E-F08` Runner Fixes (`E-BUG-6`/`E-BUG-5`) & Live L40 24-Variant Screening Shootout
+- **Date:** 2026-12-10
+- **Phase:** `E-F08` (Stage 1 `2f21900` merged `main@70f17d8`; Stage 2 `47b20bf`)
+- **Decision:**
+  - Fix `E-BUG-6` in `stackhand/eval/runner.py` (and defaults across `baseline_cycle.py`, `baseline_executors.py`, `chains_runner.py`, `admission.py`, `replay.py`, `cli.py`) to load real production role prompts from `stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md` via `load_instruction_file` (instead of stale `docs/canon/prompts/`), adding `--prompt-candidate` > `STACKHAND_PROMPT_CANDIDATE`, loud `PromptCandidateNotFoundError`, `manifest.json` 4-role SHA-256 `prompt_hashes`, and automatic `factor_diff` / `single_factor_clean` detection in `compare_cycles` / `compare_e18_cycles`.
+  - Fix `E-BUG-5` via shared `merge_node_isolate_tool_calls` (merging newly executed `tool.finished` retry observations into judge `evidence` across BOTH direct runner & decoupled `infer -> judge`, deduplicating by `call_id` and sanitizing secrets/`thinking`).
+  - Add `--screening-slice [all|axis1|axis2|axis3]` (`20` clean non-trivial leaves / `24` variants across 3 axes, `01-cafe-same-as-n` strictly variant `A` only, `0` changes to `tests/` so `test_hash` & `deterministic_seed` stay 100% identical to `runs/e17-*`, honest `slice_name` + `coverage_status="partial"`).
+  - Execute pipelined live L40 shootout (`runs/exp-*`, `100%` HW GPU `nvidia_smi_l40_100ms`, `$0.50/h`, hard L40 release at `19:27:00 MSK`, `27/27` files `assert_no_public_ips_or_secrets` PASS) and publish `runs/exp-screening-comparison.{json,md}` recommending **`cand_3_compact_zeroshot` as primary winner base** (`RB 20/21 = 95.2%` [`+23.8 pp`], Axis 1 `5/5`, Axis 2 `9/9`, Combined `23/38 = 60.5%`, `-13.9%` prompt tokens) paired with **3 surgical groundedness rules cherry-picked from `cand_2_grounded`** (highest Codex Judge `4/17 = 23.5%` & `fmt-schema 97.4%`), while empirically rejecting `cand_1_bookended` (`+18.8%` tokens, `fmt-json 93.0%`, `0` RB gain).
+- **Rationale:** Gives Senior A & Root Agent ironclad, single-factor-clean empirical proof (`excluded_non_comparable=0`, `single_factor_clean=True`) for prompt promotion without mutating frozen `tests/` hashes or leaking secrets/public IPs.
+
+
 
 
 
