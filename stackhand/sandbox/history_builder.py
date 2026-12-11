@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,7 +14,9 @@ from typing import Any, Literal
 from stackhand.app.production import extract_backup_dirs_from_passport
 from stackhand.eval.history_gen import (
     EVENT_SOURCES,
+    METRIC_SOURCES,
     MOSCOW_TZ,
+    SNAPSHOT_SOURCES,
     make_auth_event_record,
     make_coverage_record,
     moscow_scheduled_times,
@@ -25,6 +28,7 @@ from stackhand.handles.profiles import (
     ALL_17_SOURCES,
     DEFAULT_LOG_DIR,
     DEFAULT_WATCHED_DIRS,
+    SOURCES_BY_NAME,
     HostObservationProfile,
     WebLogFormat,
     WebProbeTargetSpec,
@@ -174,6 +178,11 @@ def _as_utc_anchor(dt: datetime) -> datetime:
     if dt.tzinfo is None or dt.utcoffset() is None:
         return dt.replace(tzinfo=UTC, microsecond=0)
     return dt.astimezone(UTC).replace(microsecond=0)
+
+
+def _canonical_kind(src: str) -> str:
+    """Return canonical ``tags.kind`` for ``src`` directly from Group H ``SOURCES_BY_NAME``."""
+    return SOURCES_BY_NAME[src].kind
 
 
 def _dump_validated_line(record: dict[str, Any], *, expected_src: str) -> str:
@@ -385,10 +394,78 @@ def _scheduled_run_times(
     return [t for t in out if window_start_epoch <= t < end_epoch]
 
 
-def _build_manifest_for_server(
+def _resolve_backup_dirs_and_files(
     server: ServerSandboxConfig,
     *,
     effective_backup_dir: str | None,
+    anchor_epoch: int,
+    is_empty_mode: bool,
+    include_all_17_sources: bool,
+) -> tuple[tuple[str, ...], dict[str, list[dict[str, Any]]]]:
+    """Group configured backup files into canonical per-directory snapshots (handling empty & multi-dir)."""
+    host_hist = server.history_state.host
+    entries = list(host_hist.backup_files)
+    if include_all_17_sources and not entries and not is_empty_mode and host_hist.backup_dir is None:
+        entries = [BackupFileHistoryEntry(filename="daily_latest.dump", size_mb=128.0, age_hours=4.0)]
+
+    by_dir: dict[str, list[dict[str, Any]]] = {}
+    if effective_backup_dir is not None:
+        by_dir[effective_backup_dir] = []
+
+    if not is_empty_mode:
+        for bentry in entries:
+            raw_fname = bentry.filename.strip()
+            if not raw_fname:
+                continue
+            size_bytes = max(0, round(float(bentry.size_mb) * _MIB))
+            mtime = max(1, anchor_epoch - round(float(bentry.age_hours) * 3600))
+
+            if raw_fname.startswith("/"):
+                full_path = _normalize_dir_path(raw_fname)
+                if effective_backup_dir is not None:
+                    prefix = "/" if effective_backup_dir == "/" else f"{effective_backup_dir}/"
+                    if full_path.startswith(prefix):
+                        bdir = effective_backup_dir
+                        rel_name = full_path[len(prefix) :] or posixpath.basename(full_path)
+                    else:
+                        bdir = _normalize_dir_path(posixpath.dirname(full_path))
+                        rel_name = posixpath.basename(full_path)
+                else:
+                    bdir = _normalize_dir_path(posixpath.dirname(full_path))
+                    rel_name = posixpath.basename(full_path)
+            else:
+                if effective_backup_dir is None:
+                    continue
+                bdir = effective_backup_dir
+                rel_name = re.sub(r"/{2,}", "/", raw_fname.lstrip("/"))
+                full_path = f"/{rel_name}" if bdir == "/" else f"{bdir}/{rel_name}"
+
+            by_dir.setdefault(bdir, []).append(
+                {
+                    "name": rel_name,
+                    "path": full_path,
+                    "size_bytes": int(size_bytes),
+                    "mtime": int(mtime),
+                }
+            )
+
+    ordered_dirs: list[str] = []
+    if effective_backup_dir is not None and effective_backup_dir in by_dir:
+        ordered_dirs.append(effective_backup_dir)
+    for bdir in sorted(by_dir):
+        if bdir not in ordered_dirs:
+            ordered_dirs.append(bdir)
+
+    for bdir in ordered_dirs:
+        by_dir[bdir].sort(key=lambda item: (-int(item["mtime"]), str(item["name"])))
+
+    return tuple(ordered_dirs), by_dir
+
+
+def _build_manifest_for_server(
+    server: ServerSandboxConfig,
+    *,
+    effective_backup_dirs: Sequence[str],
     active_srcs: set[str],
     log_dir: str = DEFAULT_LOG_DIR,
 ) -> str:
@@ -408,9 +485,11 @@ def _build_manifest_for_server(
     web_live = server.live_state.web
 
     watched_dirs = tuple(
-        dict.fromkeys([entry.path for entry in host_hist.dir_sizes] or list(DEFAULT_WATCHED_DIRS))
+        dict.fromkeys(
+            [_normalize_dir_path(entry.path) for entry in host_hist.dir_sizes] or list(DEFAULT_WATCHED_DIRS)
+        )
     )
-    backup_dirs: tuple[str, ...] = (effective_backup_dir,) if effective_backup_dir else ()
+    backup_dirs: tuple[str, ...] = tuple(dict.fromkeys(_normalize_dir_path(d) for d in effective_backup_dirs))
 
     web_logs: tuple[WebSiteLogSpec, ...] = ()
     web_probes: tuple[WebProbeTargetSpec, ...] = ()
@@ -456,7 +535,7 @@ def _build_manifest_for_server(
 def _resolve_active_sources(
     server: ServerSandboxConfig,
     *,
-    effective_backup_dir: str | None,
+    has_backup_dirs: bool,
     include_all_17_sources: bool,
 ) -> tuple[str, ...]:
     if include_all_17_sources:
@@ -475,7 +554,7 @@ def _resolve_active_sources(
     if host_hist.gpu_present:
         active.append("gpu")
     active.extend(["process", "volumes", "dirs", "jobs", "job_runs"])
-    if effective_backup_dir is not None:
+    if has_backup_dirs:
         active.append("backup_files")
     active.extend(["services", "auth", "log_errors"])
 
@@ -534,6 +613,15 @@ def build_host_history_bundle(
     web_hist = hist.web
     docker_hist = hist.docker
 
+    anchor_epoch = int(anchor_utc.timestamp())
+    if mode == "stale":
+        effective_end_utc = anchor_utc - timedelta(hours=float(hist.stale_hours))
+    else:
+        effective_end_utc = anchor_utc
+    end_epoch = int(effective_end_utc.timestamp())
+
+    is_empty_mode = mode == "empty"
+
     effective_backup_dir = (
         _normalize_dir_path(host_hist.backup_dir)
         if host_hist.backup_dir
@@ -543,20 +631,20 @@ def build_host_history_bundle(
             else ("/backup/pg" if include_all_17_sources else None)
         )
     )
+    effective_backup_dirs, backup_files_by_dir = _resolve_backup_dirs_and_files(
+        server,
+        effective_backup_dir=effective_backup_dir,
+        anchor_epoch=anchor_epoch,
+        is_empty_mode=is_empty_mode,
+        include_all_17_sources=include_all_17_sources,
+    )
 
     active_sources = _resolve_active_sources(
         server,
-        effective_backup_dir=effective_backup_dir,
+        has_backup_dirs=bool(effective_backup_dirs),
         include_all_17_sources=include_all_17_sources,
     )
     active_set = set(active_sources)
-
-    anchor_epoch = int(anchor_utc.timestamp())
-    if mode == "stale":
-        effective_end_utc = anchor_utc - timedelta(hours=float(hist.stale_hours))
-    else:
-        effective_end_utc = anchor_utc
-    end_epoch = int(effective_end_utc.timestamp())
 
     window_days = max(1, min(31, int(host_hist.window_days)))
     window_start_epoch = int((anchor_utc - timedelta(days=window_days)).timestamp())
@@ -569,7 +657,6 @@ def build_host_history_bundle(
     if end_epoch <= short_start_epoch:
         short_start_epoch = end_epoch - 86_400
 
-    is_empty_mode = mode == "empty"
     raw_lines_by_src: dict[str, list[str]] = {}
 
     cpu_peaks = _peak_intervals(host_hist.cpu_peaks, anchor_epoch=anchor_epoch, end_epoch=end_epoch, step_s=_STEP_5M)
@@ -595,7 +682,7 @@ def build_host_history_bundle(
                     "tags": {
                         "cpu": "cpu-total",
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": _canonical_kind("cpu"),
                         "src": "cpu",
                         "v": "1",
                     },
@@ -623,7 +710,7 @@ def build_host_history_bundle(
                     "name": "mem",
                     "tags": {
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": _canonical_kind("mem"),
                         "src": "mem",
                         "v": "1",
                     },
@@ -667,7 +754,7 @@ def build_host_history_bundle(
                     "tags": {
                         "name": "vda",
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": _canonical_kind("diskio"),
                         "src": "diskio",
                         "v": "1",
                     },
@@ -697,7 +784,7 @@ def build_host_history_bundle(
                     "tags": {
                         "index": "0",
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": _canonical_kind("gpu"),
                         "src": "gpu",
                         "v": "1",
                     },
@@ -733,7 +820,7 @@ def build_host_history_bundle(
             proc_meta: list[tuple[ProcessHistoryEntry, int, int]] = []
             for idx, entry in enumerate(proc_entries):
                 pid = _stable_pid(host_name, entry.name, idx)
-                created_at = max(1, short_start_epoch - 3600 - idx * 60)
+                created_at = max(1, short_start_epoch - 3600 - idx * 60) * 1_000_000_000
                 proc_meta.append((entry, pid, created_at))
 
             proc_counters: dict[int, list[int]] = {pid: [0, 0] for _, pid, _ in proc_meta}
@@ -779,7 +866,7 @@ def build_host_history_bundle(
                         "tags": {
                             "process_name": entry.name,
                             "host": host_name,
-                            "kind": "metric",
+                            "kind": _canonical_kind("process"),
                             "src": "process",
                             "v": "1",
                         },
@@ -828,7 +915,7 @@ def build_host_history_bundle(
                             "device": vol.device,
                             "fstype": "ext4",
                             "host": host_name,
-                            "kind": "metric",
+                            "kind": _canonical_kind("volumes"),
                             "src": "volumes",
                             "v": "1",
                         },
@@ -846,7 +933,7 @@ def build_host_history_bundle(
                 _dump_validated_line(item[2], expected_src="volumes") for item in vol_records
             ]
 
-    # 7. dirs
+    # 7. dirs (canonical stackhand-dirs.py schema: name="dirs", tags.path & tags.dir)
     if "dirs" in active_set:
         if is_empty_mode:
             raw_lines_by_src["dirs"] = []
@@ -856,60 +943,66 @@ def build_host_history_bundle(
             ]
             dir_records: list[tuple[int, str, dict[str, Any]]] = []
             for dentry in dirs:
+                norm_dir = _normalize_dir_path(dentry.path)
                 snap_ts = min(end_epoch - 30, anchor_epoch - round(dentry.snapshot_hours_ago * 3600))
                 snap_ts = max(window_start_epoch, snap_ts)
                 rec = {
-                    "name": "dir_sizes",
+                    "name": "dirs",
                     "tags": {
-                        "path": dentry.path,
-                        "dir": dentry.path,
+                        "dir": norm_dir,
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": _canonical_kind("dirs"),
+                        "path": norm_dir,
                         "src": "dirs",
                         "v": "1",
                     },
                     "fields": {
-                        "size_bytes": round(dentry.size_mb * _MIB),
                         "count": max(1, round(dentry.size_mb / 4.0)),
+                        "inaccessible_count": 0,
+                        "inaccessible_paths": "[]",
                         "incomplete": False,
+                        "size_bytes": round(dentry.size_mb * _MIB),
                     },
                     "timestamp": snap_ts,
                 }
-                dir_records.append((snap_ts, dentry.path, rec))
+                dir_records.append((snap_ts, norm_dir, rec))
             dir_records.sort(key=lambda item: (item[0], item[1]))
             raw_lines_by_src["dirs"] = [
                 _dump_validated_line(item[2], expected_src="dirs") for item in dir_records
             ]
 
-    # 8. jobs (periodic schedule snapshot)
+    # 8. jobs (canonical Group H v1 batch snapshot: kind="snapshot", jobs_count, jobs_json, snapshot_complete)
     if "jobs" in active_set:
-        jobs_lines: list[str] = []
         snap_ts = max(1, end_epoch - 30)
-        if is_empty_mode or not host_hist.sched_jobs:
-            rec = {
-                "name": "sched_jobs",
-                "tags": {"host": host_name, "kind": "metric", "src": "jobs", "v": "1"},
-                "fields": {"empty_snapshot": True},
-                "timestamp": snap_ts,
-            }
-            jobs_lines.append(_dump_validated_line(rec, expected_src="jobs"))
-        else:
+        jobs_payload: list[dict[str, Any]] = []
+        if not is_empty_mode:
             for job in host_hist.sched_jobs:
-                rec = {
-                    "name": "sched_jobs",
-                    "tags": {"host": host_name, "kind": "metric", "src": "jobs", "v": "1"},
-                    "fields": {
-                        "job": job.name,
+                jobs_payload.append(
+                    {
+                        "name": job.name,
                         "schedule": job.schedule,
+                        "target": job.command,
                         "command": job.command,
-                        "target_path": job.command,
+                        "source": "/etc/cron.d/stackhand",
                         "schedule_tz": job.timezone,
-                        "source": "cron",
-                    },
-                    "timestamp": snap_ts,
-                }
-                jobs_lines.append(_dump_validated_line(rec, expected_src="jobs"))
-        raw_lines_by_src["jobs"] = jobs_lines
+                    }
+                )
+        jobs_rec = {
+            "name": "jobs",
+            "tags": {
+                "host": host_name,
+                "kind": _canonical_kind("jobs"),
+                "src": "jobs",
+                "v": "1",
+            },
+            "fields": {
+                "jobs_count": len(jobs_payload),
+                "jobs_json": json.dumps(jobs_payload, ensure_ascii=False),
+                "snapshot_complete": True,
+            },
+            "timestamp": snap_ts,
+        }
+        raw_lines_by_src["jobs"] = [_dump_validated_line(jobs_rec, expected_src="jobs")]
 
     # 9. job_runs (event stream with coverage & Europe/Moscow local times)
     if "job_runs" in active_set:
@@ -946,10 +1039,17 @@ def build_host_history_bundle(
                     finished_ts = min(end_epoch - 1, started_ts + max(1, round(dur_s)))
                     run_recs.append(
                         {
-                            "name": "job_runs",
-                            "tags": {"host": host_name, "kind": "event", "src": "job_runs", "v": "1"},
+                            "name": "job_run",
+                            "tags": {
+                                "action": "finish",
+                                "host": host_name,
+                                "kind": _canonical_kind("job_runs"),
+                                "src": "job_runs",
+                                "v": "1",
+                            },
                             "fields": {
                                 "job": job.name,
+                                "event_ts": started_ts,
                                 "started_at": started_ts,
                                 "finished_at": finished_ts,
                                 "duration_s": dur_s,
@@ -967,51 +1067,35 @@ def build_host_history_bundle(
                     )
         raw_lines_by_src["job_runs"] = _merge_event_and_coverage(cov, run_recs, src="job_runs")
 
-    # 10. backup_files
-    if "backup_files" in active_set and effective_backup_dir is not None:
+    # 10. backup_files (canonical Group H v1 per-directory snapshot: kind="snapshot", tags.path & tags.target)
+    if "backup_files" in active_set and effective_backup_dirs:
         bf_lines: list[str] = []
         snap_ts = max(1, end_epoch - 30)
-        entries = list(host_hist.backup_files)
-        if include_all_17_sources and not entries and not is_empty_mode:
-            entries = [BackupFileHistoryEntry(filename="daily_latest.dump", size_mb=128.0, age_hours=4.0)]
-
-        if is_empty_mode or not entries:
+        for bdir in effective_backup_dirs:
+            flist = backup_files_by_dir.get(bdir, [])
+            total_bytes = sum(int(item["size_bytes"]) for item in flist)
+            bf_fields: dict[str, Any] = {
+                "status": "ok",
+                "file_count": len(flist),
+                "files_json": json.dumps(flist, ensure_ascii=False),
+                "total_bytes": total_bytes,
+            }
+            if flist:
+                bf_fields["latest_mtime"] = max(int(item["mtime"]) for item in flist)
             rec = {
                 "name": "backup_files",
                 "tags": {
                     "host": host_name,
-                    "path": effective_backup_dir,
-                    "kind": "metric",
+                    "kind": _canonical_kind("backup_files"),
+                    "path": bdir,
                     "src": "backup_files",
+                    "target": bdir,
                     "v": "1",
                 },
-                "fields": {
-                    "empty_snapshot": True,
-                    "file_count": 0,
-                    "files_json": "[]",
-                    "status": "ok",
-                },
+                "fields": bf_fields,
                 "timestamp": snap_ts,
             }
             bf_lines.append(_dump_validated_line(rec, expected_src="backup_files"))
-        else:
-            for bentry in entries:
-                fname = bentry.filename.lstrip("/")
-                full_path = (
-                    f"/{fname}" if effective_backup_dir == "/" else f"{effective_backup_dir}/{fname}"
-                )
-                mtime = max(1, anchor_epoch - round(bentry.age_hours * 3600))
-                rec = {
-                    "name": "backup_files",
-                    "tags": {"host": host_name, "kind": "metric", "src": "backup_files", "v": "1"},
-                    "fields": {
-                        "path": full_path,
-                        "size_bytes": round(bentry.size_mb * _MIB),
-                        "mtime": mtime,
-                    },
-                    "timestamp": snap_ts,
-                }
-                bf_lines.append(_dump_validated_line(rec, expected_src="backup_files"))
         raw_lines_by_src["backup_files"] = bf_lines
 
     # 11. services (event stream)
@@ -1034,12 +1118,20 @@ def build_host_history_bundle(
                     is_restart = ev.transition == "restarted" or ev.restarts > 0
                     svc_recs.append(
                         {
-                            "name": "services",
-                            "tags": {"host": host_name, "kind": "event", "src": "services", "v": "1"},
+                            "name": "service_event",
+                            "tags": {
+                                "host": host_name,
+                                "kind": _canonical_kind("services"),
+                                "src": "services",
+                                "transition": ev.transition,
+                                "unit": ev.unit,
+                                "v": "1",
+                            },
                             "fields": {
                                 "unit": ev.unit,
                                 "transition": ev.transition,
                                 "restart": is_restart,
+                                "event_ts": ts,
                                 "message": f"{ev.unit}: {ev.transition}",
                                 "source_pos": f"svc-ev@{seq}",
                             },
@@ -1075,6 +1167,8 @@ def build_host_history_bundle(
                         event_uid=f"auth-{seq}",
                     )
                     auth_rec["tags"]["host"] = host_name
+                    auth_rec["tags"]["kind"] = _canonical_kind("auth")
+                    auth_rec["fields"]["event_ts"] = ts
                     auth_rec["fields"]["source_pos"] = f"auth-ev@{seq}"
                     auth_recs.append(auth_rec)
         raw_lines_by_src["auth"] = _merge_event_and_coverage(cov, auth_recs, src="auth")
@@ -1108,12 +1202,19 @@ def build_host_history_bundle(
                         ts = round(t_first + (t_last - t_first) * (idx / (cnt - 1)))
                     le_recs.append(
                         {
-                            "name": "log_errors",
-                            "tags": {"host": host_name, "kind": "event", "src": "log_errors", "v": "1"},
+                            "name": "log_error",
+                            "tags": {
+                                "host": host_name,
+                                "kind": _canonical_kind("log_errors"),
+                                "src": "log_errors",
+                                "unit": lev.unit,
+                                "v": "1",
+                            },
                             "fields": {
                                 "service": lev.unit,
                                 "unit": lev.unit,
                                 "priority": int(lev.priority),
+                                "event_ts": ts,
                                 "message": lev.sample_message,
                                 "source_pos": f"log-err@{seq}",
                             },
@@ -1156,19 +1257,21 @@ def build_host_history_bundle(
                         ts = round(t_first + (t_last - t_first) * (idx / (cnt - 1)))
                     we_recs.append(
                         {
-                            "name": "web_errors",
+                            "name": "web_error",
                             "tags": {
                                 "host": host_name,
                                 "site": site_id,
                                 "input": input_id,
-                                "kind": "event",
+                                "kind": _canonical_kind("web_errors"),
                                 "src": "web_errors",
                                 "v": "1",
                             },
                             "fields": {
+                                "status": int(wev.status_code),
                                 "status_code": int(wev.status_code),
                                 "url": wev.top_url,
                                 "method": "GET",
+                                "event_ts": ts,
                                 "source_pos": f"web-err@{seq}",
                             },
                             "timestamp": ts,
@@ -1176,7 +1279,7 @@ def build_host_history_bundle(
                     )
         raw_lines_by_src["web_errors"] = _merge_event_and_coverage(cov, we_recs, src="web_errors")
 
-    # 15. web_probe (periodic HTTP probe metric)
+    # 15. web_probe (periodic HTTP probe metric; failed connection probes omit response_time per Telegraf 1.40)
     if "web_probe" in active_set:
         if is_empty_mode:
             raw_lines_by_src["web_probe"] = []
@@ -1198,6 +1301,7 @@ def build_host_history_bundle(
                 rate_fail_indices = set(range(total_pts - fail_count, total_pts))
 
             base_rt_s = round(float(web_hist.probe_avg_latency_ms) / 1000.0, 6)
+            wp_kind = _canonical_kind("web_probe")
             for idx, ts in enumerate(ts_5m):
                 fail_status: int | None = None
                 for o_start, o_end, sc in outage_spans:
@@ -1207,42 +1311,55 @@ def build_host_history_bundle(
                 if fail_status is None and idx in rate_fail_indices:
                     fail_status = 502
 
-                if fail_status is not None:
-                    result_code = 1
-                    http_code = fail_status
-                    result_type = f"http_{fail_status}" if fail_status >= 400 else "connection_failed"
-                    rt_s = round(max(base_rt_s, 1.5), 6)
+                wp_tags: dict[str, str] = {
+                    "host": host_name,
+                    "kind": wp_kind,
+                    "method": "GET",
+                    "server": web_hist.probe_url,
+                    "site": web_hist.site,
+                    "src": "web_probe",
+                    "target": web_hist.probe_target,
+                    "v": "1",
+                }
+                if fail_status is not None and fail_status < 400:
+                    wp_tags["result"] = "connection_failed"
+                    wp_fields: dict[str, Any] = {
+                        "result_code": 3,
+                        "result_type": "connection_failed",
+                    }
+                elif fail_status is not None:
+                    result_type = f"http_{fail_status}"
+                    wp_tags["result"] = result_type
+                    wp_tags["status_code"] = str(fail_status)
+                    wp_fields = {
+                        "http_response_code": fail_status,
+                        "response_time": round(max(base_rt_s, 1.5), 6),
+                        "result_code": 1,
+                        "result_type": result_type,
+                    }
                 else:
-                    result_code = 0
-                    http_code = 200
-                    result_type = "success"
-                    rt_s = base_rt_s
+                    wp_tags["result"] = "success"
+                    wp_tags["status_code"] = "200"
+                    wp_fields = {
+                        "http_response_code": 200,
+                        "response_time": base_rt_s,
+                        "result_code": 0,
+                        "result_type": "success",
+                    }
 
                 rec = {
                     "name": "http_response",
-                    "tags": {
-                        "host": host_name,
-                        "site": web_hist.site,
-                        "target": web_hist.probe_target,
-                        "server": web_hist.probe_url,
-                        "kind": "metric",
-                        "src": "web_probe",
-                        "v": "1",
-                    },
-                    "fields": {
-                        "response_time": rt_s,
-                        "http_response_code": http_code,
-                        "result_code": result_code,
-                        "result_type": result_type,
-                    },
+                    "tags": wp_tags,
+                    "fields": wp_fields,
                     "timestamp": ts,
                 }
                 wp_lines.append(_dump_validated_line(rec, expected_src="web_probe"))
             raw_lines_by_src["web_probe"] = wp_lines
 
-    # 16. container_resources (max 7 archives retention)
+    # 16. container_resources (canonical Telegraf 1.40 inputs.docker, max 7 archives retention)
     if "container_resources" in active_set:
         cr_lines: list[str] = []
+        cr_kind = _canonical_kind("container_resources")
         ctrs: list[DockerResourceHistoryEntry] = list(docker_hist.container_resources)
         if include_all_17_sources and not ctrs and not is_empty_mode:
             ctrs = [DockerResourceHistoryEntry(container="app", cpu_pct=4.5, mem_mb=128.0)]
@@ -1252,18 +1369,46 @@ def build_host_history_bundle(
                 rec = {
                     "name": "docker",
                     "tags": {
+                        "engine_host": host_name,
                         "host": host_name,
-                        "kind": "metric",
+                        "kind": cr_kind,
+                        "server_version": "29.1.3",
                         "src": "container_resources",
                         "v": "1",
                     },
-                    "fields": {"n_containers": 0},
+                    "fields": {
+                        "n_containers": 0,
+                        "n_containers_paused": 0,
+                        "n_containers_running": 0,
+                        "n_containers_stopped": 0,
+                    },
                     "timestamp": ts,
                 }
                 cr_lines.append(_dump_validated_line(rec, expected_src="container_resources"))
         else:
             ctr_counters: dict[str, list[int]] = {c.container: [0, 0, 0, 0] for c in ctrs}
+            ctr_count = len(ctrs)
             for ts in ts_5m_short:
+                engine_rec = {
+                    "name": "docker",
+                    "tags": {
+                        "engine_host": host_name,
+                        "host": host_name,
+                        "kind": cr_kind,
+                        "server_version": "29.1.3",
+                        "src": "container_resources",
+                        "v": "1",
+                    },
+                    "fields": {
+                        "n_containers": ctr_count,
+                        "n_containers_paused": 0,
+                        "n_containers_running": ctr_count,
+                        "n_containers_stopped": 0,
+                    },
+                    "timestamp": ts,
+                }
+                cr_lines.append(_dump_validated_line(engine_rec, expected_src="container_resources"))
+
                 for ctr in ctrs:
                     cid = _stable_container_id(host_name, ctr.container)
                     c_cnt = ctr_counters[ctr.container]
@@ -1271,27 +1416,79 @@ def build_host_history_bundle(
                     c_cnt[1] += 32_768
                     c_cnt[2] += 131_072
                     c_cnt[3] += 98_304
-                    rec = {
-                        "name": "docker_container_stats",
+                    mem_usage_bytes = max(0, round(float(ctr.mem_mb) * _MIB))
+                    mem_limit_bytes = max(512 * _MIB, mem_usage_bytes * 2)
+                    mem_pct = round(100.0 * mem_usage_bytes / mem_limit_bytes, 2) if mem_limit_bytes > 0 else 0.0
+
+                    cpu_rec = {
+                        "name": "docker_container_cpu",
                         "tags": {
-                            "host": host_name,
-                            "container_name": ctr.container,
                             "container_id": cid,
-                            "kind": "metric",
+                            "container_name": ctr.container,
+                            "cpu": "cpu-total",
+                            "host": host_name,
+                            "kind": cr_kind,
                             "src": "container_resources",
                             "v": "1",
                         },
                         "fields": {
-                            "cpu_usage": round(float(ctr.cpu_pct), 2),
-                            "mem_usage": round(float(ctr.mem_mb) * _MIB),
-                            "blkio_read_bytes": c_cnt[0],
-                            "blkio_write_bytes": c_cnt[1],
+                            "usage_percent": round(float(ctr.cpu_pct), 2),
+                        },
+                        "timestamp": ts,
+                    }
+                    mem_rec = {
+                        "name": "docker_container_mem",
+                        "tags": {
+                            "container_id": cid,
+                            "container_name": ctr.container,
+                            "host": host_name,
+                            "kind": cr_kind,
+                            "src": "container_resources",
+                            "v": "1",
+                        },
+                        "fields": {
+                            "usage": mem_usage_bytes,
+                            "limit": mem_limit_bytes,
+                            "usage_percent": mem_pct,
+                        },
+                        "timestamp": ts,
+                    }
+                    blkio_rec = {
+                        "name": "docker_container_blkio",
+                        "tags": {
+                            "container_id": cid,
+                            "container_name": ctr.container,
+                            "device": "total",
+                            "host": host_name,
+                            "kind": cr_kind,
+                            "src": "container_resources",
+                            "v": "1",
+                        },
+                        "fields": {
+                            "io_service_bytes_recursive_read": c_cnt[0],
+                            "io_service_bytes_recursive_write": c_cnt[1],
+                        },
+                        "timestamp": ts,
+                    }
+                    net_rec = {
+                        "name": "docker_container_net",
+                        "tags": {
+                            "container_id": cid,
+                            "container_name": ctr.container,
+                            "host": host_name,
+                            "kind": cr_kind,
+                            "network": "total",
+                            "src": "container_resources",
+                            "v": "1",
+                        },
+                        "fields": {
                             "rx_bytes": c_cnt[2],
                             "tx_bytes": c_cnt[3],
                         },
                         "timestamp": ts,
                     }
-                    cr_lines.append(_dump_validated_line(rec, expected_src="container_resources"))
+                    for sub_rec in (cpu_rec, mem_rec, blkio_rec, net_rec):
+                        cr_lines.append(_dump_validated_line(sub_rec, expected_src="container_resources"))
         raw_lines_by_src["container_resources"] = cr_lines
 
     # 17. container_events (event stream)
@@ -1303,6 +1500,7 @@ def build_host_history_bundle(
             pos_prefix="docker-events",
         )
         ce_recs: list[dict[str, Any]] = []
+        ce_kind = _canonical_kind("container_events")
         if not is_empty_mode:
             ce_entries: list[DockerEventHistoryEntry] = list(docker_hist.container_events)
             seq = 0
@@ -1319,11 +1517,12 @@ def build_host_history_bundle(
                         ts = min(end_epoch - 1, max(window_start_epoch, base_ts - (cnt - 1 - idx) * 60))
                         ce_recs.append(
                             {
-                                "name": "container_events",
+                                "name": "container_event",
                                 "tags": {
+                                    "action": "restart",
                                     "host": host_name,
                                     "container_name": cev.container,
-                                    "kind": "event",
+                                    "kind": ce_kind,
                                     "src": "container_events",
                                     "v": "1",
                                 },
@@ -1333,6 +1532,7 @@ def build_host_history_bundle(
                                     "action": "restart",
                                     "restart": True,
                                     "exit_code": int(cev.exit_code),
+                                    "event_ts": ts,
                                     "source_pos": f"docker-ev@{seq}",
                                 },
                                 "timestamp": ts,
@@ -1346,11 +1546,12 @@ def build_host_history_bundle(
                         seq += 1
                         ce_recs.append(
                             {
-                                "name": "container_events",
+                                "name": "container_event",
                                 "tags": {
+                                    "action": "die",
                                     "host": host_name,
                                     "container_name": cev.container,
-                                    "kind": "event",
+                                    "kind": ce_kind,
                                     "src": "container_events",
                                     "v": "1",
                                 },
@@ -1359,6 +1560,7 @@ def build_host_history_bundle(
                                     "container_name": cev.container,
                                     "action": "die",
                                     "exit_code": int(cev.exit_code),
+                                    "event_ts": die_ts,
                                     "source_pos": f"docker-ev@{seq}",
                                 },
                                 "timestamp": die_ts,
@@ -1367,11 +1569,12 @@ def build_host_history_bundle(
                         seq += 1
                         ce_recs.append(
                             {
-                                "name": "container_events",
+                                "name": "container_event",
                                 "tags": {
+                                    "action": "start",
                                     "host": host_name,
                                     "container_name": cev.container,
-                                    "kind": "event",
+                                    "kind": ce_kind,
                                     "src": "container_events",
                                     "v": "1",
                                 },
@@ -1379,6 +1582,7 @@ def build_host_history_bundle(
                                     "container_id": cid,
                                     "container_name": cev.container,
                                     "action": "start",
+                                    "event_ts": start_ts,
                                     "source_pos": f"docker-ev@{seq}",
                                 },
                                 "timestamp": start_ts,
@@ -1388,11 +1592,12 @@ def build_host_history_bundle(
                     seq += 1
                     ce_recs.append(
                         {
-                            "name": "container_events",
+                            "name": "container_event",
                             "tags": {
+                                "action": cev.action,
                                 "host": host_name,
                                 "container_name": cev.container,
-                                "kind": "event",
+                                "kind": ce_kind,
                                 "src": "container_events",
                                 "v": "1",
                             },
@@ -1401,6 +1606,7 @@ def build_host_history_bundle(
                                 "container_name": cev.container,
                                 "action": cev.action,
                                 "exit_code": int(cev.exit_code),
+                                "event_ts": base_ts,
                                 "source_pos": f"docker-ev@{seq}",
                             },
                             "timestamp": base_ts,
@@ -1411,11 +1617,12 @@ def build_host_history_bundle(
                         r_ts = min(end_epoch - 1, base_ts + (r_idx + 1) * 15)
                         ce_recs.append(
                             {
-                                "name": "container_events",
+                                "name": "container_event",
                                 "tags": {
+                                    "action": "restart",
                                     "host": host_name,
                                     "container_name": cev.container,
-                                    "kind": "event",
+                                    "kind": ce_kind,
                                     "src": "container_events",
                                     "v": "1",
                                 },
@@ -1425,6 +1632,7 @@ def build_host_history_bundle(
                                     "action": "restart",
                                     "restart": True,
                                     "exit_code": int(cev.exit_code),
+                                    "event_ts": r_ts,
                                     "source_pos": f"docker-ev@{seq}",
                                 },
                                 "timestamp": r_ts,
@@ -1464,7 +1672,7 @@ def build_host_history_bundle(
 
     manifest_json = _build_manifest_for_server(
         server,
-        effective_backup_dir=effective_backup_dir,
+        effective_backup_dirs=effective_backup_dirs,
         active_srcs=active_set,
         log_dir=log_dir,
     )
@@ -1484,6 +1692,8 @@ def build_host_history_bundle(
 
 __all__ = [
     "EVENT_SOURCES",
+    "METRIC_SOURCES",
+    "SNAPSHOT_SOURCES",
     "HistoryBundle",
     "TelegrafAction",
     "build_host_history_bundle",
