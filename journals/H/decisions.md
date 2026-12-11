@@ -213,6 +213,26 @@
 - **Decision:** In `stackhand/handles/history.py::load_source_observations`, read all files in `selected` concurrently using `asyncio.gather` bounded by `asyncio.Semaphore(_MAX_CONCURRENT_SOURCE_READS)` (`8`), capturing per-file `TransportFailure` inside the worker, and then process `zip(selected, read_results, strict=True)` strictly sequentially in original `selected` order so fatal `_is_fatal_transport` re-raises, warnings, `files_read`, `all_obs`, `all_record_files`, and `all_issues` remain 100% deterministically identical.
 - **Rationale:** Eliminates WAN multi-archive handle timeouts (~11× speedup) without sacrificing deterministic ordering, error semantics, or SFTP channel fairness (protected by `asyncio.Semaphore(8)` + `HostSession._ensure_sftp`'s `asyncio.Lock`).
 
+## HD-020 · Phase H-P12 RFC 9112 Incremental Chunked HTTP Decoding & Coverage Honesty in Docker Events Collectors (`collectors.py`, `h05_probe_script.py`)
+- **Date:** 2026-12-11
+- **Phase:** H-P12
+- **Context:** External audit Finding #1 confirmed that `render_docker_events_execd_collector` (`collectors.py`) split raw HTTP chunked bytes on `\n` without decoding RFC 9112 framing (silently dropping events split across HTTP chunks while still emitting `coverage/advance`!), and `h05_probe_script.py` used `resp.fp.readline()` bypassing `http.client` chunked decoding.
+- **Decision:** Embed a strict pure-stdlib incremental RFC 9112 HTTP/1.1 chunked state-machine decoder (`_ChunkedStreamDecoder` + `_StreamDecodeError`) in BOTH rendered Docker events scripts (`collectors.py` and `h05_probe_script.py`):
+  1. Decode chunk sizes (strict hex + optional `;chunk-ext`), exact chunk bodies, `\r\n` terminators, and `0`-size trailers into a dedicated `payload_buf`; decode UTF-8 strictly ONLY on complete `\n`-terminated NDJSON lines.
+  2. Defer periodic `coverage/advance` while any partial chunk or incomplete line is buffered.
+  3. On ANY framing error, invalid UTF-8, invalid JSON, non-`dict` JSON, or unexpected EOF with incomplete chunk/fragment, log a diagnostic to `sys.stderr`, abort the stream loop immediately, close the socket, and unconditionally emit `coverage/gap` with a clear Russian decode-loss reason — NEVER silently dropping or emitting `coverage/advance` after a broken frame.
+- **Rationale:** Upholds Stackhand's core honesty guarantee (*never certify 0 events when an event could have been lost*) across arbitrary HTTP/1.1 chunk fragmentation, multibyte UTF-8 splits, and corrupt Engine streams, verified end-to-end with real subprocesses over local `AF_UNIX` sockets.
+
+## HD-021 · Phase H-P12 E/H 17-Source Canonical v1 Schema Alignment (`h05_probe_script.py`, `observations.py`, `probe.py`, `history.py`)
+- **Date:** 2026-12-11
+- **Phase:** H-P12
+- **Context:** External audit Finding #3 aligned Group E's `history_gen.py` to Group H's canonical v1 schema (`SOURCES_BY_NAME`: `9 metric`, `2 snapshot` [`jobs`, `backup_files`], `6 event`), requiring Group H to eliminate probe/production tag drift (`dirs` missing `path=` in `h05_probe_script.py`) and audit all 17 sources across `observations.py` and `history.py`.
+- **Decision:**
+  1. Align `h05_probe_script.py::_render_dirs_collector` to emit both `dir=` and `path=` in sorted ILP tag order matching `collectors.py:135`.
+  2. Normalize `host.auth_events` (`history.py`) via `_normalize_auth_outcome` across `fields`/`tags` (`result`/`outcome`, mapping `"success"`/`"accepted"`/`"ok"`/`"succeeded"` → `"success"` and `"failed"`/`"failure"`/`"fail"`/`"denied"`/`"rejected"`/`"invalid"` → `"failed"`).
+  3. Harden `docker_container_status` readiness (bool/string-only fields) in `observations.py`/`probe.py`, prefer `network="total"`/`device="total"` rows & `cpu_usage`/`mem_usage` fallbacks in `docker.container_resources`, and align minor field/tag fallbacks across `host.sched_jobs`, `host.backup_files`, `host.load_peaks`, and `web.probes`, locked by `pytests/handles/test_v1_schema_alignment.py`.
+- **Rationale:** Guarantees seamless single-path compatibility between `h05_probe_script.py`, live Telegraf `1.40.4-1` + `collectors.py`, Group E's canonical v1 generator, and all 14 Type-A handles in `history.py`.
+
 
 
 
