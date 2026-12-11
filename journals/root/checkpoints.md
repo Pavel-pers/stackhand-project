@@ -169,6 +169,31 @@ Each checkpoint records high-level, user-vision-grounded verification (not merel
   - Hygiene grep: `0` personal `/Users/` paths, `0` secret leaks in Group `S` code/docs.
 - **`CP-S3` Status:** **PASSED 100%** — Sandbox Party («Песочница Stackhand», Group `S`) COMPLETE! Syncing all 12 worktrees and pushing `main` to `origin/main`.
 
+---
+
+## External Audit Fix Checkpoint — Findings #1, #2, #3 Closed Across Groups `H`, `E`, `S` (2026-12-11 23:18 MSK)
+- **External Audit Findings Confirmed & Closed via Group Ownership:**
+  1. **`H-P12` (`750dad8` + `33754e0`, merged at `eedb0d9`):**
+     - Replaced raw `\n`-splitting on chunked HTTP bytes in `stackhand/handles/collectors.py` (`render_docker_events_execd_collector`) and `stackhand/handles/h05_probe_script.py` (`resp.fp.readline()`) with a strict incremental RFC 9112 `Transfer-Encoding: chunked` state-machine decoder (`_ChunkedStreamDecoder`).
+     - Enforced strict coverage honesty: any chunk framing error, invalid UTF-8, invalid/non-dict JSON, or unexpected truncated stream logs to `stderr`, aborts the stream loop WITHOUT emitting `coverage/advance`, and unconditionally emits `coverage/gap`.
+     - Added `path={dtag}` alongside `dir={dtag}` in `h05_probe_script.py` `dirs`, and hardened 17-source v1 parity across `observations.py`, `probe.py`, and `history.py` (`host.auth_events` outcome normalization, `docker_container_status`, `web.probes`).
+     - Added real `AF_UNIX` subprocess tests (`pytests/handles/test_docker_events_chunked.py`) and 17-source v1 alignment tests (`pytests/handles/test_v1_schema_alignment.py`) -> **`206/206` `pytests/handles` PASS**.
+  2. **`E-F10` (`5c85eb8` + `4b3c842`, merged at `b2d3583`):**
+     - Closed chain/admission LLM-judge masking (`stackhand/eval/chains_runner.py`, `admission.py`): shared `_aggregate_chain_turns` helper wired across ALL 6 `RB + LLM-judge` chains (`chain/01`, `02`, `04`, `05`, `06` A/B, `07`; `chain/03` stays RB-only) plus `run_new_handles_verification` and `evaluate_baseline_admission` (`live_chain_01`). Failed or `incomplete` mandatory judge verdicts strictly fail/hold the turn, stop `last_proven_turn`, reduce `passed_turns`, populate `first_divergence`, and fail/hold the chain & admission gate (proven `fail` always dominates `incomplete`).
+     - Unified `stackhand/eval/history_gen.py` validator & generator directly with `stackhand.handles.profiles.SOURCES_BY_NAME` (`9 metric`, `2 snapshot` [`jobs`, `backup_files`], `6 event`; exported `SNAPSHOT_SOURCES`), supporting real Telegraf 1.40 `inputs.docker`, `inputs.http_response` failed probes, `inputs.procstat`, and `dirs` `tags.path`/`tags.dir`.
+     - Added `pytests/eval/test_telegraf_schema_parity.py` & expanded `test_chains_e13.py`/`test_admission_e15.py` -> **`172/172` `pytests/eval` PASS**.
+  3. **`S-P5` (`958d0a9` + `99dc622`, merged at `1f346b3`):**
+     - Aligned `stackhand/sandbox/history_builder.py` with the single canonical `H`/`E` Telegraf v1 schema (`_canonical_kind` from `SOURCES_BY_NAME`, `kind="snapshot"` + `jobs_json`/`files_json` for `jobs`/`backup_files`, `dir`+`path` for `dirs`, native Telegraf 1.40 `docker`/`docker_container_{cpu,mem,blkio,net}`, failed `web_probe` without `response_time`) -> **`80/80` `pytests/sandbox` PASS**, 0 OpenAPI drift.
+- **Root Cross-Layer Parity & Full Release Gate on `main`:**
+  - `runs/h05-clean-probe/**/repeat-*-samples.json`: **168/168 valid (0 rejected)**.
+  - `pytests/handles/fixtures/h07_live_samples.json`: **33/33 valid (0 rejected)**.
+  - Sandbox Stand `M` bundles (`web-01`, `srv-1c`, `acc-01`, `gw-01`): **97,528/97,528 valid** against `E` validator, `H` parser, and `H` canonical kinds.
+  - Full repo `pytest -q`: **1,112 passed, 5 skipped, 0 failed**.
+  - `ruff check stackhand pytests`: **0 issues**; `mypy`: **87 source files, 0 issues** (`72` + `15`).
+  - `frontend` Vitest: **48/48 passed**; `frontend-sandbox` Vitest: **23/23 passed** (**1,183 automated tests** passing, 0 failed).
+  - Verified new GPU L40 host `ubuntu@69.19.140.228` (`NVIDIA L40 46 GiB`, Ollama models present).
+
+
 
 
 
