@@ -926,13 +926,17 @@ def _summarize_processes_for_interval(
         if not (p_start <= obs.effective_ts <= p_end):
             continue
         raw_pid = obs.fields.get("pid")
-        if not _is_strict_int(raw_pid):
+        if _is_strict_int(raw_pid):
+            pid = raw_pid
+        elif _is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
+            pid = int(obs.tags["pid"])
+        else:
             continue
         created = obs.fields.get("created_at")
         created_key: int | str | None = (
             int(created) if _is_strict_int(created) else (str(created) if _is_non_empty_str(created) else None)
         )
-        grouped[(raw_pid, created_key)].append(obs)
+        grouped[(pid, created_key)].append(obs)
 
     rows: list[tuple[float, dict[str, JsonValue]]] = []
     for (pid, _created), items in grouped.items():
@@ -2021,6 +2025,27 @@ async def host_service_events(
 # 7. host.auth_events
 # ---------------------------------------------------------------------------
 
+_AUTH_SUCCESS_VALUES: frozenset[str] = frozenset({"success", "accepted", "ok", "succeeded"})
+_AUTH_FAILED_VALUES: frozenset[str] = frozenset({"failed", "failure", "fail", "denied", "rejected", "invalid"})
+
+
+def _normalize_auth_outcome(obs: ParsedObservation) -> str | None:
+    """Extract and normalize auth outcome from canonical fields/tags into ``'success'`` or ``'failed'``."""
+    for raw in (
+        obs.fields.get("result"),
+        obs.fields.get("outcome"),
+        obs.tags.get("result"),
+        obs.tags.get("outcome"),
+    ):
+        if not isinstance(raw, str):
+            continue
+        norm = raw.strip().lower()
+        if norm in _AUTH_SUCCESS_VALUES:
+            return "success"
+        if norm in _AUTH_FAILED_VALUES:
+            return "failed"
+    return None
+
 
 async def host_auth_events(
     arguments: Arguments,
@@ -2069,14 +2094,19 @@ async def host_auth_events(
     failed_buckets: dict[tuple[str, str], list[float]] = defaultdict(list)
 
     for ev in cov.domain_events:
-        outcome = str(ev.fields.get("result") or ev.fields.get("outcome") or ev.tags.get("outcome") or "").lower()
-        if outcome not in {"success", "failed"}:
+        outcome = _normalize_auth_outcome(ev)
+        if outcome is None:
             continue
         if result_filter != "all" and outcome != result_filter:
             continue
-        user = str(ev.fields.get("user") or "unknown")
-        remote_ip = str(ev.fields.get("remote_ip") or ev.fields.get("remote_addr") or "unknown")
-        method = str(ev.fields.get("method") or "unknown")
+        user = str(ev.fields.get("user") or ev.tags.get("user") or "unknown")
+        remote_ip = str(
+            ev.fields.get("remote_ip")
+            or ev.fields.get("remote_addr")
+            or ev.tags.get("remote_ip")
+            or "unknown"
+        )
+        method = str(ev.fields.get("method") or ev.tags.get("method") or "unknown")
 
         if outcome == "success":
             success_rows.append(
@@ -2154,9 +2184,13 @@ def _extract_latest_schedule_snapshot(
             entry: dict[str, JsonValue] = {
                 "job": jname,
                 "schedule": str(raw_item.get("schedule") or ""),
-                "target": str(raw_item.get("target") or raw_item.get("command") or ""),
+                "target": str(
+                    raw_item.get("target") or raw_item.get("target_path") or raw_item.get("command") or ""
+                ),
                 "source": str(raw_item.get("source") or ""),
             }
+            if _is_non_empty_str(raw_item.get("command")):
+                entry["command"] = str(raw_item["command"])
             if _is_non_empty_str(raw_item.get("schedule_tz")):
                 entry["schedule_tz"] = str(raw_item["schedule_tz"])
             items.append(entry)
@@ -2409,6 +2443,10 @@ async def host_backup_files(
                                     known_regular_file_paths.add(_norm_dir_path(str(item["path"])))
                     except json.JSONDecodeError:
                         pass
+                elif isinstance(fields.get("files"), list):
+                    for item in fields["files"]:
+                        if isinstance(item, dict) and _is_non_empty_str(item.get("path")):
+                            known_regular_file_paths.add(_norm_dir_path(str(item["path"])))
             continue
 
         # Per-row format (history_gen.py)
@@ -2809,8 +2847,12 @@ def _classify_web_probe(obs: ParsedObservation) -> tuple[bool, str | None, float
     latency_ms = float(rt) * 1000.0 if _is_finite_number(rt) and float(rt) >= 0 else None
 
     result_code = fields.get("result_code")
-    result_type = str(fields.get("result_type") or obs.tags.get("result") or "").lower()
+    result_type = str(
+        fields.get("result_type") or fields.get("result") or obs.tags.get("result") or ""
+    ).strip().lower()
     http_code = fields.get("http_response_code")
+    if not _is_strict_int(http_code) and _is_strict_int(fields.get("status_code")):
+        http_code = fields.get("status_code")
     if not _is_strict_int(http_code) and _is_non_empty_str(obs.tags.get("status_code")):
         raw_sc = str(obs.tags["status_code"])
         if raw_sc.isdigit():
@@ -3234,6 +3276,13 @@ async def docker_container_resources(
         net_rx_pts: list[tuple[float, float]] = []
         net_tx_pts: list[tuple[float, float]] = []
 
+        has_blkio_total = any(
+            o.name == "docker_container_blkio" and o.tags.get("device") == "total" for o in obs_list
+        )
+        has_net_total = any(
+            o.name == "docker_container_net" and o.tags.get("network") == "total" for o in obs_list
+        )
+
         for obs in obs_list:
             ts = obs.effective_ts
             f = obs.fields
@@ -3241,6 +3290,8 @@ async def docker_container_resources(
             # CPU (%)
             if obs.name == "docker_container_cpu":
                 cpu_v = f.get("usage_percent")
+                if not _is_finite_number(cpu_v):
+                    cpu_v = f.get("cpu_usage")
                 if _is_finite_number(cpu_v):
                     cpu_vals.append(float(cpu_v))
             elif _is_finite_number(f.get("cpu_usage")):
@@ -3249,26 +3300,30 @@ async def docker_container_resources(
             # Memory (bytes)
             if obs.name == "docker_container_mem":
                 mem_v = f.get("usage")
+                if not _is_finite_number(mem_v):
+                    mem_v = f.get("mem_usage")
                 if _is_finite_number(mem_v):
                     mem_bytes_vals.append(float(mem_v))
             elif _is_finite_number(f.get("mem_usage")):
                 mem_bytes_vals.append(float(f["mem_usage"]))
 
-            # Cumulative Block IO counters (bytes)
-            for rk in ("io_service_bytes_recursive_read", "blkio_read_bytes", "read_bytes"):
-                if _is_finite_number(f.get(rk)):
-                    blkio_read_pts.append((ts, float(f[rk])))
-                    break
-            for wk in ("io_service_bytes_recursive_write", "blkio_write_bytes", "write_bytes"):
-                if _is_finite_number(f.get(wk)):
-                    blkio_write_pts.append((ts, float(f[wk])))
-                    break
+            # Cumulative Block IO counters (bytes); prefer device="total" when Telegraf emits both total & per-device
+            if not (has_blkio_total and obs.name == "docker_container_blkio" and obs.tags.get("device") != "total"):
+                for rk in ("io_service_bytes_recursive_read", "blkio_read_bytes", "read_bytes"):
+                    if _is_finite_number(f.get(rk)):
+                        blkio_read_pts.append((ts, float(f[rk])))
+                        break
+                for wk in ("io_service_bytes_recursive_write", "blkio_write_bytes", "write_bytes"):
+                    if _is_finite_number(f.get(wk)):
+                        blkio_write_pts.append((ts, float(f[wk])))
+                        break
 
-            # Cumulative Network counters (bytes)
-            if _is_finite_number(f.get("rx_bytes")):
-                net_rx_pts.append((ts, float(f["rx_bytes"])))
-            if _is_finite_number(f.get("tx_bytes")):
-                net_tx_pts.append((ts, float(f["tx_bytes"])))
+            # Cumulative Network counters (bytes); prefer network="total" when Telegraf emits both total & per-iface
+            if not (has_net_total and obs.name == "docker_container_net" and obs.tags.get("network") != "total"):
+                if _is_finite_number(f.get("rx_bytes")):
+                    net_rx_pts.append((ts, float(f["rx_bytes"])))
+                if _is_finite_number(f.get("tx_bytes")):
+                    net_tx_pts.append((ts, float(f["tx_bytes"])))
 
         ctr_cov = evaluate_periodic_coverage(
             obs_list,
