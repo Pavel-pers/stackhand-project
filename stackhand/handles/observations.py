@@ -916,6 +916,11 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
         if obs.name == "docker":
             n_containers = fields.get("n_containers")
             return _is_finite_number(n_containers) and float(n_containers) >= 0
+        if obs.name == "docker_container_status":
+            return any(
+                _is_finite_number(val) or isinstance(val, bool) or _is_non_empty_str(val)
+                for val in fields.values()
+            )
         if (
             obs.name in _DOCKER_CONTAINER_MEASUREMENTS
             or _is_non_empty_str(obs.tags.get("container_name"))

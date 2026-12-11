@@ -1517,14 +1517,17 @@ def _open_events_stream() -> tuple[socket.socket, bool, bytearray] | None:
         header_bytes, _, body_rest = buf.partition(b"\r\n\r\n")
         header_text = header_bytes.decode("iso-8859-1", errors="replace")
         header_lines = header_text.split("\r\n")
-        if not header_lines or " 200 " not in header_lines[0]:
+        status_parts = header_lines[0].split(None, 2) if header_lines else []
+        if len(status_parts) < 2 or not status_parts[0].startswith("HTTP/") or status_parts[1] != "200":
             sys.stderr.write(f"stackhand-docker-events-execd: /events unexpected status: {header_lines[:1]}\n")
             sock.close()
             return None
-        is_chunked = any(
-            ln.lower().startswith("transfer-encoding:") and "chunked" in ln.lower()
-            for ln in header_lines[1:]
-        )
+        is_chunked = False
+        for ln in header_lines[1:]:
+            hname, has_colon, hval = ln.partition(":")
+            if has_colon and hname.strip().lower() == "transfer-encoding":
+                if any(tok.strip().lower() == "chunked" for tok in hval.split(",")):
+                    is_chunked = True
         sock.settimeout(None)
         return sock, is_chunked, bytearray(body_rest)
     except OSError as exc:
@@ -1534,6 +1537,168 @@ def _open_events_stream() -> tuple[socket.socket, bool, bytearray] | None:
         except OSError:
             pass
         return None
+
+
+_HEX_BYTES = frozenset(b"0123456789abcdefABCDEF")
+_MAX_FRAMING_LINE_BYTES = 8192
+_MAX_CHUNK_BYTES = 16 * 1024 * 1024
+_STATE_SIZE = 0
+_STATE_DATA = 1
+_STATE_DATA_CRLF = 2
+_STATE_TRAILERS = 3
+_STATE_DONE = 4
+
+_DECODE_GAP_REASON = (
+    "Сбой декодирования потока событий Docker (HTTP chunked/JSON): возможна потеря событий."
+)
+_DISCONNECT_GAP_REASON = "Разрыв подписки Docker Engine; непрерывность не подтверждена."
+
+
+class _StreamDecodeError(Exception):
+    """Raised on HTTP/1.1 chunked framing, UTF-8, or JSON event decode corruption."""
+
+
+class _ChunkedStreamDecoder:
+    """Strict incremental RFC 9112 HTTP/1.1 Transfer-Encoding: chunked decoder."""
+
+    def __init__(self) -> None:
+        self._state: int = _STATE_SIZE
+        self._raw = bytearray()
+        self._chunk_buf = bytearray()
+        self._remaining: int = 0
+        self.eof: bool = False
+
+    @property
+    def at_clean_chunk_boundary(self) -> bool:
+        return self._state == _STATE_SIZE and not self._raw and not self._chunk_buf
+
+    @property
+    def has_pending_data(self) -> bool:
+        if self._state == _STATE_DONE:
+            return False
+        return not self.at_clean_chunk_boundary
+
+    def feed(self, data: bytes) -> bytes:
+        if data:
+            if self._state == _STATE_DONE:
+                return b""
+            self._raw.extend(data)
+
+        out = bytearray()
+        while True:
+            if self._state == _STATE_SIZE:
+                idx = self._raw.find(b"\r\n")
+                if idx == -1:
+                    if b"\n" in self._raw:
+                        raise _StreamDecodeError("Отсутствует CRLF в строке размера чанка HTTP chunked.")
+                    cr_idx = self._raw.find(b"\r")
+                    if cr_idx != -1 and cr_idx < len(self._raw) - 1:
+                        raise _StreamDecodeError("Одиночный CR в строке размера чанка HTTP chunked.")
+                    if len(self._raw) > _MAX_FRAMING_LINE_BYTES:
+                        raise _StreamDecodeError("Превышена допустимая длина строки размера чанка HTTP chunked.")
+                    break
+                line = bytes(self._raw[:idx])
+                del self._raw[: idx + 2]
+                if b"\r" in line or b"\n" in line:
+                    raise _StreamDecodeError("Недопустимый CR/LF внутри строки размера чанка HTTP chunked.")
+                size_part, has_semi, _ext = line.partition(b";")
+                if has_semi:
+                    size_part = size_part.rstrip(b" \t")
+                if not size_part or any(b not in _HEX_BYTES for b in size_part):
+                    raise _StreamDecodeError(f"Некорректный hex-размер чанка HTTP chunked: {line!r}.")
+                chunk_size = int(size_part.decode("ascii"), 16)
+                if chunk_size > _MAX_CHUNK_BYTES:
+                    raise _StreamDecodeError(f"Слишком большой размер чанка HTTP chunked: {chunk_size}.")
+                if chunk_size == 0:
+                    self._state = _STATE_TRAILERS
+                else:
+                    self._remaining = chunk_size
+                    self._chunk_buf.clear()
+                    self._state = _STATE_DATA
+
+            elif self._state == _STATE_DATA:
+                if not self._raw:
+                    break
+                take = min(self._remaining, len(self._raw))
+                self._chunk_buf.extend(self._raw[:take])
+                del self._raw[:take]
+                self._remaining -= take
+                if self._remaining == 0:
+                    self._state = _STATE_DATA_CRLF
+                else:
+                    break
+
+            elif self._state == _STATE_DATA_CRLF:
+                if len(self._raw) < 2:
+                    if len(self._raw) == 1 and self._raw[0] != 0x0D:
+                        raise _StreamDecodeError("Ожидался CRLF после тела чанка HTTP chunked.")
+                    break
+                if self._raw[:2] != b"\r\n":
+                    raise _StreamDecodeError(
+                        f"Некорректный терминатор чанка HTTP chunked (ожидался CRLF): {bytes(self._raw[:2])!r}."
+                    )
+                del self._raw[:2]
+                out.extend(self._chunk_buf)
+                self._chunk_buf.clear()
+                self._state = _STATE_SIZE
+
+            elif self._state == _STATE_TRAILERS:
+                idx = self._raw.find(b"\r\n")
+                if idx == -1:
+                    if b"\n" in self._raw:
+                        raise _StreamDecodeError("Отсутствует CRLF в секции trailer HTTP chunked.")
+                    cr_idx = self._raw.find(b"\r")
+                    if cr_idx != -1 and cr_idx < len(self._raw) - 1:
+                        raise _StreamDecodeError("Одиночный CR в секции trailer HTTP chunked.")
+                    if len(self._raw) > _MAX_FRAMING_LINE_BYTES:
+                        raise _StreamDecodeError("Превышена допустимая длина строки trailer HTTP chunked.")
+                    break
+                trailer_line = bytes(self._raw[:idx])
+                del self._raw[: idx + 2]
+                if b"\r" in trailer_line or b"\n" in trailer_line:
+                    raise _StreamDecodeError("Недопустимый CR/LF в секции trailer HTTP chunked.")
+                if trailer_line == b"":
+                    self._state = _STATE_DONE
+                    self.eof = True
+                    break
+                name_part, has_colon, _val_part = trailer_line.partition(b":")
+                if not has_colon or not name_part.strip():
+                    raise _StreamDecodeError(f"Некорректный заголовок trailer HTTP chunked: {trailer_line!r}.")
+
+            else:
+                break
+
+        return bytes(out)
+
+    def validate_eof(self) -> None:
+        if self._state == _STATE_DONE or self.at_clean_chunk_boundary:
+            return
+        raise _StreamDecodeError(
+            f"Неожиданный EOF потока Docker посреди HTTP chunked фрейма "
+            f"(state={self._state}, remaining={self._remaining})."
+        )
+
+
+def _drain_payload_lines(payload_buf: bytearray) -> None:
+    while b"\n" in payload_buf:
+        raw_line, _, rest = payload_buf.partition(b"\n")
+        payload_buf[:] = rest
+        try:
+            decoded_line = raw_line.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise _StreamDecodeError(f"Некорректная UTF-8 последовательность в строке события: {exc}.") from exc
+        stripped = decoded_line.strip()
+        if not stripped:
+            continue
+        try:
+            ev = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise _StreamDecodeError(f"Некорректный JSON в потоке событий Docker: {exc}.") from exc
+        if not isinstance(ev, dict):
+            raise _StreamDecodeError(
+                f"Ожидался JSON-объект события Docker, получено {type(ev).__name__}."
+            )
+        _emit_container_event(ev)
 
 
 def main() -> int:
@@ -1555,9 +1720,11 @@ def main() -> int:
             _sleep_interruptible(float(RECONNECT_DELAY_S))
             continue
 
-        sock, is_chunked, buf = opened
+        sock, is_chunked, initial_body = opened
         opened_this_conn = False
         last_ts = int(time.time())
+        gap_reason = _DISCONNECT_GAP_REASON
+        decode_error_occurred = False
         try:
             t0 = int(time.time())
             emit_coverage("open", t0, t0, position=f"docker-events@{t0}")
@@ -1565,63 +1732,80 @@ def main() -> int:
             ever_opened = True
             last_ts = t0
             next_advance_mono = time.monotonic() + float(ADVANCE_INTERVAL_S)
+            decoder = _ChunkedStreamDecoder() if is_chunked else None
+            payload_buf = bytearray()
             eof_seen = False
 
-            def _drain_buffer() -> bool:
-                nonlocal buf
-                while b"\n" in buf:
-                    raw_line, _, rest = buf.partition(b"\n")
-                    buf = bytearray(rest)
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if is_chunked and line == "0":
+            def _ingest(raw_bytes: bytes) -> bool:
+                if decoder is not None:
+                    decoded = decoder.feed(raw_bytes)
+                    if decoded:
+                        payload_buf.extend(decoded)
+                    _drain_payload_lines(payload_buf)
+                    if decoder.eof:
+                        if payload_buf.strip():
+                            raise _StreamDecodeError(
+                                "Незавершённый фрагмент JSON-события в конце chunked-потока Docker."
+                            )
                         return True
-                    if line.startswith("{"):
-                        try:
-                            ev = json.loads(line)
-                        except json.JSONDecodeError:
-                            ev = None
-                        if isinstance(ev, dict):
-                            _emit_container_event(ev)
+                    return False
+                if raw_bytes:
+                    payload_buf.extend(raw_bytes)
+                    _drain_payload_lines(payload_buf)
                 return False
 
-            if _drain_buffer():
-                eof_seen = True
+            try:
+                if initial_body and _ingest(bytes(initial_body)):
+                    eof_seen = True
 
-            while RUNNING and not eof_seen:
-                ready, _, _ = select.select([sock], [], [], float(SOCKET_TIMEOUT_S))
-                if ready:
-                    try:
-                        chunk = sock.recv(4096)
-                    except OSError:
-                        break
-                    if not chunk:
-                        break
-                    buf.extend(chunk)
-                    if _drain_buffer():
-                        break
+                while RUNNING and not eof_seen:
+                    ready, _, _ = select.select([sock], [], [], float(SOCKET_TIMEOUT_S))
+                    if ready:
+                        try:
+                            chunk = sock.recv(4096)
+                        except OSError:
+                            break
+                        if not chunk:
+                            if decoder is not None:
+                                decoder.validate_eof()
+                            if payload_buf.strip():
+                                raise _StreamDecodeError(
+                                    "Неожиданный EOF потока событий Docker с незавершённым фрагментом JSON."
+                                )
+                            break
+                        if _ingest(chunk):
+                            eof_seen = True
+                            break
 
-                now_mono = time.monotonic()
-                if now_mono >= next_advance_mono:
-                    now_s = int(time.time())
-                    end_ts = max(last_ts, now_s)
-                    emit_coverage("advance", last_ts, end_ts, position=f"docker-events@{end_ts}")
-                    last_ts = end_ts
-                    next_advance_mono = now_mono + float(ADVANCE_INTERVAL_S)
+                    now_mono = time.monotonic()
+                    has_pending = bool(payload_buf) or (decoder is not None and decoder.has_pending_data)
+                    if now_mono >= next_advance_mono and not has_pending:
+                        now_s = int(time.time())
+                        end_ts = max(last_ts, now_s)
+                        emit_coverage("advance", last_ts, end_ts, position=f"docker-events@{end_ts}")
+                        last_ts = end_ts
+                        next_advance_mono = now_mono + float(ADVANCE_INTERVAL_S)
+            except _StreamDecodeError as exc:
+                decode_error_occurred = True
+                gap_reason = _DECODE_GAP_REASON
+                sys.stderr.write(f"stackhand-docker-events-execd: stream decode error: {exc}\n")
+                sys.stderr.flush()
         finally:
             try:
                 sock.close()
             except OSError:
                 pass
 
-        if RUNNING and opened_this_conn:
+        if opened_this_conn and (RUNNING or decode_error_occurred):
             disconnect_ts = max(last_ts, int(time.time()))
             emit_coverage(
                 "gap",
                 last_ts,
                 disconnect_ts,
-                reason="Разрыв подписки Docker Engine; непрерывность не подтверждена.",
+                reason=gap_reason,
             )
-            _sleep_interruptible(float(RECONNECT_DELAY_S))
+            if RUNNING:
+                _sleep_interruptible(float(RECONNECT_DELAY_S))
 
     return 0
 
