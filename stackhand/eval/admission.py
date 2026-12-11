@@ -532,6 +532,38 @@ def evaluate_baseline_admission(
     if not chain_report.decline_branch_result.get("passed"):
         blocking.append("system_failure:chain/06::decline_button_branch")
 
+    # 2b. Executed live_chain_01 admission honesty gate (Finding #2: fail blocks, incomplete holds admission)
+    if isinstance(live_checks, Mapping):
+        live_c1 = live_checks.get("live_chain_01")
+        if isinstance(live_c1, Mapping) and live_c1.get("executed") is True:
+            lc1_status = live_c1.get("status")
+            lc1_div = live_c1.get("first_divergence")
+            raw_verdicts = live_c1.get("judge_verdicts")
+            verdicts_list = raw_verdicts if isinstance(raw_verdicts, Sequence) and not isinstance(raw_verdicts, (str, bytes)) else ()
+            failed_verdicts = [
+                str(v.get("item_id") or v.get("rubric") or "judge")
+                for v in verdicts_list
+                if isinstance(v, Mapping) and v.get("status") == "fail"
+            ]
+            incomplete_verdicts = [
+                str(v.get("item_id") or v.get("rubric") or "judge")
+                for v in verdicts_list
+                if isinstance(v, Mapping) and v.get("status") == "incomplete"
+            ]
+            if lc1_status == "fail" or failed_verdicts:
+                detail = lc1_div or (f"judge_fail:{','.join(failed_verdicts)}" if failed_verdicts else "failed")
+                blocking.append(f"live_chain_01_failed:{detail}")
+            elif lc1_status == "incomplete" or incomplete_verdicts:
+                detail = (
+                    lc1_div
+                    or (f"judge_incomplete:{','.join(incomplete_verdicts)}" if incomplete_verdicts else "incomplete")
+                )
+                incomplete_reasons.append(f"live_chain_01_incomplete:{detail}")
+            elif lc1_status != "pass":
+                incomplete_reasons.append(
+                    f"live_chain_01_incomplete:{lc1_div or f'unexpected_status:{lc1_status!r}'}"
+                )
+
     # 3. Coverage completeness checks (plan + F06-T17 + F06-T19 + F06-T20)
     if plan.coverage_status != "full":
         partial_gaps.append(

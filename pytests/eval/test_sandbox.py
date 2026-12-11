@@ -1122,12 +1122,20 @@ async def test_f04_t04_chain4_preserves_host_dump_toolkit_and_sqlite_across_new_
     assert dump_fs.is_file()
     assert int(dump_fs.stat().st_mtime) == dump_mtime_ep
 
-    # Verify backup_files observation mtime matches actual disk file mtime + fresh post-ready auth event validates
+    # Verify backup_files canonical H v1 snapshot matches actual disk file mtime + fresh post-ready auth event validates
     bkp_lines = (srv_root / "var/log/stackhand/backup_files.jsonl").read_text(encoding="utf-8").splitlines()
     bkp_val = validate_jsonl_stream(bkp_lines, expected_v="1", expected_src="backup_files")
     assert bkp_val.ok is True
-    assert bkp_val.records[0]["fields"]["path"] == "/mnt/nas/pg/base.dump"
-    assert bkp_val.records[0]["fields"]["mtime"] == int(dump_fs.stat().st_mtime)
+    bkp_rec = bkp_val.records[0]
+    assert bkp_rec["tags"]["kind"] == "snapshot"
+    assert bkp_rec["tags"]["path"] == "/mnt/nas/pg"
+    assert bkp_rec["tags"]["target"] == "/mnt/nas/pg"
+    assert bkp_rec["fields"]["status"] == "ok"
+    assert bkp_rec["fields"]["file_count"] == 1
+    assert bkp_rec["fields"]["latest_mtime"] == int(dump_fs.stat().st_mtime)
+    bkp_files_list = json.loads(bkp_rec["fields"]["files_json"])
+    assert bkp_files_list[0]["path"] == "/mnt/nas/pg/base.dump"
+    assert bkp_files_list[0]["mtime"] == int(dump_fs.stat().st_mtime)
 
     post_ready_ev = make_auth_event_record(
         timestamp=int(t0.timestamp()) + 120,

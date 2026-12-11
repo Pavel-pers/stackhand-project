@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import shutil
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -34,36 +35,22 @@ from zoneinfo import ZoneInfo
 
 from stackhand.eval.probe_provisioning import assert_no_secrets
 from stackhand.eval.stand_provision import assert_not_clean_probe, check_tcp_port_refused
+from stackhand.handles.profiles import SOURCES_BY_NAME
 
 MOSCOW_TZ = ZoneInfo("Europe/Moscow")
 
-# All 17 canonical logical sources from docs/canon/design/telegraf-profiles.md
+# Single Source of Truth from canonical Group H v1 (stackhand.handles.profiles.SOURCES_BY_NAME)
 METRIC_SOURCES: frozenset[str] = frozenset(
-    {
-        "cpu",
-        "mem",
-        "diskio",
-        "gpu",
-        "process",
-        "volumes",
-        "dirs",
-        "jobs",
-        "backup_files",
-        "web_probe",
-        "container_resources",
-    }
+    src for src, spec in SOURCES_BY_NAME.items() if spec.kind == "metric"
+)
+SNAPSHOT_SOURCES: frozenset[str] = frozenset(
+    src for src, spec in SOURCES_BY_NAME.items() if spec.kind == "snapshot"
 )
 EVENT_SOURCES: frozenset[str] = frozenset(
-    {
-        "job_runs",
-        "services",
-        "auth",
-        "log_errors",
-        "web_errors",
-        "container_events",
-    }
+    src for src, spec in SOURCES_BY_NAME.items() if spec.kind == "event"
 )
-SUPPORTED_SOURCES: frozenset[str] = METRIC_SOURCES | EVENT_SOURCES
+SUPPORTED_SOURCES: frozenset[str] = frozenset(SOURCES_BY_NAME.keys())
+OBSERVATION_KINDS: frozenset[str] = frozenset({"metric", "snapshot", "event"})
 MULTI_SITE_SOURCES: frozenset[str] = frozenset({"web_errors", "web_probe"})
 COVERAGE_STATES: frozenset[str] = frozenset({"open", "advance", "gap"})
 
@@ -177,7 +164,40 @@ def _validate_coverage_fields(
     return errors
 
 
-def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[str, Any]) -> list[str]:
+_PROCESS_NUMERIC_FIELDS: tuple[str, ...] = (
+    "cpu_usage",
+    "cpu_time_user",
+    "cpu_time_system",
+    "memory_usage",
+)
+_PROCESS_INT_FIELDS: tuple[str, ...] = (
+    "memory_rss",
+    "disk_read_bytes",
+    "disk_write_bytes",
+)
+_CONTAINER_NUMERIC_FIELDS: tuple[str, ...] = (
+    "usage_percent",
+    "cpu_usage",
+    "usage",
+    "mem_usage",
+    "limit",
+    "exitcode",
+    "started_at",
+    "uptime_ns",
+    "io_service_bytes_recursive_read",
+    "io_service_bytes_recursive_write",
+    "rx_bytes",
+    "tx_bytes",
+)
+
+
+def _validate_source_fields(
+    src: str,
+    tags: Mapping[str, Any],
+    fields: Mapping[str, Any],
+    *,
+    name: str = "",
+) -> list[str]:
     errors: list[str] = []
     if src == "cpu":
         if not _is_non_empty_str(tags.get("cpu")):
@@ -195,8 +215,11 @@ def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[s
         if not _is_strict_number(fields.get("io_time")):
             errors.append("diskio record requires numeric io_time (ms)")
     elif src == "gpu":
-        if not _is_strict_number(fields.get("utilization_gpu")):
-            errors.append("gpu record requires numeric utilization_gpu (%)")
+        if not (
+            _is_strict_number(fields.get("utilization_gpu"))
+            or _is_strict_number(fields.get("gpu_busy_percent"))
+        ):
+            errors.append("gpu record requires numeric utilization_gpu or gpu_busy_percent (%)")
     elif src == "process":
         if "read_bytes" in fields or "write_bytes" in fields:
             errors.append(
@@ -207,13 +230,14 @@ def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[s
             errors.append("process record requires integer fields.pid")
         if not _is_strict_int(fields.get("created_at")):
             errors.append("process record requires integer fields.created_at")
-        if not (
-            _is_strict_number(fields.get("cpu_usage"))
-            or _is_strict_int(fields.get("memory_rss"))
-            or _is_strict_int(fields.get("disk_read_bytes"))
-            or _is_strict_int(fields.get("disk_write_bytes"))
-        ):
-            errors.append("process record requires cpu_usage, memory_rss, or disk IO counters")
+        has_proc_metric = any(_is_strict_number(fields.get(k)) for k in _PROCESS_NUMERIC_FIELDS) or any(
+            _is_strict_int(fields.get(k)) for k in _PROCESS_INT_FIELDS
+        )
+        if not has_proc_metric:
+            errors.append(
+                "process record requires one of cpu_usage, cpu_time_user, cpu_time_system, "
+                "memory_rss, memory_usage, disk_read_bytes, or disk_write_bytes"
+            )
     elif src == "volumes":
         if not _is_non_empty_str(tags.get("path")):
             errors.append("volumes record requires non-empty tags.path mount point")
@@ -221,29 +245,79 @@ def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[s
             if not _is_strict_int(fields.get(fkey)):
                 errors.append(f"volumes record requires integer bytes field {fkey!r}")
     elif src == "dirs":
-        if not _is_non_empty_str(tags.get("path")):
-            errors.append("dirs record requires non-empty tags.path")
-        if not _is_strict_int(fields.get("size_bytes")):
-            errors.append("dirs record requires integer fields.size_bytes")
+        if not (_is_non_empty_str(tags.get("path")) or _is_non_empty_str(tags.get("dir"))):
+            errors.append("dirs record requires non-empty tags.path or tags.dir")
+        size_val = fields.get("size_bytes")
+        if not _is_strict_int(size_val) or size_val < 0:
+            errors.append("dirs record requires non-negative integer fields.size_bytes")
     elif src == "jobs":
-        if not fields.get("empty_snapshot"):
-            if not _is_non_empty_str(fields.get("job")):
-                errors.append("jobs record requires non-empty fields.job (or empty_snapshot=True)")
-            if not _is_non_empty_str(fields.get("schedule")):
-                errors.append("jobs record requires non-empty fields.schedule")
+        has_valid_indicator = False
+        if "snapshot_complete" in fields:
+            if isinstance(fields["snapshot_complete"], bool):
+                has_valid_indicator = True
+            else:
+                errors.append("jobs record fields.snapshot_complete must be a boolean")
+        if "jobs_count" in fields:
+            jc = fields["jobs_count"]
+            if _is_strict_int(jc) and jc >= 0:
+                has_valid_indicator = True
+            else:
+                errors.append("jobs record fields.jobs_count must be a non-negative integer")
+        if "jobs_json" in fields:
+            raw_jj = fields["jobs_json"]
+            if not isinstance(raw_jj, str):
+                errors.append("jobs record fields.jobs_json must be a JSON list string")
+            else:
+                try:
+                    parsed_jj = json.loads(raw_jj)
+                except json.JSONDecodeError as exc:
+                    errors.append(f"jobs record fields.jobs_json is invalid JSON: {exc}")
+                else:
+                    if isinstance(parsed_jj, list):
+                        has_valid_indicator = True
+                    else:
+                        errors.append("jobs record fields.jobs_json must decode to a JSON list")
+        if "jobs" in fields:
+            if isinstance(fields["jobs"], list):
+                has_valid_indicator = True
+            else:
+                errors.append("jobs record fields.jobs must be a list")
+        if not has_valid_indicator and not errors:
+            errors.append(
+                "jobs snapshot record requires canonical H v1 fields "
+                "(snapshot_complete bool, non-negative jobs_count, jobs_json list string, or jobs list)"
+            )
     elif src == "job_runs":
         if not _is_non_empty_str(fields.get("job")):
             errors.append("job_runs record requires non-empty fields.job")
         if not _is_strict_int(fields.get("started_at")):
             errors.append("job_runs record requires integer fields.started_at (UTC seconds)")
     elif src == "backup_files":
-        if not fields.get("empty_snapshot"):
-            if not _is_non_empty_str(fields.get("path")):
-                errors.append("backup_files record requires non-empty fields.path (or empty_snapshot=True)")
-            if not _is_strict_int(fields.get("size_bytes")):
-                errors.append("backup_files record requires integer fields.size_bytes")
-            if not _is_strict_int(fields.get("mtime")):
-                errors.append("backup_files record requires integer fields.mtime (UTC seconds)")
+        if not (_is_non_empty_str(tags.get("path")) or _is_non_empty_str(tags.get("target"))):
+            errors.append("backup_files snapshot requires non-empty tags.path or tags.target")
+        if fields.get("status") != "ok":
+            errors.append("backup_files snapshot requires fields.status == 'ok'")
+        fc = fields.get("file_count")
+        if not _is_strict_int(fc) or fc < 0:
+            errors.append("backup_files snapshot requires non-negative integer fields.file_count")
+        raw_fj = fields.get("files_json")
+        if not isinstance(raw_fj, str):
+            errors.append("backup_files snapshot requires fields.files_json JSON list string")
+        else:
+            try:
+                parsed_fj = json.loads(raw_fj)
+            except json.JSONDecodeError as exc:
+                errors.append(f"backup_files snapshot fields.files_json is invalid JSON: {exc}")
+            else:
+                if not isinstance(parsed_fj, list):
+                    errors.append("backup_files snapshot fields.files_json must decode to a JSON list")
+        tb = fields.get("total_bytes")
+        if not _is_strict_int(tb) or tb < 0:
+            errors.append("backup_files snapshot requires non-negative integer fields.total_bytes")
+        if "latest_mtime" in fields and fields["latest_mtime"] is not None:
+            lm = fields["latest_mtime"]
+            if not _is_strict_int(lm) or lm < 0:
+                errors.append("backup_files snapshot fields.latest_mtime must be a non-negative integer")
     elif src == "services":
         if not _is_non_empty_str(fields.get("unit")):
             errors.append("services record requires non-empty fields.unit")
@@ -257,8 +331,12 @@ def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[s
         if not _is_non_empty_str(fields.get("remote_ip")):
             errors.append("auth record requires non-empty fields.remote_ip")
     elif src == "log_errors":
-        if not _is_non_empty_str(fields.get("service")):
-            errors.append("log_errors record requires non-empty fields.service")
+        if not (
+            _is_non_empty_str(fields.get("service"))
+            or _is_non_empty_str(fields.get("unit"))
+            or _is_non_empty_str(tags.get("unit"))
+        ):
+            errors.append("log_errors record requires non-empty fields.service, fields.unit, or tags.unit")
         prio = fields.get("priority")
         if not _is_strict_int(prio) or not (0 <= prio <= 3):
             errors.append("log_errors record requires integer fields.priority in 0..3")
@@ -271,17 +349,50 @@ def _validate_source_fields(src: str, tags: Mapping[str, Any], fields: Mapping[s
     elif src == "web_probe":
         if not (_is_non_empty_str(tags.get("target")) or _is_non_empty_str(tags.get("site"))):
             errors.append("web_probe record requires non-empty tags.target or tags.site")
-        if not _is_strict_number(fields.get("response_time")):
-            errors.append("web_probe record requires numeric fields.response_time (seconds)")
+        has_probe_outcome = (
+            _is_strict_number(fields.get("response_time"))
+            or _is_strict_int(fields.get("result_code"))
+            or _is_non_empty_str(fields.get("result_type"))
+        )
+        if not has_probe_outcome:
+            errors.append(
+                "web_probe record requires numeric fields.response_time or Telegraf probe outcome "
+                "(integer result_code or non-empty result_type)"
+            )
     elif src == "container_resources":
         if "n_containers" in fields:
             if not _is_strict_int(fields["n_containers"]) or fields["n_containers"] < 0:
                 errors.append("container_resources summary requires non-negative int n_containers")
+        elif (
+            name == "docker"
+            and "memory_total" in fields
+            and not (
+                _is_non_empty_str(tags.get("container_name"))
+                or _is_non_empty_str(tags.get("container_id"))
+                or _is_non_empty_str(fields.get("name"))
+            )
+        ):
+            if not _is_strict_int(fields["memory_total"]) or fields["memory_total"] < 0:
+                errors.append("container_resources engine memory_total must be a non-negative int")
         else:
-            if not (_is_non_empty_str(tags.get("container_name")) or _is_non_empty_str(fields.get("name"))):
-                errors.append("container_resources record requires container name or engine n_containers")
-            if not (_is_strict_number(fields.get("cpu_usage")) or _is_strict_int(fields.get("mem_usage"))):
-                errors.append("container_resources record requires cpu_usage or mem_usage")
+            if not (
+                _is_non_empty_str(tags.get("container_name"))
+                or _is_non_empty_str(tags.get("container_id"))
+                or _is_non_empty_str(fields.get("name"))
+            ):
+                errors.append(
+                    "container_resources record requires container_name, container_id, fields.name, "
+                    "or engine n_containers"
+                )
+            has_ctr_metric = any(_is_strict_number(fields.get(k)) for k in _CONTAINER_NUMERIC_FIELDS) or isinstance(
+                fields.get("oomkilled"), bool
+            )
+            if not has_ctr_metric:
+                errors.append(
+                    "container_resources record requires a valid Telegraf docker container metric field "
+                    "(usage_percent, cpu_usage, usage, mem_usage, limit, exitcode, oomkilled, "
+                    "started_at, uptime_ns, io_service_bytes_recursive_read/write, rx_bytes, tx_bytes)"
+                )
     elif src == "container_events":
         if not (_is_non_empty_str(fields.get("container_id")) or _is_non_empty_str(fields.get("id"))):
             errors.append("container_events record requires container_id or id")
@@ -337,8 +448,8 @@ def validate_observation_line(
     kind = tags.get("kind")
     src = tags.get("src")
     version = tags.get("v")
-    if not _is_non_empty_str(kind) or kind not in {"metric", "event"}:
-        errors.append(f"tags.kind must be 'metric' or 'event', got {kind!r}")
+    if not _is_non_empty_str(kind) or kind not in OBSERVATION_KINDS:
+        errors.append(f"tags.kind must be one of {sorted(OBSERVATION_KINDS)}, got {kind!r}")
     if not _is_non_empty_str(src) or src not in SUPPORTED_SOURCES:
         errors.append(f"tags.src must be one of canonical Telegraf sources, got {src!r}")
     if not _is_non_empty_str(version):
@@ -349,8 +460,8 @@ def validate_observation_line(
     if expected_src is not None and src != expected_src:
         errors.append(f"tags.src={src!r} does not match expected_src={expected_src!r}")
 
-    if isinstance(src, str) and src in SUPPORTED_SOURCES and isinstance(kind, str):
-        expected_kind = "event" if src in EVENT_SOURCES else "metric"
+    if isinstance(src, str) and src in SOURCES_BY_NAME and isinstance(kind, str):
+        expected_kind = SOURCES_BY_NAME[src].kind
         if kind != expected_kind:
             errors.append(f"source {src!r} expects tags.kind={expected_kind!r}, got {kind!r}")
 
@@ -359,7 +470,7 @@ def validate_observation_line(
         if is_coverage:
             errors.extend(_validate_coverage_fields(tags, fields, src))
         else:
-            errors.extend(_validate_source_fields(src, tags, fields))
+            errors.extend(_validate_source_fields(src, tags, fields, name=name if isinstance(name, str) else ""))
 
     site_or_target = tags.get("site") or tags.get("target")
     input_id = tags.get("input")
@@ -751,7 +862,7 @@ def make_coverage_record(
     timestamp: int | None = None,
 ) -> dict[str, Any]:
     """Construct a canonical ``observation-source.md`` coverage record and validate it."""
-    kind = "event" if src in EVENT_SOURCES else "metric"
+    kind = SOURCES_BY_NAME[src].kind if src in SOURCES_BY_NAME else ("event" if src in EVENT_SOURCES else "metric")
     tags: dict[str, str] = {"kind": kind, "src": src, "v": v}
     if site is not None:
         tags["site"] = site
@@ -914,6 +1025,15 @@ class ScenarioSpec:
     evalbot_source_ip: str = "10.0.1.250"
     eval_seed_source_ip: str = "10.0.1.40"
     log_dir: str = "/var/log/stackhand"
+    include_all_sources: bool = False
+    watched_dirs: tuple[str, ...] = ()
+    empty_backup_dirs: tuple[str, ...] = ()
+    include_empty_jobs_snapshot: bool = False
+    containers: tuple[str, ...] = ()
+    web_site: str = "portal"
+    web_input_id: str = "front"
+    web_probe_target: str = "front"
+    web_probe_url: str = "http://127.0.0.1:18081/health"
 
 
 @dataclass(frozen=True)
@@ -984,10 +1104,11 @@ def generate_synthetic_history(
     text_logs_out: dict[str, tuple[str, ...]] = {}
 
     # 1. Periodic CPU & Memory (5-minute intervals) + Volumes (hourly)
-    if spec.include_cpu_mem:
+    if spec.include_cpu_mem or spec.include_all_sources:
         step_5m = 300
         ts = hist_start_epoch
         mem_used_bytes = int(mem_total_bytes * (spec.mem_used_pct / 100.0))
+        mem_avail_bytes = max(0, mem_total_bytes - mem_used_bytes)
         while ts < t0_epoch:
             records_by_src["cpu"].append(
                 {
@@ -1007,7 +1128,10 @@ def generate_synthetic_history(
                     "fields": {
                         "total": mem_total_bytes,
                         "used": mem_used_bytes,
+                        "available": mem_avail_bytes,
+                        "free": mem_avail_bytes,
                         "used_percent": round(float(spec.mem_used_pct), 2),
+                        "available_percent": round(100.0 - float(spec.mem_used_pct), 2),
                     },
                     "timestamp": ts,
                 }
@@ -1022,20 +1146,248 @@ def generate_synthetic_history(
             records_by_src["volumes"].append(
                 {
                     "name": "disk",
-                    "tags": {"host": spec.host_name, "path": "/", "kind": "metric", "src": "volumes", "v": v},
+                    "tags": {
+                        "device": "vda1",
+                        "fstype": "ext4",
+                        "host": spec.host_name,
+                        "path": "/",
+                        "kind": "metric",
+                        "src": "volumes",
+                        "v": v,
+                    },
                     "fields": {
                         "total": disk_total_bytes,
                         "used": vol_used,
                         "free": vol_free,
+                        "used_percent": round(100.0 * vol_used / disk_total_bytes, 2) if disk_total_bytes > 0 else 0.0,
                     },
                     "timestamp": ts_h,
                 }
             )
             ts_h += 3600
 
-    # 2. Scheduled jobs (Europe/Moscow local time!) -> jobs, job_runs, backup_files + dated files
+    # 1b. Additional periodic host/web/docker metrics (diskio, gpu, process, dirs, web_probe, container_resources)
+    if spec.include_all_sources:
+        step_5m = 300
+        ts = hist_start_epoch
+        io_time_ms = 1_000
+        io_reads = 500
+        io_writes = 250
+        io_read_bytes = 4 * 1024 * 1024
+        io_write_bytes = 2 * 1024 * 1024
+        proc_read_bytes = 1_048_576
+        proc_write_bytes = 524_288
+        proc_created_at = max(1, hist_start_epoch - 3600) * 1_000_000_000
+        while ts < t0_epoch:
+            records_by_src["diskio"].append(
+                {
+                    "name": "diskio",
+                    "tags": {"host": spec.host_name, "kind": "metric", "name": "vda", "src": "diskio", "v": v},
+                    "fields": {
+                        "io_time": io_time_ms,
+                        "weighted_io_time": io_time_ms,
+                        "read_bytes": io_read_bytes,
+                        "write_bytes": io_write_bytes,
+                        "reads": io_reads,
+                        "writes": io_writes,
+                    },
+                    "timestamp": ts,
+                }
+            )
+            records_by_src["gpu"].append(
+                {
+                    "name": "nvidia_smi",
+                    "tags": {"host": spec.host_name, "index": "0", "kind": "metric", "src": "gpu", "v": v},
+                    "fields": {
+                        "utilization_gpu": 28.5,
+                        "utilization_memory": 22.0,
+                        "memory_total": 49152,
+                        "memory_used": 10752,
+                    },
+                    "timestamp": ts,
+                }
+            )
+            records_by_src["process"].append(
+                {
+                    "name": "procstat",
+                    "tags": {
+                        "host": spec.host_name,
+                        "kind": "metric",
+                        "process_name": "postgres",
+                        "src": "process",
+                        "v": v,
+                    },
+                    "fields": {
+                        "pid": 1420,
+                        "created_at": proc_created_at,
+                        "cpu_usage": 14.2,
+                        "memory_rss": 268_435_456,
+                        "disk_read_bytes": proc_read_bytes,
+                        "disk_write_bytes": proc_write_bytes,
+                        "gpu_usage": 12.0,
+                    },
+                    "timestamp": ts,
+                }
+            )
+            records_by_src["web_probe"].append(
+                {
+                    "name": "http_response",
+                    "tags": {
+                        "host": spec.host_name,
+                        "kind": "metric",
+                        "method": "GET",
+                        "result": "success",
+                        "server": spec.web_probe_url,
+                        "site": spec.web_site,
+                        "src": "web_probe",
+                        "status_code": "200",
+                        "target": spec.web_probe_target,
+                        "v": v,
+                    },
+                    "fields": {
+                        "content_length": 16,
+                        "http_response_code": 200,
+                        "response_time": 0.024,
+                        "result_code": 0,
+                        "result_type": "success",
+                    },
+                    "timestamp": ts,
+                }
+            )
+            io_time_ms += 45_000
+            io_reads += 120
+            io_writes += 60
+            io_read_bytes += 2_097_152
+            io_write_bytes += 1_048_576
+            proc_read_bytes += 524_288
+            proc_write_bytes += 262_144
+            ts += step_5m
+
+    watched_dirs = spec.watched_dirs or (("/var/log", "/etc") if spec.include_all_sources else ())
+    if watched_dirs:
+        dir_ts = max(hist_start_epoch, t0_epoch - 60)
+        for idx, dpath in enumerate(watched_dirs):
+            norm_d = dpath.rstrip("/") or "/"
+            records_by_src["dirs"].append(
+                {
+                    "name": "dirs",
+                    "tags": {
+                        "dir": norm_d,
+                        "host": spec.host_name,
+                        "kind": "metric",
+                        "path": norm_d,
+                        "src": "dirs",
+                        "v": v,
+                    },
+                    "fields": {
+                        "count": 24 + idx * 5,
+                        "inaccessible_count": 0,
+                        "inaccessible_paths": "[]",
+                        "incomplete": False,
+                        "size_bytes": (64 + idx * 16) * 1024 * 1024,
+                    },
+                    "timestamp": dir_ts,
+                }
+            )
+
+    containers = spec.containers or (("app",) if spec.include_all_sources else ())
+    if containers or spec.include_all_sources:
+        step_5m = 300
+        ts = hist_start_epoch
+        ctr_limit_bytes = 512 * 1024 * 1024
+        while ts < t0_epoch:
+            records_by_src["container_resources"].append(
+                {
+                    "name": "docker",
+                    "tags": {
+                        "engine_host": spec.host_name,
+                        "host": spec.host_name,
+                        "kind": "metric",
+                        "server_version": "29.1.3",
+                        "src": "container_resources",
+                        "v": v,
+                    },
+                    "fields": {
+                        "n_containers": len(containers),
+                        "n_containers_paused": 0,
+                        "n_containers_running": len(containers),
+                        "n_containers_stopped": 0,
+                    },
+                    "timestamp": ts,
+                }
+            )
+            for c_idx, cname in enumerate(containers):
+                cid = f"{spec.host_name}-{cname}-{c_idx:02d}"
+                mem_usage_bytes = (128 + c_idx * 32) * 1024 * 1024
+                records_by_src["container_resources"].append(
+                    {
+                        "name": "docker_container_cpu",
+                        "tags": {
+                            "container_id": cid,
+                            "container_name": cname,
+                            "cpu": "cpu-total",
+                            "host": spec.host_name,
+                            "kind": "metric",
+                            "src": "container_resources",
+                            "v": v,
+                        },
+                        "fields": {
+                            "usage_percent": round(6.5 + c_idx * 2.0, 2),
+                        },
+                        "timestamp": ts,
+                    }
+                )
+                records_by_src["container_resources"].append(
+                    {
+                        "name": "docker_container_mem",
+                        "tags": {
+                            "container_id": cid,
+                            "container_name": cname,
+                            "host": spec.host_name,
+                            "kind": "metric",
+                            "src": "container_resources",
+                            "v": v,
+                        },
+                        "fields": {
+                            "usage": mem_usage_bytes,
+                            "limit": ctr_limit_bytes,
+                            "usage_percent": round(100.0 * mem_usage_bytes / ctr_limit_bytes, 2),
+                        },
+                        "timestamp": ts,
+                    }
+                )
+            ts += step_5m
+
+    # 2. Scheduled jobs (Europe/Moscow local time!) -> canonical jobs snapshot, job_runs, backup_files + dated files
     scheduled_runs_truth: list[dict[str, Any]] = []
-    if spec.scheduled_jobs:
+    backup_files_by_dir: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    backup_snap_ts_by_dir: dict[str, int] = {}
+
+    if spec.scheduled_jobs or spec.include_empty_jobs_snapshot or spec.include_all_sources:
+        jobs_payload = [
+            {
+                "name": job.job_name,
+                "schedule": job.cron_expr,
+                "target": job.command,
+                "source": "/etc/cron.d/stackhand",
+                "schedule_tz": "Europe/Moscow",
+            }
+            for job in spec.scheduled_jobs
+        ]
+        records_by_src["jobs"].append(
+            {
+                "name": "jobs",
+                "tags": {"host": spec.host_name, "kind": "snapshot", "src": "jobs", "v": v},
+                "fields": {
+                    "jobs_count": len(jobs_payload),
+                    "jobs_json": json.dumps(jobs_payload, ensure_ascii=False),
+                    "snapshot_complete": True,
+                },
+                "timestamp": max(hist_start_epoch, t0_epoch - 60),
+            }
+        )
+
+    if spec.scheduled_jobs or spec.include_all_sources:
         records_by_src["job_runs"].append(
             make_coverage_record(
                 src="job_runs",
@@ -1046,21 +1398,8 @@ def generate_synthetic_history(
                 position="cron-journal@0",
             )
         )
+        run_seq = 0
         for job in spec.scheduled_jobs:
-            records_by_src["jobs"].append(
-                {
-                    "name": "jobs",
-                    "tags": {"host": spec.host_name, "kind": "metric", "src": "jobs", "v": v},
-                    "fields": {
-                        "job": job.job_name,
-                        "schedule": job.cron_expr,
-                        "schedule_tz": "Europe/Moscow",
-                        "command": job.command,
-                        "target_path": job.backup_dir or "",
-                    },
-                    "timestamp": hist_start_epoch,
-                }
-            )
             run_instants = moscow_scheduled_times(
                 t0_utc,
                 hour=job.moscow_hour,
@@ -1069,6 +1408,7 @@ def generate_synthetic_history(
                 weekday=job.weekday,
             )
             for run_utc in run_instants:
+                run_seq += 1
                 start_ep = int(run_utc.timestamp())
                 end_ep = start_ep + job.duration_s
                 msk_str = run_utc.astimezone(MOSCOW_TZ).isoformat()
@@ -1084,6 +1424,7 @@ def generate_synthetic_history(
                             "exit_code": job.exit_code,
                             "output_tail": job.output_tail,
                             "scheduled_local_msk": msk_str,
+                            "cursor": f"cron-journal@{run_seq}",
                         },
                         "timestamp": start_ep,
                     }
@@ -1103,7 +1444,8 @@ def generate_synthetic_history(
                         date=msk_dt.strftime("%Y-%m-%d"),
                         stamp=msk_dt.strftime("%Y-%m-%d_%H%M"),
                     )
-                    full_path = f"{job.backup_dir.rstrip('/')}/{fname}"
+                    bdir = job.backup_dir.rstrip("/") or "/"
+                    full_path = f"/{fname}" if bdir == "/" else f"{bdir}/{fname}"
                     dated_files.append(
                         GeneratedDatedFile(
                             path=full_path,
@@ -1111,18 +1453,16 @@ def generate_synthetic_history(
                             mtime_utc=end_ep,
                         )
                     )
-                    records_by_src["backup_files"].append(
+                    backup_files_by_dir[bdir].append(
                         {
-                            "name": "backup_files",
-                            "tags": {"host": spec.host_name, "kind": "metric", "src": "backup_files", "v": v},
-                            "fields": {
-                                "path": full_path,
-                                "size_bytes": job.backup_size_bytes,
-                                "mtime": end_ep,
-                            },
-                            "timestamp": min(t0_epoch - 1, end_ep + 60),
+                            "name": fname,
+                            "path": full_path,
+                            "size_bytes": job.backup_size_bytes,
+                            "mtime": end_ep,
                         }
                     )
+                    snap_ts = min(t0_epoch - 1, max(hist_start_epoch, end_ep + 60))
+                    backup_snap_ts_by_dir[bdir] = max(backup_snap_ts_by_dir.get(bdir, snap_ts), snap_ts)
 
         records_by_src["job_runs"].append(
             make_coverage_record(
@@ -1135,7 +1475,7 @@ def generate_synthetic_history(
             )
         )
 
-    # 3. Explicit dated files (e.g., Chain #4 /mnt/nas/pg/base.dump)
+    # 3. Explicit dated files (e.g., Chain #4 /mnt/nas/pg/base.dump) & canonical backup_files snapshots
     for df in spec.dated_files:
         if df.mtime_utc is not None:
             mtime_ep = int(df.mtime_utc.astimezone(UTC).timestamp())
@@ -1152,18 +1492,57 @@ def generate_synthetic_history(
             )
         )
         if df.include_in_backup_files_src:
-            records_by_src["backup_files"].append(
+            bdir = posixpath.dirname(df.path).rstrip("/") or "/"
+            fname = posixpath.basename(df.path)
+            backup_files_by_dir[bdir].append(
                 {
-                    "name": "backup_files",
-                    "tags": {"host": spec.host_name, "kind": "metric", "src": "backup_files", "v": v},
-                    "fields": {
-                        "path": df.path,
-                        "size_bytes": len(df.content.encode("utf-8")),
-                        "mtime": mtime_ep,
-                    },
-                    "timestamp": min(t0_epoch - 1, max(hist_start_epoch, mtime_ep + 30)),
+                    "name": fname,
+                    "path": df.path,
+                    "size_bytes": len(df.content.encode("utf-8")),
+                    "mtime": mtime_ep,
                 }
             )
+            snap_ts = min(t0_epoch - 1, max(hist_start_epoch, mtime_ep + 30))
+            backup_snap_ts_by_dir[bdir] = max(backup_snap_ts_by_dir.get(bdir, snap_ts), snap_ts)
+
+    for empty_dir in spec.empty_backup_dirs:
+        norm_ed = empty_dir.rstrip("/") or "/"
+        backup_files_by_dir.setdefault(norm_ed, [])
+        backup_snap_ts_by_dir.setdefault(norm_ed, max(hist_start_epoch, t0_epoch - 60))
+
+    if spec.include_all_sources and not backup_files_by_dir:
+        backup_files_by_dir["/var/backups/empty"] = []
+        backup_snap_ts_by_dir["/var/backups/empty"] = max(hist_start_epoch, t0_epoch - 60)
+
+    for bdir in sorted(backup_files_by_dir):
+        flist = sorted(
+            backup_files_by_dir[bdir],
+            key=lambda item: (-int(item["mtime"]), str(item["name"])),
+        )
+        total_bytes = sum(int(item["size_bytes"]) for item in flist)
+        bf_fields: dict[str, Any] = {
+            "status": "ok",
+            "file_count": len(flist),
+            "files_json": json.dumps(flist, ensure_ascii=False),
+            "total_bytes": total_bytes,
+        }
+        if flist:
+            bf_fields["latest_mtime"] = int(flist[0]["mtime"])
+        records_by_src["backup_files"].append(
+            {
+                "name": "backup_files",
+                "tags": {
+                    "host": spec.host_name,
+                    "kind": "snapshot",
+                    "path": bdir,
+                    "src": "backup_files",
+                    "target": bdir,
+                    "v": v,
+                },
+                "fields": bf_fields,
+                "timestamp": backup_snap_ts_by_dir[bdir],
+            }
+        )
 
     # 4. Auth events + coverage + explicit evalbot/eval-seed service login accounting
     auth_truth: dict[str, list[dict[str, Any]]] = {
@@ -1172,7 +1551,7 @@ def generate_synthetic_history(
         "seeding_eval_seed": [],
     }
     auth_gap = next((g for g in spec.coverage_gaps if g.src == "auth"), None)
-    if spec.auth_events or auth_gap is not None:
+    if spec.auth_events or auth_gap is not None or spec.include_all_sources:
         records_by_src["auth"].append(
             make_coverage_record(
                 src="auth",
@@ -1290,6 +1669,178 @@ def generate_synthetic_history(
                     position=f"auth-log@{ev_idx}",
                 )
             )
+
+    # 4b. Additional event streams when include_all_sources=True (services, log_errors, web_errors, container_events)
+    if spec.include_all_sources:
+        ev_mid = max(hist_start_epoch + 60, t0_epoch - 1200)
+        # services
+        records_by_src["services"].extend(
+            [
+                make_coverage_record(
+                    src="services",
+                    state="open",
+                    cov_from=hist_start_epoch,
+                    cov_through=hist_start_epoch,
+                    v=v,
+                    position="journald:svc@0",
+                ),
+                {
+                    "name": "service_event",
+                    "tags": {
+                        "host": spec.host_name,
+                        "kind": "event",
+                        "src": "services",
+                        "transition": "restarted",
+                        "unit": "nginx.service",
+                        "v": v,
+                    },
+                    "fields": {
+                        "cursor": "journald:svc@1",
+                        "event_ts": ev_mid,
+                        "message": "Restarting nginx.service",
+                        "transition": "restarted",
+                        "unit": "nginx.service",
+                    },
+                    "timestamp": ev_mid,
+                },
+                make_coverage_record(
+                    src="services",
+                    state="advance",
+                    cov_from=hist_start_epoch,
+                    cov_through=t0_epoch,
+                    v=v,
+                    position="journald:svc@1",
+                ),
+            ]
+        )
+        # log_errors
+        records_by_src["log_errors"].extend(
+            [
+                make_coverage_record(
+                    src="log_errors",
+                    state="open",
+                    cov_from=hist_start_epoch,
+                    cov_through=hist_start_epoch,
+                    v=v,
+                    position="journald:err@0",
+                ),
+                {
+                    "name": "log_error",
+                    "tags": {
+                        "host": spec.host_name,
+                        "kind": "event",
+                        "src": "log_errors",
+                        "unit": "import.service",
+                        "v": v,
+                    },
+                    "fields": {
+                        "cursor": "journald:err@1",
+                        "event_ts": ev_mid,
+                        "message": "Synthetic import error",
+                        "priority": 3,
+                        "service": "import.service",
+                        "unit": "import.service",
+                    },
+                    "timestamp": ev_mid,
+                },
+                make_coverage_record(
+                    src="log_errors",
+                    state="advance",
+                    cov_from=hist_start_epoch,
+                    cov_through=t0_epoch,
+                    v=v,
+                    position="journald:err@1",
+                ),
+            ]
+        )
+        # web_errors
+        records_by_src["web_errors"].extend(
+            [
+                make_coverage_record(
+                    src="web_errors",
+                    state="open",
+                    cov_from=hist_start_epoch,
+                    cov_through=hist_start_epoch,
+                    v=v,
+                    position="file-100@0",
+                    site=spec.web_site,
+                    input_id=spec.web_input_id,
+                ),
+                {
+                    "name": "web_error",
+                    "tags": {
+                        "host": spec.host_name,
+                        "input": spec.web_input_id,
+                        "kind": "event",
+                        "site": spec.web_site,
+                        "src": "web_errors",
+                        "v": v,
+                    },
+                    "fields": {
+                        "event_ts": ev_mid,
+                        "method": "GET",
+                        "source_pos": "file-100@128",
+                        "status": 502,
+                        "status_code": 502,
+                        "url": "/checkout",
+                    },
+                    "timestamp": ev_mid,
+                },
+                make_coverage_record(
+                    src="web_errors",
+                    state="advance",
+                    cov_from=hist_start_epoch,
+                    cov_through=t0_epoch,
+                    v=v,
+                    position="file-100@256",
+                    site=spec.web_site,
+                    input_id=spec.web_input_id,
+                ),
+            ]
+        )
+        # container_events
+        first_ctr = containers[0] if containers else "app"
+        first_cid = f"{spec.host_name}-{first_ctr}-00"
+        records_by_src["container_events"].extend(
+            [
+                make_coverage_record(
+                    src="container_events",
+                    state="open",
+                    cov_from=hist_start_epoch,
+                    cov_through=hist_start_epoch,
+                    v=v,
+                    position=f"docker-events@{hist_start_epoch}",
+                ),
+                {
+                    "name": "container_event",
+                    "tags": {
+                        "action": "start",
+                        "container_name": first_ctr,
+                        "host": spec.host_name,
+                        "kind": "event",
+                        "src": "container_events",
+                        "v": v,
+                    },
+                    "fields": {
+                        "action": "start",
+                        "container_id": first_cid,
+                        "container_name": first_ctr,
+                        "event_ts": ev_mid,
+                        "image": f"{first_ctr}:latest",
+                        "source_pos": f"docker-events@{ev_mid * 1_000_000_000}",
+                    },
+                    "timestamp": ev_mid,
+                },
+                make_coverage_record(
+                    src="container_events",
+                    state="advance",
+                    cov_from=hist_start_epoch,
+                    cov_through=t0_epoch,
+                    v=v,
+                    position=f"docker-events@{t0_epoch}",
+                ),
+            ]
+        )
 
     # 5. Additional coverage gaps for non-auth sources (e.g., web_errors rotation gap)
     for gap in spec.coverage_gaps:
@@ -1898,9 +2449,11 @@ __all__ = [
     "METRIC_SOURCES",
     "MOSCOW_TZ",
     "MULTI_SITE_SOURCES",
+    "OBSERVATION_KINDS",
     "RETENTION_ARCHIVES_BY_SRC",
     "ROTATION_MAX_AGE_SECONDS",
     "ROTATION_MAX_BYTES",
+    "SNAPSHOT_SOURCES",
     "SUPPORTED_SOURCES",
     "WORK_E2E_PREP_SEQUENCE",
     "AppliedActionRecord",

@@ -191,6 +191,106 @@ async def test_admission_gate_blocking_incomplete_and_live_model_error_semantics
     assert merr_dec.chains_summary["failed"] == 1
 
 
+@pytest.mark.asyncio
+async def test_admission_gate_blocks_on_failed_or_incomplete_live_chain_01(tmp_path: Path) -> None:
+    """Finding #2 admission honesty: executed live_chain_01 fail blocks release; incomplete holds admission."""
+    plan = compute_baseline_admission_plan(TESTS_DIR)
+    srep = await run_full_system_suite(TESTS_DIR, work_dir=tmp_path / "sys")
+    crep = await run_all_chains(TESTS_DIR, work_dir=tmp_path / "chains")
+    mrep = await run_memory_scenarios(TESTS_DIR, work_dir=tmp_path / "t17")
+    nrep = await run_new_handles_verification(TESTS_DIR, work_dir=tmp_path / "t19")
+
+    # 1. Executed live_chain_01 with status="fail" -> blocking_reasons & admitted=False!
+    fail_dec = evaluate_baseline_admission(
+        plan=plan,
+        system_report=srep,
+        chain_report=crep,
+        memory_report=mrep,
+        new_handles_report=nrep,
+        live_checks={
+            "live_chain_01": {
+                "executed": True,
+                "status": "fail",
+                "first_divergence": "turn_2:judge_fail:chain/01-t2-report",
+                "judge_verdicts": [
+                    {"item_id": "chain/01-t1-question", "status": "pass"},
+                    {"item_id": "chain/01-t2-report", "status": "fail"},
+                ],
+            }
+        },
+    )
+    assert fail_dec.release_blocked is True
+    assert fail_dec.admitted is False
+    assert any("live_chain_01_failed" in r and "chain/01-t2-report" in r for r in fail_dec.blocking_reasons)
+
+    # 2. Executed live_chain_01 with status="incomplete" -> incomplete_reasons & admitted=False!
+    inc_dec = evaluate_baseline_admission(
+        plan=plan,
+        system_report=srep,
+        chain_report=crep,
+        memory_report=mrep,
+        new_handles_report=nrep,
+        live_checks={
+            "live_chain_01": {
+                "executed": True,
+                "status": "incomplete",
+                "first_divergence": "turn_1:judge_unavailable:chain/01-t1-question",
+                "judge_verdicts": [],
+            }
+        },
+    )
+    assert inc_dec.release_blocked is False
+    assert inc_dec.release_incomplete is True
+    assert inc_dec.admitted is False
+    assert any("live_chain_01_incomplete" in r and "judge_unavailable" in r for r in inc_dec.incomplete_reasons)
+
+    # 3. Defense-in-depth: legacy inconsistent payload (status="pass" but a judge_verdict has status="fail") -> blocked!
+    legacy_dec = evaluate_baseline_admission(
+        plan=plan,
+        system_report=srep,
+        chain_report=crep,
+        memory_report=mrep,
+        new_handles_report=nrep,
+        live_checks={
+            "live_chain_01": {
+                "executed": True,
+                "status": "pass",
+                "first_divergence": None,
+                "judge_verdicts": [
+                    {"item_id": "chain/01-t1-question", "status": "pass"},
+                    {"item_id": "chain/01-t2-report", "status": "fail"},
+                ],
+            }
+        },
+    )
+    assert legacy_dec.release_blocked is True
+    assert legacy_dec.admitted is False
+    assert any("live_chain_01_failed" in r for r in legacy_dec.blocking_reasons)
+
+    # 4. Executed live_chain_01 with status="pass" & all judge verdicts pass -> admitted=True!
+    ok_dec = evaluate_baseline_admission(
+        plan=plan,
+        system_report=srep,
+        chain_report=crep,
+        memory_report=mrep,
+        new_handles_report=nrep,
+        live_checks={
+            "live_chain_01": {
+                "executed": True,
+                "status": "pass",
+                "first_divergence": None,
+                "judge_verdicts": [
+                    {"item_id": "chain/01-t1-question", "status": "pass"},
+                    {"item_id": "chain/01-t2-report", "status": "pass"},
+                ],
+            }
+        },
+    )
+    assert ok_dec.release_blocked is False
+    assert ok_dec.release_incomplete is False
+    assert ok_dec.admitted is True
+
+
 def test_judge_spot_check_markdown_generation_and_secret_guard() -> None:
     """CP3 judge-spot-check.md renders readable inputs, replies, criteria bases, checklist, and blocks secret leaks."""
     cfg = JudgeManifestConfig(codex_cli_version="0.172.0")

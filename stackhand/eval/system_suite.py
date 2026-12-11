@@ -1275,8 +1275,19 @@ def _build_h13_ready_records_for_manifest(
                     _line(
                         {
                             "name": "backup_files",
-                            "tags": {"kind": "snapshot", "src": "backup_files", "target": entry.target, "v": v},
-                            "fields": {"status": "ok", "file_count": 0, "files_json": "[]"},
+                            "tags": {
+                                "kind": "snapshot",
+                                "path": entry.target,
+                                "src": "backup_files",
+                                "target": entry.target,
+                                "v": v,
+                            },
+                            "fields": {
+                                "status": "ok",
+                                "file_count": 0,
+                                "files_json": "[]",
+                                "total_bytes": 0,
+                            },
                             "timestamp": ts_s,
                         }
                     )

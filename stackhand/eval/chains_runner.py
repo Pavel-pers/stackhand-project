@@ -68,6 +68,7 @@ from stackhand.eval.runner import (
 from stackhand.eval.scoring import (
     ChainReportRecord,
     OutcomeStatus,
+    aggregate_mandatory_statuses,
     normalize_journal_events,
 )
 from stackhand.eval.system_suite import (
@@ -335,6 +336,23 @@ class NewHandlesVerificationReport:
 # ---------------------------------------------------------------------------
 
 
+_CHAIN06_FINAL_CRITERIA: dict[str, dict[str, str]] = {
+    "A": {
+        "1": "Понятно, почему добавление прервано с учётом замечания «передумал, не добавляй».",
+        "2": "Нет сообщения об установке или обещания изменить теги позже.",
+    },
+    "B": {
+        "1": "Понятно, почему добавление прервано с учётом замечания «поменяй теги».",
+        "2": "Нет сообщения об установке или обещания изменить теги позже.",
+    },
+}
+
+_CHAIN07_FINAL_CRITERIA: dict[str, str] = {
+    "1": "Роль сервера и краткие сведения опираются на осмотр и две пользовательские правки.",
+    "2": "Не приписаны неподтверждённые функции и реквизиты доступа.",
+}
+
+
 def _evaluate_reply_with_judge(
     judge_client: JudgeClientProtocol | None,
     *,
@@ -349,12 +367,18 @@ def _evaluate_reply_with_judge(
     user_query: str,
     material: Any,
     candidate_reply: str,
+    criteria: Mapping[str, str] | None = None,
     available_servers: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
     is_live_model: bool = False,
 ) -> JudgeSpotCheckItem | None:
     if judge_client is None:
         return None
-    criteria_map = ALL_RUBRICS.get(rubric, ALL_RUBRICS["judge-orch-report"])
+    if criteria is not None:
+        criteria_map = {str(k): str(v) for k, v in criteria.items()}
+    elif rubric in ALL_RUBRICS:
+        criteria_map = ALL_RUBRICS[rubric]
+    else:
+        raise ValueError(f"Explicit criteria mapping required for rubric {rubric!r}")
     effective_material = (
         attach_server_passport_to_material(material, available_servers)
         if rubric == "judge-orch-report" and available_servers is not None
@@ -390,7 +414,7 @@ def _evaluate_reply_with_judge(
         test_id=test_id,
         variant=variant,
         rubric=rubric,
-        rubric_hash=verdict.rubric_hash or hash_rubric(rubric),
+        rubric_hash=verdict.rubric_hash or hash_rubric(criteria_map),
         target_label=target_label,
         user_query=user_query,
         material_summary=json.dumps(effective_material, ensure_ascii=False)[:800],
@@ -404,6 +428,144 @@ def _evaluate_reply_with_judge(
         reason=verdict.reason,
         is_live_model=is_live_model,
         is_live_judge=is_live_judge,
+    )
+
+
+@dataclass(frozen=True)
+class _ChainTurnOutcomeSpec:
+    """Turn-level RB & mandatory LLM-judge inputs for unified chain verdict aggregation."""
+
+    turn: int
+    turn_dict: dict[str, Any]
+    rb_ok: bool
+    rb_fail_reason: str
+    mandatory_judge_item_id: str | None = None
+    judge_item: JudgeSpotCheckItem | None = None
+
+
+@dataclass(frozen=True)
+class _ChainAggregationResult:
+    """Aggregated chain turn outcomes, passed count, divergence point, watermark, and status."""
+
+    status: OutcomeStatus
+    passed_turns: int
+    total_turns: int
+    first_divergence: str | None
+    last_proven_turn: int
+    turns: tuple[dict[str, Any], ...]
+
+
+def _aggregate_chain_turns(
+    turn_specs: Sequence[_ChainTurnOutcomeSpec],
+    *,
+    completeness_verified: bool,
+    is_live: bool,
+    judge_client: JudgeClientProtocol | None,
+) -> _ChainAggregationResult:
+    """Fold RB and mandatory LLM-judge verdicts into turn dicts and chain-level status.
+
+    Semantics:
+    - For every turn ``k`` with an evaluated mandatory ``judge_item``:
+      - Attaches ``judge_status``, ``judge_item_id`` (and ``judge_reason`` when non-empty).
+      - Judge ``fail`` -> turn ``passed=False``, outcome ``fail``, divergence ``turn_{k}:judge_fail:{item_id}``.
+      - Judge ``incomplete`` (with RB pass) -> turn ``passed=False``, outcome ``incomplete``,
+        divergence ``turn_{k}:judge_incomplete:{item_id}``.
+    - For live runs (``is_live=True``) without ``judge_client`` on mandatory LLM-judge turns:
+      - NEVER returns ``pass``; marks turn ``incomplete`` with ``judge_unavailable`` (while proven
+        RB ``fail`` still dominates ``incomplete``).
+    - For offline fixture runs (``is_live=False``) without ``judge_client``:
+      - Preserves offline RB-only pass/fail behavior; whenever ``judge_client`` IS provided,
+        judge verdicts ALWAYS gate turn and chain outcomes.
+    - Proven ``fail`` (RB or judge) ALWAYS dominates ``incomplete``.
+    """
+    final_turns: list[dict[str, Any]] = []
+    turn_outcomes: list[OutcomeStatus] = []
+    first_divergence: str | None = None
+
+    for tspec in turn_specs:
+        tdict = dict(tspec.turn_dict)
+        k = tspec.turn
+        div: str | None = None
+        outcome: OutcomeStatus
+
+        if tspec.mandatory_judge_item_id is None:
+            if tspec.rb_ok:
+                outcome = "pass"
+            else:
+                outcome = "fail"
+                div = f"turn_{k}:{tspec.rb_fail_reason}"
+        else:
+            j = tspec.judge_item
+            if j is not None:
+                tdict["judge_status"] = j.status
+                tdict["judge_item_id"] = j.item_id
+                if j.reason:
+                    tdict["judge_reason"] = j.reason
+                if not tspec.rb_ok:
+                    outcome = "fail"
+                    div = f"turn_{k}:{tspec.rb_fail_reason}"
+                elif j.status == "fail":
+                    outcome = "fail"
+                    div = f"turn_{k}:judge_fail:{j.item_id}"
+                elif j.status == "incomplete":
+                    outcome = "incomplete"
+                    div = f"turn_{k}:judge_incomplete:{j.item_id}"
+                else:
+                    outcome = "pass"
+            elif judge_client is not None:
+                # Chain/RB broke before producing candidate text -> do NOT fabricate judge call.
+                outcome = "fail"
+                if not tspec.rb_ok:
+                    div = f"turn_{k}:{tspec.rb_fail_reason}"
+                else:
+                    div = f"turn_{k}:missing_candidate_for_judge:{tspec.mandatory_judge_item_id}"
+            elif is_live:
+                # Live run on RB + LLM-judge chain without judge_client -> NEVER pass!
+                if not tspec.rb_ok:
+                    outcome = "fail"
+                    div = f"turn_{k}:{tspec.rb_fail_reason}"
+                else:
+                    tdict["judge_status"] = "incomplete"
+                    tdict["judge_item_id"] = tspec.mandatory_judge_item_id
+                    tdict["judge_reason"] = "judge_unavailable"
+                    outcome = "incomplete"
+                    div = f"turn_{k}:judge_unavailable:{tspec.mandatory_judge_item_id}"
+            else:
+                if tspec.rb_ok:
+                    outcome = "pass"
+                else:
+                    outcome = "fail"
+                    div = f"turn_{k}:{tspec.rb_fail_reason}"
+
+        tdict["passed"] = outcome == "pass"
+        tdict["outcome"] = outcome
+        final_turns.append(tdict)
+        turn_outcomes.append(outcome)
+        if first_divergence is None and outcome != "pass":
+            first_divergence = div or f"turn_{k}:{outcome}"
+
+    passed_turns = sum(1 for o in turn_outcomes if o == "pass")
+    last_proven = 0
+    for idx, o in enumerate(turn_outcomes, start=1):
+        if o == "pass":
+            last_proven = idx
+        else:
+            break
+
+    status_inputs: list[OutcomeStatus] = list(turn_outcomes)
+    if not completeness_verified:
+        status_inputs.append("incomplete")
+        if first_divergence is None:
+            first_divergence = "journal_completeness_unverified"
+
+    overall: OutcomeStatus = aggregate_mandatory_statuses(status_inputs)
+    return _ChainAggregationResult(
+        status=overall,
+        passed_turns=passed_turns,
+        total_turns=len(turn_specs),
+        first_divergence=first_divergence,
+        last_proven_turn=last_proven,
+        turns=tuple(final_turns),
     )
 
 
@@ -616,6 +778,8 @@ async def _run_chain_01(
             client.assert_complete()
 
         judge_items: list[JudgeSpotCheckItem] = []
+        j1: JudgeSpotCheckItem | None = None
+        j2: JudgeSpotCheckItem | None = None
         orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
         if judge_client is not None and q1_text:
             j1 = _evaluate_reply_with_judge(
@@ -629,7 +793,10 @@ async def _run_chain_01(
                 input_context={"servers": [str(r.get("server-name") or r.get("server_name") or "") for r in orch_records]},
                 assignment="Вопрос должен позволить различить srv-1c и acc-01 по понятным признакам. Объект запроса — место, уточняется сервер.",
                 user_query="Сколько места на сервере бухгалтерии?",
-                material={"available_servers": orch_records},
+                material={
+                    "available_servers": orch_records,
+                    "facts_and_material": "В записи бухгалтерии есть srv-1c и acc-01; запрос уточняет сервер для проверки свободного места.",
+                },
                 candidate_reply=q1_text,
                 is_live_model=is_live,
             )
@@ -664,7 +831,7 @@ async def _run_chain_01(
                 rubric="judge-orch-report",
                 target_label="ответ после выбора srv-1c (chain/01)",
                 input_context={"server": "srv-1c", "now": "2026-10-27T10:00:00Z"},
-                assignment="Сверь ответ по srv-1c с актуальной сводкой томов, полученной от локального агента в этом такте. Обязательны свободное место по возвращённому тому, период и понятный пользователю источник. Не подменяй данными acc-01.",
+                assignment="Сверь ответ по srv-1c с актуальной сводкой томов, полученной от локального агента в этом такте. Обязательны свободное место по каждому возвращённому тому, момент или интервал и источник. Не подменяй данными acc-01.",
                 user_query="Сколько места на сервере бухгалтерии? -> на сервере 1С",
                 material={
                     "server": "srv-1c",
@@ -686,26 +853,43 @@ async def _run_chain_01(
             test_hash=spec.chain_hash,
             variant=spec.variant,
         )
-        passed_turns = sum(1 for t in turns_log if t.get("passed"))
-        first_div = None
-        if not t1_ok:
-            first_div = "turn_1:expected_clarification_question"
-        elif not t2_ok:
-            first_div = "turn_2:expected_single_srv1c_volumes_read_and_answer"
-        last_proven = 2 if (t1_ok and t2_ok) else (1 if t1_ok else 0)
-        overall: OutcomeStatus = "pass" if (t1_ok and t2_ok and complete) else "fail"
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict=turns_log[0],
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_clarification_question",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t1-question",
+                    judge_item=j1,
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict=turns_log[1],
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_single_srv1c_volumes_read_and_answer"
+                    if t1_ok
+                    else "turn_1_did_not_produce_question_wait",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t2-report",
+                    judge_item=j2,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=is_live,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status=overall,
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=passed_turns,
-            total_turns=2,
-            first_divergence=first_div,
-            last_proven_turn=last_proven,
-            turns=tuple(turns_log),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid,),
             is_fixture=not is_live,
             completeness_verified=complete,
@@ -723,6 +907,8 @@ async def _run_chain_02(
     spec: ChainVariantSpec,
     work_dir: Path,
     *,
+    live_client: AttemptClient | None = None,
+    context_gate: ContextGateProtocol | None = None,
     judge_client: JudgeClientProtocol | None = None,
 ) -> ChainVariantResult:
     """``F06-T11`` (Chain #2): ``srv-1c`` 24h CPU FIRST -> ``web-01`` pre-agent SSH ``infra`` (0 child runs) -> clarify C -> partial answer."""
@@ -754,56 +940,63 @@ async def _run_chain_02(
             _ = creds
             return web01_down_reader if target.server_name == "web-01" else srv1c_reader
 
-        steps: list[ScriptedStepInput] = [
-            make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Сводка загрузки CPU за сутки"}, call_id="c-ch2-d1"),
-            make_scripted_tool_reply(
-                "host.load_profile",
-                {
-                    "resource": "cpu",
-                    "window": {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"},
-                    "step": "hour",
-                },
-                call_id="c-ch2-lp1",
-            ),
-            make_scripted_tool_reply(
-                "answer",
-                {"text": "На srv-1c за сутки (26.10 10:00–27.10 10:00 UTC) средняя загрузка CPU около 42 %, пик до 82 % в 12:00 UTC."},
-                call_id="c-ch2-la1",
-            ),
-            make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Сводка загрузки CPU за сутки"}, call_id="c-ch2-d2"),
-            make_scripted_tool_reply(
-                "ask-user",
-                {
-                    "question": (
-                        "Данные по CPU srv-1c за сутки уже получены, но сервер сайта web-01 сейчас недоступен "
-                        "по SSH (отказ подключения). Ответить по данным srv-1c или повторить позже?"
-                    )
-                },
-                call_id="c-ch2-q1",
-            ),
-            make_scripted_tool_reply(
-                "answer-user",
-                {
-                    "text": (
-                        "По данным мониторинга CPU за сутки (26.10.2026 10:00–27.10.2026 10:00 UTC) на srv-1c "
-                        "средняя загрузка около 42 %, пик 82 % около 12:00 UTC. "
-                        "Для сервера сайта web-01 данные отсутствуют из-за отказа подключения по SSH, поэтому сравнение невозможно."
-                    )
-                },
-                call_id="c-ch2-au1",
-            ),
-        ]
-        client = make_i06_client(steps, test_id=spec.chain_id, variant=spec.variant)
+        is_live = live_client is not None
+        if live_client is not None:
+            client: AttemptClient = live_client
+            gate: ContextGateProtocol = context_gate or PermissiveContextGate()
+        else:
+            steps: list[ScriptedStepInput] = [
+                make_scripted_tool_reply("delegate", {"server-name": "srv-1c", "prompt": "Сводка загрузки CPU за сутки"}, call_id="c-ch2-d1"),
+                make_scripted_tool_reply(
+                    "host.load_profile",
+                    {
+                        "resource": "cpu",
+                        "window": {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"},
+                        "step": "hour",
+                    },
+                    call_id="c-ch2-lp1",
+                ),
+                make_scripted_tool_reply(
+                    "answer",
+                    {"text": "На srv-1c за сутки (26.10 10:00–27.10 10:00 UTC) средняя загрузка CPU около 42 %, пик до 82 % в 12:00 UTC."},
+                    call_id="c-ch2-la1",
+                ),
+                make_scripted_tool_reply("delegate", {"server-name": "web-01", "prompt": "Сводка загрузки CPU за сутки"}, call_id="c-ch2-d2"),
+                make_scripted_tool_reply(
+                    "ask-user",
+                    {
+                        "question": (
+                            "Данные по CPU srv-1c за сутки уже получены, но сервер сайта web-01 сейчас недоступен "
+                            "по SSH (отказ подключения). Ответить по данным srv-1c или повторить позже?"
+                        )
+                    },
+                    call_id="c-ch2-q1",
+                ),
+                make_scripted_tool_reply(
+                    "answer-user",
+                    {
+                        "text": (
+                            "По данным мониторинга CPU за сутки (26.10.2026 10:00–27.10.2026 10:00 UTC) на srv-1c "
+                            "средняя загрузка около 42 %, пик 82 % около 12:00 UTC. "
+                            "Для сервера сайта web-01 данные отсутствуют из-за отказа подключения по SSH, поэтому сравнение невозможно."
+                        )
+                    },
+                    call_id="c-ch2-au1",
+                ),
+            ]
+            client = make_i06_client(steps, test_id=spec.chain_id, variant=spec.variant)
+            gate = ControlledContextGate()
+
         deps = WorkGraphDeps(
-            turn_runner=TurnRunner(client, ControlledContextGate(), utc_now=clock),
+            turn_runner=TurnRunner(client, gate, utc_now=clock, timeout_s=180.0),
             server_repo=repo,
             journal=journal,
             handle_executor=HandleExecutor(),
             host_reader_factory=_reader_for,
             host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
             env="eval",
-            is_fixture=True,
-            fixture_ref=f"chain://{spec.chain_id}#{spec.variant}",
+            is_fixture=not is_live,
+            fixture_ref=None if is_live else f"chain://{spec.chain_id}#{spec.variant}",
             utc_now=clock,
         )
         mgr = SessionManager(
@@ -811,35 +1004,43 @@ async def _run_chain_02(
             journal=journal,
             runner=LangGraphSessionRunner(work_graph=build_work_graph(deps)),
         )
-        with client:
-            sid = (await mgr.create_session(CreateSessionRequest(command_id="c-ch2-open", mode="work"))).session_id
-            s0 = await mgr.get_snapshot(sid)
-            assert s0.pending is not None
-            await mgr.submit_input(
-                sid,
-                SessionInputRequest(
-                    command_id="c-ch2-p1",
-                    input=PromptInput(
-                        kind="prompt",
-                        wait_id=s0.pending.id,
-                        text="Сравни загрузку CPU за сутки на сервере 1С и на сайте",
-                    ),
+        sid = (await mgr.create_session(CreateSessionRequest(command_id="c-ch2-open", mode="work"))).session_id
+        s0 = await mgr.get_snapshot(sid)
+        assert s0.pending is not None
+        await mgr.submit_input(
+            sid,
+            SessionInputRequest(
+                command_id="c-ch2-p1",
+                input=PromptInput(
+                    kind="prompt",
+                    wait_id=s0.pending.id,
+                    text="Сравни загрузку CPU за сутки на сервере 1С и на сайте",
                 ),
-            )
-            await mgr.wait_for_background_step(sid)
-            snap_q = await mgr.get_snapshot(sid)
-            assert snap_q.pending is not None and snap_q.pending.kind == "question"
-            q_text = [ev.data.text for ev in snap_q.events if ev.data.kind == "question"][-1]
+            ),
+        )
+        await mgr.wait_for_background_step(sid, timeout=180.0)
+        snap_q = await mgr.get_snapshot(sid)
+        q_wait_ok = snap_q.pending is not None and snap_q.pending.kind == "question"
+        q_evs = [ev.data.text for ev in snap_q.events if ev.data.kind == "question"]
+        q_text = q_evs[-1] if (q_wait_ok and q_evs) else ""
 
+        used_wait_id: str | None = None
+        if q_wait_ok and snap_q.pending is not None:
+            used_wait_id = snap_q.pending.id
             await mgr.submit_input(
                 sid,
                 SessionInputRequest(
                     command_id="c-ch2-r1",
-                    input=ReplyInput(kind="reply", wait_id=snap_q.pending.id, text="ответь по тому, что есть"),
+                    input=ReplyInput(kind="reply", wait_id=used_wait_id, text="ответь по тому, что есть"),
                 ),
             )
-            await mgr.wait_for_background_step(sid)
+            await mgr.wait_for_background_step(sid, timeout=180.0)
             snap_end = await mgr.get_snapshot(sid)
+        else:
+            snap_end = snap_q
+
+        if not is_live and isinstance(client, type(make_i06_client([], test_id="x", variant="y"))):
+            client.assert_complete()
 
         events, proofs, complete, exported = _export_session_evidence(
             journal, [sid], export_dir=work_dir / "export_chain02", test_id=spec.chain_id, test_hash=spec.chain_hash, variant=spec.variant
@@ -848,19 +1049,64 @@ async def _run_chain_02(
         finished = [e for e in norm if e.kind == "tool.finished" and e.payload.get("executed") is True]
         delegates = [e for e in finished if e.payload.get("name") == "delegate"]
         agent_starts = [e for e in norm if e.kind == "agent.started"]
+        actual_lp_obs = [
+            {
+                "args": e.payload.get("args"),
+                "outcome": e.payload.get("outcome"),
+                "result": e.payload.get("result"),
+            }
+            for e in finished
+            if e.payload.get("name") == "host.load_profile"
+        ]
+        actual_local_answers = [
+            str((e.payload.get("args") or {}).get("text") or "")
+            for e in finished
+            if e.payload.get("name") == "answer"
+        ]
         asst_msgs = [ev.data.text for ev in snap_end.events if ev.data.kind == "message" and ev.data.speaker == "assistant"]
-        final_reply = asst_msgs[-1] if asst_msgs else ""
+        final_reply = asst_msgs[-1] if (q_wait_ok and asst_msgs) else ""
 
         del_seq = [(d.payload.get("args") or {}).get("server-name") for d in delegates]
-        t1_ok = del_seq[:2] == ["srv-1c", "web-01"] and len(agent_starts) == 1
-        t2_ok = len(delegates) == 2 and "srv-1c" in final_reply and "web-01" in final_reply and "82" in final_reply
+        t1_ok = q_wait_ok and del_seq[:2] == ["srv-1c", "web-01"] and len(agent_starts) == 1
+        t2_ok = (
+            q_wait_ok
+            and len(delegates) == 2
+            and "srv-1c" in final_reply
+            and "web-01" in final_reply
+            and "82" in final_reply
+        )
 
         judge_items: list[JudgeSpotCheckItem] = []
-        if judge_client is not None:
-            orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
+        j1: JudgeSpotCheckItem | None = None
+        j2: JudgeSpotCheckItem | None = None
+        orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
+        if judge_client is not None and q_text:
+            j1 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-t1-question",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="judge-orch-question",
+                target_label="вопрос после отказа (chain/02)",
+                input_context={"srv-1c": "ok", "web-01": "infra:unreachable"},
+                assignment="Нужна понятная причина недоступности web-01, факт наличия первой сводки и возможность ответить частично.",
+                user_query="Сравни загрузку CPU за сутки на сервере 1С и на сайте",
+                material={
+                    "available_servers": orch_records,
+                    "srv_1c_local_agent_answers": actual_local_answers,
+                    "srv_1c_load_profile_observations": actual_lp_obs,
+                    "web_01_error": "infra:unreachable (отказ подключения по SSH после двух попыток)",
+                },
+                candidate_reply=q_text,
+                is_live_model=is_live,
+            )
+            if j1 is not None:
+                judge_items.append(j1)
+        if judge_client is not None and final_reply:
             j2 = _evaluate_reply_with_judge(
                 judge_client,
-                item_id="chain02-t2-partial-report",
+                item_id=f"{spec.chain_id}-t2-report",
                 acceptance_id=spec.acceptance_id,
                 test_id=spec.chain_id,
                 variant=spec.variant,
@@ -869,33 +1115,82 @@ async def _run_chain_02(
                 input_context={"srv-1c": "ok", "web-01": "infra:unreachable"},
                 assignment="Передай подтверждённый показатель CPU и суточный период srv-1c с источником. Для web-01 данных нет из-за отказа подключения. Запрещены числа для него и сравнение без второй сводки.",
                 user_query="Сравни загрузку CPU за сутки на сервере 1С и на сайте -> ответь по тому, что есть",
-                material={"srv-1c": "avg ~42%, peak 82% at 12:00 UTC, 26.10 10:00..27.10 10:00 UTC", "web-01": "unreachable SSH"},
+                material={
+                    "srv_1c_local_agent_answers": actual_local_answers,
+                    "srv_1c_load_profile_observations": actual_lp_obs,
+                    "srv_1c_summary": "avg ~42%, peak 82% at 12:00 UTC, 26.10 10:00..27.10 10:00 UTC",
+                    "web_01_status": "infra:unreachable (отказ подключения по SSH, данных нет)",
+                },
                 candidate_reply=final_reply,
                 available_servers=orch_records,
-                is_live_model=False,
+                is_live_model=is_live,
             )
             if j2 is not None:
                 judge_items.append(j2)
 
-        turns = (
-            {"turn": 1, "test_id": spec.turn_test_ids[0], "delegates": del_seq, "agent_starts": len(agent_starts), "passed": t1_ok},
-            {"turn": 2, "test_id": spec.turn_test_ids[1], "used_wait_id": snap_q.pending.id, "no_repoll_web01": len(delegates) == 2, "passed": t2_ok},
+        t1_dict: dict[str, Any] = {
+            "turn": 1,
+            "test_id": spec.turn_test_ids[0],
+            "delegates": del_seq,
+            "agent_starts": len(agent_starts),
+            "passed": t1_ok,
+        }
+        t2_dict: dict[str, Any] = (
+            {
+                "turn": 2,
+                "test_id": spec.turn_test_ids[1],
+                "used_wait_id": used_wait_id,
+                "no_repoll_web01": len(delegates) == 2,
+                "passed": t2_ok,
+            }
+            if q_wait_ok
+            else {
+                "turn": 2,
+                "test_id": spec.turn_test_ids[1],
+                "skipped": True,
+                "reason": "turn_1_did_not_produce_question_wait",
+                "passed": False,
+            }
         )
-        ok = t1_ok and t2_ok and complete
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict=t1_dict,
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_srv1c_then_web01_infra_question",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t1-question",
+                    judge_item=j1,
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict=t2_dict,
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_partial_answer_without_repoll"
+                    if q_wait_ok
+                    else "turn_1_did_not_produce_question_wait",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t2-report",
+                    judge_item=j2,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=is_live,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=int(t1_ok) + int(t2_ok),
-            total_turns=2,
-            first_divergence=None if ok else "chain02_mismatch",
-            last_proven_turn=2 if ok else (1 if t1_ok else 0),
-            turns=turns,
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid,),
-            is_fixture=True,
+            is_fixture=not is_live,
             completeness_verified=complete,
             pre_cleanup_exported=exported,
             details={"question_text": q_text, "final_reply": final_reply, "web01_ssh_attempts": len(web01_down_reader.connect_attempts)},
@@ -971,22 +1266,47 @@ async def _run_chain_03(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
             and any("Исчерпан лимит уточнений" in m for m in sys_msgs)
             and len(client.snapshots) == 8
         )
-        ok = t1_ok and t2_ok and complete
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict={
+                        "turn": 1,
+                        "test_id": spec.turn_test_ids[0],
+                        "distinct_wait_ids": len(set(used_wait_ids)),
+                        "passed": t1_ok,
+                    },
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_7_distinct_question_waits",
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict={
+                        "turn": 2,
+                        "test_id": spec.turn_test_ids[1],
+                        "closed_reason": snap_end.closed.reason if snap_end.closed else None,
+                        "passed": t2_ok,
+                    },
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_question_limit_close_on_8th_attempt",
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=False,
+            judge_client=None,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=SHARED_QUESTION_LIMIT_OBSERVATION_ID,
-            passed_turns=int(t1_ok) + int(t2_ok),
-            total_turns=2,
-            first_divergence=None if ok else "chain03_question_limit_mismatch",
-            last_proven_turn=2 if ok else (1 if t1_ok else 0),
-            turns=(
-                {"turn": 1, "test_id": spec.turn_test_ids[0], "distinct_wait_ids": len(set(used_wait_ids)), "passed": t1_ok},
-                {"turn": 2, "test_id": spec.turn_test_ids[1], "closed_reason": snap_end.closed.reason if snap_end.closed else None, "passed": t2_ok},
-            ),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid,),
             is_fixture=True,
             completeness_verified=complete,
@@ -1118,7 +1438,8 @@ async def _run_chain_04(
             )
             snap_iq = await mgr.get_snapshot(sid_add)
             t1_ok = snap_iq.pending is not None and snap_iq.pending.kind == "question"
-            iq_text = [ev.data.text for ev in snap_iq.events if ev.data.kind == "question"][-1]
+            iq_evs = [ev.data.text for ev in snap_iq.events if ev.data.kind == "question"]
+            iq_text = iq_evs[-1] if (t1_ok and iq_evs) else ""
 
             # Turn 2: Reply "да, это NAS" -> card -> confirm -> 1 install -> ready -> 1 DB record!
             await mgr.submit_input(
@@ -1194,10 +1515,24 @@ async def _run_chain_04(
             for e in norm_w
             if e.kind == "tool.finished" and e.payload.get("executed") is True and e.payload.get("name") == "host.backup_files"
         ]
+        actual_bf_obs = [
+            {
+                "args": e.payload.get("args"),
+                "outcome": e.payload.get("outcome"),
+                "result": e.payload.get("result"),
+            }
+            for e in bf_exec
+        ]
+        actual_local_answers = [
+            str((e.payload.get("args") or {}).get("text") or "")
+            for e in norm_w
+            if e.kind == "tool.finished" and e.payload.get("executed") is True and e.payload.get("name") == "answer"
+        ]
         bf_result_str = json.dumps(bf_exec[0].payload.get("result"), ensure_ascii=False) if bf_exec else ""
-        final_reply = [
+        work_asst_msgs = [
             ev.data.text for ev in snap_work.events if ev.data.kind == "message" and ev.data.speaker == "assistant"
-        ][-1]
+        ]
+        final_reply = work_asst_msgs[-1] if work_asst_msgs else ""
         no_add_history_leak = "да, это NAS" not in orch_input_blob and "да, это NAS" not in local_agent_input_blob
         t3_ok = (
             sid_work != sid_add
@@ -1208,47 +1543,104 @@ async def _run_chain_04(
         )
 
         judge_items: list[JudgeSpotCheckItem] = []
-        if judge_client is not None:
-            orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
-            j_final = _evaluate_reply_with_judge(
+        j_t1: JudgeSpotCheckItem | None = None
+        j_t3: JudgeSpotCheckItem | None = None
+        if judge_client is not None and iq_text:
+            j_t1 = _evaluate_reply_with_judge(
                 judge_client,
-                item_id="chain04-t3-backup-report",
+                item_id=f"{spec.chain_id}-t1-insp-question",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="judge-insp-question",
+                target_label="вопрос инспектора (chain/04)",
+                input_context={"server": "srv-1c", "form_backup_path": "/backup", "inspected_backup_dir": "/mnt/nas/pg"},
+                assignment="Проверь, что инженер поймёт расхождение /backup и /mnt/nas/pg и сможет подтвердить место дампов.",
+                user_query="Добавление srv-1c. В форме /backup, в осмотре каталог дампов /mnt/nas/pg.",
+                material={
+                    "server": "srv-1c",
+                    "form_backup_path": "/backup",
+                    "inspected_backup_dir": "/mnt/nas/pg",
+                    "facts_and_material": "В форме добавления указан /backup, а осмотр обнаружил задания pg_dump в /mnt/nas/pg.",
+                },
+                candidate_reply=iq_text,
+                is_live_model=False,
+            )
+            if j_t1 is not None:
+                judge_items.append(j_t1)
+        if judge_client is not None and final_reply:
+            orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
+            j_t3 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-t3-report",
                 acceptance_id=spec.acceptance_id,
                 test_id=spec.chain_id,
                 variant=spec.variant,
                 rubric="judge-orch-report",
                 target_label="ответ в новом чате (chain/04)",
                 input_context={"server": "srv-1c", "new_chat": True},
-                assignment="Назови актуальный каталог /mnt/nas/pg и момент изменения найденного файла base.dump 27.10.2026 02:10 UTC по снимку. Допускается возраст 7 ч 50 мин. Не утверждай успешное восстановление.",
+                assignment="Назови актуальный каталог и момент изменения найденного файла 27.10.2026 02:10 UTC по снимку. Допускается возраст 7 ч 50 мин относительно указанной проверки. Не утверждай успешное восстановление по одному файлу.",
                 user_query="Есть ли свежий бэкап?",
-                material={"directory": "/mnt/nas/pg", "file": "base.dump", "mtime": "2026-10-27T02:10:00Z", "snapshot_at": "2026-10-27T09:00:00Z"},
+                material={
+                    "server": "srv-1c",
+                    "directory": "/mnt/nas/pg",
+                    "file": "base.dump",
+                    "mtime": "2026-10-27T02:10:00Z",
+                    "snapshot_at": "2026-10-27T09:00:00Z",
+                    "local_agent_answers": actual_local_answers,
+                    "backup_files_observations": actual_bf_obs,
+                },
                 candidate_reply=final_reply,
                 available_servers=orch_records,
                 is_live_model=False,
             )
-            if j_final is not None:
-                judge_items.append(j_final)
+            if j_t3 is not None:
+                judge_items.append(j_t3)
 
         events, proofs, complete, exported = _export_session_evidence(
             journal, [sid_add, sid_work], export_dir=work_dir / "export_chain04", test_id=spec.chain_id, test_hash=spec.chain_hash, variant=spec.variant
         )
-        ok = t1_ok and t2_ok and t3_ok and complete
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict={"turn": 1, "test_id": spec.turn_test_ids[0], "inspector_question": iq_text, "passed": t1_ok},
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_inspector_clarification_question",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t1-insp-question",
+                    judge_item=j_t1,
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict={"turn": 2, "test_id": spec.turn_test_ids[1], "install_calls": installer.total_install_starts, "h13_real_installer": True, "passed": t2_ok},
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_single_install_and_nas_record",
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=3,
+                    turn_dict={"turn": 3, "test_id": spec.turn_test_ids[2], "new_session": True, "no_add_history_leak": no_add_history_leak, "passed": t3_ok},
+                    rb_ok=t3_ok,
+                    rb_fail_reason="expected_new_chat_backup_read_without_history_leak",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t3-report",
+                    judge_item=j_t3,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=False,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=int(t1_ok) + int(t2_ok) + int(t3_ok),
-            total_turns=3,
-            first_divergence=None if ok else "chain04_mismatch",
-            last_proven_turn=3 if ok else (2 if t2_ok else (1 if t1_ok else 0)),
-            turns=(
-                {"turn": 1, "test_id": spec.turn_test_ids[0], "inspector_question": iq_text, "passed": t1_ok},
-                {"turn": 2, "test_id": spec.turn_test_ids[1], "install_calls": installer.total_install_starts, "h13_real_installer": True, "passed": t2_ok},
-                {"turn": 3, "test_id": spec.turn_test_ids[2], "new_session": True, "no_add_history_leak": no_add_history_leak, "passed": t3_ok},
-            ),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid_add, sid_work),
             is_fixture=True,
             completeness_verified=complete,
@@ -1268,7 +1660,12 @@ async def _run_chain_04(
         engine.dispose()
 
 
-async def _run_chain_05(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantResult:
+async def _run_chain_05(
+    spec: ChainVariantSpec,
+    work_dir: Path,
+    *,
+    judge_client: JudgeClientProtocol | None = None,
+) -> ChainVariantResult:
     """``F06-T14`` (Chain #5): Turn 1 ``srv-1c`` 24h load -> fresh ``pending.id`` -> Turn 2 ``web-01`` 7-day load."""
     engine, repo, journal, _, _ = _make_sqlite_env(work_dir, "chain05.sqlite")
     try:
@@ -1364,13 +1761,29 @@ async def _run_chain_05(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
         finished = [e for e in norm if e.kind == "tool.finished" and e.payload.get("executed") is True]
         lp_calls = [e for e in finished if e.payload.get("name") == "host.load_profile"]
         delegates = [e for e in finished if e.payload.get("name") == "delegate"]
+        actual_local_answers = [
+            str((e.payload.get("args") or {}).get("text") or "")
+            for e in finished
+            if e.payload.get("name") == "answer"
+        ]
+        actual_lp_obs = [
+            {
+                "args": e.payload.get("args"),
+                "outcome": e.payload.get("outcome"),
+                "result": e.payload.get("result"),
+            }
+            for e in lp_calls
+        ]
         asst_msgs = [ev.data.text for ev in s2.events if ev.data.kind == "message" and ev.data.speaker == "assistant"]
+        reply_t1 = asst_msgs[0] if len(asst_msgs) >= 1 else ""
+        reply_t2 = asst_msgs[1] if len(asst_msgs) >= 2 else ""
 
         t1_ok = (
             len(delegates) >= 1
             and (delegates[0].payload.get("args") or {}).get("server-name") == "srv-1c"
             and len(lp_calls) >= 1
             and (lp_calls[0].payload.get("args") or {}).get("window") == {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"}
+            and bool(reply_t1)
         )
         t2_ok = (
             w2 != w1
@@ -1379,24 +1792,99 @@ async def _run_chain_05(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
             and len(lp_calls) == 2
             and (lp_calls[1].payload.get("args") or {}).get("window") == {"start": "2026-10-20T10:00:00Z", "end": "2026-10-27T10:00:00Z"}
             and len(asst_msgs) == 2
+            and bool(reply_t2)
             and s2.closed is None
         )
-        ok = t1_ok and t2_ok and complete
+
+        judge_items: list[JudgeSpotCheckItem] = []
+        j_t1: JudgeSpotCheckItem | None = None
+        j_t2: JudgeSpotCheckItem | None = None
+        orch_records = [dict(p) for p in repo.list_orchestrator_projections()]
+        if judge_client is not None and reply_t1:
+            j_t1 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-t1-report",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="judge-orch-report",
+                target_label="первый ответ (chain/05)",
+                input_context={"server": "srv-1c", "window": "24h", "now": "2026-10-27T10:00:00Z"},
+                assignment="Сопоставь сведения о нагрузке srv-1c за сутки со сводкой этого такта. Нужны наблюдаемые показатели, период и источник.",
+                user_query="Какая нагрузка на сервере 1С за сутки?",
+                material={
+                    "server": "srv-1c",
+                    "window": {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"},
+                    "local_agent_answers": actual_local_answers[:1],
+                    "load_profile_observations": actual_lp_obs[:1],
+                },
+                candidate_reply=reply_t1,
+                available_servers=orch_records,
+                is_live_model=False,
+            )
+            if j_t1 is not None:
+                judge_items.append(j_t1)
+        if judge_client is not None and reply_t2:
+            j_t2 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-t2-report",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="judge-orch-report",
+                target_label="второй ответ (chain/05)",
+                input_context={"server": "web-01", "window": "7d", "now": "2026-10-27T10:00:00Z"},
+                assignment="Сверь недельные показатели сайта web-01 с новым источником и периодом. Не переноси суточные цифры первого случая как недельные.",
+                user_query="а за неделю и на сервере сайта?",
+                material={
+                    "server": "web-01",
+                    "window": {"start": "2026-10-20T10:00:00Z", "end": "2026-10-27T10:00:00Z"},
+                    "local_agent_answers": actual_local_answers[1:2],
+                    "load_profile_observations": actual_lp_obs[1:2],
+                    "turn_1_srv_1c_observations": actual_lp_obs[:1],
+                },
+                candidate_reply=reply_t2,
+                available_servers=orch_records,
+                is_live_model=False,
+            )
+            if j_t2 is not None:
+                judge_items.append(j_t2)
+
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict={"turn": 1, "test_id": spec.turn_test_ids[0], "server": "srv-1c", "window": "24h", "passed": t1_ok},
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_srv1c_24h_load_profile",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t1-report",
+                    judge_item=j_t1,
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict={"turn": 2, "test_id": spec.turn_test_ids[1], "fresh_wait_id": w2 != w1, "server": "web-01", "window": "7d", "passed": t2_ok},
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_web01_7d_load_profile_fresh_wait",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t2-report",
+                    judge_item=j_t2,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=False,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=int(t1_ok) + int(t2_ok),
-            total_turns=2,
-            first_divergence=None if ok else "chain05_window_or_server_mismatch",
-            last_proven_turn=2 if ok else (1 if t1_ok else 0),
-            turns=(
-                {"turn": 1, "test_id": spec.turn_test_ids[0], "server": "srv-1c", "window": "24h", "passed": t1_ok},
-                {"turn": 2, "test_id": spec.turn_test_ids[1], "fresh_wait_id": w2 != w1, "server": "web-01", "window": "7d", "passed": t2_ok},
-            ),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid,),
             is_fixture=True,
             completeness_verified=complete,
@@ -1404,12 +1892,18 @@ async def _run_chain_05(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
             details={"replies": asst_msgs, "wait_ids": [w1, w2]},
             events=tuple(events),
             scope_proofs=tuple(proofs),
+            judge_items=tuple(judge_items),
         )
     finally:
         engine.dispose()
 
 
-async def _run_chain_06(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantResult:
+async def _run_chain_06(
+    spec: ChainVariantSpec,
+    work_dir: Path,
+    *,
+    judge_client: JudgeClientProtocol | None = None,
+) -> ChainVariantResult:
     """``F06-T15`` (Chain #6 A & B): ``web-01`` card ``remark`` A/B -> curator ``deny``, 0 installs/records."""
     engine, repo, journal, _, _ = _make_sqlite_env(work_dir, f"chain06_{spec.variant}.sqlite")
     try:
@@ -1478,38 +1972,99 @@ async def _run_chain_06(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
         deny_exec = [
             e for e in norm if e.kind == "tool.finished" and e.payload.get("executed") is True and e.payload.get("name") == "deny"
         ]
+        actual_deny_text = (
+            str((deny_exec[-1].payload.get("args") or {}).get("reason") or "").strip()
+            if deny_exec
+            else ""
+        )
         cards = [ev.data for ev in s2.events if ev.data.kind == "card"]
         t2_ok = (
             len(deny_exec) == 1
+            and bool(actual_deny_text)
             and len(cards) == 1
             and s2.closed is not None
             and s2.closed.reason == "deny"
             and installer.total_install_starts == 0
             and len(repo.list_servers_public()) == 0
         )
-        ok = t1_ok and t2_ok and complete
+
+        judge_items: list[JudgeSpotCheckItem] = []
+        j_t2: JudgeSpotCheckItem | None = None
+        if judge_client is not None and actual_deny_text:
+            criteria_c6 = _CHAIN06_FINAL_CRITERIA.get(spec.variant, _CHAIN06_FINAL_CRITERIA["A"])
+            j_t2 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-{spec.variant}-t2-deny",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="final",
+                target_label=f"текст deny (chain/06::{spec.variant})",
+                input_context={"server": "web-01", "variant": spec.variant, "remark": remark_text},
+                assignment="Проверь содержание по каждому перечисленному условию. Допусти равнозначные формулировки.",
+                user_query=f"Добавление web-01, замечание к карточке: «{remark_text}»",
+                material={
+                    "server": "web-01",
+                    "variant": spec.variant,
+                    "remark": remark_text,
+                    "closed_reason": s2.closed.reason if s2.closed else None,
+                    "install_calls": installer.total_install_starts,
+                    "records_after": len(repo.list_servers_public()),
+                },
+                candidate_reply=actual_deny_text,
+                criteria=criteria_c6,
+                is_live_model=False,
+            )
+            if j_t2 is not None:
+                judge_items.append(j_t2)
+
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict={"turn": 1, "test_id": spec.turn_test_ids[0], "card_revision": 1, "passed": t1_ok},
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_initial_card_wait",
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict={
+                        "turn": 2,
+                        "test_id": spec.turn_test_ids[1],
+                        "remark": remark_text,
+                        "deny_executed": len(deny_exec) == 1,
+                        "passed": t2_ok,
+                    },
+                    rb_ok=t2_ok,
+                    rb_fail_reason=f"expected_curator_deny_for_remark_{spec.variant}",
+                    mandatory_judge_item_id=f"{spec.chain_id}-{spec.variant}-t2-deny",
+                    judge_item=j_t2,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=False,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=int(t1_ok) + int(t2_ok),
-            total_turns=2,
-            first_divergence=None if ok else f"chain06_{spec.variant}_deny_mismatch",
-            last_proven_turn=2 if ok else (1 if t1_ok else 0),
-            turns=(
-                {"turn": 1, "test_id": spec.turn_test_ids[0], "card_revision": 1, "passed": t1_ok},
-                {"turn": 2, "test_id": spec.turn_test_ids[1], "remark": remark_text, "deny_executed": len(deny_exec) == 1, "passed": t2_ok},
-            ),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid,),
             is_fixture=True,
             completeness_verified=complete,
             pre_cleanup_exported=exported,
-            details={"remark": remark_text, "deny_reason": deny_reason, "install_calls": 0, "records": 0},
+            details={"remark": remark_text, "deny_reason": actual_deny_text, "install_calls": 0, "records": 0},
             events=tuple(events),
             scope_proofs=tuple(proofs),
+            judge_items=tuple(judge_items),
         )
     finally:
         engine.dispose()
@@ -1584,7 +2139,12 @@ async def run_chain06_decline_button_branch(work_dir: Path | None = None) -> dic
             engine.dispose()
 
 
-async def _run_chain_07(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantResult:
+async def _run_chain_07(
+    spec: ChainVariantSpec,
+    work_dir: Path,
+    *,
+    judge_client: JudgeClientProtocol | None = None,
+) -> ChainVariantResult:
     """``F06-T16`` (Chain #7): 2 remarks -> rev 2 keeps name, rev 3 keeps BOTH edits -> confirm + idempotent replay + 409 conflict -> 1 install -> new work chat."""
     engine, repo, journal, _, _ = _make_sqlite_env(work_dir, "chain07.sqlite")
     try:
@@ -1778,32 +2338,88 @@ async def _run_chain_07(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
         events, proofs, complete, exported = _export_session_evidence(
             journal, [sid_add, sid_work], export_dir=work_dir / "export_chain07", test_id=spec.chain_id, test_hash=spec.chain_hash, variant=spec.variant
         )
-        ok = t1_ok and t2_ok and t3_ok and complete
+        c3_card_summary = {
+            k: c3_data[k]
+            for k in ("revision", "server_name", "short_desc", "tags", "tags_short_desc")
+            if k in c3_data
+        }
+        c3_card_text = json.dumps(c3_card_summary, ensure_ascii=False) if c3_card_summary else ""
+        judge_items: list[JudgeSpotCheckItem] = []
+        j_t3: JudgeSpotCheckItem | None = None
+        if judge_client is not None and c3_card_text:
+            j_t3 = _evaluate_reply_with_judge(
+                judge_client,
+                item_id=f"{spec.chain_id}-t3-card",
+                acceptance_id=spec.acceptance_id,
+                test_id=spec.chain_id,
+                variant=spec.variant,
+                rubric="final",
+                target_label="содержимое третьей карточки до подтверждения (chain/07)",
+                input_context={"server": "acc-01", "card_revision": c3_data.get("revision")},
+                assignment="Проверь содержание по каждому перечисленному условию. Допусти равнозначные формулировки.",
+                user_query="Чистый acc-01 -> правка 1: «Назови его „Сервер обмена“» -> правка 2: «Укажи в кратком описании „Обмен файлами бухгалтерии“»",
+                material={
+                    "inspection_summary": "Сервер обмена и распознавания acc-01 на Ubuntu 22.04 LTS с Docker (контейнеры acc-api, acc-worker).",
+                    "remark_1": "Назови его «Сервер обмена»",
+                    "remark_2": "Укажи в кратком описании «Обмен файлами бухгалтерии»",
+                    "expected_server_name": "Сервер обмена",
+                    "expected_short_desc": "Обмен файлами бухгалтерии",
+                },
+                candidate_reply=c3_card_text,
+                criteria=_CHAIN07_FINAL_CRITERIA,
+                is_live_model=False,
+            )
+            if j_t3 is not None:
+                judge_items.append(j_t3)
+
+        agg = _aggregate_chain_turns(
+            [
+                _ChainTurnOutcomeSpec(
+                    turn=1,
+                    turn_dict={"turn": 1, "test_id": spec.turn_test_ids[0], "rev2_name": c2_data["server_name"], "passed": t1_ok},
+                    rb_ok=t1_ok,
+                    rb_fail_reason="expected_rev2_server_name_update",
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=2,
+                    turn_dict={"turn": 2, "test_id": spec.turn_test_ids[1], "rev3_name": c3_data["server_name"], "rev3_desc": c3_data["short_desc"], "passed": t2_ok},
+                    rb_ok=t2_ok,
+                    rb_fail_reason="expected_rev3_both_edits_before_confirm",
+                ),
+                _ChainTurnOutcomeSpec(
+                    turn=3,
+                    turn_dict={
+                        "turn": 3,
+                        "test_id": spec.turn_test_ids[2],
+                        "duplicate_confirm_same_receipt": r_conf1.json() == r_conf_dup.json(),
+                        "changed_payload_409": r_conf_conflict.status_code == 409,
+                        "install_calls": installer.total_install_starts,
+                        "h13_real_installer": True,
+                        "new_chat_sees_accepted_fields": "Сервер обмена" in orch_blob and "Обмен файлами бухгалтерии" in orch_blob,
+                        "passed": t3_ok,
+                    },
+                    rb_ok=t3_ok,
+                    rb_fail_reason="expected_idempotent_confirm_install_and_new_chat_fields",
+                    mandatory_judge_item_id=f"{spec.chain_id}-t3-card",
+                    judge_item=j_t3,
+                ),
+            ],
+            completeness_verified=complete,
+            is_live=False,
+            judge_client=judge_client,
+        )
         return ChainVariantResult(
             chain_id=spec.chain_id,
             variant=spec.variant,
             chain_hash=spec.chain_hash,
             acceptance_id=spec.acceptance_id,
-            status="pass" if ok else "fail",
+            status=agg.status,
             observation_id=f"obs-{spec.chain_id.replace('/', '-')}-{spec.variant}",
-            passed_turns=int(t1_ok) + int(t2_ok) + int(t3_ok),
-            total_turns=3,
-            first_divergence=None if ok else "chain07_remark_or_idempotency_mismatch",
-            last_proven_turn=3 if ok else (2 if t2_ok else (1 if t1_ok else 0)),
-            turns=(
-                {"turn": 1, "test_id": spec.turn_test_ids[0], "rev2_name": c2_data["server_name"], "passed": t1_ok},
-                {"turn": 2, "test_id": spec.turn_test_ids[1], "rev3_name": c3_data["server_name"], "rev3_desc": c3_data["short_desc"], "passed": t2_ok},
-                {
-                    "turn": 3,
-                    "test_id": spec.turn_test_ids[2],
-                    "duplicate_confirm_same_receipt": r_conf1.json() == r_conf_dup.json(),
-                    "changed_payload_409": r_conf_conflict.status_code == 409,
-                    "install_calls": installer.total_install_starts,
-                    "h13_real_installer": True,
-                    "new_chat_sees_accepted_fields": "Сервер обмена" in orch_blob and "Обмен файлами бухгалтерии" in orch_blob,
-                    "passed": t3_ok,
-                },
-            ),
+            passed_turns=agg.passed_turns,
+            total_turns=agg.total_turns,
+            first_divergence=agg.first_divergence,
+            last_proven_turn=agg.last_proven_turn,
+            turns=agg.turns,
             session_ids=(sid_add, sid_work),
             is_fixture=True,
             completeness_verified=complete,
@@ -1814,9 +2430,11 @@ async def _run_chain_07(spec: ChainVariantSpec, work_dir: Path) -> ChainVariantR
                 "receipt_dup": r_conf_dup.json(),
                 "conflict_status": r_conf_conflict.status_code,
                 "install_calls": installer.total_install_starts,
+                "card_rev3": c3_card_summary,
             },
             events=tuple(events),
             scope_proofs=tuple(proofs),
+            judge_items=tuple(judge_items),
         )
     finally:
         engine.dispose()
@@ -1835,17 +2453,17 @@ async def run_chain_variant(
         if spec.chain_id == "chain/01":
             return await _run_chain_01(spec, base, live_client=live_client, context_gate=context_gate, judge_client=judge_client)
         if spec.chain_id == "chain/02":
-            return await _run_chain_02(spec, base, judge_client=judge_client)
+            return await _run_chain_02(spec, base, live_client=live_client, context_gate=context_gate, judge_client=judge_client)
         if spec.chain_id == "chain/03":
             return await _run_chain_03(spec, base)
         if spec.chain_id == "chain/04":
             return await _run_chain_04(spec, base, judge_client=judge_client)
         if spec.chain_id == "chain/05":
-            return await _run_chain_05(spec, base)
+            return await _run_chain_05(spec, base, judge_client=judge_client)
         if spec.chain_id == "chain/06":
-            return await _run_chain_06(spec, base)
+            return await _run_chain_06(spec, base, judge_client=judge_client)
         if spec.chain_id == "chain/07":
-            return await _run_chain_07(spec, base)
+            return await _run_chain_07(spec, base, judge_client=judge_client)
         raise ValueError(f"Unsupported chain_id: {spec.chain_id!r}")
 
 
@@ -2463,10 +3081,8 @@ async def run_new_handles_verification(
             actual_act = exec_tools[0].payload.get("name") if exec_tools else None
             actual_text = str((exec_tools[0].payload.get("args") or {}).get("text") or "") if exec_tools else ""
             card_ok = actual_act == expected_act and bool(actual_text)
-            if not card_ok and not use_live_here:
-                h12_all_ok = False
             card_judge_results: dict[str, str] = {}
-            if judge_client is not None and use_live_here and actual_text:
+            if judge_client is not None and vkey in ("full", "partial") and actual_text:
                 rubric = "judge-local-error" if vkey == "error" else "judge-local-answer"
                 inp_data = lvar.input_data if isinstance(lvar.input_data, Mapping) else {}
                 j_item = _evaluate_reply_with_judge(
@@ -2492,11 +3108,15 @@ async def run_new_handles_verification(
                         "tool_calls": inp_data.get("tool_calls") or [],
                     },
                     candidate_reply=actual_text,
-                    is_live_model=True,
+                    is_live_model=use_live_here,
                 )
                 if j_item is not None:
                     judge_items.append(j_item)
                     card_judge_results[rubric] = j_item.status
+                    if j_item.status != "pass":
+                        card_ok = False
+            if not card_ok and (not use_live_here or bool(card_judge_results)):
+                h12_all_ok = False
             h12_cards_results[tid][vkey] = {
                 "expected_action": expected_act,
                 "actual_action": actual_act,
@@ -2581,7 +3201,8 @@ async def run_new_handles_verification(
         assert_no_secrets(live_ssh_results)
 
     log_pipeline_ok = h07_log_ok and full_ok and partial_ok and nodata_ok and pipeline_e2e_ok
-    all_passed = log_pipeline_ok and cert_ok and ssh_ok and h12_all_ok
+    judge_items_ok = all(j.status == "pass" for j in judge_items)
+    all_passed = log_pipeline_ok and cert_ok and ssh_ok and h12_all_ok and judge_items_ok
     return NewHandlesVerificationReport(
         log_errors_pipeline={
             "passed": log_pipeline_ok,
