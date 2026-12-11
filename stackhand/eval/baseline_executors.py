@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import re
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
@@ -724,21 +725,25 @@ def _make_sample_jobs_and_logs(now: datetime, host_name: str) -> dict[str, str]:
                     "name": "jobs",
                     "tags": {"host": host_name, "kind": "snapshot", "src": "jobs", "v": "1"},
                     "fields": {
-                        "job": "backup_1c",
-                        "schedule": "0 2 * * *",
-                        "command": "/usr/local/bin/backup_1c.sh",
-                        "source": "/etc/cron.d/backup_1c",
-                    },
-                    "timestamp": ts,
-                },
-                {
-                    "name": "jobs",
-                    "tags": {"host": host_name, "kind": "snapshot", "src": "jobs", "v": "1"},
-                    "fields": {
-                        "job": "pg_reindex",
-                        "schedule": "0 4 * * 6",
-                        "command": "/usr/local/bin/pg_reindex.sh",
-                        "source": "/etc/cron.d/pg_reindex",
+                        "jobs_count": 2,
+                        "jobs_json": json.dumps(
+                            [
+                                {
+                                    "name": "backup_1c",
+                                    "schedule": "0 2 * * *",
+                                    "target": "/usr/local/bin/backup_1c.sh",
+                                    "source": "/etc/cron.d/backup_1c",
+                                },
+                                {
+                                    "name": "pg_reindex",
+                                    "schedule": "0 4 * * 6",
+                                    "target": "/usr/local/bin/pg_reindex.sh",
+                                    "source": "/etc/cron.d/pg_reindex",
+                                },
+                            ],
+                            ensure_ascii=False,
+                        ),
+                        "snapshot_complete": True,
                     },
                     "timestamp": ts,
                 },
@@ -830,7 +835,14 @@ def _make_sample_jobs_and_logs(now: datetime, host_name: str) -> dict[str, str]:
             [
                 {
                     "name": "dirs",
-                    "tags": {"host": host_name, "kind": "metric", "src": "dirs", "v": "1", "path": "/var/lib/postgresql"},
+                    "tags": {
+                        "dir": "/var/lib/postgresql",
+                        "host": host_name,
+                        "kind": "metric",
+                        "path": "/var/lib/postgresql",
+                        "src": "dirs",
+                        "v": "1",
+                    },
                     "fields": {"size_bytes": 120 * 1024**3},
                     "timestamp": ts,
                 }
