@@ -373,14 +373,14 @@ def _load_state(rt: ProbeRuntime) -> dict[str, Any] | None:
         return None
 
 
-def _render_dirs_collector() -> str:
+def _render_dirs_collector(dirs: tuple[str, ...] = ("/var/log", "/etc/stackhand")) -> str:
     return """#!/usr/bin/env python3
 import os
 import stat
 import sys
 import time
 
-DIRS = ("/var/log", "/etc/stackhand")
+DIRS = __DIRS__
 
 
 def esc_tag(val: str) -> str:
@@ -417,8 +417,9 @@ def main() -> int:
         if os.path.isdir(dpath):
             size_b, cnt, inc = scan_dir(dpath)
             inc_str = "true" if inc else "false"
+            dtag = esc_tag(dpath)
             sys.stdout.write(
-                f"dirs,dir={esc_tag(dpath)},kind=metric,src=dirs,v=__V__ "
+                f"dirs,dir={dtag},kind=metric,path={dtag},src=dirs,v=__V__ "
                 f"count={cnt}i,incomplete={inc_str},size_bytes={size_b}i {ts_ns}\\n"
             )
     sys.stdout.flush()
@@ -427,7 +428,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-""".replace("__V__", TOOLKIT_VERSION)
+""".replace("__V__", TOOLKIT_VERSION).replace("__DIRS__", repr(tuple(dirs)))
 
 
 def _render_jobs_collector() -> str:
@@ -707,17 +708,27 @@ if __name__ == "__main__":
 """.replace("__V__", TOOLKIT_VERSION).replace("__SITES__", sites_literal)
 
 
-def _render_docker_events_collector() -> str:
-    return """#!/usr/bin/env python3
+def _render_docker_events_collector(docker_sock: str = "/var/run/docker.sock") -> str:
+    return r"""#!/usr/bin/env python3
 import http.client
 import json
+import select
 import signal
 import socket
 import sys
 import time
 
-DOCKER_SOCK = "/var/run/docker.sock"
+DOCKER_SOCK = __DOCKER_SOCK__
 RUNNING = True
+
+_HEX_BYTES = frozenset(b"0123456789abcdefABCDEF")
+_MAX_FRAMING_LINE_BYTES = 8192
+_MAX_CHUNK_BYTES = 16 * 1024 * 1024
+_STATE_SIZE = 0
+_STATE_DATA = 1
+_STATE_DATA_CRLF = 2
+_STATE_TRAILERS = 3
+_STATE_DONE = 4
 
 
 def _stop(_sig, _frame):
@@ -725,8 +736,20 @@ def _stop(_sig, _frame):
     RUNNING = False
 
 
+def esc_tag(val: str) -> str:
+    cleaned = val.replace("\n", "_").replace("\r", "_")
+    if not cleaned:
+        return "unknown"
+    return (
+        cleaned.replace("\\", "\\\\")
+        .replace(",", "\\,")
+        .replace("=", "\\=")
+        .replace(" ", "\\ ")
+    )
+
+
 def esc_field(val: str) -> str:
-    return val.replace("\\\\", "\\\\\\\\").replace('"', '\\\\"').replace("\\n", " ")
+    return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ").replace("\r", " ")
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -741,6 +764,201 @@ class UnixHTTPConnection(http.client.HTTPConnection):
         self.sock = s
 
 
+class _StreamDecodeError(Exception):
+    pass
+
+
+class _ChunkedStreamDecoder:
+    def __init__(self) -> None:
+        self._state = _STATE_SIZE
+        self._raw = bytearray()
+        self._chunk_buf = bytearray()
+        self._remaining = 0
+        self.eof = False
+
+    @property
+    def at_clean_chunk_boundary(self) -> bool:
+        return self._state == _STATE_SIZE and not self._raw and not self._chunk_buf
+
+    def feed(self, data: bytes) -> bytes:
+        if data:
+            if self._state == _STATE_DONE:
+                return b""
+            self._raw.extend(data)
+
+        out = bytearray()
+        while True:
+            if self._state == _STATE_SIZE:
+                idx = self._raw.find(b"\r\n")
+                if idx == -1:
+                    if b"\n" in self._raw:
+                        raise _StreamDecodeError("missing CRLF in chunk-size line")
+                    cr_idx = self._raw.find(b"\r")
+                    if cr_idx != -1 and cr_idx < len(self._raw) - 1:
+                        raise _StreamDecodeError("bare CR in chunk-size line")
+                    if len(self._raw) > _MAX_FRAMING_LINE_BYTES:
+                        raise _StreamDecodeError("chunk-size line too long")
+                    break
+                line = bytes(self._raw[:idx])
+                del self._raw[: idx + 2]
+                if b"\r" in line or b"\n" in line:
+                    raise _StreamDecodeError("bare CR/LF inside chunk-size line")
+                size_part, has_semi, _ext = line.partition(b";")
+                if has_semi:
+                    size_part = size_part.rstrip(b" \t")
+                if not size_part or any(b not in _HEX_BYTES for b in size_part):
+                    raise _StreamDecodeError(f"invalid chunk size: {line!r}")
+                chunk_size = int(size_part.decode("ascii"), 16)
+                if chunk_size > _MAX_CHUNK_BYTES:
+                    raise _StreamDecodeError(f"chunk size too large: {chunk_size}")
+                if chunk_size == 0:
+                    self._state = _STATE_TRAILERS
+                else:
+                    self._remaining = chunk_size
+                    self._chunk_buf.clear()
+                    self._state = _STATE_DATA
+
+            elif self._state == _STATE_DATA:
+                if not self._raw:
+                    break
+                take = min(self._remaining, len(self._raw))
+                self._chunk_buf.extend(self._raw[:take])
+                del self._raw[:take]
+                self._remaining -= take
+                if self._remaining == 0:
+                    self._state = _STATE_DATA_CRLF
+                else:
+                    break
+
+            elif self._state == _STATE_DATA_CRLF:
+                if len(self._raw) < 2:
+                    if len(self._raw) == 1 and self._raw[0] != 0x0D:
+                        raise _StreamDecodeError("expected CRLF after chunk body")
+                    break
+                if self._raw[:2] != b"\r\n":
+                    raise _StreamDecodeError(f"invalid chunk terminator: {bytes(self._raw[:2])!r}")
+                del self._raw[:2]
+                out.extend(self._chunk_buf)
+                self._chunk_buf.clear()
+                self._state = _STATE_SIZE
+
+            elif self._state == _STATE_TRAILERS:
+                idx = self._raw.find(b"\r\n")
+                if idx == -1:
+                    if b"\n" in self._raw:
+                        raise _StreamDecodeError("missing CRLF in trailer section")
+                    cr_idx = self._raw.find(b"\r")
+                    if cr_idx != -1 and cr_idx < len(self._raw) - 1:
+                        raise _StreamDecodeError("bare CR in trailer section")
+                    if len(self._raw) > _MAX_FRAMING_LINE_BYTES:
+                        raise _StreamDecodeError("trailer line too long")
+                    break
+                trailer_line = bytes(self._raw[:idx])
+                del self._raw[: idx + 2]
+                if b"\r" in trailer_line or b"\n" in trailer_line:
+                    raise _StreamDecodeError("bare CR/LF inside trailer line")
+                if trailer_line == b"":
+                    self._state = _STATE_DONE
+                    self.eof = True
+                    break
+                name_part, has_colon, _val = trailer_line.partition(b":")
+                if not has_colon or not name_part.strip():
+                    raise _StreamDecodeError(f"invalid trailer header: {trailer_line!r}")
+
+            else:
+                break
+
+        return bytes(out)
+
+    def validate_eof(self) -> None:
+        if self._state == _STATE_DONE or self.at_clean_chunk_boundary:
+            return
+        raise _StreamDecodeError(f"unexpected EOF mid-chunk (state={self._state}, remaining={self._remaining})")
+
+
+def _open_events_stream(sock_path: str):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(5.0)
+    try:
+        sock.connect(sock_path)
+        sock.sendall(b"GET /events HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                sock.close()
+                return None
+            buf.extend(chunk)
+            if len(buf) > 65536:
+                sock.close()
+                return None
+        header_bytes, _, body_rest = buf.partition(b"\r\n\r\n")
+        header_text = header_bytes.decode("iso-8859-1", errors="replace")
+        header_lines = header_text.split("\r\n")
+        status_parts = header_lines[0].split(None, 2) if header_lines else []
+        if len(status_parts) < 2 or not status_parts[0].startswith("HTTP/") or status_parts[1] != "200":
+            sys.stderr.write(f"h05-docker-events: /events subscription rejected status={header_lines[:1]}\n")
+            sock.close()
+            return None
+        is_chunked = False
+        for ln in header_lines[1:]:
+            hname, has_colon, hval = ln.partition(":")
+            if has_colon and hname.strip().lower() == "transfer-encoding":
+                if any(tok.strip().lower() == "chunked" for tok in hval.split(",")):
+                    is_chunked = True
+        sock.settimeout(None)
+        return sock, is_chunked, bytearray(body_rest)
+    except OSError as exc:
+        sys.stderr.write(f"h05-docker-events: /events handshake failed: {exc}\n")
+        try:
+            sock.close()
+        except OSError:
+            pass
+        return None
+
+
+def _emit_container_event(ev: dict) -> None:
+    if ev.get("Type") != "container" and "status" not in ev:
+        return
+    actor = ev.get("Actor") if isinstance(ev.get("Actor"), dict) else {}
+    attrs = actor.get("Attributes") if isinstance(actor.get("Attributes"), dict) else {}
+    cid = str(ev.get("id") or actor.get("ID") or "")
+    cname = str(attrs.get("name") or "")
+    action = str(ev.get("Action") or ev.get("status") or "unknown")
+    image = str(attrs.get("image") or ev.get("from") or "")
+    ts_ev = int(ev.get("time") or time.time())
+    ts_nano = int(ev.get("timeNano") or ts_ev * 1_000_000_000)
+    source_pos = f"docker-events@{ts_nano}"
+    sys.stdout.write(
+        f"container_event,action={esc_tag(action)},container_name={esc_tag(cname or 'unknown')},"
+        f"kind=event,src=container_events,v=__V__ "
+        f'action="{esc_field(action)}",container_id="{esc_field(cid)}",'
+        f'container_name="{esc_field(cname)}",event_ts={ts_ev}i,'
+        f'image="{esc_field(image)}",source_pos="{esc_field(source_pos)}" {ts_ev * 1_000_000_000}\n'
+    )
+    sys.stdout.flush()
+
+
+def _drain_payload_lines(payload_buf: bytearray) -> None:
+    while b"\n" in payload_buf:
+        raw_line, _, rest = payload_buf.partition(b"\n")
+        payload_buf[:] = rest
+        try:
+            decoded_line = raw_line.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise _StreamDecodeError(f"invalid UTF-8 line: {exc}") from exc
+        stripped = decoded_line.strip()
+        if not stripped:
+            continue
+        try:
+            ev = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise _StreamDecodeError(f"invalid JSON event: {exc}") from exc
+        if not isinstance(ev, dict):
+            raise _StreamDecodeError(f"expected JSON object, got {type(ev).__name__}")
+        _emit_container_event(ev)
+
+
 def main() -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
@@ -752,66 +970,99 @@ def main() -> int:
         ping_resp = ping_conn.getresponse()
         body = ping_resp.read()
         if ping_resp.status != 200 or b"OK" not in body:
-            sys.stderr.write(f"h05-docker-events: unexpected /_ping status={ping_resp.status}\\n")
+            sys.stderr.write(f"h05-docker-events: unexpected /_ping status={ping_resp.status}\n")
             return 1
-    except OSError as exc:
-        sys.stderr.write(f"h05-docker-events: cannot reach {DOCKER_SOCK}: {exc}\\n")
+    except (OSError, http.client.HTTPException) as exc:
+        sys.stderr.write(f"h05-docker-events: cannot reach {DOCKER_SOCK}: {exc}\n")
         return 1
     finally:
         ping_conn.close()
 
-    # 2. Establish active /events subscription
-    ev_conn = UnixHTTPConnection(DOCKER_SOCK, timeout=0.3)
+    # 2. Establish active /events subscription with RFC 9112 chunked decoding
+    opened = _open_events_stream(DOCKER_SOCK)
+    if opened is None:
+        return 1
+
+    sock, is_chunked, initial_body = opened
+    ts_open = int(time.time())
+    position = esc_field(f"docker-events@{ts_open}")
+    sys.stdout.write(
+        f'coverage,kind=event,src=container_events,v=__V__ '
+        f'from={ts_open}i,position="{position}",record_class="coverage",state="open",through={ts_open}i '
+        f"{ts_open * 1_000_000_000}\n"
+    )
+    sys.stdout.flush()
+
+    decoder = _ChunkedStreamDecoder() if is_chunked else None
+    payload_buf = bytearray()
+    decode_error = False
+
+    def _ingest(raw_bytes: bytes) -> bool:
+        if decoder is not None:
+            decoded = decoder.feed(raw_bytes)
+            if decoded:
+                payload_buf.extend(decoded)
+            _drain_payload_lines(payload_buf)
+            if decoder.eof:
+                if payload_buf.strip():
+                    raise _StreamDecodeError("truncated JSON fragment at end of chunked stream")
+                return True
+            return False
+        if raw_bytes:
+            payload_buf.extend(raw_bytes)
+            _drain_payload_lines(payload_buf)
+        return False
+
     try:
-        ev_conn.request("GET", "/events")
-        resp = ev_conn.getresponse()
-        if resp.status != 200:
-            sys.stderr.write(f"h05-docker-events: /events subscription rejected status={resp.status}\\n")
-            return 1
+        eof_seen = False
+        if initial_body and _ingest(bytes(initial_body)):
+            eof_seen = True
 
-        ts_s = int(time.time())
-        ts_ns = ts_s * 1_000_000_000
-        position = esc_field(f"docker-events@{ts_s}")
-        sys.stdout.write(
-            f'coverage,kind=event,src=container_events,v=__V__ '
-            f'record_class="coverage",state="open",from={ts_s}i,through={ts_s}i,position="{position}" '
-            f"{ts_ns}\\n"
-        )
-        sys.stdout.flush()
-
-        while RUNNING:
-            try:
-                raw = resp.fp.readline()
-            except socket.timeout:
+        while RUNNING and not eof_seen:
+            ready, _, _ = select.select([sock], [], [], 0.3)
+            if not ready:
                 continue
+            try:
+                chunk = sock.recv(4096)
             except OSError:
                 break
-            if not raw:
+            if not chunk:
+                if decoder is not None:
+                    decoder.validate_eof()
+                if payload_buf.strip():
+                    raise _StreamDecodeError("unexpected EOF with incomplete JSON fragment")
                 break
-            line = raw.decode("utf-8", errors="replace").strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                ev = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(ev, dict) and ev.get("Type") == "container":
-                cid = esc_field(str(ev.get("id") or ev.get("Actor", {}).get("ID") or ""))
-                action = esc_field(str(ev.get("Action") or ev.get("status") or "unknown"))
-                ts_ev = int(ev.get("time") or time.time())
-                sys.stdout.write(
-                    f'container_event,kind=event,src=container_events,v=__V__ '
-                    f'action="{action}",container_id="{cid}" {ts_ev * 1_000_000_000}\\n'
-                )
-                sys.stdout.flush()
+            if _ingest(chunk):
+                break
+    except _StreamDecodeError as exc:
+        decode_error = True
+        sys.stderr.write(f"h05-docker-events: stream decode error: {exc}\n")
+        sys.stderr.flush()
     finally:
-        ev_conn.close()
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+    if decode_error:
+        gap_ts = max(ts_open, int(time.time()))
+        reason = esc_field(
+            "Сбой декодирования потока событий Docker (HTTP chunked/JSON): возможна потеря событий."
+        )
+        sys.stdout.write(
+            f'coverage,kind=event,src=container_events,v=__V__ '
+            f'from={ts_open}i,reason="{reason}",record_class="coverage",state="gap",through={gap_ts}i '
+            f"{gap_ts * 1_000_000_000}\n"
+        )
+        sys.stdout.flush()
+        return 1
+
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-""".replace("__V__", TOOLKIT_VERSION)
+""".replace("__V__", TOOLKIT_VERSION).replace("__DOCKER_SOCK__", repr(docker_sock))
 
 
 def render_telegraf_main_conf() -> str:

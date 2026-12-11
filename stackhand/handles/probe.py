@@ -643,6 +643,11 @@ def _validate_periodic_fields(
         if name == "docker":
             n_containers = fields.get("n_containers")
             return _is_finite_number(n_containers) and float(n_containers) >= 0
+        if name == "docker_container_status":
+            return any(
+                _is_finite_number(val) or isinstance(val, bool) or _is_non_empty_str(val)
+                for val in fields.values()
+            )
         if (
             name in _DOCKER_CONTAINER_MEASUREMENTS
             or _is_non_empty_str(tags.get("container_name"))
