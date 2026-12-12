@@ -23,6 +23,7 @@ Design invariants:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -65,6 +66,21 @@ DEFAULT_ADR008_JSON_FILENAME: str = "adr008_baseline_analysis.json"
 DEFAULT_ADR008_MD_FILENAME: str = "adr008_baseline_analysis.md"
 E19_A10_ADR008_JSON_FILENAME: str = "adr008_e19_a10_analysis.json"
 E19_A10_ADR008_MD_FILENAME: str = "adr008_e19_a10_analysis.md"
+
+# E-F12 / RD-007 3/2/1 & legacy 5x repeat schedule contract constants.
+DEFAULT_LEGACY_REPEAT_SCHEDULE: str = "5x"
+DEFAULT_LEGACY_PLANNED_REPEATS: int = 5
+DEFAULT_LEGACY_PLANNED_UNITS_TOTAL: int = 1075
+SUPPORTED_REPEAT_SCHEDULES: frozenset[str] = frozenset({"5x", "3-2-1"})
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_FORMAT_METRIC_NAMES: frozenset[str] = frozenset({"fmt-json", "fmt-schema", "tool-call-validity"})
+_EF12_COVERAGE_KEYS: tuple[str, ...] = (
+    "schedule_mode",
+    "repeat_schedule",
+    "repeat_schedule_hash",
+    "scheduled_completed_units",
+    "extra_unscheduled_units",
+)
 
 # Exact §3.1 target & absolute alert thresholds (docs/canon/contracts/eval-results.md:142-150).
 PRIMARY_METRIC_THRESHOLDS: dict[str, dict[str, float]] = {
@@ -2382,6 +2398,483 @@ def load_eval_cycle(
 
 
 @dataclass(frozen=True)
+class RepeatScheduleSpec:
+    """Normalized E-F12 / RD-007 repeat schedule parsed from ``manifest.json`` (with legacy ``5x`` fallback)."""
+
+    repeat_schedule: str = DEFAULT_LEGACY_REPEAT_SCHEDULE
+    repeat_schedule_version: str | None = None
+    repeat_schedule_hash: str | None = None
+    expected_repeat_schedule_hash: str | None = None
+    hash_valid: bool | None = None
+    is_legacy_default: bool = True
+    promoted_to_3x: tuple[str, ...] = ()
+    repeats_by_test_id: dict[str, int] = field(default_factory=dict)
+    raw_repeats_by_test_id: dict[str, int] = field(default_factory=dict)
+    planned_runs_by_repeat: dict[str, int] = field(default_factory=dict)
+    planned_repeats: int = DEFAULT_LEGACY_PLANNED_REPEATS
+    planned_units_total: int = DEFAULT_LEGACY_PLANNED_UNITS_TOTAL
+
+    @property
+    def has_per_test_schedule(self) -> bool:
+        return bool(self.repeats_by_test_id or self.raw_repeats_by_test_id)
+
+    def planned_repeats_for(self, test_id: str, *, test_hash: str | None = None) -> int | None:
+        """Return planned repeat count for ``test_id``, resolving ``hash:`` secret-safe manifest keys."""
+        if test_id in self.repeats_by_test_id:
+            return self.repeats_by_test_id[test_id]
+        if test_hash:
+            by_thash = self.raw_repeats_by_test_id.get(f"hash:{test_hash}")
+            if by_thash is not None:
+                return by_thash
+        by_tid_sha = self.raw_repeats_by_test_id.get(
+            f"hash:{hashlib.sha256(test_id.encode('utf-8')).hexdigest()}"
+        )
+        if by_tid_sha is not None:
+            return by_tid_sha
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize schedule safely (list-form ``repeats_by_test`` preserves ``assert_no_secrets`` safety)."""
+        return {
+            "repeat_schedule": self.repeat_schedule,
+            "repeat_schedule_version": self.repeat_schedule_version,
+            "repeat_schedule_hash": self.repeat_schedule_hash,
+            "expected_repeat_schedule_hash": self.expected_repeat_schedule_hash,
+            "hash_valid": self.hash_valid,
+            "is_legacy_default": self.is_legacy_default,
+            "promoted_to_3x": list(self.promoted_to_3x),
+            "planned_runs_by_repeat": dict(self.planned_runs_by_repeat),
+            "planned_repeats": self.planned_repeats,
+            "planned_units_total": self.planned_units_total,
+            "scheduled_test_count": len(self.repeats_by_test_id),
+            "repeats_by_test": [
+                {"test_id": tid, "planned_repeats": rep}
+                for tid, rep in sorted(self.repeats_by_test_id.items())
+            ],
+        }
+
+
+def compute_repeat_schedule_hash(
+    *,
+    repeat_schedule: str,
+    repeat_schedule_version: str,
+    promoted_to_3x: Sequence[str],
+    repeats_by_test_id: Mapping[str, int],
+) -> str:
+    """Compute 64-char lowercase SHA-256 of canonical sorted E-F12 / RD-007 schedule JSON."""
+    payload = {
+        "promoted_to_3x": [str(item) for item in promoted_to_3x],
+        "repeat_schedule": str(repeat_schedule),
+        "repeat_schedule_version": str(repeat_schedule_version),
+        "repeats_by_test_id": {str(k): int(v) for k, v in sorted(repeats_by_test_id.items())},
+    }
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def normalize_coverage_status(status: Any) -> str | None:
+    """Normalize ``coverage_status``, accepting legacy ``full`` alias as equivalent to ``complete``."""
+    if not isinstance(status, str) or not status.strip():
+        return None
+    norm = status.strip().lower()
+    if norm == "full":
+        return "complete"
+    return norm
+
+
+def extract_manifest_repeat_schedule(manifest: Mapping[str, Any]) -> RepeatScheduleSpec:
+    """Extract E-F12 / RD-007 repeat schedule from ``manifest.json`` with deterministic legacy ``5x`` fallback."""
+    cov_d = _as_mapping(manifest.get("coverage_detail"))
+    sel = _as_mapping(manifest.get("selection"))
+
+    raw_sched = manifest.get("repeat_schedule")
+    is_legacy_default = not (isinstance(raw_sched, str) and raw_sched.strip())
+    repeat_schedule = DEFAULT_LEGACY_REPEAT_SCHEDULE if is_legacy_default else str(raw_sched).strip()
+    repeat_schedule_version = None if is_legacy_default else _optional_str(manifest.get("repeat_schedule_version"))
+
+    promoted_raw = manifest.get("promoted_to_3x")
+    promoted_to_3x: tuple[str, ...] = (
+        tuple(str(x) for x in promoted_raw if isinstance(x, str) and x.strip())
+        if (
+            not is_legacy_default
+            and isinstance(promoted_raw, Sequence)
+            and not isinstance(promoted_raw, (str, bytes))
+        )
+        else ()
+    )
+
+    # Map secret-safe hash:<test_hash> / hash:<sha256(test_id)> aliases back to logical test_ids.
+    hash_to_tid: dict[str, str] = {}
+    selected_leaves = sel.get("selected_leaves")
+    if isinstance(selected_leaves, Sequence) and not isinstance(selected_leaves, (str, bytes)):
+        for leaf in selected_leaves:
+            if not isinstance(leaf, Mapping):
+                continue
+            tid_opt = _optional_str(leaf.get("test_id"))
+            if tid_opt is None:
+                continue
+            thash_opt = _optional_str(leaf.get("test_hash"))
+            if thash_opt is not None:
+                hash_to_tid[f"hash:{thash_opt}"] = tid_opt
+            hash_to_tid[f"hash:{hashlib.sha256(tid_opt.encode('utf-8')).hexdigest()}"] = tid_opt
+
+    raw_repeats_by_test_id: dict[str, int] = {}
+    resolved_repeats_by_test_id: dict[str, int] = {}
+    raw_rbt = manifest.get("repeats_by_test_id")
+    if isinstance(raw_rbt, Mapping):
+        for k, v in raw_rbt.items():
+            if _is_non_neg_int(v):
+                k_str = str(k)
+                raw_repeats_by_test_id[k_str] = int(v)
+                logical_tid = hash_to_tid.get(k_str, k_str)
+                resolved_repeats_by_test_id[logical_tid] = int(v)
+    elif isinstance(raw_rbt, Sequence) and not isinstance(raw_rbt, (str, bytes)):
+        for item in raw_rbt:
+            if not isinstance(item, Mapping):
+                continue
+            tid_opt = _optional_str(item.get("test_id"))
+            pr_val = item.get("planned_repeats")
+            if tid_opt is not None and _is_non_neg_int(pr_val):
+                raw_repeats_by_test_id[tid_opt] = int(pr_val)
+                resolved_repeats_by_test_id[tid_opt] = int(pr_val)
+
+    if not is_legacy_default and isinstance(selected_leaves, Sequence) and not isinstance(selected_leaves, (str, bytes)):
+        for leaf in selected_leaves:
+            if not isinstance(leaf, Mapping):
+                continue
+            tid_opt = _optional_str(leaf.get("test_id"))
+            pr_val = leaf.get("planned_repeats")
+            if tid_opt is not None and _is_non_neg_int(pr_val) and tid_opt not in resolved_repeats_by_test_id:
+                resolved_repeats_by_test_id[tid_opt] = int(pr_val)
+
+    planned_runs_by_repeat: dict[str, int] = {}
+    raw_pbr = manifest.get("planned_runs_by_repeat")
+    if isinstance(raw_pbr, Mapping):
+        parsed_pairs: list[tuple[int, int]] = []
+        for rk, rv in raw_pbr.items():
+            if not _is_non_neg_int(rv):
+                continue
+            try:
+                rk_int = int(rk)
+            except (TypeError, ValueError):
+                continue
+            parsed_pairs.append((rk_int, int(rv)))
+        for rk_int, rv_int in sorted(parsed_pairs):
+            planned_runs_by_repeat[str(rk_int)] = rv_int
+
+    # Resolve planned_repeats
+    raw_man_pr = manifest.get("planned_repeats")
+    raw_cov_pr = cov_d.get("planned_repeats")
+    raw_sel_pr = sel.get("repeats")
+    if planned_runs_by_repeat:
+        planned_repeats = max((int(k) for k, v in planned_runs_by_repeat.items() if v > 0), default=0)
+    elif resolved_repeats_by_test_id:
+        planned_repeats = max(resolved_repeats_by_test_id.values(), default=0)
+    elif _is_non_neg_int(raw_man_pr) and raw_man_pr > 0:
+        planned_repeats = int(raw_man_pr)
+    elif _is_non_neg_int(raw_cov_pr) and raw_cov_pr > 0:
+        planned_repeats = int(raw_cov_pr)
+    elif _is_non_neg_int(raw_sel_pr) and raw_sel_pr > 0:
+        planned_repeats = int(raw_sel_pr)
+    else:
+        planned_repeats = 3 if repeat_schedule == "3-2-1" else DEFAULT_LEGACY_PLANNED_REPEATS
+
+    # Resolve planned_units_total
+    raw_man_put = manifest.get("planned_units_total")
+    raw_cov_put = cov_d.get("planned_units_total")
+    if _is_non_neg_int(raw_man_put):
+        planned_units_total = int(raw_man_put)
+    elif _is_non_neg_int(raw_cov_put):
+        planned_units_total = int(raw_cov_put)
+    elif planned_runs_by_repeat:
+        planned_units_total = sum(planned_runs_by_repeat.values())
+    else:
+        planned_units_total = 489 if repeat_schedule == "3-2-1" else DEFAULT_LEGACY_PLANNED_UNITS_TOTAL
+
+    # Validate repeat_schedule_hash when declared
+    raw_hash_present = "repeat_schedule_hash" in manifest and manifest.get("repeat_schedule_hash") is not None
+    raw_hash_val = manifest.get("repeat_schedule_hash") if raw_hash_present else None
+    repeat_schedule_hash: str | None = str(raw_hash_val) if raw_hash_present else None
+    expected_hash: str | None = None
+    hash_valid: bool | None = None
+
+    if raw_hash_present:
+        is_64_hex = isinstance(raw_hash_val, str) and bool(_SHA256_HEX_RE.fullmatch(raw_hash_val))
+        ver_str = repeat_schedule_version if repeat_schedule_version is not None else "1"
+        if raw_repeats_by_test_id:
+            exp_raw = compute_repeat_schedule_hash(
+                repeat_schedule=repeat_schedule,
+                repeat_schedule_version=ver_str,
+                promoted_to_3x=promoted_to_3x,
+                repeats_by_test_id=raw_repeats_by_test_id,
+            )
+            exp_resolved = (
+                compute_repeat_schedule_hash(
+                    repeat_schedule=repeat_schedule,
+                    repeat_schedule_version=ver_str,
+                    promoted_to_3x=promoted_to_3x,
+                    repeats_by_test_id=resolved_repeats_by_test_id,
+                )
+                if resolved_repeats_by_test_id != raw_repeats_by_test_id
+                else exp_raw
+            )
+            if is_64_hex and (raw_hash_val == exp_raw or raw_hash_val == exp_resolved):
+                hash_valid = True
+                expected_hash = exp_resolved if raw_hash_val == exp_resolved else exp_raw
+            else:
+                hash_valid = False
+                expected_hash = exp_resolved if resolved_repeats_by_test_id != raw_repeats_by_test_id else exp_raw
+        else:
+            hash_valid = is_64_hex
+
+    return RepeatScheduleSpec(
+        repeat_schedule=repeat_schedule,
+        repeat_schedule_version=repeat_schedule_version,
+        repeat_schedule_hash=repeat_schedule_hash,
+        expected_repeat_schedule_hash=expected_hash,
+        hash_valid=hash_valid,
+        is_legacy_default=is_legacy_default,
+        promoted_to_3x=promoted_to_3x,
+        repeats_by_test_id=resolved_repeats_by_test_id,
+        raw_repeats_by_test_id=raw_repeats_by_test_id,
+        planned_runs_by_repeat=planned_runs_by_repeat,
+        planned_repeats=planned_repeats,
+        planned_units_total=planned_units_total,
+    )
+
+
+def _is_pending_judge_record(rec: Mapping[str, Any]) -> bool:
+    if rec.get("judge_status") == "pending_judge":
+        return True
+    if bool(rec.get("pending_judge") or rec.get("judge_pending")):
+        return True
+    return any(
+        isinstance(mo, Mapping)
+        and str(mo.get("metric") or "").startswith("judge-")
+        and str(mo.get("status") or "") not in ("pass", "fail")
+        for mo in (rec.get("metric_observations") or ())
+    )
+
+
+def _derive_observation_status(rec: Mapping[str, Any]) -> str:
+    direct = _optional_str(rec.get("status"))
+    if direct is not None:
+        return direct
+    chain_obj = rec.get("chain_report") or rec.get("chain_outcome")
+    if isinstance(chain_obj, Mapping):
+        cst = _optional_str(chain_obj.get("status"))
+        if cst is not None:
+            return cst
+    statuses = [
+        str(mo.get("status") or "incomplete")
+        for mo in (rec.get("metric_observations") or ())
+        if isinstance(mo, Mapping) and not mo.get("is_e2e_diagnostic_link")
+    ]
+    if statuses:
+        return _aggregate_statuses_mandatory(statuses)
+    return "incomplete"
+
+
+def partition_scheduled_and_extra_observations(
+    observations: Sequence[Mapping[str, Any]],
+    schedule: RepeatScheduleSpec,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition non-system observations into ``(scheduled_records, extra_records, extra_items)``.
+
+    Any observation exceeding ``repeats_by_test_id[test_id]`` (or with an unscheduled ``test_id``
+    when a per-test schedule map is active, or exceeding ``planned_repeats`` otherwise) is strictly
+    classified as an extra/unscheduled observation.
+    """
+    scheduled: list[dict[str, Any]] = []
+    extra_records: list[dict[str, Any]] = []
+    extra_items: list[dict[str, Any]] = []
+
+    for rec in observations:
+        if rec.get("kind") == "system":
+            continue
+        rec_dict = dict(rec)
+        tid = str(rec.get("test_id") or "")
+        var = str(rec.get("variant") or "default")
+        rep = int(rec.get("repeat") or 1)
+        thash = _optional_str(rec.get("test_hash"))
+        planned = schedule.planned_repeats_for(tid, test_hash=thash)
+
+        is_extra = False
+        reason: str | None = None
+        planned_for_item: int = schedule.planned_repeats
+        if schedule.has_per_test_schedule:
+            if planned is None:
+                is_extra = True
+                reason = "unscheduled_test_id"
+                planned_for_item = 0
+            elif rep > planned:
+                is_extra = True
+                reason = "repeat_exceeds_planned_schedule"
+                planned_for_item = planned
+        elif schedule.planned_repeats > 0 and rep > schedule.planned_repeats:
+            is_extra = True
+            reason = "repeat_exceeds_planned_schedule"
+            planned_for_item = schedule.planned_repeats
+
+        if is_extra:
+            extra_records.append(rec_dict)
+            extra_items.append(
+                {
+                    "test_id": tid,
+                    "variant": var,
+                    "repeat": rep,
+                    "planned_repeats": planned_for_item,
+                    "reason": reason or "repeat_exceeds_planned_schedule",
+                    "status": _derive_observation_status(rec),
+                    "seed": rec.get("seed"),
+                }
+            )
+        else:
+            scheduled.append(rec_dict)
+
+    extra_items.sort(key=lambda it: (str(it["test_id"]), str(it["variant"]), int(it["repeat"])))
+    return scheduled, extra_records, extra_items
+
+
+def compute_equal_weight_metrics(
+    observations: Sequence[Mapping[str, Any]],
+    *,
+    schedule: RepeatScheduleSpec | None = None,
+    manifest: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Independently compute ``equal_weight_metrics`` over scheduled observations only.
+
+    - Strictly excludes ``extra_observations`` (``repeat > repeats_by_test_id[test_id]`` or unscheduled ``test_id``).
+    - Groups node & E2E metrics by ``test_id``, aggregating multi-variant leaves per ``(test_id, repeat)``
+      via the mandatory leaf-outcome rule.
+    - Averages per-test ``test_pass_rate`` equally across tests (never pair-weighted across unequal repeat tiers).
+    - Emits ``by_test`` strictly as a sorted ``list[dict]`` (NEVER a dict keyed by ``test_id``) to preserve
+      ``assert_no_secrets`` safety for test IDs like ``01-ssh-key-rejected``.
+    """
+    eff_sched = schedule if schedule is not None else (
+        extract_manifest_repeat_schedule(manifest) if manifest is not None else None
+    )
+    if eff_sched is not None:
+        sched_obs, _, _ = partition_scheduled_and_extra_observations(observations, eff_sched)
+    else:
+        sched_obs = [dict(r) for r in observations if r.get("kind") != "system"]
+
+    by_metric_test_rep: dict[str, dict[str, dict[int, dict[str, list[str]]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    )
+    test_hash_by_tid: dict[str, str] = {}
+
+    for rec in sched_obs:
+        tid = str(rec.get("test_id") or "")
+        var = str(rec.get("variant") or "default")
+        rep = int(rec.get("repeat") or 1)
+        thash = _optional_str(rec.get("test_hash"))
+        if tid and thash and tid not in test_hash_by_tid:
+            test_hash_by_tid[tid] = thash
+        for mo in rec.get("metric_observations") or ():
+            if not isinstance(mo, Mapping):
+                continue
+            if mo.get("is_e2e_diagnostic_link") or mo.get("is_fixture"):
+                continue
+            mname_raw = mo.get("metric")
+            if not mname_raw:
+                continue
+            mname = str(mname_raw)
+            if mname in _FORMAT_METRIC_NAMES:
+                continue
+            by_metric_test_rep[mname][tid][rep][var].append(str(mo.get("status") or "incomplete"))
+
+    out: dict[str, dict[str, Any]] = {}
+    for mname in sorted(by_metric_test_rep.keys()):
+        by_test: list[dict[str, Any]] = []
+        complete_rates: list[float] = []
+        for tid in sorted(by_metric_test_rep[mname].keys()):
+            rep_map = by_metric_test_rep[mname][tid]
+            if eff_sched is not None:
+                p_rep = eff_sched.planned_repeats_for(tid, test_hash=test_hash_by_tid.get(tid))
+                planned_rep = p_rep if p_rep is not None else eff_sched.planned_repeats
+            else:
+                planned_rep = max(rep_map.keys()) if rep_map else 0
+
+            passed_rep = 0
+            failed_rep = 0
+            repeat_outcomes: dict[str, str] = {}
+            for r in sorted(rep_map.keys()):
+                if planned_rep > 0 and r > planned_rep:
+                    continue
+                var_outcomes = [_aggregate_statuses_mandatory(st) for st in rep_map[r].values()]
+                overall = _aggregate_statuses_mandatory(var_outcomes)
+                repeat_outcomes[str(r)] = overall
+                if overall == "pass":
+                    passed_rep += 1
+                elif overall == "fail":
+                    failed_rep += 1
+
+            evaluated_rep = passed_rep + failed_rep
+            incomplete_rep = max(0, planned_rep - evaluated_rep)
+            test_pass_rate: float | None = (
+                (passed_rep / planned_rep) if (planned_rep > 0 and incomplete_rep == 0) else None
+            )
+            if test_pass_rate is not None:
+                complete_rates.append(test_pass_rate)
+
+            by_test.append(
+                {
+                    "test_id": tid,
+                    "planned_repeats": planned_rep,
+                    "evaluated_repeats": evaluated_rep,
+                    "passed_repeats": passed_rep,
+                    "failed_repeats": failed_rep,
+                    "incomplete_repeats": incomplete_rep,
+                    "test_pass_rate": test_pass_rate,
+                    "repeat_outcomes": repeat_outcomes,
+                }
+            )
+
+        applicable_tests = len(by_test)
+        complete_tests = len(complete_rates)
+        incomplete_tests = applicable_tests - complete_tests
+        confirmed_value: float | None = (
+            (sum(complete_rates) / complete_tests) if complete_tests > 0 else None
+        )
+        value: float | None = (
+            confirmed_value if (applicable_tests > 0 and incomplete_tests == 0) else None
+        )
+        out[mname] = {
+            "metric": mname,
+            "aggregation": "equal_weight_by_test",
+            "applicable_tests": applicable_tests,
+            "complete_tests": complete_tests,
+            "incomplete_tests": incomplete_tests,
+            "value": value,
+            "confirmed_value": confirmed_value,
+            "by_test": by_test,
+        }
+
+    return out
+
+
+def build_schedule_diff(
+    reference_manifest: Mapping[str, Any],
+    current_manifest: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compute E-F12 / RD-007 ``schedule_diff`` between reference (cycle A) and current (cycle B) manifests."""
+    ref_sched = extract_manifest_repeat_schedule(reference_manifest)
+    cur_sched = extract_manifest_repeat_schedule(current_manifest)
+    changed = (
+        cur_sched.repeat_schedule != ref_sched.repeat_schedule
+        or cur_sched.repeat_schedule_hash != ref_sched.repeat_schedule_hash
+    )
+    return {
+        "current_schedule": cur_sched.repeat_schedule,
+        "reference_schedule": ref_sched.repeat_schedule,
+        "current_repeat_schedule_hash": cur_sched.repeat_schedule_hash,
+        "reference_repeat_schedule_hash": ref_sched.repeat_schedule_hash,
+        "repeat_schedule_changed": changed,
+    }
+
+
+@dataclass(frozen=True)
 class SeriesIntegrityViolation:
     """Concrete build/configuration drift detected inside a single evaluation series."""
 
@@ -2408,6 +2901,11 @@ class SeriesIntegrityReport:
     violations: tuple[SeriesIntegrityViolation, ...]
     scripted_model_observations_excluded: int
     handle_fixture_observations_retained: int
+    repeat_schedule: str = DEFAULT_LEGACY_REPEAT_SCHEDULE
+    repeat_schedule_version: str | None = None
+    repeat_schedule_hash: str | None = None
+    repeat_schedule_is_legacy_default: bool = True
+    planned_units_total: int = DEFAULT_LEGACY_PLANNED_UNITS_TOTAL
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2421,6 +2919,11 @@ class SeriesIntegrityReport:
             "violations": [v.to_dict() for v in self.violations],
             "scripted_model_observations_excluded": self.scripted_model_observations_excluded,
             "handle_fixture_observations_retained": self.handle_fixture_observations_retained,
+            "repeat_schedule": self.repeat_schedule,
+            "repeat_schedule_version": self.repeat_schedule_version,
+            "repeat_schedule_hash": self.repeat_schedule_hash,
+            "repeat_schedule_is_legacy_default": self.repeat_schedule_is_legacy_default,
+            "planned_units_total": self.planned_units_total,
         }
 
 
@@ -2617,6 +3120,18 @@ def validate_series_integrity(cycle: EvalCycleData) -> SeriesIntegrityReport:
                     )
                 )
 
+    # Verify E-F12 / RD-007 repeat_schedule_hash integrity when declared (legacy manifests default cleanly)
+    schedule_spec = extract_manifest_repeat_schedule(cycle.manifest)
+    if schedule_spec.hash_valid is False:
+        violations.append(
+            SeriesIntegrityViolation(
+                field="repeat_schedule_hash",
+                expected=schedule_spec.expected_repeat_schedule_hash or "<64-char lowercase sha256>",
+                observed=schedule_spec.repeat_schedule_hash,
+                location="manifest",
+            )
+        )
+
     series_valid = len(violations) == 0
     canonical_compatible = not cycle.is_diagnostic_only
     if cycle.stand_provenance is not None and not cycle.stand_provenance.compatible:
@@ -2638,6 +3153,11 @@ def validate_series_integrity(cycle: EvalCycleData) -> SeriesIntegrityReport:
         violations=tuple(violations),
         scripted_model_observations_excluded=scripted_excluded,
         handle_fixture_observations_retained=handle_fixtures_retained,
+        repeat_schedule=schedule_spec.repeat_schedule,
+        repeat_schedule_version=schedule_spec.repeat_schedule_version,
+        repeat_schedule_hash=schedule_spec.repeat_schedule_hash,
+        repeat_schedule_is_legacy_default=schedule_spec.is_legacy_default,
+        planned_units_total=schedule_spec.planned_units_total,
     )
 
 
@@ -2742,6 +3262,10 @@ class CandidateBaselineSummary:
     role_prompt_hashes: dict[str, str]
     stand_provenance: StandProvenanceSummary | None = None
     run_dir: str | None = None
+    repeat_schedule: str = DEFAULT_LEGACY_REPEAT_SCHEDULE
+    repeat_schedule_hash: str | None = None
+    equal_weight_metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
+    extra_observations_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2764,6 +3288,10 @@ class CandidateBaselineSummary:
             "system_outcomes": dict(self.system_outcomes),
             "role_prompt_hashes": dict(self.role_prompt_hashes),
             "stand_provenance": self.stand_provenance.to_dict() if self.stand_provenance else None,
+            "repeat_schedule": self.repeat_schedule,
+            "repeat_schedule_hash": self.repeat_schedule_hash,
+            "equal_weight_metrics": dict(self.equal_weight_metrics),
+            "extra_observations_count": self.extra_observations_count,
         }
 
 
@@ -2905,6 +3433,17 @@ def analyze_eval_cycle(
             }
 
     prompt_hashes = dict(cycle.manifest.get("role_prompt_hashes") or {})
+    schedule_spec = extract_manifest_repeat_schedule(cycle.manifest)
+    _, extra_obs, _ = partition_scheduled_and_extra_observations(cycle.observations, schedule_spec)
+    raw_eq = summary.get("equal_weight_metrics")
+    if isinstance(raw_eq, Mapping) and raw_eq:
+        equal_weight_metrics: dict[str, dict[str, Any]] = {
+            str(k): dict(v) for k, v in raw_eq.items() if isinstance(v, Mapping)
+        }
+    elif not schedule_spec.is_legacy_default:
+        equal_weight_metrics = compute_equal_weight_metrics(cycle.observations, schedule=schedule_spec)
+    else:
+        equal_weight_metrics = {}
 
     return CandidateBaselineSummary(
         run_id=cycle.run_id,
@@ -2926,6 +3465,10 @@ def analyze_eval_cycle(
         system_outcomes=system_outcomes,
         role_prompt_hashes=prompt_hashes,
         stand_provenance=prov,
+        repeat_schedule=schedule_spec.repeat_schedule,
+        repeat_schedule_hash=schedule_spec.repeat_schedule_hash,
+        equal_weight_metrics=equal_weight_metrics,
+        extra_observations_count=len(extra_obs),
     )
 
 
@@ -2954,6 +3497,8 @@ class CycleComparisonReport:
     metric_comparisons: dict[str, MetricComparisonRow]
     regression_signals: tuple[RegressionSignal, ...]
     auto_rollback: Literal[False] = False
+    schedule_diff: dict[str, Any] = field(default_factory=dict)
+    equal_weight_comparison: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -2977,6 +3522,8 @@ class CycleComparisonReport:
             "excluded_items": [e.to_dict() for e in self.excluded_items],
             "metric_comparisons": {k: v.to_dict() for k, v in self.metric_comparisons.items()},
             "regression_signals": [s.to_dict() for s in self.regression_signals],
+            "schedule_diff": dict(self.schedule_diff),
+            "equal_weight_comparison": dict(self.equal_weight_comparison),
             "auto_rollback": False,
         }
 
@@ -3188,16 +3735,39 @@ def compare_eval_cycles(
             judge_mismatches.append(f"judge_{jkey}_mismatch")
     judge_config_compat = len(judge_mismatches) == 0
 
-    # Index observation records by (test_id, variant, repeat)
+    # E-F12 / RD-007 repeat schedule diff (cycle_a=reference, cycle_b=current) & strict extra-obs exclusion
+    sched_a = extract_manifest_repeat_schedule(cycle_a.manifest)
+    sched_b = extract_manifest_repeat_schedule(cycle_b.manifest)
+    schedule_diff = build_schedule_diff(cycle_a.manifest, cycle_b.manifest)
+    sched_obs_a, extra_obs_a, _ = partition_scheduled_and_extra_observations(cycle_a.observations, sched_a)
+    sched_obs_b, extra_obs_b, _ = partition_scheduled_and_extra_observations(cycle_b.observations, sched_b)
+    for rec in extra_obs_a:
+        exclusions.append(
+            ComparisonExclusion(
+                scope="observation_key",
+                key=f"{rec.get('test_id') or ''}:{rec.get('variant') or 'default'}#r{int(rec.get('repeat') or 1)}",
+                metric=None,
+                reason="extra_unscheduled_observation",
+                cycle_a_value=int(rec.get("repeat") or 1),
+            )
+        )
+    for rec in extra_obs_b:
+        exclusions.append(
+            ComparisonExclusion(
+                scope="observation_key",
+                key=f"{rec.get('test_id') or ''}:{rec.get('variant') or 'default'}#r{int(rec.get('repeat') or 1)}",
+                metric=None,
+                reason="extra_unscheduled_observation",
+                cycle_b_value=int(rec.get("repeat") or 1),
+            )
+        )
+
+    # Index scheduled non-system observation records by (test_id, variant, repeat)
     obs_a_map: dict[tuple[str, str, int], dict[str, Any]] = {}
     obs_b_map: dict[tuple[str, str, int], dict[str, Any]] = {}
-    for rec in cycle_a.observations:
-        if rec.get("kind") == "system":
-            continue
+    for rec in sched_obs_a:
         obs_a_map[(str(rec.get("test_id") or ""), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))] = rec
-    for rec in cycle_b.observations:
-        if rec.get("kind") == "system":
-            continue
+    for rec in sched_obs_b:
         obs_b_map[(str(rec.get("test_id") or ""), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))] = rec
 
     manifest_seeds_a = _as_mapping(cycle_a.manifest.get("seeds"))
@@ -3690,6 +4260,164 @@ def compare_eval_cycles(
                     )
                 )
 
+    # E-F12 / RD-007 equal_weight_comparison over common hash-matched tests when available
+    equal_weight_comparison: dict[str, dict[str, Any]] = {}
+    has_summary_eq_a = isinstance(cycle_a.summary.get("equal_weight_metrics"), Mapping) and bool(
+        cycle_a.summary.get("equal_weight_metrics")
+    )
+    has_summary_eq_b = isinstance(cycle_b.summary.get("equal_weight_metrics"), Mapping) and bool(
+        cycle_b.summary.get("equal_weight_metrics")
+    )
+    if has_summary_eq_a or has_summary_eq_b or (not sched_a.is_legacy_default) or (not sched_b.is_legacy_default):
+        has_obs_metrics_a = any(bool(rec.get("metric_observations")) for rec in sched_obs_a)
+        has_obs_metrics_b = any(bool(rec.get("metric_observations")) for rec in sched_obs_b)
+        eq_a = (
+            compute_equal_weight_metrics(sched_obs_a, schedule=sched_a)
+            if has_obs_metrics_a
+            else {
+                str(k): dict(v)
+                for k, v in _as_mapping(cycle_a.summary.get("equal_weight_metrics")).items()
+                if isinstance(v, Mapping)
+            }
+        )
+        eq_b = (
+            compute_equal_weight_metrics(sched_obs_b, schedule=sched_b)
+            if has_obs_metrics_b
+            else {
+                str(k): dict(v)
+                for k, v in _as_mapping(cycle_b.summary.get("equal_weight_metrics")).items()
+                if isinstance(v, Mapping)
+            }
+        )
+
+        # Build test_hash index from scheduled observations & manifest.selection.selected_leaves
+        def _test_hash_index(cycle: EvalCycleData, records: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+            idx_map: dict[str, str] = {}
+            for rec in records:
+                tid_s = str(rec.get("test_id") or "")
+                th_s = _optional_str(rec.get("test_hash"))
+                if tid_s and th_s and tid_s not in idx_map:
+                    idx_map[tid_s] = th_s
+            sel_leaves = _as_mapping(cycle.manifest.get("selection")).get("selected_leaves")
+            if isinstance(sel_leaves, Sequence) and not isinstance(sel_leaves, (str, bytes)):
+                for leaf in sel_leaves:
+                    if isinstance(leaf, Mapping):
+                        leaf_tid = _optional_str(leaf.get("test_id"))
+                        leaf_th = _optional_str(leaf.get("test_hash"))
+                        if leaf_tid and leaf_th and leaf_tid not in idx_map:
+                            idx_map[leaf_tid] = leaf_th
+            return idx_map
+
+        thash_a_map = _test_hash_index(cycle_a, sched_obs_a)
+        thash_b_map = _test_hash_index(cycle_b, sched_obs_b)
+
+        for mname in sorted(set(eq_a.keys()) & set(eq_b.keys())):
+            excl_reason = (
+                _check_judge_metric_compat(mname) if (mname.startswith("judge-") or mname == "e2e") else None
+            )
+            if excl_reason is not None:
+                equal_weight_comparison[mname] = {
+                    "metric": mname,
+                    "aggregation": "equal_weight_by_test",
+                    "comparable": False,
+                    "exclusion_reason": excl_reason,
+                    "common_tests": 0,
+                    "complete_tests_a": 0,
+                    "complete_tests_b": 0,
+                    "value_a": None,
+                    "confirmed_value_a": None,
+                    "value_b": None,
+                    "confirmed_value_b": None,
+                    "delta_pp": None,
+                    "by_test": [],
+                }
+                continue
+
+            raw_bt_a = eq_a[mname].get("by_test")
+            raw_bt_b = eq_b[mname].get("by_test")
+            if not isinstance(raw_bt_a, Sequence) or isinstance(raw_bt_a, (str, bytes)):
+                continue
+            if not isinstance(raw_bt_b, Sequence) or isinstance(raw_bt_b, (str, bytes)):
+                continue
+            by_tid_a: dict[str, Mapping[str, Any]] = {
+                str(item["test_id"]): item
+                for item in raw_bt_a
+                if isinstance(item, Mapping) and item.get("test_id")
+            }
+            by_tid_b: dict[str, Mapping[str, Any]] = {
+                str(item["test_id"]): item
+                for item in raw_bt_b
+                if isinstance(item, Mapping) and item.get("test_id")
+            }
+
+            common_by_test: list[dict[str, Any]] = []
+            rates_a: list[float] = []
+            rates_b: list[float] = []
+            for tid in sorted(set(by_tid_a.keys()) & set(by_tid_b.keys())):
+                ha = thash_a_map.get(tid)
+                hb = thash_b_map.get(tid)
+                if ha is not None and hb is not None and ha != hb:
+                    continue
+                if mname.startswith("judge-"):
+                    rub_a_tid = {
+                        rh
+                        for (mn, t_k, _v), rset in obs_rubric_by_tv_a.items()
+                        if mn == mname and t_k == tid
+                        for rh in rset
+                    }
+                    rub_b_tid = {
+                        rh
+                        for (mn, t_k, _v), rset in obs_rubric_by_tv_b.items()
+                        if mn == mname and t_k == tid
+                        for rh in rset
+                    }
+                    if rub_a_tid and rub_b_tid and rub_a_tid != rub_b_tid:
+                        continue
+                eq_row_a = by_tid_a[tid]
+                eq_row_b = by_tid_b[tid]
+                pa = eq_row_a.get("test_pass_rate")
+                pb = eq_row_b.get("test_pass_rate")
+                fa = float(pa) if isinstance(pa, (int, float)) and not isinstance(pa, bool) else None
+                fb = float(pb) if isinstance(pb, (int, float)) and not isinstance(pb, bool) else None
+                if fa is not None:
+                    rates_a.append(fa)
+                if fb is not None:
+                    rates_b.append(fb)
+                common_by_test.append(
+                    {
+                        "test_id": tid,
+                        "planned_repeats_a": eq_row_a.get("planned_repeats"),
+                        "planned_repeats_b": eq_row_b.get("planned_repeats"),
+                        "test_pass_rate_a": fa,
+                        "test_pass_rate_b": fb,
+                        "delta_pp": ((fb - fa) * 100.0) if (fa is not None and fb is not None) else None,
+                    }
+                )
+
+            n_common = len(common_by_test)
+            comp_a = len(rates_a)
+            comp_b = len(rates_b)
+            conf_a = (sum(rates_a) / comp_a) if comp_a > 0 else None
+            conf_b = (sum(rates_b) / comp_b) if comp_b > 0 else None
+            eq_va = conf_a if (n_common > 0 and comp_a == n_common) else None
+            eq_vb = conf_b if (n_common > 0 and comp_b == n_common) else None
+            eq_delta = ((eq_vb - eq_va) * 100.0) if (eq_va is not None and eq_vb is not None) else None
+            equal_weight_comparison[mname] = {
+                "metric": mname,
+                "aggregation": "equal_weight_by_test",
+                "comparable": n_common > 0,
+                "exclusion_reason": None if n_common > 0 else "no_comparable_tests",
+                "common_tests": n_common,
+                "complete_tests_a": comp_a,
+                "complete_tests_b": comp_b,
+                "value_a": eq_va,
+                "confirmed_value_a": conf_a,
+                "value_b": eq_vb,
+                "confirmed_value_b": conf_b,
+                "delta_pp": eq_delta,
+                "by_test": common_by_test,
+            }
+
     if len(comparable_keys) == 0 and (obs_a_map or obs_b_map):
         incompat_reasons.append("empty_comparable_intersection")
 
@@ -3723,6 +4451,8 @@ def compare_eval_cycles(
         excluded_items=tuple(exclusions),
         metric_comparisons=metric_comparisons,
         regression_signals=tuple(regression_signals),
+        schedule_diff=schedule_diff,
+        equal_weight_comparison=equal_weight_comparison,
     )
 
 
@@ -4805,6 +5535,27 @@ def _extract_add_server_01_detail(
     }
 
 
+def _extract_events_from_records(records: Sequence[Mapping[str, Any]]) -> list[BaselineEvent]:
+    events: list[BaselineEvent] = []
+    idx = 0
+    for rec in records:
+        raw_evs = rec.get("new_events")
+        if raw_evs is None:
+            raw_evs = rec.get("events") or ()
+        for raw_ev in raw_evs:
+            if not isinstance(raw_ev, Mapping):
+                continue
+            enriched = dict(raw_ev)
+            if "scope_id" not in enriched and "session_id" not in enriched and rec.get("session_id"):
+                enriched["session_id"] = rec["session_id"]
+            for mk in ("test_id", "test_hash", "variant", "repeat"):
+                if mk not in enriched and mk in rec:
+                    enriched[mk] = rec[mk]
+            events.append(normalize_baseline_event(enriched, default_index=idx))
+            idx += 1
+    return events
+
+
 def _reconcile_single_cycle_against_summary(
     label: str,
     cycle: EvalCycleData,
@@ -4821,7 +5572,13 @@ def _reconcile_single_cycle_against_summary(
         nonlocal checks, matched
         checks += 1
         ok = False
-        if tol is not None and isinstance(expected, (int, float)) and isinstance(observed, (int, float)):
+        if (
+            tol is not None
+            and isinstance(expected, (int, float))
+            and not isinstance(expected, bool)
+            and isinstance(observed, (int, float))
+            and not isinstance(observed, bool)
+        ):
             ok = abs(float(expected) - float(observed)) <= tol
         else:
             ok = expected == observed
@@ -4837,13 +5594,23 @@ def _reconcile_single_cycle_against_summary(
             )
 
     summary = cycle.summary
+    sched = extract_manifest_repeat_schedule(cycle.manifest)
+    sched_obs, extra_obs, extra_items = partition_scheduled_and_extra_observations(cycle.observations, sched)
+
+    # Scheduled-only isolation (E-F12 / RD-007): when extra observations exist under an active schedule,
+    # scheduled metric & format aggregates exclude extra observations strictly. On legacy 5x manifests
+    # (e17 & e19-a10), extra_obs is empty and recomputed_metrics/resource_bundle are used unchanged.
+    eff_recomputed_metrics: Mapping[str, Mapping[str, Any]] = (
+        _recompute_single_cycle_metrics(sched_obs) if extra_obs else recomputed_metrics
+    )
+
     # 1. All primary, e2e & diagnostic metrics
     for sec_name in ("primary_metrics", "e2e_metrics", "diagnostic_metrics"):
         sec = _as_mapping(summary.get(sec_name))
         for mname, srow in sorted(sec.items()):
             if not isinstance(srow, Mapping):
                 continue
-            rrow = recomputed_metrics.get(mname)
+            rrow = eff_recomputed_metrics.get(mname)
             if rrow is None:
                 checks += 1
                 discrepancies.append(
@@ -4866,7 +5633,22 @@ def _reconcile_single_cycle_against_summary(
 
     # 2. Format confirmed numerators & denominators
     s_fmt = _as_mapping(summary.get("format_metrics"))
-    r_fmt = resource_bundle["format_validity"]
+    if extra_obs:
+        sched_cf = summarize_model_calls(_extract_events_from_records(sched_obs)).candidate_format
+        r_fmt: Mapping[str, Any] = {
+            "fmt_json": {
+                "numerator": sched_cf.fmt_json_numerator,
+                "denominator": sched_cf.denominator,
+                "value": round(sched_cf.fmt_json_value, 6) if sched_cf.fmt_json_value is not None else None,
+            },
+            "fmt_schema": {
+                "numerator": sched_cf.fmt_schema_numerator,
+                "denominator": sched_cf.denominator,
+                "value": round(sched_cf.fmt_schema_value, 6) if sched_cf.fmt_schema_value is not None else None,
+            },
+        }
+    else:
+        r_fmt = resource_bundle["format_validity"]
     for fm_name, rkey in (("fmt-json", "fmt_json"), ("fmt-schema", "fmt_schema")):
         sf = s_fmt.get(fm_name)
         if isinstance(sf, Mapping):
@@ -4968,6 +5750,326 @@ def _reconcile_single_cycle_against_summary(
             )
         )
         _check_eq("coverage_detail.pending_judge_units", cov_d.get("pending_judge_units"), recomp_pending_judge)
+
+    # 5. E-F12 / RD-007 coverage block reconciliation (ONLY when E-F12 keys or complete/full status present)
+    cov_s = _as_mapping(summary.get("coverage"))
+    has_ef12_cov = any(k in cov_s for k in _EF12_COVERAGE_KEYS) or cov_s.get("coverage_status") in ("complete", "full")
+    if has_ef12_cov:
+        sched_done_keys = {
+            (str(r.get("test_id") or ""), str(r.get("variant") or "default"), int(r.get("repeat") or 1))
+            for r in sched_obs
+            if not _is_pending_judge_record(r)
+        }
+        extra_done_keys = {
+            (str(r.get("test_id") or ""), str(r.get("variant") or "default"), int(r.get("repeat") or 1))
+            for r in extra_obs
+            if not _is_pending_judge_record(r)
+        }
+        sched_completed = len(sched_done_keys)
+        extra_completed = len(extra_done_keys)
+        total_completed = sched_completed + extra_completed
+        pending_judge_sched = sum(1 for r in sched_obs if _is_pending_judge_record(r))
+        sel = _as_mapping(cycle.manifest.get("selection"))
+        is_partial_slice = bool(
+            _optional_str(cycle.manifest.get("slice_name"))
+            or _optional_str(sel.get("slice_name"))
+            or _optional_str(cov_s.get("slice_name"))
+            or _optional_str(sel.get("portion")) == "screening"
+        )
+        expected_cov_status = (
+            "complete"
+            if (
+                not is_partial_slice
+                and sched.planned_units_total > 0
+                and sched_completed == sched.planned_units_total
+                and pending_judge_sched == 0
+            )
+            else "partial"
+        )
+        if "schedule_mode" in cov_s:
+            _check_eq("coverage.schedule_mode", cov_s.get("schedule_mode"), sched.repeat_schedule)
+        if "repeat_schedule" in cov_s:
+            _check_eq("coverage.repeat_schedule", cov_s.get("repeat_schedule"), sched.repeat_schedule)
+        if "repeat_schedule_hash" in cov_s:
+            _check_eq("coverage.repeat_schedule_hash", cov_s.get("repeat_schedule_hash"), sched.repeat_schedule_hash)
+        if "planned_units_total" in cov_s:
+            _check_eq("coverage.planned_units_total", cov_s.get("planned_units_total"), sched.planned_units_total)
+        if "scheduled_completed_units" in cov_s:
+            _check_eq("coverage.scheduled_completed_units", cov_s.get("scheduled_completed_units"), sched_completed)
+        if "extra_unscheduled_units" in cov_s:
+            _check_eq("coverage.extra_unscheduled_units", cov_s.get("extra_unscheduled_units"), extra_completed)
+        if "completed_units" in cov_s:
+            _check_eq("coverage.completed_units", cov_s.get("completed_units"), total_completed)
+        if "pending_judge_units" in cov_s:
+            _check_eq("coverage.pending_judge_units", cov_s.get("pending_judge_units"), pending_judge_sched)
+        if "coverage_status" in cov_s:
+            _check_eq(
+                "coverage.coverage_status",
+                normalize_coverage_status(cov_s.get("coverage_status")),
+                expected_cov_status,
+            )
+
+    # 6. E-F12 / RD-007 equal_weight_metrics reconciliation (ONLY when present in summary.json)
+    if "equal_weight_metrics" in summary and isinstance(summary.get("equal_weight_metrics"), Mapping):
+        s_eq = _as_mapping(summary.get("equal_weight_metrics"))
+        r_eq = compute_equal_weight_metrics(cycle.observations, schedule=sched)
+        _check_eq(
+            "equal_weight_metrics.metric_keys",
+            sorted(str(k) for k in s_eq),
+            sorted(r_eq.keys()),
+        )
+        for mname, srow in sorted(s_eq.items()):
+            if not isinstance(srow, Mapping):
+                _check_eq(f"equal_weight_metrics.{mname}.is_mapping", False, True)
+                continue
+            rrow = r_eq.get(mname)
+            if rrow is None:
+                _check_eq(f"equal_weight_metrics.{mname}.present", True, False)
+                continue
+            if "aggregation" in srow:
+                _check_eq(
+                    f"equal_weight_metrics.{mname}.aggregation",
+                    srow.get("aggregation"),
+                    "equal_weight_by_test",
+                )
+            _check_eq(
+                f"equal_weight_metrics.{mname}.applicable_tests",
+                srow.get("applicable_tests"),
+                rrow["applicable_tests"],
+            )
+            _check_eq(
+                f"equal_weight_metrics.{mname}.complete_tests",
+                srow.get("complete_tests"),
+                rrow["complete_tests"],
+            )
+            _check_eq(
+                f"equal_weight_metrics.{mname}.incomplete_tests",
+                srow.get("incomplete_tests"),
+                rrow["incomplete_tests"],
+            )
+            s_val = srow.get("value")
+            r_val = rrow["value"]
+            if s_val is None and r_val is None:
+                _check_eq(f"equal_weight_metrics.{mname}.value", None, None)
+            else:
+                _check_eq(f"equal_weight_metrics.{mname}.value", s_val, r_val, tol=1e-5)
+            s_cval = srow.get("confirmed_value")
+            r_cval = rrow["confirmed_value"]
+            if s_cval is None and r_cval is None:
+                _check_eq(f"equal_weight_metrics.{mname}.confirmed_value", None, None)
+            else:
+                _check_eq(f"equal_weight_metrics.{mname}.confirmed_value", s_cval, r_cval, tol=1e-5)
+
+            s_bt = srow.get("by_test")
+            _check_eq(f"equal_weight_metrics.{mname}.by_test_is_list", isinstance(s_bt, list), True)
+            if isinstance(s_bt, list):
+                s_tids = sorted(str(it.get("test_id") or "") for it in s_bt if isinstance(it, Mapping))
+                r_tids = [str(it["test_id"]) for it in rrow["by_test"]]
+                _check_eq(f"equal_weight_metrics.{mname}.by_test.test_ids", s_tids, r_tids)
+                r_by_tid = {str(it["test_id"]): it for it in rrow["by_test"]}
+                for st in s_bt:
+                    if not isinstance(st, Mapping):
+                        continue
+                    tid = str(st.get("test_id") or "")
+                    rt = r_by_tid.get(tid)
+                    if rt is None:
+                        continue
+                    _check_eq(
+                        f"equal_weight_metrics.{mname}.by_test[{tid}].planned_repeats",
+                        st.get("planned_repeats"),
+                        rt["planned_repeats"],
+                    )
+                    _check_eq(
+                        f"equal_weight_metrics.{mname}.by_test[{tid}].evaluated_repeats",
+                        st.get("evaluated_repeats"),
+                        rt["evaluated_repeats"],
+                    )
+                    _check_eq(
+                        f"equal_weight_metrics.{mname}.by_test[{tid}].passed_repeats",
+                        st.get("passed_repeats"),
+                        rt["passed_repeats"],
+                    )
+                    _check_eq(
+                        f"equal_weight_metrics.{mname}.by_test[{tid}].failed_repeats",
+                        st.get("failed_repeats"),
+                        rt["failed_repeats"],
+                    )
+                    _check_eq(
+                        f"equal_weight_metrics.{mname}.by_test[{tid}].incomplete_repeats",
+                        st.get("incomplete_repeats"),
+                        rt["incomplete_repeats"],
+                    )
+                    s_tpr = st.get("test_pass_rate")
+                    r_tpr = rt["test_pass_rate"]
+                    if s_tpr is None and r_tpr is None:
+                        _check_eq(f"equal_weight_metrics.{mname}.by_test[{tid}].test_pass_rate", None, None)
+                    else:
+                        _check_eq(
+                            f"equal_weight_metrics.{mname}.by_test[{tid}].test_pass_rate",
+                            s_tpr,
+                            r_tpr,
+                            tol=1e-5,
+                        )
+                    s_ro = st.get("repeat_outcomes")
+                    if isinstance(s_ro, Mapping):
+                        r_ro = rt["repeat_outcomes"]
+                        for rk, rv in sorted(r_ro.items(), key=lambda kv: int(kv[0])):
+                            _check_eq(
+                                f"equal_weight_metrics.{mname}.by_test[{tid}].repeat_outcomes[{rk}]",
+                                s_ro.get(rk),
+                                rv,
+                            )
+                        for rk, sv in sorted(s_ro.items(), key=lambda kv: str(kv[0])):
+                            if rk not in r_ro:
+                                try:
+                                    rk_int = int(rk)
+                                except (TypeError, ValueError):
+                                    rk_int = -1
+                                allowed_missing_inc = (
+                                    1 <= rk_int <= int(rt["planned_repeats"]) and sv == "incomplete"
+                                )
+                                _check_eq(
+                                    f"equal_weight_metrics.{mname}.by_test[{tid}].repeat_outcomes[{rk}]",
+                                    sv,
+                                    "incomplete" if allowed_missing_inc else None,
+                                )
+
+    # 7. E-F12 / RD-007 extra_observations reconciliation (ONLY when present in summary.json)
+    if "extra_observations" in summary and isinstance(summary.get("extra_observations"), Mapping):
+        s_eo = _as_mapping(summary.get("extra_observations"))
+        _check_eq("extra_observations.count", s_eo.get("count"), len(extra_items))
+        s_items = s_eo.get("items")
+        _check_eq("extra_observations.items_is_list", isinstance(s_items, list), True)
+        if isinstance(s_items, list):
+            s_tuples = sorted(
+                (str(it.get("test_id") or ""), str(it.get("variant") or "default"), int(it.get("repeat") or 0))
+                for it in s_items
+                if isinstance(it, Mapping)
+            )
+            r_tuples = sorted(
+                (str(it["test_id"]), str(it["variant"]), int(it["repeat"]))
+                for it in extra_items
+            )
+            _check_eq("extra_observations.keys", s_tuples, r_tuples)
+            r_by_key = {
+                (str(it["test_id"]), str(it["variant"]), int(it["repeat"])): it
+                for it in extra_items
+            }
+            for it in s_items:
+                if not isinstance(it, Mapping):
+                    continue
+                ek = (str(it.get("test_id") or ""), str(it.get("variant") or "default"), int(it.get("repeat") or 0))
+                r_it = r_by_key.get(ek)
+                if r_it is not None and "planned_repeats" in it:
+                    _check_eq(
+                        f"extra_observations[{ek[0]}:{ek[1]}#r{ek[2]}].planned_repeats",
+                        it.get("planned_repeats"),
+                        r_it["planned_repeats"],
+                    )
+        if isinstance(summary.get("chains"), Mapping):
+            s_ch = _as_mapping(summary.get("chains"))
+            sched_chain_statuses: list[str] = []
+            for r in sched_obs:
+                cobj = r.get("chain_report") or r.get("chain_outcome")
+                if isinstance(cobj, Mapping):
+                    sched_chain_statuses.append(str(cobj.get("status") or "incomplete"))
+            if "total" in s_ch:
+                _check_eq("chains.total", s_ch.get("total"), len(sched_chain_statuses))
+            if "passed" in s_ch:
+                _check_eq("chains.passed", s_ch.get("passed"), sum(1 for st in sched_chain_statuses if st == "pass"))
+            if "failed" in s_ch:
+                _check_eq("chains.failed", s_ch.get("failed"), sum(1 for st in sched_chain_statuses if st == "fail"))
+            if "incomplete" in s_ch:
+                _check_eq(
+                    "chains.incomplete",
+                    s_ch.get("incomplete"),
+                    sum(1 for st in sched_chain_statuses if st not in ("pass", "fail")),
+                )
+
+    # 8. E-F12 / RD-007 r1_only_slice reconciliation (ONLY when present in summary.json)
+    if "r1_only_slice" in summary and isinstance(summary.get("r1_only_slice"), Mapping):
+        r1_s = _as_mapping(summary.get("r1_only_slice"))
+        r1_obs = [r for r in sched_obs if int(r.get("repeat") or 1) == 1]
+        if "repeat" in r1_s:
+            _check_eq("r1_only_slice.repeat", r1_s.get("repeat"), 1)
+        if "planned_units" in r1_s and "1" in sched.planned_runs_by_repeat:
+            _check_eq("r1_only_slice.planned_units", r1_s.get("planned_units"), sched.planned_runs_by_repeat["1"])
+        if "completed_units" in r1_s:
+            r1_done_keys = {
+                (str(r.get("test_id") or ""), str(r.get("variant") or "default"))
+                for r in r1_obs
+                if not _is_pending_judge_record(r)
+            }
+            _check_eq("r1_only_slice.completed_units", r1_s.get("completed_units"), len(r1_done_keys))
+
+        r1_recomp = _recompute_single_cycle_metrics(r1_obs)
+        for sec_name in ("primary_metrics", "e2e_metrics", "diagnostic_metrics"):
+            sec = _as_mapping(r1_s.get(sec_name))
+            for mname, srow in sorted(sec.items()):
+                if not isinstance(srow, Mapping):
+                    continue
+                rrow = r1_recomp.get(mname)
+                if rrow is None:
+                    checks += 1
+                    discrepancies.append(
+                        {
+                            "scope": f"{label}.r1_only_slice.{sec_name}.{mname}",
+                            "group_e_summary": srow.get("numerator"),
+                            "group_i_recomputed": None,
+                        }
+                    )
+                    continue
+                _check_eq(f"r1_only_slice.{sec_name}.{mname}.numerator", srow.get("numerator"), rrow["numerator"])
+                _check_eq(f"r1_only_slice.{sec_name}.{mname}.denominator", srow.get("denominator"), rrow["denominator"])
+                _check_eq(f"r1_only_slice.{sec_name}.{mname}.incomplete", srow.get("incomplete"), rrow["incomplete"])
+                sval = srow.get("value")
+                rval = rrow["value"]
+                if sval is None and rval is None:
+                    _check_eq(f"r1_only_slice.{sec_name}.{mname}.value", None, None)
+                else:
+                    _check_eq(f"r1_only_slice.{sec_name}.{mname}.value", sval, rval, tol=1e-5)
+
+        if isinstance(r1_s.get("format_metrics"), Mapping):
+            r1_fmt_s = _as_mapping(r1_s.get("format_metrics"))
+            r1_cf = summarize_model_calls(_extract_events_from_records(r1_obs)).candidate_format
+            for fm_name, exp_num, exp_den in (
+                ("fmt-json", r1_cf.fmt_json_numerator, r1_cf.denominator),
+                ("fmt-schema", r1_cf.fmt_schema_numerator, r1_cf.denominator),
+            ):
+                sf = r1_fmt_s.get(fm_name)
+                if isinstance(sf, Mapping):
+                    s_num = sf.get("confirmed_numerator", sf.get("numerator"))
+                    s_den = sf.get("confirmed_denominator", sf.get("denominator"))
+                    _check_eq(f"r1_only_slice.format_metrics.{fm_name}.confirmed_numerator", s_num, exp_num)
+                    _check_eq(f"r1_only_slice.format_metrics.{fm_name}.confirmed_denominator", s_den, exp_den)
+
+        if isinstance(r1_s.get("chains"), Mapping):
+            r1_ch_s = _as_mapping(r1_s.get("chains"))
+            r1_chain_statuses: list[str] = []
+            for r in r1_obs:
+                cobj = r.get("chain_report") or r.get("chain_outcome")
+                if isinstance(cobj, Mapping):
+                    r1_chain_statuses.append(str(cobj.get("status") or "incomplete"))
+            if "total" in r1_ch_s:
+                _check_eq("r1_only_slice.chains.total", r1_ch_s.get("total"), len(r1_chain_statuses))
+            if "passed" in r1_ch_s:
+                _check_eq(
+                    "r1_only_slice.chains.passed",
+                    r1_ch_s.get("passed"),
+                    sum(1 for st in r1_chain_statuses if st == "pass"),
+                )
+            if "failed" in r1_ch_s:
+                _check_eq(
+                    "r1_only_slice.chains.failed",
+                    r1_ch_s.get("failed"),
+                    sum(1 for st in r1_chain_statuses if st == "fail"),
+                )
+            if "incomplete" in r1_ch_s:
+                _check_eq(
+                    "r1_only_slice.chains.incomplete",
+                    r1_ch_s.get("incomplete"),
+                    sum(1 for st in r1_chain_statuses if st not in ("pass", "fail")),
+                )
 
     return checks, matched, discrepancies, notes
 
@@ -6314,12 +7416,27 @@ def build_i12_adr008_analysis(
         }
     )
 
-    # Remaining evidence required to finalize 5-repeat ADR 008
-    planned_repeats = int(cov_a.get("planned_repeats") or cov_b.get("planned_repeats") or 5)
-    planned_units = int(cov_a.get("planned_units_total") or cov_b.get("planned_units_total") or 1075)
+    # Remaining evidence required to finalize 5-repeat / 3-2-1 ADR 008
+    sched_a_man = extract_manifest_repeat_schedule(cycle_a.manifest)
+    sched_b_man = extract_manifest_repeat_schedule(cycle_b.manifest)
+    planned_repeats = int(
+        cov_a.get("planned_repeats")
+        or cov_b.get("planned_repeats")
+        or (sched_a_man.planned_repeats if not sched_a_man.is_legacy_default else 5)
+    )
+    planned_units = int(
+        cov_a.get("planned_units_total")
+        or cov_b.get("planned_units_total")
+        or (sched_a_man.planned_units_total if not sched_a_man.is_legacy_default else 1075)
+    )
     comp_a_units = int(cov_a.get("completed_units") or len(cycle_a.observations))
     comp_b_units = int(cov_b.get("completed_units") or len(cycle_b.observations))
-    r1_total_units = planned_units // max(1, planned_repeats)
+    if "1" in sched_a_man.planned_runs_by_repeat:
+        r1_total_units = int(sched_a_man.planned_runs_by_repeat["1"])
+    elif "1" in sched_b_man.planned_runs_by_repeat:
+        r1_total_units = int(sched_b_man.planned_runs_by_repeat["1"])
+    else:
+        r1_total_units = planned_units // max(1, planned_repeats)
     is_full_r1_pair = len(obs_a_r1) >= r1_total_units and len(obs_b_r1) >= r1_total_units
 
     # Per-repeat chain splits, 3/2/1 scheme detection, extra-R2 & R3 stability breakdown
@@ -6357,7 +7474,9 @@ def build_i12_adr008_analysis(
 
     if planned_repeat_scheme is not None:
         resolved_repeat_scheme = planned_repeat_scheme
-    elif obs_a_r3 and len(obs_a_r3) < len(obs_a_r2) < len(obs_a_r1):
+    elif (not sched_a_man.is_legacy_default and sched_a_man.repeat_schedule == "3-2-1") or (
+        obs_a_r3 and len(obs_a_r3) < len(obs_a_r2) < len(obs_a_r1)
+    ):
         resolved_repeat_scheme = "3/2/1"
     elif obs_a_r3:
         resolved_repeat_scheme = "multi_repeat_r1_r2_r3"
@@ -6367,6 +7486,12 @@ def build_i12_adr008_analysis(
     is_321_scheme = resolved_repeat_scheme == "3/2/1" and bool(obs_a_r3)
     if extra_r2_units is not None:
         extra_r2_tv_set: set[tuple[str, str]] = {(str(t), str(v)) for t, v in extra_r2_units} & r2_tv_set
+    elif sched_a_man.has_per_test_schedule:
+        _, sched_extra_obs_a, _ = partition_scheduled_and_extra_observations(obs_a_r2, sched_a_man)
+        extra_r2_tv_set = {
+            (str(r.get("test_id") or ""), str(r.get("variant") or "default"))
+            for r in sched_extra_obs_a
+        }
     elif is_321_scheme:
         extra_r2_tv_set = {
             (str(r.get("test_id") or ""), str(r.get("variant") or "default"))
@@ -6998,6 +8123,7 @@ def build_i12_adr008_analysis(
                 "whole_leaf_intersection_leaves": len(common_leaf_keys) - len(partial_leaves),
                 "whole_leaf_intersection_observations": len(whole_recs_a),
                 "partial_variant_leaves": partial_leaves,
+                "schedule_diff": dict(comparison.schedule_diff),
             },
         },
         "coverage_and_incompleteness": {
@@ -8698,6 +9824,9 @@ __all__ = [
     "DEFAULT_GPU_HOURLY_RATE_USD",
     "DEFAULT_GPU_RATE_CURRENCY",
     "DEFAULT_GPU_RATE_SOURCE",
+    "DEFAULT_LEGACY_PLANNED_REPEATS",
+    "DEFAULT_LEGACY_PLANNED_UNITS_TOTAL",
+    "DEFAULT_LEGACY_REPEAT_SCHEDULE",
     "DIAGNOSTIC_METRIC_NAMES",
     "E19_A10_ADR008_JSON_FILENAME",
     "E19_A10_ADR008_MD_FILENAME",
@@ -8709,6 +9838,7 @@ __all__ = [
     "PERCENTILE_METHOD_DESCRIPTION",
     "PRIMARY_METRIC_THRESHOLDS",
     "REGRESSION_DROP_PP_THRESHOLD",
+    "SUPPORTED_REPEAT_SCHEDULES",
     "TYPICAL_PATH_MAX_CALLS",
     "TYPICAL_PATH_MIN_CALLS",
     "Adr008DecisionReport",
@@ -8732,6 +9862,7 @@ __all__ = [
     "MetricComparisonRow",
     "ModelCallAccounting",
     "RegressionSignal",
+    "RepeatScheduleSpec",
     "RollbackBuildSpec",
     "SeriesIntegrityReport",
     "SeriesIntegrityViolation",
@@ -8741,18 +9872,24 @@ __all__ = [
     "analyze_eval_cycle",
     "assert_adr008_artifact_clean",
     "build_i12_adr008_analysis",
+    "build_schedule_diff",
     "compare_eval_cycles",
     "compute_baseline_latency",
+    "compute_equal_weight_metrics",
     "compute_gpu_cost",
     "compute_percentile",
+    "compute_repeat_schedule_hash",
     "deduplicate_events",
     "evaluate_adr008_decision",
+    "extract_manifest_repeat_schedule",
     "load_eval_cycle",
     "load_journal_events",
     "load_stand_provenance",
     "main",
     "normalize_baseline_event",
+    "normalize_coverage_status",
     "normalize_judge_flags",
+    "partition_scheduled_and_extra_observations",
     "render_adr008_markdown",
     "render_baseline_table_markdown",
     "render_i12_adr008_markdown",
