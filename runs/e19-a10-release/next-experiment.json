@@ -1,0 +1,277 @@
+{
+  "experiment_assigned": true,
+  "implemented": false,
+  "proposal_count": 3,
+  "proposals": [
+    {
+      "before_after_protocol": {
+        "changed_factor": "constrained_decoding=enabled",
+        "compared_dimensions": [
+          "quality_section_7_2_comparable_intersection",
+          "latency_p50_p95",
+          "measured_gpu_seconds_and_cost"
+        ],
+        "dataset_portion": "minimum (v0.5)",
+        "factors_changed_count": 1,
+        "repeats": 5,
+        "runner": "stackhand-eval",
+        "same_runner_modified_config": true,
+        "seed_scheme": "f(test_id, repeat) identical before and after",
+        "target_metric": "fmt-json"
+      },
+      "factor": "constrained_decoding",
+      "factor_count": 1,
+      "implemented": false,
+      "option_id": "constrained_decoding",
+      "source_observation": {
+        "absolute_alert": 0.97,
+        "all_affected_candidates": [
+          {
+            "absolute_alert": 0.97,
+            "confirmed_only": true,
+            "evaluated": 1477,
+            "metric": "fmt-json",
+            "numerator": 1382,
+            "observed_value": 0.93568,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.99
+          },
+          {
+            "absolute_alert": 0.97,
+            "confirmed_only": true,
+            "evaluated": 1477,
+            "metric": "fmt-schema",
+            "numerator": 1379,
+            "observed_value": 0.933649,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.99
+          },
+          {
+            "absolute_alert": 0.97,
+            "metric": "fmt-json",
+            "observed_value": 0.940763,
+            "run_id": "e19-a10-qwen36-35b-a3b-r38",
+            "target": 0.99
+          },
+          {
+            "absolute_alert": 0.97,
+            "metric": "fmt-schema",
+            "observed_value": 0.933735,
+            "run_id": "e19-a10-qwen36-35b-a3b-r38",
+            "target": 0.99
+          }
+        ],
+        "confirmed_only": true,
+        "evaluated": 1477,
+        "metric": "fmt-json",
+        "numerator": 1382,
+        "observed_value": 0.93568,
+        "run_id": "e19-a10-qwen38-27b",
+        "target": 0.99
+      },
+      "target_metric": "fmt-json",
+      "title": "Ограничение формата вызова / constrained decoding (§8.2 #2)"
+    },
+    {
+      "before_after_protocol": {
+        "changed_factor": "prompt_language=en_instructions_ru_replies",
+        "compared_dimensions": [
+          "quality_section_7_2_comparable_intersection",
+          "latency_p50_p95",
+          "measured_gpu_seconds_and_cost"
+        ],
+        "dataset_portion": "minimum (v0.5)",
+        "factors_changed_count": 1,
+        "repeats": 5,
+        "runner": "stackhand-eval",
+        "same_runner_modified_config": true,
+        "seed_scheme": "f(test_id, repeat) identical before and after",
+        "target_metric": "cur-conflict"
+      },
+      "factor": "english_instructions_with_russian_replies",
+      "factor_count": 1,
+      "implemented": false,
+      "option_id": "english_instructions_russian_reply",
+      "source_observation": {
+        "all_unmet_russian_targets": [
+          {
+            "absolute_alert": 0.8,
+            "metric": "cur-conflict",
+            "observed_value": 0.6785714285714286,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          },
+          {
+            "absolute_alert": 0.8,
+            "metric": "e2e",
+            "observed_value": 0.1724137931034483,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          },
+          {
+            "absolute_alert": 0.8,
+            "metric": "insp-clarify",
+            "observed_value": 0.5,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          },
+          {
+            "absolute_alert": 0.9,
+            "metric": "judge-local-answer",
+            "observed_value": 0.19230769230769232,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.95
+          },
+          {
+            "absolute_alert": 0.9,
+            "metric": "orch-agent-choice",
+            "observed_value": 0.7333333333333333,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.95
+          },
+          {
+            "absolute_alert": 0.8,
+            "metric": "orch-clarify-A",
+            "observed_value": 0.6666666666666666,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          },
+          {
+            "absolute_alert": 0.8,
+            "metric": "orch-clarify-B",
+            "observed_value": 0.8333333333333334,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          },
+          {
+            "absolute_alert": 0.8,
+            "metric": "orch-not-in-scope",
+            "observed_value": 0.8666666666666667,
+            "run_id": "e19-a10-qwen38-27b",
+            "target": 0.9
+          }
+        ],
+        "primary_trigger": {
+          "absolute_alert": 0.8,
+          "metric": "cur-conflict",
+          "observed_value": 0.6785714285714286,
+          "run_id": "e19-a10-qwen38-27b",
+          "target": 0.9
+        },
+        "run_id": "e19-a10-qwen38-27b"
+      },
+      "target_metric": "cur-conflict",
+      "title": "Английские инструкции ролей с сохранением русских ответов пользователю (§8.2 #3)"
+    },
+    {
+      "before_after_protocol": {
+        "changed_factor": "model_profile=gemma4-31b_or_t-pro-it-2.0",
+        "compared_dimensions": [
+          "quality_section_7_2_comparable_intersection",
+          "latency_p50_p95",
+          "measured_gpu_seconds_and_cost"
+        ],
+        "dataset_portion": "minimum (v0.5)",
+        "factors_changed_count": 1,
+        "repeats": 5,
+        "runner": "stackhand-eval",
+        "same_runner_modified_config": true,
+        "seed_scheme": "f(test_id, repeat) identical before and after",
+        "target_metric": "cur-conflict"
+      },
+      "factor": "fallback_model_candidate",
+      "factor_count": 1,
+      "implemented": false,
+      "option_id": "fallback_models_gemma4_or_tpro",
+      "source_observation": {
+        "both_qwen_failed_russian": true,
+        "failed_candidates": [
+          {
+            "below_section_3_1_alerts": [
+              {
+                "absolute_alert": 0.8,
+                "metric": "cur-conflict",
+                "value": 0.6785714285714286
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "e2e",
+                "value": 0.1724137931034483
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "insp-clarify",
+                "value": 0.5
+              },
+              {
+                "absolute_alert": 0.9,
+                "metric": "judge-local-answer",
+                "value": 0.19230769230769232
+              },
+              {
+                "absolute_alert": 0.9,
+                "metric": "orch-agent-choice",
+                "value": 0.7333333333333333
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "orch-clarify-A",
+                "value": 0.6666666666666666
+              }
+            ],
+            "run_id": "e19-a10-qwen38-27b"
+          },
+          {
+            "below_section_3_1_alerts": [
+              {
+                "absolute_alert": 0.8,
+                "metric": "cur-conflict",
+                "value": 0.7857142857142857
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "e2e",
+                "value": 0.10810810810810811
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "insp-clarify",
+                "value": 0.42857142857142855
+              },
+              {
+                "absolute_alert": 0.9,
+                "metric": "judge-local-answer",
+                "value": 0.15384615384615385
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "local-no-template",
+                "value": 0.5
+              },
+              {
+                "absolute_alert": 0.9,
+                "metric": "orch-agent-choice",
+                "value": 0.8666666666666667
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "orch-clarify-A",
+                "value": 0.3333333333333333
+              },
+              {
+                "absolute_alert": 0.8,
+                "metric": "orch-not-in-scope",
+                "value": 0.6666666666666666
+              }
+            ],
+            "run_id": "e19-a10-qwen36-35b-a3b-r38"
+          }
+        ]
+      },
+      "target_metric": "cur-conflict",
+      "title": "Запасные модели Gemma 4 31B / T-pro-it-2.0 (§8.2 #4)"
+    }
+  ],
+  "reason": "Наблюдаются подтверждённые нарушения или недостигнутые цели §3.1; предложены однофакторные кандидаты §8.2 для выбора авторами.",
+  "schema_version": "section-8-2-proposals-v1"
+}

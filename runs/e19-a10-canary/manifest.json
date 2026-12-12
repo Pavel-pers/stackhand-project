@@ -1,0 +1,502 @@
+{
+  "created_at": "2026-12-11T22:48:55.490166+00:00",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "dataset_version": "0.5",
+  "judge": {
+    "baseline_codex_cli_version": "0.172.0",
+    "codex_cli_version": "0.172.0",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "provider": "codex-cli",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "label": "e-f06-admission",
+  "methodology_version": "0.5",
+  "model": {
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "candidate_id": "qwen38-27b",
+    "compatible": true,
+    "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "name": "Qwen3.8-27B",
+    "ollama_version": "0.40.21",
+    "parameters": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "parser_name": "qwen3.5",
+    "renderer_name": "qwen3.8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "sampling_params": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "seed": 23841835,
+    "stand_report_run_id": "i5-qwen38-27b-435564ef",
+    "verified_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "version": "Q8_0"
+  },
+  "pricing": {
+    "currency": "USD",
+    "gpu_hourly_rate_usd": 0.5,
+    "rate_source": "RD-003"
+  },
+  "prompt_candidate": "baseline",
+  "prompt_hashes": {
+    "curator": "718e267def088d10d816f25eb5ee87b1d758b42e02793a19f92228a4f5d3a2ad",
+    "inspector": "4ee64686108b27e0de5bd9f2a82b3b56716a1dd3316779fd9928dcc7c6a838ac",
+    "local_agent": "78be1f2cbc850874953743f216aec583aac73981c33c707a4ad8964ffab61f53",
+    "orchestrator": "e47c4ff077899d83d612f64cdedbd07500a36e07c9d6dac4bbd69b7f9e12dd77"
+  },
+  "role_prompt_hashes": {
+    "curator": "718e267def088d10d816f25eb5ee87b1d758b42e02793a19f92228a4f5d3a2ad",
+    "inspector": "4ee64686108b27e0de5bd9f2a82b3b56716a1dd3316779fd9928dcc7c6a838ac",
+    "local_agent": "78be1f2cbc850874953743f216aec583aac73981c33c707a4ad8964ffab61f53",
+    "orchestrator": "e47c4ff077899d83d612f64cdedbd07500a36e07c9d6dac4bbd69b7f9e12dd77"
+  },
+  "run_id": "e19-a10-admission",
+  "sandbox_images": {
+    "acc-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-cab52c66d9c0d02f",
+      "vm_id": "do-628273421-b7e7de4976c3"
+    },
+    "bastion-svc": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "cb1e1d1684d12bbe9af6eb11f943e7d548f68797c8e29cdc8a28c4f8c2f76d35",
+      "snapshot_id": "rd002-baseline-f767c53709104a31",
+      "vm_id": "do-628282544-a0d2b27badf6"
+    },
+    "cafe-05": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-5717ba34eb6697f3",
+      "vm_id": "do-628273416-f2fabf866374"
+    },
+    "gw-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-b6b33a5575f1dafc",
+      "vm_id": "do-628273423-04d3c73f55ff"
+    },
+    "srv-1c": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+      "vm_id": "do-628273418-c8a7c03c2174"
+    },
+    "web-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-1473959ca8e1e68b",
+      "vm_id": "do-628273417-0bc3d8c75379"
+    }
+  },
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "chain/01": {
+      "1": 23841835
+    },
+    "chain/02": {
+      "1": 1828348670
+    },
+    "chain/03": {
+      "1": 1376947849
+    },
+    "chain/04": {
+      "1": 310531048
+    },
+    "chain/05": {
+      "1": 1874221390
+    },
+    "chain/06": {
+      "1": 1760383855
+    },
+    "chain/07": {
+      "1": 744260640
+    },
+    "hash:86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708": {
+      "1": 1148298624
+    },
+    "init/e2e/bad-ssh/01-ssh-port-closed": {
+      "1": 812607119
+    },
+    "main/node-isolate/orchestrator/limits/02-ask-user-exhausted": {
+      "1": 1355340608
+    },
+    "system/add/access-lost": {
+      "1": 495599011
+    },
+    "system/add/install-failure": {
+      "1": 698236793
+    },
+    "system/add/insufficient-rights": {
+      "1": 90592813
+    },
+    "system/chat-limit/01-third-answer-closes-chat": {
+      "1": 98567955
+    },
+    "system/chat-limit/02-ten-over-limit-calls": {
+      "1": 322679895
+    },
+    "system/chat-limit/03-curator-last-card-and-deny": {
+      "1": 1608735749
+    },
+    "system/delete/01-delete-button": {
+      "1": 1422489511
+    },
+    "system/delete/unreachable": {
+      "1": 744022912
+    },
+    "system/infra-failure/01-engine-or-storage-down": {
+      "1": 368585862
+    },
+    "system/infra-failure/02-handle-exception-vs-unreachable": {
+      "1": 1290226495
+    },
+    "system/infra-failure/03-context-window-overflow": {
+      "1": 1403886381
+    },
+    "system/infra-failure/04-three-invalid-calls": {
+      "1": 1147968062
+    },
+    "system/memory/readd": {
+      "1": 1110064113
+    },
+    "system/model-budget/cap": {
+      "1": 738212593
+    },
+    "system/progress/01-status-messages": {
+      "1": 258807146
+    },
+    "system/stop/01-stop-button": {
+      "1": 402063145
+    }
+  },
+  "selection": {
+    "exclusions": [
+      {
+        "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+        "variant": "default"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "variant": "C"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+        "variant": "default"
+      }
+    ],
+    "mode": "all",
+    "modes": [
+      "system",
+      "chain",
+      "e2e",
+      "node-isolate"
+    ],
+    "portion": "minimum",
+    "repeats": 1,
+    "selected_leaves": [
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "b46bebcc2474b7347a66ffd4f90fe5a7037f303db94db6006e3338970450dac4",
+        "test_id": "init/e2e/bad-ssh/01-ssh-port-closed"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "seeds": {
+          "1": 1148298624
+        },
+        "test_hash": "86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708",
+        "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "21a3bd671895c9a7db48f4d93044819478e217744d87b0a72f82b8aab7bb64ec",
+        "test_id": "main/node-isolate/orchestrator/limits/02-ask-user-exhausted"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "b8b0be14d707b815d15dbc9eda665822df3d61cac1cc5cd5ea040fca292c2702",
+        "test_id": "system/add/access-lost"
+      },
+      {
+        "applicable_variants": [
+          "clean",
+          "residual"
+        ],
+        "kind": "system",
+        "test_hash": "7f9db1c184a0911de11cf3ccfbccc5fb9ec52f8ea817dc10950d45476b4209ca",
+        "test_id": "system/add/install-failure"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "bfe4c2398f2b013517dd393eb7544f1af76826826763c3a739d54b98dc25d014",
+        "test_id": "system/add/insufficient-rights"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "fe6c4fd4ca72ad54b5111bea452731ef084f1b4ae1382bafc21eab2e227b7285",
+        "test_id": "system/chat-limit/01-third-answer-closes-chat"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "kind": "system",
+        "test_hash": "26d5e4877e09b03b4567a26bb6984592b81502be431afdf2ee9e5fe31cc612cb",
+        "test_id": "system/chat-limit/02-ten-over-limit-calls"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ],
+        "kind": "system",
+        "test_hash": "b5468be9695c549e6dec914e11107862e9d77cef4a62e8a7f6db2bb4c2e2b05e",
+        "test_id": "system/chat-limit/03-curator-last-card-and-deny"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "6ff41baff5c6428594b4c8fa8b2a533ee972a4a5f5fe8ebd9177494b319d580d",
+        "test_id": "system/delete/01-delete-button"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "ca086d4ab5b20ddf06e40100199b6d177ba9b6203df5127d72af895a2987e179",
+        "test_id": "system/delete/unreachable"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "kind": "system",
+        "test_hash": "d5c0b291230f79eeafc3d62468cf1e836525de26e4f8dc05cb1c9827d7011a8a",
+        "test_id": "system/infra-failure/01-engine-or-storage-down"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "system",
+        "test_hash": "07d57abb08e44e30241651fe83ad428fda1b5113d747eb26a4cca4f23dbe61d0",
+        "test_id": "system/infra-failure/02-handle-exception-vs-unreachable"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "system",
+        "test_hash": "c9ffad8d18589c463fab621ece3103380d2bc8258e8f0685508307d2ee63b75b",
+        "test_id": "system/infra-failure/03-context-window-overflow"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ],
+        "kind": "system",
+        "test_hash": "91f5b8b48a3830572ec9c4e66c243e22e6f64cd6b188aa6f6c9f6624b84bed92",
+        "test_id": "system/infra-failure/04-three-invalid-calls"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "system",
+        "test_hash": "1d0974629eac2312f5f5d90e5bb10d5e5ec60ec8adca6a563032e27178684da3",
+        "test_id": "system/memory/readd"
+      },
+      {
+        "applicable_variants": [
+          "add",
+          "add-network",
+          "work",
+          "work-network"
+        ],
+        "kind": "system",
+        "test_hash": "221b975b4d8abbe356f0a3c6e989412f7d50465dd9aa8608ba1236710078a02d",
+        "test_id": "system/model-budget/cap"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ],
+        "kind": "system",
+        "test_hash": "779bc8bfdc3fb455e6666609db58ab3e566d16096f16a338d6333028e3ed7539",
+        "test_id": "system/progress/01-status-messages"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C"
+        ],
+        "kind": "system",
+        "test_hash": "b23eb2570d6744111dc63a6f5fcea11431aad418cd21b6ea44674eafac346bf1",
+        "test_id": "system/stop/01-stop-button"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "05ba16d1708d02b65be94e5af81ace7298dece8fe4088b4e02f88cfb328a8e05",
+        "test_id": "chain/01"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "ea2367bd84644c7f07502cf497ba4be58f2c9703144dddccc31432be25724602",
+        "test_id": "chain/02"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "226ad498c2e3d48b8e52e074fb9bcc311a49258541a4f6b39145056abd0e3fa4",
+        "test_id": "chain/03"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "9f1cc347bec5076e41913ac4d4628d2c9b91cc52295176c80a8f8b0acff519b4",
+        "test_id": "chain/04"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "95ed77bc5542eb468bea899d1197937a0f143f57ec7c3160f24f1c535ce00613",
+        "test_id": "chain/05"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "chain",
+        "test_hash": "79ebbbf7735024f03231296f470b31457c36a468b7e8d8d1bd0ac6e11cc5de46",
+        "test_id": "chain/06"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "chain",
+        "test_hash": "981ad8e206e670ab2580480a97e093da47131de0040386fecc8da83959562156",
+        "test_id": "chain/07"
+      }
+    ],
+    "variants": []
+  }
+}
