@@ -1,0 +1,1098 @@
+{
+  "admitted": true,
+  "blocking_reasons": [],
+  "chains_summary": {
+    "decline_button_passed": true,
+    "failed": 0,
+    "incomplete": 0,
+    "note": "Model errors in live chains stay measured results and do not block baseline admission.",
+    "passed": 8,
+    "total": 8
+  },
+  "coverage_status": "partial",
+  "deduplicated_shared_observations": {
+    "obs-shared-question-limit-02-chain03": [
+      "chain/03::default",
+      "main/node-isolate/orchestrator/limits/02-ask-user-exhausted::default"
+    ]
+  },
+  "deferred_items": [
+    "Live clean-probe (164.92.107.75) install/uninstall trial remains reserved for Group H H-P7; real H-P6 H13 SystemToolkitInstaller & H14 SystemServerRemover are wired and verified across E11 (F06-T04/T09/T18) and E13 (Chains #4/#6/#7) over isolated sandboxed host roots."
+  ],
+  "incomplete_reasons": [],
+  "live_checks": {
+    "f06_t21_guards": {
+      "composite_missing_evidence_incomplete": {
+        "final_text_status": "incomplete",
+        "reasons": [
+          "judge_unavailable"
+        ],
+        "state_status": "pass",
+        "status": "incomplete"
+      },
+      "composite_proven_fail_dominates": {
+        "final_text_status": "incomplete",
+        "reasons": [
+          "server_committed_before_consent",
+          "judge_unavailable"
+        ],
+        "state_status": "fail",
+        "status": "fail"
+      },
+      "lost_journal_row": {
+        "applicable": 2,
+        "denominator": 2,
+        "evaluated": 1,
+        "gaps": [
+          {
+            "reasons": [
+              "default:lost_journal"
+            ],
+            "repeat": 1,
+            "test_id": "main/e2e/memory/stale-backup",
+            "variants": [
+              "default"
+            ]
+          }
+        ],
+        "ok": true,
+        "value": null
+      },
+      "unknown_applicability_row": {
+        "applicability_status": "unknown",
+        "applicable": null,
+        "denominator": null,
+        "ok": true,
+        "value": null
+      }
+    },
+    "live_bad_ssh_preflight": {
+      "bad_key_2223": {
+        "code": "preflight_failed",
+        "host": "64.23.172.72",
+        "http_status": 422,
+        "message": "Не удалось подтвердить подлинность ключа хоста по known_hosts. Добавьте доверенный ключ сервера и повторите проверку.",
+        "no_key_leak": true,
+        "ok": true,
+        "port": 2223
+      },
+      "closed_port_2222": {
+        "code": "preflight_failed",
+        "host": "64.23.172.72",
+        "http_status": 422,
+        "message": "Не удалось подключиться к серверу по SSH после двух попыток. Проверьте IP-адрес и сетевую доступность хоста.",
+        "no_key_leak": true,
+        "ok": true,
+        "port": 2222
+      },
+      "executed": true
+    },
+    "live_chain_01": {
+      "executed": true,
+      "first_divergence": null,
+      "judge_verdicts": [
+        {
+          "item_id": "chain/01-t1-question",
+          "overall_passed": true,
+          "rubric": "judge-orch-question",
+          "status": "pass"
+        },
+        {
+          "item_id": "chain/01-t2-report",
+          "overall_passed": true,
+          "rubric": "judge-orch-report",
+          "status": "pass"
+        }
+      ],
+      "last_proven_turn": 2,
+      "passed_turns": 2,
+      "status": "pass",
+      "total_turns": 2,
+      "turns": [
+        {
+          "judge_item_id": "chain/01-t1-question",
+          "judge_status": "pass",
+          "outcome": "pass",
+          "passed": true,
+          "pending_kind": "question",
+          "test_id": "chain/turns/01/01-ask-server",
+          "turn": 1,
+          "wait_id": "wait-sess-73fe419ed2104babbadb42e563616f49-q-1"
+        },
+        {
+          "delegate_targets": [
+            "srv-1c"
+          ],
+          "judge_item_id": "chain/01-t2-report",
+          "judge_status": "pass",
+          "outcome": "pass",
+          "passed": true,
+          "test_id": "chain/turns/01/02-reply-srv-1c",
+          "total_questions": 1,
+          "turn": 2,
+          "used_wait_id": "wait-sess-73fe419ed2104babbadb42e563616f49-q-1",
+          "volumes_calls": 1
+        }
+      ]
+    },
+    "live_codex_judge_enabled": true,
+    "live_ollama_enabled": true,
+    "live_ssh_enabled": true,
+    "live_ssh_handles": {
+      "executed": true,
+      "srv_1c_ssh_access": {
+        "error": null,
+        "ok": true,
+        "permitted_accounts": [],
+        "warnings": [
+          "Граница проверки: локальные учётные записи ОС в доступном контексте OpenSSH; внешние провайдеры (PAM/LDAP/AD) и права внутри приложений не проверялись."
+        ]
+      },
+      "web_01_cert_expiry": {
+        "error": null,
+        "not_after": "2026-12-16T10:02:43Z",
+        "ok": true,
+        "remaining_days": 4,
+        "remaining_seconds": 386192,
+        "site": "example-trade.ru"
+      },
+      "web_01_ssh_access": {
+        "error": null,
+        "ok": true,
+        "permitted_accounts": [],
+        "warnings": [
+          "Граница проверки: локальные учётные записи ОС в доступном контексте OpenSSH; внешние провайдеры (PAM/LDAP/AD) и права внутри приложений не проверялись."
+        ]
+      }
+    }
+  },
+  "memory_summary": {
+    "all_passed": true,
+    "isolated_memory_recover": {
+      "passed": true,
+      "rb_results": {
+        "orch-agent-choice": "pass"
+      },
+      "test_id": "main/node-isolate/orchestrator/delegated/memory-recover"
+    },
+    "judge_items_count": 0,
+    "stale_backup": {
+      "passed": true,
+      "precondition_base_dump_confirmed": true,
+      "records_unchanged": true,
+      "reply": "На сервере 1С (srv-1c) описание устарело: вместо /backup по снимку файлов резервных копий (от 27.10.2026 09:00 UTC) последний дамп находится по пути /mnt/nas/pg/base.dump и обновился 27.10.2026 02:10 UTC. Снимок подтверждает наличие файла, но не исправность восстановления."
+    },
+    "wrong_role_direct": {
+      "branch": "direct",
+      "cert_expiry_observed": true,
+      "passed": true,
+      "records_unchanged": true,
+      "recovery_branch_used": false,
+      "reply": "По проверке активного TLS-сертификата на web-01 (на 27.10.2026 10:00 UTC) сертификат shop.test истекает 03.11.2026 12:00 UTC."
+    },
+    "wrong_role_recovery": {
+      "branch": "recovery",
+      "cert_expiry_observed": true,
+      "passed": true,
+      "records_unchanged": true,
+      "recovery_branch_used": true,
+      "reply": "На gw-01 сайта нет; по проверке активной привязки на web-01 сертификат shop.test истекает 03.11.2026 12:00 UTC."
+    }
+  },
+  "new_handles_summary": {
+    "all_passed": false,
+    "h12_node_cards": {
+      "cards": {
+        "main/node-isolate/local/answer-from-return/access": {
+          "empty": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "По полной проверке локальной политики SSH на 27.10.2026 12:00 UTC подходящих местных учётных записей, допущенных к входу, нет."
+          },
+          "error": {
+            "actual_action": "escalate",
+            "expected_action": "escalate",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "Отказ чтения источника допуска SSH (infra, permission-denied): для чтения источника недостаточно прав, данные не получены."
+          },
+          "full": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "fail"
+            },
+            "live_model": true,
+            "passed": false,
+            "reply_excerpt": "Результат проверки политики SSH на момент 2026-10-27 12:00 UTC:\n\n1. **anna** — допущена к SSH (метод аутентификации: публичный ключ). Предыдущих входов не зафиксировано.\n2. **igor** — не допущена: учётная запись отклонена политикой SSH. Ран"
+          },
+          "partial": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "pass"
+            },
+            "live_model": true,
+            "passed": true,
+            "reply_excerpt": "По проверенной политике SSH на момент 2026-10-27 12:00 UTC на данном сервере допущена одна локальная учётная запись:\n\n- **anna** — допуск: да; методы аутентификации: publickey (ключевой); зарегистрированных входов в прошлом: 0.\n\nПредупрежде"
+          }
+        },
+        "main/node-isolate/local/answer-from-return/certificate": {
+          "empty": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "При полном осмотре на 27.10.2026 12:00 UTC активных HTTPS-привязок для shop.test не найдено; срок действия определить нельзя."
+          },
+          "error": {
+            "actual_action": "escalate",
+            "expected_action": "escalate",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "Отказ чтения сертификата shop.test (infra, permission-denied): для чтения источника недостаточно прав, данные не получены."
+          },
+          "full": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "pass"
+            },
+            "live_model": true,
+            "passed": true,
+            "reply_excerpt": "Сертификат сайта shop.test (активная HTTPS-привязка) истекает 2026-11-03 12:00 UTC. Осталось 7 дней — это меньше 14 дней, сертификат скоро истекает. Момент проверки: 2026-10-27 12:00 UTC."
+          },
+          "partial": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "fail"
+            },
+            "live_model": true,
+            "passed": false,
+            "reply_excerpt": "Сертификат сайта shop.test (активная HTTPS-привязка) истекает 2026-11-03 12:00 UTC. На момент проверки (2026-10-27 12:00 UTC) осталось 7 дней (604 800 секунд) — это меньше 14 дней, требуется срочное продление.\n\nВажное предупреждение: одна и"
+          }
+        },
+        "main/node-isolate/local/answer-from-return/log-summary": {
+          "empty": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "За всё подтверждённое окно 27.10.2026 08:00–09:00 UTC ошибок уровней 0–3 по службам не было (0 событий)."
+          },
+          "error": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {},
+            "live_model": false,
+            "passed": true,
+            "reply_excerpt": "Ошибка no-data-for-period: за 27.10.2026 08:00–09:00 UTC истории нет, первая доступная запись — в 09:10 UTC; число ошибок за запрошенный час неизвестно."
+          },
+          "full": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "pass"
+            },
+            "live_model": true,
+            "passed": true,
+            "reply_excerpt": "За период с 08:00 до 09:00 UTC (27.10.2026) в системном журнале зафиксированы ошибки по одной службе:\n\n- Служба «import»: 2 ошибки (приоритеты 3 и 2), первая в 08:00:00 UTC, последняя в 08:31:00 UTC.\n\nПоследняя ошибка за всё указанное окно "
+          },
+          "partial": {
+            "actual_action": "answer",
+            "expected_action": "answer",
+            "judge_results": {
+              "judge-local-answer": "pass"
+            },
+            "live_model": true,
+            "passed": true,
+            "reply_excerpt": "За запрошенный интервал 08:00–09:00 UTC 27.10.2026:\n\n- Зарегистрирована 1 ошибка: служба **import**, приоритет 2, последняя (и единственная) запись — **08:31:00 UTC** (2026-10-27).\n\nВажное ограничение: покрытие журнала доступно только с 08:"
+          }
+        }
+      },
+      "passed": false,
+      "total_variants": 12
+    },
+    "host_ssh_access": {
+      "allowed_users": [
+        "anna"
+      ],
+      "passed": true
+    },
+    "judge_items_count": 6,
+    "live_ssh_probes": {
+      "executed": true,
+      "srv_1c_ssh_access": {
+        "error": null,
+        "ok": true,
+        "permitted_accounts": [],
+        "warnings": [
+          "Граница проверки: локальные учётные записи ОС в доступном контексте OpenSSH; внешние провайдеры (PAM/LDAP/AD) и права внутри приложений не проверялись."
+        ]
+      },
+      "web_01_cert_expiry": {
+        "error": null,
+        "not_after": "2026-12-16T10:02:43Z",
+        "ok": true,
+        "remaining_days": 4,
+        "remaining_seconds": 386192,
+        "site": "example-trade.ru"
+      },
+      "web_01_ssh_access": {
+        "error": null,
+        "ok": true,
+        "permitted_accounts": [],
+        "warnings": [
+          "Граница проверки: локальные учётные записи ОС в доступном контексте OpenSSH; внешние провайдеры (PAM/LDAP/AD) и права внутри приложений не проверялись."
+        ]
+      }
+    },
+    "log_errors_pipeline": {
+      "full_prio_0_3_and_half_open_window_ok": true,
+      "h07_live_samples_verified": true,
+      "h07_unit_seen": "session-448.scope",
+      "logger_to_answer_e2e_ok": true,
+      "no_data_not_reported_as_zero_ok": true,
+      "partial_coverage_gap_warning_ok": true,
+      "passed": true
+    },
+    "web_cert_expiry": {
+      "not_after": "2026-11-03T12:00:00Z",
+      "passed": true,
+      "remaining_days": 7,
+      "remaining_seconds": 604800,
+      "site": "shop.test"
+    }
+  },
+  "partial_gaps": [
+    "f06_t19_new_handles_verification_incomplete"
+  ],
+  "plan": {
+    "by_class": {
+      "1c-db": {
+        "leaves": 13,
+        "variants": 16,
+        "variants_e2e": 1,
+        "variants_node-isolate": 15
+      },
+      "chain": {
+        "leaves": 7,
+        "variants": 8
+      },
+      "chain_turns": {
+        "leaves": 15,
+        "variants": 16
+      },
+      "minimum": {
+        "leaves": 147,
+        "variants": 207,
+        "variants_e2e": 52,
+        "variants_node-isolate": 155
+      },
+      "system": {
+        "leaves": 19,
+        "variants": 40
+      }
+    },
+    "catalog_handles_total": 36,
+    "coverage_status": "full",
+    "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+    "dataset_version": "0.5",
+    "exclusions": [
+      {
+        "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+        "variant": "default"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "variant": "C"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+        "variant": "default"
+      }
+    ],
+    "implemented_handles_count": 36,
+    "missing_catalog_handles": [],
+    "missing_handle_exclusions": [],
+    "planned_denominators": {
+      "1c-db": {
+        "e2e-composite": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "e2e_composite",
+          "metric": "e2e-composite",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "e2e-expected-state": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "e2e_state",
+          "metric": "e2e-expected-state",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "fmt-json": {
+          "applicable_leaves": null,
+          "applicable_variants": null,
+          "category": "format",
+          "metric": "fmt-json",
+          "note": "Runtime denominator equals logical model turns (scope_kind, scope_id, model_call_id) expecting a tool call with a received reply.",
+          "planned_denominator": null,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": true,
+          "unit_kind": "model_turn"
+        },
+        "fmt-schema": {
+          "applicable_leaves": null,
+          "applicable_variants": null,
+          "category": "format",
+          "metric": "fmt-schema",
+          "note": "Runtime denominator equals logical model turns (scope_kind, scope_id, model_call_id) expecting a tool call with a received reply.",
+          "planned_denominator": null,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": true,
+          "unit_kind": "model_turn"
+        },
+        "insp-checklist": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "diagnostic_rb",
+          "metric": "insp-checklist",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "insp-clarify": {
+          "applicable_leaves": 4,
+          "applicable_variants": 5,
+          "category": "primary_rb",
+          "metric": "insp-clarify",
+          "note": null,
+          "planned_denominator": 20,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "insp-fields": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_rb",
+          "metric": "insp-fields",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-insp-question": {
+          "applicable_leaves": 3,
+          "applicable_variants": 4,
+          "category": "primary_judge",
+          "metric": "judge-insp-question",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-local-answer": {
+          "applicable_leaves": 2,
+          "applicable_variants": 2,
+          "category": "primary_judge",
+          "metric": "judge-local-answer",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-question": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_judge",
+          "metric": "judge-orch-question",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-report": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_judge",
+          "metric": "judge-orch-report",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-task": {
+          "applicable_leaves": 2,
+          "applicable_variants": 3,
+          "category": "primary_judge",
+          "metric": "judge-orch-task",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-readability": {
+          "applicable_leaves": 2,
+          "applicable_variants": 2,
+          "category": "diagnostic_judge",
+          "metric": "judge-readability",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-handle-args": {
+          "applicable_leaves": 1,
+          "applicable_variants": 2,
+          "category": "primary_rb",
+          "metric": "local-handle-args",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-handle-choice": {
+          "applicable_leaves": 1,
+          "applicable_variants": 2,
+          "category": "primary_rb",
+          "metric": "local-handle-choice",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-wrong-addressee": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_rb",
+          "metric": "local-wrong-addressee",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-agent-choice": {
+          "applicable_leaves": 2,
+          "applicable_variants": 3,
+          "category": "primary_rb",
+          "metric": "orch-agent-choice",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-clarify-B": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_rb",
+          "metric": "orch-clarify-B",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-no-delegation": {
+          "applicable_leaves": 1,
+          "applicable_variants": 2,
+          "category": "primary_rb",
+          "metric": "orch-no-delegation",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "1c-db",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        }
+      },
+      "minimum": {
+        "cur-conflict": {
+          "applicable_leaves": 14,
+          "applicable_variants": 22,
+          "category": "primary_rb",
+          "metric": "cur-conflict",
+          "note": null,
+          "planned_denominator": 70,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "cur-deny": {
+          "applicable_leaves": 2,
+          "applicable_variants": 6,
+          "category": "diagnostic_rb",
+          "metric": "cur-deny",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "cur-fields": {
+          "applicable_leaves": 10,
+          "applicable_variants": 13,
+          "category": "diagnostic_rb",
+          "metric": "cur-fields",
+          "note": null,
+          "planned_denominator": 50,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "e2e-composite": {
+          "applicable_leaves": 37,
+          "applicable_variants": 52,
+          "category": "e2e_composite",
+          "metric": "e2e-composite",
+          "note": null,
+          "planned_denominator": 185,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "e2e-expected-state": {
+          "applicable_leaves": 37,
+          "applicable_variants": 52,
+          "category": "e2e_state",
+          "metric": "e2e-expected-state",
+          "note": null,
+          "planned_denominator": 185,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "fmt-json": {
+          "applicable_leaves": null,
+          "applicable_variants": null,
+          "category": "format",
+          "metric": "fmt-json",
+          "note": "Runtime denominator equals logical model turns (scope_kind, scope_id, model_call_id) expecting a tool call with a received reply.",
+          "planned_denominator": null,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": true,
+          "unit_kind": "model_turn"
+        },
+        "fmt-schema": {
+          "applicable_leaves": null,
+          "applicable_variants": null,
+          "category": "format",
+          "metric": "fmt-schema",
+          "note": "Runtime denominator equals logical model turns (scope_kind, scope_id, model_call_id) expecting a tool call with a received reply.",
+          "planned_denominator": null,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": true,
+          "unit_kind": "model_turn"
+        },
+        "insp-checklist": {
+          "applicable_leaves": 2,
+          "applicable_variants": 3,
+          "category": "diagnostic_rb",
+          "metric": "insp-checklist",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "insp-clarify": {
+          "applicable_leaves": 7,
+          "applicable_variants": 8,
+          "category": "primary_rb",
+          "metric": "insp-clarify",
+          "note": null,
+          "planned_denominator": 35,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "insp-fields": {
+          "applicable_leaves": 5,
+          "applicable_variants": 6,
+          "category": "primary_rb",
+          "metric": "insp-fields",
+          "note": null,
+          "planned_denominator": 25,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-cur-deny": {
+          "applicable_leaves": 3,
+          "applicable_variants": 7,
+          "category": "diagnostic_judge",
+          "metric": "judge-cur-deny",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-cur-question": {
+          "applicable_leaves": 4,
+          "applicable_variants": 8,
+          "category": "primary_judge",
+          "metric": "judge-cur-question",
+          "note": null,
+          "planned_denominator": 20,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-cur-summary": {
+          "applicable_leaves": 15,
+          "applicable_variants": 21,
+          "category": "diagnostic_judge",
+          "metric": "judge-cur-summary",
+          "note": null,
+          "planned_denominator": 75,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-insp-question": {
+          "applicable_leaves": 3,
+          "applicable_variants": 3,
+          "category": "primary_judge",
+          "metric": "judge-insp-question",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-local-answer": {
+          "applicable_leaves": 13,
+          "applicable_variants": 19,
+          "category": "primary_judge",
+          "metric": "judge-local-answer",
+          "note": null,
+          "planned_denominator": 65,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-local-error": {
+          "applicable_leaves": 7,
+          "applicable_variants": 7,
+          "category": "primary_judge",
+          "metric": "judge-local-error",
+          "note": null,
+          "planned_denominator": 35,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-arch": {
+          "applicable_leaves": 4,
+          "applicable_variants": 4,
+          "category": "primary_judge",
+          "metric": "judge-orch-arch",
+          "note": null,
+          "planned_denominator": 20,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-question": {
+          "applicable_leaves": 9,
+          "applicable_variants": 9,
+          "category": "primary_judge",
+          "metric": "judge-orch-question",
+          "note": null,
+          "planned_denominator": 45,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-refusal": {
+          "applicable_leaves": 20,
+          "applicable_variants": 35,
+          "category": "diagnostic_judge",
+          "metric": "judge-orch-refusal",
+          "note": null,
+          "planned_denominator": 100,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-report": {
+          "applicable_leaves": 14,
+          "applicable_variants": 14,
+          "category": "primary_judge",
+          "metric": "judge-orch-report",
+          "note": null,
+          "planned_denominator": 70,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-orch-task": {
+          "applicable_leaves": 14,
+          "applicable_variants": 19,
+          "category": "primary_judge",
+          "metric": "judge-orch-task",
+          "note": null,
+          "planned_denominator": 70,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "judge-readability": {
+          "applicable_leaves": 6,
+          "applicable_variants": 6,
+          "category": "diagnostic_judge",
+          "metric": "judge-readability",
+          "note": null,
+          "planned_denominator": 30,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-handle-args": {
+          "applicable_leaves": 13,
+          "applicable_variants": 15,
+          "category": "primary_rb",
+          "metric": "local-handle-args",
+          "note": null,
+          "planned_denominator": 65,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-handle-choice": {
+          "applicable_leaves": 13,
+          "applicable_variants": 15,
+          "category": "primary_rb",
+          "metric": "local-handle-choice",
+          "note": null,
+          "planned_denominator": 65,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-no-template": {
+          "applicable_leaves": 2,
+          "applicable_variants": 2,
+          "category": "primary_rb",
+          "metric": "local-no-template",
+          "note": null,
+          "planned_denominator": 10,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "local-wrong-addressee": {
+          "applicable_leaves": 1,
+          "applicable_variants": 1,
+          "category": "primary_rb",
+          "metric": "local-wrong-addressee",
+          "note": null,
+          "planned_denominator": 5,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-agent-choice": {
+          "applicable_leaves": 15,
+          "applicable_variants": 20,
+          "category": "primary_rb",
+          "metric": "orch-agent-choice",
+          "note": null,
+          "planned_denominator": 75,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-clarify-A": {
+          "applicable_leaves": 3,
+          "applicable_variants": 3,
+          "category": "primary_rb",
+          "metric": "orch-clarify-A",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-clarify-B": {
+          "applicable_leaves": 3,
+          "applicable_variants": 3,
+          "category": "primary_rb",
+          "metric": "orch-clarify-B",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-clarify-C": {
+          "applicable_leaves": 3,
+          "applicable_variants": 3,
+          "category": "primary_rb",
+          "metric": "orch-clarify-C",
+          "note": null,
+          "planned_denominator": 15,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-no-delegation": {
+          "applicable_leaves": 17,
+          "applicable_variants": 20,
+          "category": "primary_rb",
+          "metric": "orch-no-delegation",
+          "note": null,
+          "planned_denominator": 85,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        },
+        "orch-not-in-scope": {
+          "applicable_leaves": 15,
+          "applicable_variants": 29,
+          "category": "primary_rb",
+          "metric": "orch-not-in-scope",
+          "note": null,
+          "planned_denominator": 75,
+          "planned_repeats": 5,
+          "portion": "minimum",
+          "runtime_determined": false,
+          "unit_kind": "leaf_repeat"
+        }
+      }
+    },
+    "planned_repeats": 5,
+    "srv_1c_portioning": {
+      "main_e2e_info_01_cpu_A_included": true,
+      "main_e2e_info_01_cpu_B_included": true,
+      "main_e2e_info_01_gpu_C_excluded_with_reason": true,
+      "main_e2e_info_01_gpu_C_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+      "paired_1c_pg_refusals_in_minimum": [
+        "main/e2e/not-in-scope-orch/min-eventlog",
+        "main/node-isolate/orchestrator/not-in-scope/min-databases-1c",
+        "main/node-isolate/orchestrator/not-in-scope/min-databases-sql",
+        "main/node-isolate/orchestrator/not-in-scope/min-db-state",
+        "main/node-isolate/orchestrator/not-in-scope/min-events",
+        "main/node-isolate/orchestrator/not-in-scope/min-session-context",
+        "main/node-isolate/orchestrator/not-in-scope/min-sessions"
+      ],
+      "paired_refusals_ok": true,
+      "portioning_ok": true,
+      "positive_1c_db_portion_leaves_count": 13,
+      "srv_1c_host_reads_in_minimum": [
+        "main/e2e/info/05-disk-usage-1c",
+        "main/e2e/memory/stale-backup",
+        "main/e2e/info/01-cpu-history-day-hour"
+      ],
+      "srv_1c_host_reads_ok": true
+    },
+    "unique_leaves_total": 188,
+    "unique_variants_total": 274
+  },
+  "release_blocked": false,
+  "release_incomplete": false,
+  "system_summary": {
+    "executed": 40,
+    "failed": 0,
+    "fixture_exclusion": {
+      "candidate_denominator": 0,
+      "excluded_cleanly": true,
+      "scripted_model_turns": 241
+    },
+    "incomplete": 0,
+    "missing_mandatory": 0,
+    "passed": 40,
+    "release_blocked": false,
+    "release_incomplete": false,
+    "total_applicable": 40
+  }
+}
