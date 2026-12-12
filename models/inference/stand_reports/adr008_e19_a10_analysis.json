@@ -1,7 +1,7 @@
 {
   "metadata": {
     "schema_version": 1,
-    "phase": "I-8",
+    "phase": "I-9",
     "cycle_label": "E19-A10",
     "task_id": "I12",
     "methodology_version": "0.5",
@@ -28,7 +28,8 @@
       "judge_spot_check_a": "runs/e19-a10-qwen38-27b/judge-spot-check-r1.md",
       "judge_spot_check_b": "runs/e19-a10-qwen36-35b-a3b-r38/judge-spot-check-r1.md",
       "adr008_evidence": "runs/e19-a10-release/adr008-evidence.json",
-      "kt4_budgets": "runs/e19-a10-release/kt4-budgets.json"
+      "kt4_budgets": "runs/e19-a10-release/kt4-budgets.json",
+      "stand_cleanup_audit": "runs/e19-a10-stand-cleanup-audit.json"
     }
   },
   "series_integrity_and_provenance": {
@@ -70,7 +71,7 @@
       "i10_passed": true,
       "i10_findings": [],
       "scripted_model_observations_excluded": 0,
-      "handle_fixture_observations_retained": 208
+      "handle_fixture_observations_retained": 229
     },
     "candidate_b": {
       "candidate_id": "qwen36-35b-a3b-r38",
@@ -274,18 +275,19 @@
         ],
         "executed_repeats_count": 1,
         "partial_repeats": [
-          2
+          2,
+          3
         ],
         "planned_units_total": 1075,
-        "completed_units": 401,
+        "completed_units": 490,
         "pending_judge_units": 0,
         "coverage_status": "partial"
       },
       "stages": {
-        "add_server_e2e": 26,
-        "chains": 13,
-        "node_isolate": 310,
-        "working_e2e": 52
+        "add_server_e2e": 47,
+        "chains": 24,
+        "node_isolate": 341,
+        "working_e2e": 78
       },
       "incomplete_observations": [
         {
@@ -338,49 +340,125 @@
         "complete": false
       }
     },
+    "repeat_scheme_summary": {
+      "scheme": "3/2/1",
+      "closed_under_scheme": true,
+      "candidate_a": {
+        "run_id": "e19-a10-qwen38-27b",
+        "r1_count": 215,
+        "r2_total_count": 200,
+        "r2_planned_count": 199,
+        "r2_unplanned_extra_count": 1,
+        "r2_unplanned_extra_units": [
+          "init/e2e/1c-site/02-confirm-record-probes[default]"
+        ],
+        "r3_count": 75,
+        "planned_scheme_total": 489,
+        "completed_planned_total": 489,
+        "total_append_only": 490,
+        "pending_judge_units": 0,
+        "tier_counts": {
+          "3x_units": 75,
+          "2x_units": 124,
+          "1x_units_planned": 16,
+          "1x_units_actual_r1_only": 15,
+          "1x_units_with_unplanned_extra_r2": 1
+        }
+      },
+      "candidate_b": {
+        "run_id": "e19-a10-qwen36-35b-a3b-r38",
+        "r1_count": 215,
+        "r2_total_count": 0,
+        "r3_count": 0,
+        "total_append_only": 215,
+        "pending_judge_units": 0,
+        "note": "qwen36-35b-a3b-r38 completed 215/215 R1 only per explicit user decision not to run 35B-MoE R2/R3."
+      }
+    },
+    "stand_cleanup_audit": {
+      "provided": true,
+      "cleanup_phase": "stand_i_cleanup_post_e19_a10_27b_r2_r3_321",
+      "hosts_total": 5,
+      "hosts_ok": 5,
+      "all_hosts_clean": true,
+      "hosts": {
+        "acc-01": {
+          "stand_ip": "10.0.1.13",
+          "ok": true,
+          "exit_status": 0
+        },
+        "cafe-05": {
+          "stand_ip": "10.30.5.10",
+          "ok": true,
+          "exit_status": 0
+        },
+        "gw-01": {
+          "stand_ip": "10.0.1.1",
+          "ok": true,
+          "exit_status": 0
+        },
+        "srv-1c": {
+          "stand_ip": "10.0.1.12",
+          "ok": true,
+          "exit_status": 0
+        },
+        "web-01": {
+          "stand_ip": "10.0.1.11",
+          "ok": true,
+          "exit_status": 0
+        }
+      },
+      "clean_probe_untouched": true,
+      "clean_probe_lines": [
+        "telegraf=inactive",
+        "inactive",
+        "log=absent",
+        "etc=absent"
+      ]
+    },
     "remaining_evidence_for_final_adr008": [
-      "Дозакрыть оставшиеся 29/215 единиц R2 для лидера qwen38-27b (chain/06: 2, chain/07: 1, init/e2e: 26) и выполнить полные повторы R3..R5 (qwen38-27b) и R2..R5 (qwen36-35b-a3b-r38) через `--resume` в следующем окне GPU до 1075/1075 единиц на кандидата.",
+      "Утверждённая пользователем схема 3/2/1 закрыта полностью: `qwen38-27b` — 489/489 плановых (215 R1 + 199 плановых R2 + 75 R3) + 1 внеплановое append-only R2 (init/e2e/1c-site/02-confirm-record-probes[default]) = 490 append-only наблюдений (`pending_judge_units=0`); `qwen36-35b-a3b-r38` — 215/215 R1 (по явному решению пользователя R2/R3 для 35B-MoE не запускались). Полный канонический 5-повторный охват (1075/1075 на кандидата) сознательно заменён схемой 3/2/1.",
       "Завершить ручную сверку вердиктов судьи прохода 1 (eval-results.md): qwen38-27b — 0/135, qwen36-35b-a3b-r38 — 0/129.",
-      "Закрыть технические пробелы цикла E19-A10: 2 незавершённых листа orch-clarify-C (missing_prior_infra_link) на обеих сборках, неполные наблюдения qwen38-27b (main/e2e/info/06-price-import (runtime_exception:TimeoutError:)) и 2 попытки без аппаратного сэмпла GPU (1479/1481) на init/e2e/1c-site/05-confirm-probes.",
+      "Учесть технические пробелы цикла E19-A10: 2 незавершённых листа orch-clarify-C (missing_prior_infra_link) на обеих сборках, неполные наблюдения qwen38-27b (main/e2e/info/06-price-import (runtime_exception:TimeoutError:)) и 2 попытки R1 без аппаратного сэмпла GPU (2222/2224) на init/e2e/1c-site/05-confirm-probes (в R2 и R3 аппаратный охват GPU составил 100%).",
       "Провести отдельный релизный прогон блокирующих системных тестов (E18) и получить явное утверждение авторов проекта."
     ]
   },
   "tokens_gpu_and_cost": {
     "e17_cycle_a_full": {
-      "observation_count": 401,
-      "logical_turns": 1481,
-      "physical_sends": 1481,
-      "completed_physical_attempts": 1481,
+      "observation_count": 490,
+      "logical_turns": 2224,
+      "physical_sends": 2224,
+      "completed_physical_attempts": 2224,
       "failed_physical_attempts": 4,
       "preflight_not_sent_count": 0,
       "tokens": {
-        "prompt_eval_count": 13003071,
-        "eval_count": 590167,
-        "local_input_tokens": 13029973,
-        "local_input_tokens_covered": 1481,
-        "prompt_tokens_covered": 1477,
-        "eval_tokens_covered": 1477,
-        "input_tokens_exact_match_count": 1477,
+        "prompt_eval_count": 21152653,
+        "eval_count": 870768,
+        "local_input_tokens": 21179555,
+        "local_input_tokens_covered": 2224,
+        "prompt_tokens_covered": 2220,
+        "eval_tokens_covered": 2220,
+        "input_tokens_exact_match_count": 2220,
         "input_tokens_mismatch_count": 0,
         "usage_complete": true,
-        "coverage_label": "1477/1481"
+        "coverage_label": "2220/2224"
       },
       "gpu_occupancy": {
         "measurement_source": "nvidia_smi_l40_100ms",
         "source_uniform": true,
-        "coverage_label": "1479/1481",
+        "coverage_label": "2222/2224",
         "coverage_complete": false,
-        "covered_count": 1479,
-        "total_count": 1481,
+        "covered_count": 2222,
+        "total_count": 2224,
         "missing_count": 2,
-        "known_gpu_seconds": 30095.832849,
-        "known_gpu_hours": 8.359953569,
-        "known_cost_usd": 4.179977,
+        "known_gpu_seconds": 45050.989223,
+        "known_gpu_hours": 12.514163673,
+        "known_cost_usd": 6.257082,
         "total_gpu_seconds": null,
         "total_gpu_hours": null,
         "total_cost_usd": null,
-        "gpu_seconds": 30095.832849,
-        "gpu_hours": 8.359953569,
+        "gpu_seconds": 45050.989223,
+        "gpu_hours": 12.514163673,
         "hourly_rate_usd": 0.5,
         "currency": "USD",
         "rate_source": "RD-003 (L40 48 GiB)",
@@ -411,55 +489,55 @@
         ]
       },
       "client_and_engine_durations_non_substitute": {
-        "client_elapsed_seconds": 31888.701165,
-        "engine_compute_seconds": 29398.482672,
-        "engine_load_seconds": 41.461837,
-        "engine_total_seconds": 30182.909446,
-        "compute_covered_attempts": 1477,
-        "total_attempts": 1481,
+        "client_elapsed_seconds": 47789.664802,
+        "engine_compute_seconds": 44412.388572,
+        "engine_load_seconds": 47.345378,
+        "engine_total_seconds": 45543.832449,
+        "compute_covered_attempts": 2220,
+        "total_attempts": 2224,
         "is_gpu_occupancy_substitute": false
       },
       "attempt_latency_s": {
-        "sample_size": 1481,
+        "sample_size": 2224,
         "min_s": 2.182162,
-        "p50_s": 15.503487,
-        "p95_s": 69.514549,
+        "p50_s": 15.423966,
+        "p95_s": 70.415269,
         "max_s": 180.00331,
-        "mean_s": 21.531871,
+        "mean_s": 21.488159,
         "method": "linear_interpolation"
       },
       "format_validity": {
-        "denominator": 1477,
+        "denominator": 2220,
         "fmt_json": {
-          "numerator": 1382,
-          "denominator": 1477,
-          "value": 0.93568,
+          "numerator": 2070,
+          "denominator": 2220,
+          "value": 0.932432,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "fmt_schema": {
-          "numerator": 1379,
-          "denominator": 1477,
-          "value": 0.933649,
+          "numerator": 2066,
+          "denominator": 2220,
+          "value": 0.930631,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "tool_call_validity": {
-          "numerator": 1379,
-          "denominator": 1477,
-          "value": 0.933649,
+          "numerator": 2066,
+          "denominator": 2220,
+          "value": 0.930631,
           "target": 0.99,
           "absolute_alert": 0.97
         },
-        "invalid_replies": 98,
+        "invalid_replies": 154,
         "failures_by_reason": {
-          "fmt_json_invalid": 95,
-          "fmt_schema_invalid": 3
+          "fmt_json_invalid": 150,
+          "fmt_schema_invalid": 4
         },
         "failures_by_role": {
-          "inspector": 44,
-          "local": 42,
-          "orchestrator": 12
+          "inspector": 77,
+          "local": 61,
+          "orchestrator": 16
         },
         "meets_99_pct_target": false
       }
@@ -1208,98 +1286,386 @@
       }
     },
     "r2_leader_a": {
-      "observation_count": 186,
-      "logical_turns": 493,
-      "physical_sends": 493,
-      "completed_physical_attempts": 493,
+      "observation_count": 200,
+      "logical_turns": 734,
+      "physical_sends": 734,
+      "completed_physical_attempts": 734,
       "failed_physical_attempts": 1,
       "preflight_not_sent_count": 0,
       "tokens": {
-        "prompt_eval_count": 3093817,
-        "eval_count": 218488,
-        "local_input_tokens": 3097191,
-        "local_input_tokens_covered": 493,
-        "prompt_tokens_covered": 492,
-        "eval_tokens_covered": 492,
-        "input_tokens_exact_match_count": 492,
+        "prompt_eval_count": 6268390,
+        "eval_count": 299232,
+        "local_input_tokens": 6271764,
+        "local_input_tokens_covered": 734,
+        "prompt_tokens_covered": 733,
+        "eval_tokens_covered": 733,
+        "input_tokens_exact_match_count": 733,
         "input_tokens_mismatch_count": 0,
         "usage_complete": true,
-        "coverage_label": "492/493"
+        "coverage_label": "733/734"
       },
       "gpu_occupancy": {
         "measurement_source": "nvidia_smi_l40_100ms",
         "source_uniform": true,
-        "coverage_label": "493/493",
+        "coverage_label": "734/734",
         "coverage_complete": true,
-        "covered_count": 493,
-        "total_count": 493,
+        "covered_count": 734,
+        "total_count": 734,
         "missing_count": 0,
-        "known_gpu_seconds": 9945.012597,
-        "known_gpu_hours": 2.762503499,
-        "known_cost_usd": 1.381252,
-        "total_gpu_seconds": 9945.012597,
-        "total_gpu_hours": 2.762503499,
-        "total_cost_usd": 1.381252,
-        "gpu_seconds": 9945.012597,
-        "gpu_hours": 2.762503499,
+        "known_gpu_seconds": 14779.369726,
+        "known_gpu_hours": 4.10538048,
+        "known_cost_usd": 2.05269,
+        "total_gpu_seconds": 14779.369726,
+        "total_gpu_hours": 4.10538048,
+        "total_cost_usd": 2.05269,
+        "gpu_seconds": 14779.369726,
+        "gpu_hours": 4.10538048,
         "hourly_rate_usd": 0.5,
         "currency": "USD",
         "rate_source": "RD-003 (L40 48 GiB)",
-        "cost_usd": 1.381252,
+        "cost_usd": 2.05269,
         "cost_status": "complete",
         "missing_reasons": [],
         "missing_gpu_attempts": []
       },
       "client_and_engine_durations_non_substitute": {
-        "client_elapsed_seconds": 10502.617399,
-        "engine_compute_seconds": 9920.905768,
-        "engine_load_seconds": 32.452623,
-        "engine_total_seconds": 10062.663775,
-        "compute_covered_attempts": 492,
-        "total_attempts": 493,
+        "client_elapsed_seconds": 15684.024302,
+        "engine_compute_seconds": 14773.245655,
+        "engine_load_seconds": 34.886185,
+        "engine_total_seconds": 15068.539916,
+        "compute_covered_attempts": 733,
+        "total_attempts": 734,
         "is_gpu_occupancy_substitute": false
       },
       "attempt_latency_s": {
-        "sample_size": 493,
+        "sample_size": 734,
         "min_s": 2.182162,
-        "p50_s": 15.996901,
-        "p95_s": 62.371539,
+        "p50_s": 15.636998,
+        "p95_s": 66.366341,
         "max_s": 166.707994,
-        "mean_s": 21.303484,
+        "mean_s": 21.367881,
         "method": "linear_interpolation"
       },
       "format_validity": {
-        "denominator": 492,
+        "denominator": 733,
         "fmt_json": {
-          "numerator": 458,
-          "denominator": 492,
-          "value": 0.930894,
+          "numerator": 682,
+          "denominator": 733,
+          "value": 0.930423,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "fmt_schema": {
-          "numerator": 455,
-          "denominator": 492,
-          "value": 0.924797,
+          "numerator": 679,
+          "denominator": 733,
+          "value": 0.92633,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "tool_call_validity": {
-          "numerator": 455,
-          "denominator": 492,
-          "value": 0.924797,
+          "numerator": 679,
+          "denominator": 733,
+          "value": 0.92633,
           "target": 0.99,
           "absolute_alert": 0.97
         },
-        "invalid_replies": 37,
+        "invalid_replies": 54,
         "failures_by_reason": {
-          "fmt_json_invalid": 34,
+          "fmt_json_invalid": 51,
           "fmt_schema_invalid": 3
         },
         "failures_by_role": {
-          "inspector": 6,
+          "inspector": 23,
           "local": 25,
           "orchestrator": 6
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "r2_leader_a_planned": {
+      "observation_count": 199,
+      "logical_turns": 700,
+      "physical_sends": 700,
+      "completed_physical_attempts": 700,
+      "failed_physical_attempts": 1,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 5805973,
+        "eval_count": 286214,
+        "local_input_tokens": 5809347,
+        "local_input_tokens_covered": 700,
+        "prompt_tokens_covered": 699,
+        "eval_tokens_covered": 699,
+        "input_tokens_exact_match_count": 699,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "699/700"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "700/700",
+        "coverage_complete": true,
+        "covered_count": 700,
+        "total_count": 700,
+        "missing_count": 0,
+        "known_gpu_seconds": 14022.246146,
+        "known_gpu_hours": 3.895068374,
+        "known_cost_usd": 1.947534,
+        "total_gpu_seconds": 14022.246146,
+        "total_gpu_hours": 3.895068374,
+        "total_cost_usd": 1.947534,
+        "gpu_seconds": 14022.246146,
+        "gpu_hours": 3.895068374,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 1.947534,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 14876.927442,
+        "engine_compute_seconds": 14014.876406,
+        "engine_load_seconds": 34.614363,
+        "engine_total_seconds": 14287.276643,
+        "compute_covered_attempts": 699,
+        "total_attempts": 700,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 700,
+        "min_s": 2.182162,
+        "p50_s": 15.716246,
+        "p95_s": 65.905552,
+        "max_s": 166.707994,
+        "mean_s": 21.252753,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 699,
+        "fmt_json": {
+          "numerator": 651,
+          "denominator": 699,
+          "value": 0.93133,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 648,
+          "denominator": 699,
+          "value": 0.927039,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 648,
+          "denominator": 699,
+          "value": 0.927039,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 51,
+        "failures_by_reason": {
+          "fmt_json_invalid": 48,
+          "fmt_schema_invalid": 3
+        },
+        "failures_by_role": {
+          "inspector": 20,
+          "local": 25,
+          "orchestrator": 6
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "r2_leader_a_extra": {
+      "observation_count": 1,
+      "logical_turns": 34,
+      "physical_sends": 34,
+      "completed_physical_attempts": 34,
+      "failed_physical_attempts": 0,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 462417,
+        "eval_count": 13018,
+        "local_input_tokens": 462417,
+        "local_input_tokens_covered": 34,
+        "prompt_tokens_covered": 34,
+        "eval_tokens_covered": 34,
+        "input_tokens_exact_match_count": 34,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "34/34"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "34/34",
+        "coverage_complete": true,
+        "covered_count": 34,
+        "total_count": 34,
+        "missing_count": 0,
+        "known_gpu_seconds": 757.12358,
+        "known_gpu_hours": 0.210312106,
+        "known_cost_usd": 0.105156,
+        "total_gpu_seconds": 757.12358,
+        "total_gpu_hours": 0.210312106,
+        "total_cost_usd": 0.105156,
+        "gpu_seconds": 757.12358,
+        "gpu_hours": 0.210312106,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 0.105156,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 807.09686,
+        "engine_compute_seconds": 758.369249,
+        "engine_load_seconds": 0.271821,
+        "engine_total_seconds": 781.263274,
+        "compute_covered_attempts": 34,
+        "total_attempts": 34,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 34,
+        "min_s": 2.493777,
+        "p50_s": 14.881067,
+        "p95_s": 86.718871,
+        "max_s": 94.624809,
+        "mean_s": 23.738143,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 34,
+        "fmt_json": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 3,
+        "failures_by_reason": {
+          "fmt_json_invalid": 3
+        },
+        "failures_by_role": {
+          "inspector": 3
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "r3_leader_a": {
+      "observation_count": 75,
+      "logical_turns": 502,
+      "physical_sends": 502,
+      "completed_physical_attempts": 502,
+      "failed_physical_attempts": 0,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 4975009,
+        "eval_count": 199857,
+        "local_input_tokens": 4975009,
+        "local_input_tokens_covered": 502,
+        "prompt_tokens_covered": 502,
+        "eval_tokens_covered": 502,
+        "input_tokens_exact_match_count": 502,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "502/502"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "502/502",
+        "coverage_complete": true,
+        "covered_count": 502,
+        "total_count": 502,
+        "missing_count": 0,
+        "known_gpu_seconds": 10120.799244,
+        "known_gpu_hours": 2.811333123,
+        "known_cost_usd": 1.405667,
+        "total_gpu_seconds": 10120.799244,
+        "total_gpu_hours": 2.811333123,
+        "total_cost_usd": 1.405667,
+        "gpu_seconds": 10120.799244,
+        "gpu_hours": 2.811333123,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 1.405667,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 10719.556733,
+        "engine_compute_seconds": 10161.566013,
+        "engine_load_seconds": 3.44998,
+        "engine_total_seconds": 10355.046862,
+        "compute_covered_attempts": 502,
+        "total_attempts": 502,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 502,
+        "min_s": 2.306082,
+        "p50_s": 15.33294,
+        "p95_s": 66.379364,
+        "max_s": 168.825501,
+        "mean_s": 21.353699,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 502,
+        "fmt_json": {
+          "numerator": 464,
+          "denominator": 502,
+          "value": 0.924303,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 463,
+          "denominator": 502,
+          "value": 0.922311,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 463,
+          "denominator": 502,
+          "value": 0.922311,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 39,
+        "failures_by_reason": {
+          "fmt_json_invalid": 38,
+          "fmt_schema_invalid": 1
+        },
+        "failures_by_role": {
+          "inspector": 16,
+          "local": 19,
+          "orchestrator": 4
         },
         "meets_99_pct_target": false
       }
@@ -1432,10 +1798,10 @@
       "minimal_cost_ratio_a_over_b": 2.54
     },
     "combined_e17_token_parity": {
-      "total_live_attempts": 2477,
-      "ok_attempts_with_server_tokens": 2473,
+      "total_live_attempts": 3220,
+      "ok_attempts_with_server_tokens": 3216,
       "non_ok_attempts_without_server_tokens": 4,
-      "exact_local_vs_server_matches": 2473,
+      "exact_local_vs_server_matches": 3216,
       "total_mismatches": 0
     }
   },
@@ -2701,107 +3067,303 @@
   "r2_leader_stability": {
     "candidate_id": "qwen38-27b",
     "run_id": "e19-a10-qwen38-27b",
-    "completed_r2_units": 186,
-    "planned_r2_units": 215,
-    "remaining_r2_units": 29,
-    "remaining_r2_by_prefix": {
-      "chain/06": 2,
-      "chain/07": 1,
-      "init/e2e": 26
+    "completed_r2_units": 200,
+    "planned_r2_units": 199,
+    "completed_r2_planned_units": 199,
+    "unplanned_extra_r2_count": 1,
+    "unplanned_extra_r2_units": [
+      "init/e2e/1c-site/02-confirm-record-probes[default]"
+    ],
+    "remaining_r2_units": 0,
+    "remaining_r2_by_prefix": {},
+    "r1_only_units_count": 15,
+    "r1_only_by_prefix": {
+      "init/e2e": 15
     },
     "resource_bundle": {
-      "observation_count": 186,
-      "logical_turns": 493,
-      "physical_sends": 493,
-      "completed_physical_attempts": 493,
+      "observation_count": 200,
+      "logical_turns": 734,
+      "physical_sends": 734,
+      "completed_physical_attempts": 734,
       "failed_physical_attempts": 1,
       "preflight_not_sent_count": 0,
       "tokens": {
-        "prompt_eval_count": 3093817,
-        "eval_count": 218488,
-        "local_input_tokens": 3097191,
-        "local_input_tokens_covered": 493,
-        "prompt_tokens_covered": 492,
-        "eval_tokens_covered": 492,
-        "input_tokens_exact_match_count": 492,
+        "prompt_eval_count": 6268390,
+        "eval_count": 299232,
+        "local_input_tokens": 6271764,
+        "local_input_tokens_covered": 734,
+        "prompt_tokens_covered": 733,
+        "eval_tokens_covered": 733,
+        "input_tokens_exact_match_count": 733,
         "input_tokens_mismatch_count": 0,
         "usage_complete": true,
-        "coverage_label": "492/493"
+        "coverage_label": "733/734"
       },
       "gpu_occupancy": {
         "measurement_source": "nvidia_smi_l40_100ms",
         "source_uniform": true,
-        "coverage_label": "493/493",
+        "coverage_label": "734/734",
         "coverage_complete": true,
-        "covered_count": 493,
-        "total_count": 493,
+        "covered_count": 734,
+        "total_count": 734,
         "missing_count": 0,
-        "known_gpu_seconds": 9945.012597,
-        "known_gpu_hours": 2.762503499,
-        "known_cost_usd": 1.381252,
-        "total_gpu_seconds": 9945.012597,
-        "total_gpu_hours": 2.762503499,
-        "total_cost_usd": 1.381252,
-        "gpu_seconds": 9945.012597,
-        "gpu_hours": 2.762503499,
+        "known_gpu_seconds": 14779.369726,
+        "known_gpu_hours": 4.10538048,
+        "known_cost_usd": 2.05269,
+        "total_gpu_seconds": 14779.369726,
+        "total_gpu_hours": 4.10538048,
+        "total_cost_usd": 2.05269,
+        "gpu_seconds": 14779.369726,
+        "gpu_hours": 4.10538048,
         "hourly_rate_usd": 0.5,
         "currency": "USD",
         "rate_source": "RD-003 (L40 48 GiB)",
-        "cost_usd": 1.381252,
+        "cost_usd": 2.05269,
         "cost_status": "complete",
         "missing_reasons": [],
         "missing_gpu_attempts": []
       },
       "client_and_engine_durations_non_substitute": {
-        "client_elapsed_seconds": 10502.617399,
-        "engine_compute_seconds": 9920.905768,
-        "engine_load_seconds": 32.452623,
-        "engine_total_seconds": 10062.663775,
-        "compute_covered_attempts": 492,
-        "total_attempts": 493,
+        "client_elapsed_seconds": 15684.024302,
+        "engine_compute_seconds": 14773.245655,
+        "engine_load_seconds": 34.886185,
+        "engine_total_seconds": 15068.539916,
+        "compute_covered_attempts": 733,
+        "total_attempts": 734,
         "is_gpu_occupancy_substitute": false
       },
       "attempt_latency_s": {
-        "sample_size": 493,
+        "sample_size": 734,
         "min_s": 2.182162,
-        "p50_s": 15.996901,
-        "p95_s": 62.371539,
+        "p50_s": 15.636998,
+        "p95_s": 66.366341,
         "max_s": 166.707994,
-        "mean_s": 21.303484,
+        "mean_s": 21.367881,
         "method": "linear_interpolation"
       },
       "format_validity": {
-        "denominator": 492,
+        "denominator": 733,
         "fmt_json": {
-          "numerator": 458,
-          "denominator": 492,
-          "value": 0.930894,
+          "numerator": 682,
+          "denominator": 733,
+          "value": 0.930423,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "fmt_schema": {
-          "numerator": 455,
-          "denominator": 492,
-          "value": 0.924797,
+          "numerator": 679,
+          "denominator": 733,
+          "value": 0.92633,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "tool_call_validity": {
-          "numerator": 455,
-          "denominator": 492,
-          "value": 0.924797,
+          "numerator": 679,
+          "denominator": 733,
+          "value": 0.92633,
           "target": 0.99,
           "absolute_alert": 0.97
         },
-        "invalid_replies": 37,
+        "invalid_replies": 54,
         "failures_by_reason": {
-          "fmt_json_invalid": 34,
+          "fmt_json_invalid": 51,
           "fmt_schema_invalid": 3
         },
         "failures_by_role": {
-          "inspector": 6,
+          "inspector": 23,
           "local": 25,
           "orchestrator": 6
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "resource_bundle_planned": {
+      "observation_count": 199,
+      "logical_turns": 700,
+      "physical_sends": 700,
+      "completed_physical_attempts": 700,
+      "failed_physical_attempts": 1,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 5805973,
+        "eval_count": 286214,
+        "local_input_tokens": 5809347,
+        "local_input_tokens_covered": 700,
+        "prompt_tokens_covered": 699,
+        "eval_tokens_covered": 699,
+        "input_tokens_exact_match_count": 699,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "699/700"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "700/700",
+        "coverage_complete": true,
+        "covered_count": 700,
+        "total_count": 700,
+        "missing_count": 0,
+        "known_gpu_seconds": 14022.246146,
+        "known_gpu_hours": 3.895068374,
+        "known_cost_usd": 1.947534,
+        "total_gpu_seconds": 14022.246146,
+        "total_gpu_hours": 3.895068374,
+        "total_cost_usd": 1.947534,
+        "gpu_seconds": 14022.246146,
+        "gpu_hours": 3.895068374,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 1.947534,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 14876.927442,
+        "engine_compute_seconds": 14014.876406,
+        "engine_load_seconds": 34.614363,
+        "engine_total_seconds": 14287.276643,
+        "compute_covered_attempts": 699,
+        "total_attempts": 700,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 700,
+        "min_s": 2.182162,
+        "p50_s": 15.716246,
+        "p95_s": 65.905552,
+        "max_s": 166.707994,
+        "mean_s": 21.252753,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 699,
+        "fmt_json": {
+          "numerator": 651,
+          "denominator": 699,
+          "value": 0.93133,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 648,
+          "denominator": 699,
+          "value": 0.927039,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 648,
+          "denominator": 699,
+          "value": 0.927039,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 51,
+        "failures_by_reason": {
+          "fmt_json_invalid": 48,
+          "fmt_schema_invalid": 3
+        },
+        "failures_by_role": {
+          "inspector": 20,
+          "local": 25,
+          "orchestrator": 6
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "resource_bundle_extra": {
+      "observation_count": 1,
+      "logical_turns": 34,
+      "physical_sends": 34,
+      "completed_physical_attempts": 34,
+      "failed_physical_attempts": 0,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 462417,
+        "eval_count": 13018,
+        "local_input_tokens": 462417,
+        "local_input_tokens_covered": 34,
+        "prompt_tokens_covered": 34,
+        "eval_tokens_covered": 34,
+        "input_tokens_exact_match_count": 34,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "34/34"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "34/34",
+        "coverage_complete": true,
+        "covered_count": 34,
+        "total_count": 34,
+        "missing_count": 0,
+        "known_gpu_seconds": 757.12358,
+        "known_gpu_hours": 0.210312106,
+        "known_cost_usd": 0.105156,
+        "total_gpu_seconds": 757.12358,
+        "total_gpu_hours": 0.210312106,
+        "total_cost_usd": 0.105156,
+        "gpu_seconds": 757.12358,
+        "gpu_hours": 0.210312106,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 0.105156,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 807.09686,
+        "engine_compute_seconds": 758.369249,
+        "engine_load_seconds": 0.271821,
+        "engine_total_seconds": 781.263274,
+        "compute_covered_attempts": 34,
+        "total_attempts": 34,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 34,
+        "min_s": 2.493777,
+        "p50_s": 14.881067,
+        "p95_s": 86.718871,
+        "max_s": 94.624809,
+        "mean_s": 23.738143,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 34,
+        "fmt_json": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 31,
+          "denominator": 34,
+          "value": 0.911765,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 3,
+        "failures_by_reason": {
+          "fmt_json_invalid": 3
+        },
+        "failures_by_role": {
+          "inspector": 3
         },
         "meets_99_pct_target": false
       }
@@ -2823,11 +3385,11 @@
       "e2e": {
         "metric": "e2e",
         "category": "e2e",
-        "numerator": 4,
-        "denominator": 22,
-        "failed": 18,
+        "numerator": 7,
+        "denominator": 29,
+        "failed": 22,
         "incomplete": 0,
-        "value": 0.181818,
+        "value": 0.241379,
         "target": 0.9,
         "absolute_alert": 0.8,
         "meets_target": false,
@@ -2836,11 +3398,11 @@
       "e2e-expected-state": {
         "metric": "e2e-expected-state",
         "category": "e2e",
-        "numerator": 18,
-        "denominator": 22,
-        "failed": 4,
+        "numerator": 23,
+        "denominator": 29,
+        "failed": 6,
         "incomplete": 0,
-        "value": 0.818182,
+        "value": 0.793103,
         "target": null,
         "absolute_alert": null,
         "meets_target": null,
@@ -2872,12 +3434,90 @@
         "meets_target": null,
         "below_absolute_alert": null
       },
+      "judge-chain-t1-card": {
+        "metric": "judge-chain-t1-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t2-card": {
+        "metric": "judge-chain-t2-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t2-deny": {
+        "metric": "judge-chain-t2-deny",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t3-card": {
+        "metric": "judge-chain-t3-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
       "judge-cur-question": {
         "metric": "judge-cur-question",
         "category": "primary_judge",
         "numerator": 0,
-        "denominator": 4,
-        "failed": 4,
+        "denominator": 5,
+        "failed": 5,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-final-card": {
+        "metric": "judge-final-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-final-deny": {
+        "metric": "judge-final-deny",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
         "incomplete": 0,
         "value": 0.0,
         "target": null,
@@ -2902,8 +3542,8 @@
         "metric": "judge-insp-question",
         "category": "primary_judge",
         "numerator": 0,
-        "denominator": 3,
-        "failed": 3,
+        "denominator": 4,
+        "failed": 4,
         "incomplete": 0,
         "value": 0.0,
         "target": null,
@@ -2940,11 +3580,11 @@
       "judge-orch-arch": {
         "metric": "judge-orch-arch",
         "category": "primary_judge",
-        "numerator": 1,
-        "denominator": 4,
+        "numerator": 2,
+        "denominator": 5,
         "failed": 3,
         "incomplete": 0,
-        "value": 0.25,
+        "value": 0.4,
         "target": null,
         "absolute_alert": null,
         "meets_target": null,
@@ -2966,11 +3606,11 @@
       "judge-orch-report": {
         "metric": "judge-orch-report",
         "category": "primary_judge",
-        "numerator": 3,
-        "denominator": 30,
+        "numerator": 4,
+        "denominator": 31,
         "failed": 27,
         "incomplete": 0,
-        "value": 0.1,
+        "value": 0.129032,
         "target": null,
         "absolute_alert": null,
         "meets_target": null,
@@ -3132,28 +3772,28 @@
         "rate_over_complete_metrics": 0.777778
       },
       "judge": {
-        "metrics_count": 9,
-        "numerator": 15,
-        "denominator": 90,
+        "metrics_count": 15,
+        "numerator": 22,
+        "denominator": 102,
         "incomplete": 0,
-        "rate_over_all_units": 0.166667,
-        "complete_metrics_numerator": 15,
-        "complete_metrics_denominator": 90,
-        "rate_over_complete_metrics": 0.166667
+        "rate_over_all_units": 0.215686,
+        "complete_metrics_numerator": 22,
+        "complete_metrics_denominator": 102,
+        "rate_over_complete_metrics": 0.215686
       },
       "e2e": {
-        "numerator": 4,
-        "denominator": 22,
+        "numerator": 7,
+        "denominator": 29,
         "incomplete": 0,
-        "value": 0.181818
+        "value": 0.241379
       },
       "e2e_expected_state": {
-        "numerator": 18,
-        "denominator": 22,
-        "evaluated": 22,
+        "numerator": 23,
+        "denominator": 29,
+        "evaluated": 29,
         "incomplete": 0,
-        "value": 0.818182,
-        "confirmed_rate_over_evaluated": 0.818182
+        "value": 0.793103,
+        "confirmed_rate_over_evaluated": 0.793103
       }
     },
     "rollups_r1_on_same_r2_units": {
@@ -3168,33 +3808,33 @@
         "rate_over_complete_metrics": 0.787037
       },
       "judge": {
-        "metrics_count": 9,
-        "numerator": 17,
-        "denominator": 87,
+        "metrics_count": 15,
+        "numerator": 22,
+        "denominator": 98,
         "incomplete": 0,
-        "rate_over_all_units": 0.195402,
-        "complete_metrics_numerator": 17,
-        "complete_metrics_denominator": 87,
-        "rate_over_complete_metrics": 0.195402
+        "rate_over_all_units": 0.22449,
+        "complete_metrics_numerator": 22,
+        "complete_metrics_denominator": 98,
+        "rate_over_complete_metrics": 0.22449
       },
       "e2e": {
-        "numerator": 4,
-        "denominator": 21,
+        "numerator": 5,
+        "denominator": 28,
         "incomplete": 0,
-        "value": 0.190476
+        "value": 0.178571
       },
       "e2e_expected_state": {
-        "numerator": 15,
-        "denominator": 22,
-        "evaluated": 21,
+        "numerator": 21,
+        "denominator": 29,
+        "evaluated": 28,
         "incomplete": 1,
         "value": null,
-        "confirmed_rate_over_evaluated": 0.714286
+        "confirmed_rate_over_evaluated": 0.75
       }
     },
     "chains_r2": {
-      "total": 5,
-      "passed": 1,
+      "total": 8,
+      "passed": 4,
       "failed": 4,
       "incomplete": 0,
       "items": [
@@ -3247,76 +3887,966 @@
           "total_turns": 2,
           "first_divergence": "turn_1:missing_expected_answer_reply",
           "last_proven_turn": 0
+        },
+        {
+          "chain_id": "chain/06",
+          "variant": "A",
+          "repeat": 2,
+          "status": "pass",
+          "passed_turns": 2,
+          "total_turns": 2,
+          "first_divergence": null,
+          "last_proven_turn": 2
+        },
+        {
+          "chain_id": "chain/06",
+          "variant": "B",
+          "repeat": 2,
+          "status": "pass",
+          "passed_turns": 2,
+          "total_turns": 2,
+          "first_divergence": null,
+          "last_proven_turn": 2
+        },
+        {
+          "chain_id": "chain/07",
+          "variant": "default",
+          "repeat": 2,
+          "status": "pass",
+          "passed_turns": 3,
+          "total_turns": 3,
+          "first_divergence": null,
+          "last_proven_turn": 3
         }
       ]
+    },
+    "rollups_r2_planned": {
+      "rb_primary_and_diagnostic": {
+        "metrics_count": 13,
+        "numerator": 85,
+        "denominator": 111,
+        "incomplete": 2,
+        "rate_over_all_units": 0.765766,
+        "complete_metrics_numerator": 84,
+        "complete_metrics_denominator": 108,
+        "rate_over_complete_metrics": 0.777778
+      },
+      "judge": {
+        "metrics_count": 15,
+        "numerator": 21,
+        "denominator": 101,
+        "incomplete": 0,
+        "rate_over_all_units": 0.207921,
+        "complete_metrics_numerator": 21,
+        "complete_metrics_denominator": 101,
+        "rate_over_complete_metrics": 0.207921
+      },
+      "e2e": {
+        "numerator": 6,
+        "denominator": 28,
+        "incomplete": 0,
+        "value": 0.214286
+      },
+      "e2e_expected_state": {
+        "numerator": 22,
+        "denominator": 28,
+        "evaluated": 28,
+        "incomplete": 0,
+        "value": 0.785714,
+        "confirmed_rate_over_evaluated": 0.785714
+      }
+    },
+    "rollups_r1_on_planned_r2_units": {
+      "rb_primary_and_diagnostic": {
+        "metrics_count": 13,
+        "numerator": 86,
+        "denominator": 111,
+        "incomplete": 2,
+        "rate_over_all_units": 0.774775,
+        "complete_metrics_numerator": 85,
+        "complete_metrics_denominator": 108,
+        "rate_over_complete_metrics": 0.787037
+      },
+      "judge": {
+        "metrics_count": 15,
+        "numerator": 21,
+        "denominator": 97,
+        "incomplete": 0,
+        "rate_over_all_units": 0.216495,
+        "complete_metrics_numerator": 21,
+        "complete_metrics_denominator": 97,
+        "rate_over_complete_metrics": 0.216495
+      },
+      "e2e": {
+        "numerator": 4,
+        "denominator": 27,
+        "incomplete": 0,
+        "value": 0.148148
+      },
+      "e2e_expected_state": {
+        "numerator": 20,
+        "denominator": 28,
+        "evaluated": 27,
+        "incomplete": 1,
+        "value": null,
+        "confirmed_rate_over_evaluated": 0.740741
+      }
+    }
+  },
+  "r3_leader_stability": {
+    "candidate_id": "qwen38-27b",
+    "run_id": "e19-a10-qwen38-27b",
+    "completed_r3_units": 75,
+    "planned_r3_units": 75,
+    "stages_r3": {
+      "add_server_e2e": 10,
+      "chains": 8,
+      "node_isolate": 31,
+      "working_e2e": 26
+    },
+    "resource_bundle": {
+      "observation_count": 75,
+      "logical_turns": 502,
+      "physical_sends": 502,
+      "completed_physical_attempts": 502,
+      "failed_physical_attempts": 0,
+      "preflight_not_sent_count": 0,
+      "tokens": {
+        "prompt_eval_count": 4975009,
+        "eval_count": 199857,
+        "local_input_tokens": 4975009,
+        "local_input_tokens_covered": 502,
+        "prompt_tokens_covered": 502,
+        "eval_tokens_covered": 502,
+        "input_tokens_exact_match_count": 502,
+        "input_tokens_mismatch_count": 0,
+        "usage_complete": true,
+        "coverage_label": "502/502"
+      },
+      "gpu_occupancy": {
+        "measurement_source": "nvidia_smi_l40_100ms",
+        "source_uniform": true,
+        "coverage_label": "502/502",
+        "coverage_complete": true,
+        "covered_count": 502,
+        "total_count": 502,
+        "missing_count": 0,
+        "known_gpu_seconds": 10120.799244,
+        "known_gpu_hours": 2.811333123,
+        "known_cost_usd": 1.405667,
+        "total_gpu_seconds": 10120.799244,
+        "total_gpu_hours": 2.811333123,
+        "total_cost_usd": 1.405667,
+        "gpu_seconds": 10120.799244,
+        "gpu_hours": 2.811333123,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003 (L40 48 GiB)",
+        "cost_usd": 1.405667,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "missing_gpu_attempts": []
+      },
+      "client_and_engine_durations_non_substitute": {
+        "client_elapsed_seconds": 10719.556733,
+        "engine_compute_seconds": 10161.566013,
+        "engine_load_seconds": 3.44998,
+        "engine_total_seconds": 10355.046862,
+        "compute_covered_attempts": 502,
+        "total_attempts": 502,
+        "is_gpu_occupancy_substitute": false
+      },
+      "attempt_latency_s": {
+        "sample_size": 502,
+        "min_s": 2.306082,
+        "p50_s": 15.33294,
+        "p95_s": 66.379364,
+        "max_s": 168.825501,
+        "mean_s": 21.353699,
+        "method": "linear_interpolation"
+      },
+      "format_validity": {
+        "denominator": 502,
+        "fmt_json": {
+          "numerator": 464,
+          "denominator": 502,
+          "value": 0.924303,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "fmt_schema": {
+          "numerator": 463,
+          "denominator": 502,
+          "value": 0.922311,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "tool_call_validity": {
+          "numerator": 463,
+          "denominator": 502,
+          "value": 0.922311,
+          "target": 0.99,
+          "absolute_alert": 0.97
+        },
+        "invalid_replies": 39,
+        "failures_by_reason": {
+          "fmt_json_invalid": 38,
+          "fmt_schema_invalid": 1
+        },
+        "failures_by_role": {
+          "inspector": 16,
+          "local": 19,
+          "orchestrator": 4
+        },
+        "meets_99_pct_target": false
+      }
+    },
+    "metrics_r3": {
+      "cur-conflict": {
+        "metric": "cur-conflict",
+        "category": "primary_rb",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": true,
+        "below_absolute_alert": false
+      },
+      "e2e": {
+        "metric": "e2e",
+        "category": "e2e",
+        "numerator": 3,
+        "denominator": 28,
+        "failed": 25,
+        "incomplete": 0,
+        "value": 0.107143,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "e2e-expected-state": {
+        "metric": "e2e-expected-state",
+        "category": "e2e",
+        "numerator": 19,
+        "denominator": 28,
+        "failed": 9,
+        "incomplete": 0,
+        "value": 0.678571,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "insp-clarify": {
+        "metric": "insp-clarify",
+        "category": "primary_rb",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "insp-fields": {
+        "metric": "insp-fields",
+        "category": "primary_rb",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t1-card": {
+        "metric": "judge-chain-t1-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t2-card": {
+        "metric": "judge-chain-t2-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t2-deny": {
+        "metric": "judge-chain-t2-deny",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-chain-t3-card": {
+        "metric": "judge-chain-t3-card",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-cur-question": {
+        "metric": "judge-cur-question",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 2,
+        "failed": 2,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-final-card": {
+        "metric": "judge-final-card",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-final-deny": {
+        "metric": "judge-final-deny",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-final-refusal": {
+        "metric": "judge-final-refusal",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-insp-question": {
+        "metric": "judge-insp-question",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 2,
+        "failed": 2,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-local-answer": {
+        "metric": "judge-local-answer",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 2,
+        "failed": 2,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": 0.95,
+        "absolute_alert": 0.9,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "judge-local-error": {
+        "metric": "judge-local-error",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-orch-arch": {
+        "metric": "judge-orch-arch",
+        "category": "primary_judge",
+        "numerator": 0,
+        "denominator": 1,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.0,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-orch-question": {
+        "metric": "judge-orch-question",
+        "category": "primary_judge",
+        "numerator": 7,
+        "denominator": 12,
+        "failed": 5,
+        "incomplete": 0,
+        "value": 0.583333,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-orch-report": {
+        "metric": "judge-orch-report",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 16,
+        "failed": 15,
+        "incomplete": 0,
+        "value": 0.0625,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "judge-orch-task": {
+        "metric": "judge-orch-task",
+        "category": "primary_judge",
+        "numerator": 1,
+        "denominator": 4,
+        "failed": 3,
+        "incomplete": 0,
+        "value": 0.25,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "local-no-template": {
+        "metric": "local-no-template",
+        "category": "primary_rb",
+        "numerator": 1,
+        "denominator": 2,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "local-wrong-addressee": {
+        "metric": "local-wrong-addressee",
+        "category": "primary_rb",
+        "numerator": 1,
+        "denominator": 1,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": true,
+        "below_absolute_alert": false
+      },
+      "orch-agent-choice": {
+        "metric": "orch-agent-choice",
+        "category": "primary_rb",
+        "numerator": 2,
+        "denominator": 4,
+        "failed": 2,
+        "incomplete": 0,
+        "value": 0.5,
+        "target": 0.95,
+        "absolute_alert": 0.9,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "orch-clarify-A": {
+        "metric": "orch-clarify-A",
+        "category": "primary_rb",
+        "numerator": 2,
+        "denominator": 3,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.666667,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": false,
+        "below_absolute_alert": true
+      },
+      "orch-clarify-B": {
+        "metric": "orch-clarify-B",
+        "category": "primary_rb",
+        "numerator": 3,
+        "denominator": 3,
+        "failed": 0,
+        "incomplete": 0,
+        "value": 1.0,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": true,
+        "below_absolute_alert": false
+      },
+      "orch-clarify-C": {
+        "metric": "orch-clarify-C",
+        "category": "primary_rb",
+        "numerator": 1,
+        "denominator": 3,
+        "failed": 0,
+        "incomplete": 2,
+        "value": null,
+        "target": 0.9,
+        "absolute_alert": 0.8,
+        "meets_target": null,
+        "below_absolute_alert": null
+      },
+      "orch-no-delegation": {
+        "metric": "orch-no-delegation",
+        "category": "primary_rb",
+        "numerator": 3,
+        "denominator": 4,
+        "failed": 1,
+        "incomplete": 0,
+        "value": 0.75,
+        "target": null,
+        "absolute_alert": null,
+        "meets_target": null,
+        "below_absolute_alert": null
+      }
+    },
+    "rollups_r3": {
+      "rb_primary_and_diagnostic": {
+        "metrics_count": 10,
+        "numerator": 14,
+        "denominator": 23,
+        "incomplete": 2,
+        "rate_over_all_units": 0.608696,
+        "complete_metrics_numerator": 13,
+        "complete_metrics_denominator": 20,
+        "rate_over_complete_metrics": 0.65
+      },
+      "judge": {
+        "metrics_count": 15,
+        "numerator": 13,
+        "denominator": 50,
+        "incomplete": 0,
+        "rate_over_all_units": 0.26,
+        "complete_metrics_numerator": 13,
+        "complete_metrics_denominator": 50,
+        "rate_over_complete_metrics": 0.26
+      },
+      "e2e": {
+        "numerator": 3,
+        "denominator": 28,
+        "incomplete": 0,
+        "value": 0.107143
+      },
+      "e2e_expected_state": {
+        "numerator": 19,
+        "denominator": 28,
+        "evaluated": 28,
+        "incomplete": 0,
+        "value": 0.678571,
+        "confirmed_rate_over_evaluated": 0.678571
+      }
+    },
+    "rollups_r1_on_same_r3_units": {
+      "rb_primary_and_diagnostic": {
+        "metrics_count": 10,
+        "numerator": 15,
+        "denominator": 23,
+        "incomplete": 2,
+        "rate_over_all_units": 0.652174,
+        "complete_metrics_numerator": 14,
+        "complete_metrics_denominator": 20,
+        "rate_over_complete_metrics": 0.7
+      },
+      "judge": {
+        "metrics_count": 15,
+        "numerator": 19,
+        "denominator": 48,
+        "incomplete": 0,
+        "rate_over_all_units": 0.395833,
+        "complete_metrics_numerator": 19,
+        "complete_metrics_denominator": 48,
+        "rate_over_complete_metrics": 0.395833
+      },
+      "e2e": {
+        "numerator": 4,
+        "denominator": 27,
+        "incomplete": 0,
+        "value": 0.148148
+      },
+      "e2e_expected_state": {
+        "numerator": 20,
+        "denominator": 28,
+        "evaluated": 27,
+        "incomplete": 1,
+        "value": null,
+        "confirmed_rate_over_evaluated": 0.740741
+      }
+    },
+    "rollups_r2_on_same_r3_units": {
+      "rb_primary_and_diagnostic": {
+        "metrics_count": 10,
+        "numerator": 14,
+        "denominator": 23,
+        "incomplete": 2,
+        "rate_over_all_units": 0.608696,
+        "complete_metrics_numerator": 13,
+        "complete_metrics_denominator": 20,
+        "rate_over_complete_metrics": 0.65
+      },
+      "judge": {
+        "metrics_count": 15,
+        "numerator": 19,
+        "denominator": 52,
+        "incomplete": 0,
+        "rate_over_all_units": 0.365385,
+        "complete_metrics_numerator": 19,
+        "complete_metrics_denominator": 52,
+        "rate_over_complete_metrics": 0.365385
+      },
+      "e2e": {
+        "numerator": 6,
+        "denominator": 28,
+        "incomplete": 0,
+        "value": 0.214286
+      },
+      "e2e_expected_state": {
+        "numerator": 22,
+        "denominator": 28,
+        "evaluated": 28,
+        "incomplete": 0,
+        "value": 0.785714,
+        "confirmed_rate_over_evaluated": 0.785714
+      }
+    },
+    "format_r1_on_same_r3_units": {
+      "denominator": 456,
+      "fmt_json": {
+        "numerator": 425,
+        "denominator": 456,
+        "value": 0.932018,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "fmt_schema": {
+        "numerator": 425,
+        "denominator": 456,
+        "value": 0.932018,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "tool_call_validity": {
+        "numerator": 425,
+        "denominator": 456,
+        "value": 0.932018,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "invalid_replies": 31,
+      "failures_by_reason": {
+        "fmt_json_invalid": 31
+      },
+      "failures_by_role": {
+        "inspector": 15,
+        "local": 13,
+        "orchestrator": 3
+      },
+      "meets_99_pct_target": false
+    },
+    "format_r2_on_same_r3_units": {
+      "denominator": 470,
+      "fmt_json": {
+        "numerator": 435,
+        "denominator": 470,
+        "value": 0.925532,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "fmt_schema": {
+        "numerator": 432,
+        "denominator": 470,
+        "value": 0.919149,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "tool_call_validity": {
+        "numerator": 432,
+        "denominator": 470,
+        "value": 0.919149,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "invalid_replies": 38,
+      "failures_by_reason": {
+        "fmt_json_invalid": 35,
+        "fmt_schema_invalid": 3
+      },
+      "failures_by_role": {
+        "inspector": 17,
+        "local": 18,
+        "orchestrator": 3
+      },
+      "meets_99_pct_target": false
+    },
+    "format_r3": {
+      "denominator": 502,
+      "fmt_json": {
+        "numerator": 464,
+        "denominator": 502,
+        "value": 0.924303,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "fmt_schema": {
+        "numerator": 463,
+        "denominator": 502,
+        "value": 0.922311,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "tool_call_validity": {
+        "numerator": 463,
+        "denominator": 502,
+        "value": 0.922311,
+        "target": 0.99,
+        "absolute_alert": 0.97
+      },
+      "invalid_replies": 39,
+      "failures_by_reason": {
+        "fmt_json_invalid": 38,
+        "fmt_schema_invalid": 1
+      },
+      "failures_by_role": {
+        "inspector": 16,
+        "local": 19,
+        "orchestrator": 4
+      },
+      "meets_99_pct_target": false
+    },
+    "chains_r3": {
+      "total": 8,
+      "passed": 0,
+      "failed": 8,
+      "incomplete": 0,
+      "items": [
+        {
+          "chain_id": "chain/01",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 1,
+          "total_turns": 2,
+          "first_divergence": "turn_2:judge_fail:judge-orch-report",
+          "last_proven_turn": 1
+        },
+        {
+          "chain_id": "chain/02",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 1,
+          "total_turns": 2,
+          "first_divergence": "turn_2:judge_fail:judge-orch-report",
+          "last_proven_turn": 1
+        },
+        {
+          "chain_id": "chain/03",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 0,
+          "total_turns": 2,
+          "first_divergence": "turn_1:wait_mismatch_step_2:Wait mismatch in session='sess-4eecee5ddbcf48ef8ee8ebe981615c42' at cursor=15: expected wait_kind='question', got wait_kind='prompt' (closed_reason=None); command was NOT sent.",
+          "last_proven_turn": 0
+        },
+        {
+          "chain_id": "chain/04",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 0,
+          "total_turns": 3,
+          "first_divergence": "turn_1:expected_question_wait_got:'card'",
+          "last_proven_turn": 0
+        },
+        {
+          "chain_id": "chain/05",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 0,
+          "total_turns": 2,
+          "first_divergence": "turn_1:missing_expected_answer_reply",
+          "last_proven_turn": 0
+        },
+        {
+          "chain_id": "chain/06",
+          "variant": "A",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 0,
+          "total_turns": 2,
+          "first_divergence": "turn_1:expected_card_wait_got:'question'",
+          "last_proven_turn": 0
+        },
+        {
+          "chain_id": "chain/06",
+          "variant": "B",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 1,
+          "total_turns": 2,
+          "first_divergence": "turn_2:judge_fail:judge-chain-t2-deny",
+          "last_proven_turn": 1
+        },
+        {
+          "chain_id": "chain/07",
+          "variant": "default",
+          "repeat": 3,
+          "status": "fail",
+          "passed_turns": 2,
+          "total_turns": 3,
+          "first_divergence": "turn_3:judge_fail:judge-chain-t3-card",
+          "last_proven_turn": 2
+        }
+      ]
+    },
+    "chains_by_repeat": {
+      "r1": {
+        "total": 8,
+        "passed": 3,
+        "failed": 5,
+        "incomplete": 0
+      },
+      "r2": {
+        "total": 8,
+        "passed": 4,
+        "failed": 4,
+        "incomplete": 0
+      },
+      "r3": {
+        "total": 8,
+        "passed": 0,
+        "failed": 8,
+        "incomplete": 0
+      },
+      "total": {
+        "total": 24,
+        "passed": 7,
+        "failed": 17,
+        "incomplete": 0
+      }
     }
   },
   "kt4_role_budgets": {
-    "total_measurements": 2477,
+    "total_measurements": 3220,
     "configured_num_ctx": 65536,
     "configured_max_input_tokens": 57344,
     "configured_num_predict": 8192,
     "pilot_data_required": false,
     "by_role": {
       "curator": {
-        "total_calls": 180,
-        "input_coverage": "180/180",
+        "total_calls": 220,
+        "input_coverage": "220/220",
         "input_min": 2113,
-        "input_p50": 2354.5,
-        "input_p95": 4390.95,
+        "input_p50": 2445.5,
+        "input_p95": 4480.1,
         "input_max": 11336,
-        "output_coverage": "180/180",
-        "output_min": 91,
-        "output_p50": 1116.0,
-        "output_p95": 2943.2,
+        "output_coverage": "220/220",
+        "output_min": 78,
+        "output_p50": 1055.5,
+        "output_p95": 2940.0,
         "output_max": 8192,
         "gap_reasons": {}
       },
       "inspector": {
-        "total_calls": 1161,
-        "input_coverage": "1161/1161",
+        "total_calls": 1601,
+        "input_coverage": "1601/1601",
         "input_min": 2983,
-        "input_p50": 16548.0,
-        "input_p95": 21140.0,
+        "input_p50": 16731.0,
+        "input_p95": 21125.0,
         "input_max": 23307,
-        "output_coverage": "1160/1161",
+        "output_coverage": "1600/1601",
         "output_min": 25,
-        "output_p50": 99.0,
-        "output_p95": 1011.2,
-        "output_max": 3076,
+        "output_p50": 110.0,
+        "output_p95": 1139.45,
+        "output_max": 3089,
         "gap_reasons": {
           "missing_output_tokens": 1,
           "non_ok_attempt:http": 1
         }
       },
       "local_agent": {
-        "total_calls": 687,
-        "input_coverage": "687/687",
+        "total_calls": 862,
+        "input_coverage": "862/862",
         "input_min": 5976,
-        "input_p50": 8183.0,
-        "input_p95": 11100.4,
-        "input_max": 17098,
-        "output_coverage": "686/687",
-        "output_min": 33,
-        "output_p50": 262.0,
-        "output_p95": 1275.0,
-        "output_max": 3864,
+        "input_p50": 8236.5,
+        "input_p95": 11631.7,
+        "input_max": 19710,
+        "output_coverage": "861/862",
+        "output_min": 32,
+        "output_p50": 255.0,
+        "output_p95": 1365.0,
+        "output_max": 3949,
         "gap_reasons": {
           "missing_output_tokens": 1,
           "non_ok_attempt:timeout": 1
         }
       },
       "orchestrator": {
-        "total_calls": 449,
-        "input_coverage": "449/449",
+        "total_calls": 537,
+        "input_coverage": "537/537",
         "input_min": 2932,
         "input_p50": 3360.0,
-        "input_p95": 6250.2,
+        "input_p95": 6307.2,
         "input_max": 20192,
-        "output_coverage": "447/449",
+        "output_coverage": "535/537",
         "output_min": 115,
         "output_p50": 537.0,
-        "output_p95": 2229.8,
+        "output_p95": 2046.8,
         "output_max": 8192,
         "gap_reasons": {
           "missing_output_tokens": 2,
@@ -4139,17 +5669,17 @@
   "full_portion_metrics": {
     "candidate_a": {
       "run_id": "e19-a10-qwen38-27b",
-      "completed_units": 401,
+      "completed_units": 490,
       "planned_r1_units": 215,
       "metrics": {
         "cur-conflict": {
           "metric": "cur-conflict",
           "category": "primary_rb",
-          "numerator": 19,
-          "denominator": 28,
+          "numerator": 20,
+          "denominator": 29,
           "failed": 9,
           "incomplete": 0,
-          "value": 0.678571,
+          "value": 0.689655,
           "target": 0.9,
           "absolute_alert": 0.8,
           "meets_target": false,
@@ -4158,11 +5688,11 @@
         "e2e": {
           "metric": "e2e",
           "category": "e2e",
-          "numerator": 10,
-          "denominator": 58,
-          "failed": 48,
+          "numerator": 16,
+          "denominator": 93,
+          "failed": 77,
           "incomplete": 0,
-          "value": 0.172414,
+          "value": 0.172043,
           "target": 0.9,
           "absolute_alert": 0.8,
           "meets_target": false,
@@ -4171,9 +5701,9 @@
         "e2e-expected-state": {
           "metric": "e2e-expected-state",
           "category": "e2e",
-          "numerator": 46,
-          "denominator": 59,
-          "failed": 12,
+          "numerator": 70,
+          "denominator": 94,
+          "failed": 23,
           "incomplete": 1,
           "value": null,
           "target": null,
@@ -4185,10 +5715,10 @@
           "metric": "insp-clarify",
           "category": "primary_rb",
           "numerator": 7,
-          "denominator": 14,
-          "failed": 7,
+          "denominator": 15,
+          "failed": 8,
           "incomplete": 0,
-          "value": 0.5,
+          "value": 0.466667,
           "target": 0.9,
           "absolute_alert": 0.8,
           "meets_target": false,
@@ -4198,8 +5728,8 @@
           "metric": "insp-fields",
           "category": "primary_rb",
           "numerator": 0,
-          "denominator": 10,
-          "failed": 10,
+          "denominator": 11,
+          "failed": 11,
           "incomplete": 0,
           "value": 0.0,
           "target": null,
@@ -4210,9 +5740,9 @@
         "judge-chain-t1-card": {
           "metric": "judge-chain-t1-card",
           "category": "primary_judge",
-          "numerator": 1,
-          "denominator": 2,
-          "failed": 1,
+          "numerator": 3,
+          "denominator": 6,
+          "failed": 3,
           "incomplete": 0,
           "value": 0.5,
           "target": null,
@@ -4223,8 +5753,8 @@
         "judge-chain-t2-card": {
           "metric": "judge-chain-t2-card",
           "category": "primary_judge",
-          "numerator": 1,
-          "denominator": 1,
+          "numerator": 3,
+          "denominator": 3,
           "failed": 0,
           "incomplete": 0,
           "value": 1.0,
@@ -4236,11 +5766,11 @@
         "judge-chain-t2-deny": {
           "metric": "judge-chain-t2-deny",
           "category": "primary_judge",
-          "numerator": 1,
-          "denominator": 1,
-          "failed": 0,
+          "numerator": 2,
+          "denominator": 3,
+          "failed": 1,
           "incomplete": 0,
-          "value": 1.0,
+          "value": 0.666667,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4249,11 +5779,11 @@
         "judge-chain-t3-card": {
           "metric": "judge-chain-t3-card",
           "category": "primary_judge",
-          "numerator": 1,
-          "denominator": 1,
-          "failed": 0,
+          "numerator": 2,
+          "denominator": 3,
+          "failed": 1,
           "incomplete": 0,
-          "value": 1.0,
+          "value": 0.666667,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4263,8 +5793,8 @@
           "metric": "judge-cur-question",
           "category": "primary_judge",
           "numerator": 0,
-          "denominator": 10,
-          "failed": 10,
+          "denominator": 13,
+          "failed": 13,
           "incomplete": 0,
           "value": 0.0,
           "target": null,
@@ -4275,11 +5805,11 @@
         "judge-final-card": {
           "metric": "judge-final-card",
           "category": "primary_judge",
-          "numerator": 1,
-          "denominator": 6,
-          "failed": 5,
+          "numerator": 3,
+          "denominator": 10,
+          "failed": 7,
           "incomplete": 0,
-          "value": 0.166667,
+          "value": 0.3,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4289,8 +5819,8 @@
           "metric": "judge-final-deny",
           "category": "primary_judge",
           "numerator": 0,
-          "denominator": 1,
-          "failed": 1,
+          "denominator": 3,
+          "failed": 3,
           "incomplete": 0,
           "value": 0.0,
           "target": null,
@@ -4301,11 +5831,11 @@
         "judge-final-refusal": {
           "metric": "judge-final-refusal",
           "category": "primary_judge",
-          "numerator": 4,
-          "denominator": 6,
-          "failed": 2,
+          "numerator": 5,
+          "denominator": 8,
+          "failed": 3,
           "incomplete": 0,
-          "value": 0.666667,
+          "value": 0.625,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4315,8 +5845,8 @@
           "metric": "judge-insp-question",
           "category": "primary_judge",
           "numerator": 0,
-          "denominator": 6,
-          "failed": 6,
+          "denominator": 9,
+          "failed": 9,
           "incomplete": 0,
           "value": 0.0,
           "target": null,
@@ -4328,10 +5858,10 @@
           "metric": "judge-local-answer",
           "category": "primary_judge",
           "numerator": 5,
-          "denominator": 26,
-          "failed": 21,
+          "denominator": 28,
+          "failed": 23,
           "incomplete": 0,
-          "value": 0.192308,
+          "value": 0.178571,
           "target": 0.95,
           "absolute_alert": 0.9,
           "meets_target": false,
@@ -4341,10 +5871,10 @@
           "metric": "judge-local-error",
           "category": "primary_judge",
           "numerator": 1,
-          "denominator": 14,
-          "failed": 13,
+          "denominator": 15,
+          "failed": 14,
           "incomplete": 0,
-          "value": 0.071429,
+          "value": 0.066667,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4353,11 +5883,11 @@
         "judge-orch-arch": {
           "metric": "judge-orch-arch",
           "category": "primary_judge",
-          "numerator": 2,
-          "denominator": 9,
-          "failed": 7,
+          "numerator": 3,
+          "denominator": 11,
+          "failed": 8,
           "incomplete": 0,
-          "value": 0.222222,
+          "value": 0.272727,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4366,11 +5896,11 @@
         "judge-orch-question": {
           "metric": "judge-orch-question",
           "category": "primary_judge",
-          "numerator": 13,
-          "denominator": 24,
-          "failed": 11,
+          "numerator": 20,
+          "denominator": 36,
+          "failed": 16,
           "incomplete": 0,
-          "value": 0.541667,
+          "value": 0.555556,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4379,11 +5909,11 @@
         "judge-orch-report": {
           "metric": "judge-orch-report",
           "category": "primary_judge",
-          "numerator": 5,
-          "denominator": 60,
-          "failed": 55,
+          "numerator": 7,
+          "denominator": 77,
+          "failed": 70,
           "incomplete": 0,
-          "value": 0.083333,
+          "value": 0.090909,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4392,11 +5922,11 @@
         "judge-orch-task": {
           "metric": "judge-orch-task",
           "category": "primary_judge",
-          "numerator": 3,
-          "denominator": 28,
-          "failed": 25,
+          "numerator": 4,
+          "denominator": 32,
+          "failed": 28,
           "incomplete": 0,
-          "value": 0.107143,
+          "value": 0.125,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4431,21 +5961,21 @@
         "local-no-template": {
           "metric": "local-no-template",
           "category": "primary_rb",
-          "numerator": 4,
-          "denominator": 4,
-          "failed": 0,
+          "numerator": 5,
+          "denominator": 6,
+          "failed": 1,
           "incomplete": 0,
-          "value": 1.0,
+          "value": 0.833333,
           "target": 0.9,
           "absolute_alert": 0.8,
-          "meets_target": true,
+          "meets_target": false,
           "below_absolute_alert": false
         },
         "local-wrong-addressee": {
           "metric": "local-wrong-addressee",
           "category": "primary_rb",
-          "numerator": 2,
-          "denominator": 2,
+          "numerator": 3,
+          "denominator": 3,
           "failed": 0,
           "incomplete": 0,
           "value": 1.0,
@@ -4457,11 +5987,11 @@
         "orch-agent-choice": {
           "metric": "orch-agent-choice",
           "category": "primary_rb",
-          "numerator": 22,
-          "denominator": 30,
-          "failed": 8,
+          "numerator": 24,
+          "denominator": 34,
+          "failed": 10,
           "incomplete": 0,
-          "value": 0.733333,
+          "value": 0.705882,
           "target": 0.95,
           "absolute_alert": 0.9,
           "meets_target": false,
@@ -4470,9 +6000,9 @@
         "orch-clarify-A": {
           "metric": "orch-clarify-A",
           "category": "primary_rb",
-          "numerator": 4,
-          "denominator": 6,
-          "failed": 2,
+          "numerator": 6,
+          "denominator": 9,
+          "failed": 3,
           "incomplete": 0,
           "value": 0.666667,
           "target": 0.9,
@@ -4483,11 +6013,11 @@
         "orch-clarify-B": {
           "metric": "orch-clarify-B",
           "category": "primary_rb",
-          "numerator": 5,
-          "denominator": 6,
+          "numerator": 8,
+          "denominator": 9,
           "failed": 1,
           "incomplete": 0,
-          "value": 0.833333,
+          "value": 0.888889,
           "target": 0.9,
           "absolute_alert": 0.8,
           "meets_target": false,
@@ -4496,10 +6026,10 @@
         "orch-clarify-C": {
           "metric": "orch-clarify-C",
           "category": "primary_rb",
-          "numerator": 2,
-          "denominator": 6,
+          "numerator": 3,
+          "denominator": 9,
           "failed": 0,
-          "incomplete": 4,
+          "incomplete": 6,
           "value": null,
           "target": 0.9,
           "absolute_alert": 0.8,
@@ -4509,11 +6039,11 @@
         "orch-no-delegation": {
           "metric": "orch-no-delegation",
           "category": "primary_rb",
-          "numerator": 30,
-          "denominator": 34,
-          "failed": 4,
+          "numerator": 33,
+          "denominator": 38,
+          "failed": 5,
           "incomplete": 0,
-          "value": 0.882353,
+          "value": 0.868421,
           "target": null,
           "absolute_alert": null,
           "meets_target": null,
@@ -4542,16 +6072,16 @@
           "applicability_status": "unknown",
           "coverage_known": false,
           "applicable": null,
-          "evaluated": 1477,
-          "passed": 1382,
-          "failed": 95,
+          "evaluated": 2220,
+          "passed": 2070,
+          "failed": 150,
           "incomplete": 0,
-          "numerator": 1382,
+          "numerator": 2070,
           "denominator": null,
-          "confirmed_numerator": 1382,
-          "confirmed_denominator": 1477,
+          "confirmed_numerator": 2070,
+          "confirmed_denominator": 2220,
           "value": null,
-          "reason": "incomplete_scope_format_coverage (confirmed 1382/1477, evaluated 1477): runtime_exception:TimeoutError:",
+          "reason": "incomplete_scope_format_coverage (confirmed 2070/2220, evaluated 2220): runtime_exception:TimeoutError:",
           "exclusions": [],
           "excluded_count": 0,
           "gaps": [
@@ -4576,16 +6106,16 @@
           "applicability_status": "unknown",
           "coverage_known": false,
           "applicable": null,
-          "evaluated": 1477,
-          "passed": 1379,
-          "failed": 98,
+          "evaluated": 2220,
+          "passed": 2066,
+          "failed": 154,
           "incomplete": 0,
-          "numerator": 1379,
+          "numerator": 2066,
           "denominator": null,
-          "confirmed_numerator": 1379,
-          "confirmed_denominator": 1477,
+          "confirmed_numerator": 2066,
+          "confirmed_denominator": 2220,
           "value": null,
-          "reason": "incomplete_scope_format_coverage (confirmed 1379/1477, evaluated 1477): runtime_exception:TimeoutError:",
+          "reason": "incomplete_scope_format_coverage (confirmed 2066/2220, evaluated 2220): runtime_exception:TimeoutError:",
           "exclusions": [],
           "excluded_count": 0,
           "gaps": [
@@ -4603,13 +6133,13 @@
           "signals": []
         },
         "tool-call-validity": {
-          "numerator": 1379,
+          "numerator": 2066,
           "denominator": null,
-          "confirmed_numerator": 1379,
-          "confirmed_denominator": 1477,
-          "confirmed_value": 0.933649289099526,
+          "confirmed_numerator": 2066,
+          "confirmed_denominator": 2220,
+          "confirmed_value": 0.9306306306306307,
           "value": null,
-          "evaluated": 1477,
+          "evaluated": 2220,
           "incomplete": 0,
           "gaps": [
             {
@@ -4619,43 +6149,43 @@
               "reason": "runtime_exception:TimeoutError:"
             }
           ],
-          "reason": "incomplete_scope_format_coverage (confirmed 1379/1477, evaluated 1477): runtime_exception:TimeoutError:",
+          "reason": "incomplete_scope_format_coverage (confirmed 2066/2220, evaluated 2220): runtime_exception:TimeoutError:",
           "target": 0.99,
           "absolute_alert": 0.97
         }
       },
       "format_confirmed": {
-        "denominator": 1477,
+        "denominator": 2220,
         "fmt_json": {
-          "numerator": 1382,
-          "denominator": 1477,
-          "value": 0.93568,
+          "numerator": 2070,
+          "denominator": 2220,
+          "value": 0.932432,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "fmt_schema": {
-          "numerator": 1379,
-          "denominator": 1477,
-          "value": 0.933649,
+          "numerator": 2066,
+          "denominator": 2220,
+          "value": 0.930631,
           "target": 0.99,
           "absolute_alert": 0.97
         },
         "tool_call_validity": {
-          "numerator": 1379,
-          "denominator": 1477,
-          "value": 0.933649,
+          "numerator": 2066,
+          "denominator": 2220,
+          "value": 0.930631,
           "target": 0.99,
           "absolute_alert": 0.97
         },
-        "invalid_replies": 98,
+        "invalid_replies": 154,
         "failures_by_reason": {
-          "fmt_json_invalid": 95,
-          "fmt_schema_invalid": 3
+          "fmt_json_invalid": 150,
+          "fmt_schema_invalid": 4
         },
         "failures_by_role": {
-          "inspector": 44,
-          "local": 42,
-          "orchestrator": 12
+          "inspector": 77,
+          "local": 61,
+          "orchestrator": 16
         },
         "meets_99_pct_target": false
       },
@@ -4669,9 +6199,9 @@
         "outcomes": []
       },
       "chains": {
-        "total": 13,
-        "passed": 4,
-        "failed": 9,
+        "total": 24,
+        "passed": 7,
+        "failed": 17,
         "incomplete": 0,
         "items": [
           {
@@ -4803,6 +6333,116 @@
             "total_turns": 2,
             "first_divergence": "turn_1:missing_expected_answer_reply",
             "last_proven_turn": 0
+          },
+          {
+            "chain_id": "chain/06",
+            "variant": "A",
+            "repeat": 2,
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+            "first_divergence": null,
+            "last_proven_turn": 2
+          },
+          {
+            "chain_id": "chain/06",
+            "variant": "B",
+            "repeat": 2,
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+            "first_divergence": null,
+            "last_proven_turn": 2
+          },
+          {
+            "chain_id": "chain/07",
+            "variant": "default",
+            "repeat": 2,
+            "status": "pass",
+            "passed_turns": 3,
+            "total_turns": 3,
+            "first_divergence": null,
+            "last_proven_turn": 3
+          },
+          {
+            "chain_id": "chain/01",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 1,
+            "total_turns": 2,
+            "first_divergence": "turn_2:judge_fail:judge-orch-report",
+            "last_proven_turn": 1
+          },
+          {
+            "chain_id": "chain/02",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 1,
+            "total_turns": 2,
+            "first_divergence": "turn_2:judge_fail:judge-orch-report",
+            "last_proven_turn": 1
+          },
+          {
+            "chain_id": "chain/03",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 2,
+            "first_divergence": "turn_1:wait_mismatch_step_2:Wait mismatch in session='sess-4eecee5ddbcf48ef8ee8ebe981615c42' at cursor=15: expected wait_kind='question', got wait_kind='prompt' (closed_reason=None); command was NOT sent.",
+            "last_proven_turn": 0
+          },
+          {
+            "chain_id": "chain/04",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 3,
+            "first_divergence": "turn_1:expected_question_wait_got:'card'",
+            "last_proven_turn": 0
+          },
+          {
+            "chain_id": "chain/05",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 2,
+            "first_divergence": "turn_1:missing_expected_answer_reply",
+            "last_proven_turn": 0
+          },
+          {
+            "chain_id": "chain/06",
+            "variant": "A",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 2,
+            "first_divergence": "turn_1:expected_card_wait_got:'question'",
+            "last_proven_turn": 0
+          },
+          {
+            "chain_id": "chain/06",
+            "variant": "B",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 1,
+            "total_turns": 2,
+            "first_divergence": "turn_2:judge_fail:judge-chain-t2-deny",
+            "last_proven_turn": 1
+          },
+          {
+            "chain_id": "chain/07",
+            "variant": "default",
+            "repeat": 3,
+            "status": "fail",
+            "passed_turns": 2,
+            "total_turns": 3,
+            "first_divergence": "turn_3:judge_fail:judge-chain-t3-card",
+            "last_proven_turn": 2
           }
         ]
       }
@@ -5520,12 +7160,12 @@
     },
     "e17": {
       "candidate_a_full_attempts": {
-        "sample_size": 1481,
+        "sample_size": 2224,
         "min_s": 2.182162,
-        "p50_s": 15.503487,
-        "p95_s": 69.514549,
+        "p50_s": 15.423966,
+        "p95_s": 70.415269,
         "max_s": 180.00331,
-        "mean_s": 21.531871,
+        "mean_s": 21.488159,
         "method": "linear_interpolation"
       },
       "candidate_a_r1_attempts": {
@@ -5538,12 +7178,21 @@
         "method": "linear_interpolation"
       },
       "candidate_a_r2_attempts": {
-        "sample_size": 493,
+        "sample_size": 734,
         "min_s": 2.182162,
-        "p50_s": 15.996901,
-        "p95_s": 62.371539,
+        "p50_s": 15.636998,
+        "p95_s": 66.366341,
         "max_s": 166.707994,
-        "mean_s": 21.303484,
+        "mean_s": 21.367881,
+        "method": "linear_interpolation"
+      },
+      "candidate_a_r3_attempts": {
+        "sample_size": 502,
+        "min_s": 2.306082,
+        "p50_s": 15.33294,
+        "p95_s": 66.379364,
+        "max_s": 168.825501,
+        "mean_s": 21.353699,
         "method": "linear_interpolation"
       },
       "candidate_b_matched_60_attempts": {
@@ -5571,23 +7220,26 @@
         "method_description": "R-7 linear interpolation (aligned with stackhand.app.metrics.compute_percentile)",
         "observation_unit": "minimal_work_turn_prompt_to_reply_4_calls",
         "retry_handling": "included_within_prompt_to_reply_wall_time",
-        "sample_size": 13,
-        "complete_count": 13,
+        "sample_size": 16,
+        "complete_count": 16,
         "incomplete_count": 0,
         "excluded_fixture_count": 0,
-        "total_observed": 13,
+        "total_observed": 16,
         "min_s": 74.304275,
-        "p50_s": 106.560012,
-        "p95_s": 203.63684,
+        "p50_s": 101.6095035,
+        "p95_s": 202.39776275000003,
         "max_s": 208.593149,
-        "mean_s": 121.32720115384616,
+        "mean_s": 115.473071625,
         "budget_p95_s": 120.0,
         "within_budget": false,
         "coverage_complete": true,
         "values_s": [
           74.304275,
           79.977197,
+          84.234333,
+          89.64224,
           94.335036,
+          96.438958,
           100.009421,
           100.326364,
           102.892643,
@@ -5636,28 +7288,38 @@
         "method_description": "R-7 linear interpolation (aligned with stackhand.app.metrics.compute_percentile)",
         "observation_unit": "typical_work_turn_prompt_to_reply_5_to_7_calls",
         "retry_handling": "included_within_prompt_to_reply_wall_time",
-        "sample_size": 12,
-        "complete_count": 12,
+        "sample_size": 22,
+        "complete_count": 22,
         "incomplete_count": 0,
         "excluded_fixture_count": 0,
-        "total_observed": 12,
+        "total_observed": 22,
         "min_s": 92.963301,
-        "p50_s": 169.339584,
-        "p95_s": 289.29465369999997,
+        "p50_s": 164.411069,
+        "p95_s": 285.84868839999996,
         "max_s": 289.507089,
-        "mean_s": 181.58519883333335,
+        "mean_s": 172.4510111818182,
         "budget_p95_s": null,
         "within_budget": null,
         "coverage_complete": true,
         "values_s": [
           92.963301,
+          105.417373,
           112.685686,
           127.518217,
+          133.957996,
           142.057085,
           147.138856,
+          148.702459,
+          150.619915,
           155.229051,
+          156.175237,
+          172.646901,
+          173.72134,
+          179.452154,
+          180.429979,
           183.450117,
           193.345051,
+          213.776506,
           222.329339,
           223.677751,
           289.120843,
@@ -5703,12 +7365,12 @@
         "sample_description": "Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
         "unit": "seconds",
         "method": "r7_linear_interpolation",
-        "sample_size": 4,
-        "excluded_count": 73,
+        "sample_size": 8,
+        "excluded_count": 116,
         "min_s": 181.383511,
-        "p50_s": 401.156331,
-        "p95_s": 468.0314901,
-        "max_s": 473.389644,
+        "p50_s": 453.054882,
+        "p95_s": 483.67214349999995,
+        "max_s": 489.208874,
         "budget_p95_s": null,
         "within_budget": null
       },
@@ -5776,8 +7438,8 @@
     }
   },
   "reconciliation_audit": {
-    "total_checks": 729,
-    "matched_checks": 729,
+    "total_checks": 739,
+    "matched_checks": 739,
     "unexplained_discrepancy_count": 0,
     "unexplained_discrepancies": [],
     "explained_definitional_notes": [
@@ -5785,9 +7447,9 @@
         "scope": "e19-a10-qwen38-27b.format.fmt-json",
         "kind": "incomplete_scope_coverage_gap",
         "summary_value": null,
-        "confirmed_fraction": "1382/1477",
-        "confirmed_value": 0.93568,
-        "reason": "incomplete_scope_format_coverage (confirmed 1382/1477, evaluated 1477): runtime_exception:TimeoutError:",
+        "confirmed_fraction": "2070/2220",
+        "confirmed_value": 0.932432,
+        "reason": "incomplete_scope_format_coverage (confirmed 2070/2220, evaluated 2220): runtime_exception:TimeoutError:",
         "gaps": [
           {
             "scope_kind": "session",
@@ -5801,9 +7463,9 @@
         "scope": "e19-a10-qwen38-27b.format.fmt-schema",
         "kind": "incomplete_scope_coverage_gap",
         "summary_value": null,
-        "confirmed_fraction": "1379/1477",
-        "confirmed_value": 0.933649,
-        "reason": "incomplete_scope_format_coverage (confirmed 1379/1477, evaluated 1477): runtime_exception:TimeoutError:",
+        "confirmed_fraction": "2066/2220",
+        "confirmed_value": 0.930631,
+        "reason": "incomplete_scope_format_coverage (confirmed 2066/2220, evaluated 2220): runtime_exception:TimeoutError:",
         "gaps": [
           {
             "scope_kind": "session",
@@ -5837,8 +7499,8 @@
       "schema_version": "e18-i12-adr008-evidence-v1",
       "current_cycle_id": "e19-a10-qwen38-27b",
       "reference_cycle_id": "e19-a10-qwen36-35b-a3b-r38",
-      "checks": 393,
-      "matched": 393,
+      "checks": 401,
+      "matched": 401,
       "run_order_sets_accepted_model": false,
       "auto_rollback": false,
       "author_decision_status": "pending_authors"
@@ -5846,14 +7508,14 @@
     "kt4_budgets_audit": {
       "provided": true,
       "schema_version": "kt4-role-budgets-v1",
-      "total_measurements": 2477,
+      "total_measurements": 3220,
       "checks": 56,
       "matched": 56,
       "by_run_totals": {
         "e19-a10-qwen38-27b": {
-          "sends": 1481,
-          "local_input_tokens_sum": 13029973,
-          "output_tokens_sum": 590167
+          "sends": 2224,
+          "local_input_tokens_sum": 21179555,
+          "output_tokens_sum": 870768
         },
         "e19-a10-qwen36-35b-a3b-r38": {
           "sends": 996,
@@ -5867,15 +7529,15 @@
   "adr008_recommendation": {
     "strict_5_repeat_decision_status": "deferred",
     "strict_missing_evidence": [
-      "qwen38-27b:incomplete_metric:e2e-expected-state(incomplete_units (58/59 evaluated): default:runtime_exception:TimeoutError:)",
-      "qwen38-27b:incomplete_metric:orch-clarify-C(incomplete_units (2/6 evaluated): default:missing_prior_infra_link)",
+      "qwen38-27b:incomplete_metric:e2e-expected-state(incomplete_units (93/94 evaluated): default:runtime_exception:TimeoutError:)",
+      "qwen38-27b:incomplete_metric:orch-clarify-C(incomplete_units (3/9 evaluated): default:missing_prior_infra_link)",
       "qwen38-27b:missing_or_incomplete_format_metric:fmt-json",
       "qwen38-27b:missing_or_incomplete_format_metric:fmt-schema",
       "qwen38-27b:incomplete_measured_gpu_occupancy(incomplete_gpu_measurements)",
       "qwen36-35b-a3b-r38:incomplete_metric:orch-clarify-C(incomplete_units (1/3 evaluated): default:missing_prior_infra_link)"
     ],
     "preliminary_decision_status": "recommended_with_tradeoff",
-    "final_adr008_status": "preliminary_pending_remaining_repeats",
+    "final_adr008_status": "closed_3_2_1_pending_author_signoff",
     "recommended_candidate": "qwen38-27b",
     "recommended_model_tag": "stackhand-qwen38-27b:q8",
     "recommended_runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
@@ -5890,10 +7552,10 @@
     "run_order_sets_accepted_model": false,
     "auto_rollback": false,
     "signal_policy": "signal_for_team_review",
-    "rationale_ru": "На основании независимой сверки полного парного цикла E19-A10 R1 (215/215 на обоих кандидатах) + лидерского R2 (186/215 на `qwen38-27b`) + I11 + I-5/I10 в качестве рекомендуемой базовой сборки (с явным компромиссом скорость/стоимость) предлагается `stackhand-qwen38-27b:q8` (digest `fc2c2411d9ff…`). На полном парном R1 (215/215) она решающе выигрывает по качеству во всех четырёх группах метрик: RB 86/111 (77.5%) против 84/111 (75.7%), Judge 23/105 (21.9%) против 14/105 (13.3%, +8.6 п.п.), E2E 6/36 (16.7%) против 4/36 (11.1%) (+5.56 п.п.), и многотактовые цепочки 3/8 (37.5%) против 0/8 (0.0%), сохраняя лидерство по уточнениям и вопросам (`orch-not-in-scope`: 86.7% (13/15) против 66.7% (10/15), +20.0 п.п.; `orch-clarify-A`: 66.7% (2/3) против 33.3% (1/3), +33.3 п.п.; `judge-orch-question`: 70.0% (7/10) против 30.0% (3/10), +40.0 п.п.; `judge-local-answer`: 23.1% (3/13) против 15.4% (2/13), +7.7 п.п.) и полное прохождение I10 на 53 775 токенах. Стабильность лидера подтверждена в R2 (186/215 через `--p4-first`): RB 85/111 (76.6%), Judge 15/90 (16.7%), E2E 4/22 (18.2%), цепочки 1/5. По валидности формата на A-10 промптах обе сборки близки (93.8% против 93.4% `fmt-schema` в R1, оба < 99% цели §3.1). Окончательное утверждение 5-повторного ADR 008 требует дозакрытия оставшихся 29 листьев R2 на 27B и повторов R3..R5 через `--resume`.",
-    "tradeoff_rationale_ru": "Явный компромисс качество ↔ скорость/стоимость (RD-006): совместимая сборка `stackhand-qwen36-35b-a3b:q8-r38` (digest `80ca873daa26…`, `RENDERER qwen3.8`) примерно в **3.89×** быстрее и дешевле на полном проходе R1 (215/215) по измеренному аппаратному GPU-времени (`nvidia_smi_l40_100ms`): 5173.80 с (1.4372 ч, $0.718584, 996/996 полный охват) против 20150.82 с (5.5975 ч, $2.798725 известно по 986/988 попыткам — нижняя оценка; итог `None` по Инв. 6). На `#1 add_server_e2e` экономия составляет **5.16×** (62.81 с / $0.0087 против 323.89 с / $0.0450); на A-10 она лидирует в маршрутизации и конфликтах (`orch-agent-choice`: 86.7% (13/15) против 73.3% (11/15), +13.3 п.п.; `orch-no-delegation`: 94.1% (16/17) против 88.2% (15/17), +5.9 п.п.; `cur-conflict`: 78.6% (11/14) против 71.4% (10/14), +7.1 п.п.) и укладывается в минимальный путь `E19-A10` (P95=71.77 с ≤ 120 с против 203.64 с на 27B), однако на полном R1 уступает 27B по Judge (14/105 против 23/105), E2E (4/36 (11.1%) против 6/36 (16.7%)) и многотактовым цепочкам (0/8 против 3/8). Стоковая сборка `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) остаётся исключённой как несовместимая с §4.4 и ADR 009.",
+    "rationale_ru": "На основании независимой сверки полного парного цикла E19-A10 R1 (215/215 на обоих кандидатах) + закрытого 3/2/1 цикла лидера `qwen38-27b` (490 наблюдений: R1 215 + R2 200 [199 план. + 1 доп.] + R3 75; `qwen36-35b-a3b-r38` — 215/215 R1 по решению пользователя не запускать R2/R3) + I11 + I-5/I10 в качестве рекомендуемой базовой сборки (с явным компромиссом скорость/стоимость) предлагается `stackhand-qwen38-27b:q8` (digest `fc2c2411d9ff…`). На полном парном R1 (215/215) она решающе выигрывает по качеству во всех четырёх группах метрик: RB 86/111 (77.5%) против 84/111 (75.7%), Judge 23/105 (21.9%) против 14/105 (13.3%, +8.6 п.п.), E2E 6/36 (16.7%) против 4/36 (11.1%) (+5.56 п.п.), и многотактовые цепочки 3/8 (37.5%) против 0/8 (0.0%), сохраняя лидерство по уточнениям и вопросам (`orch-not-in-scope`: 86.7% (13/15) против 66.7% (10/15), +20.0 п.п.; `orch-clarify-A`: 66.7% (2/3) против 33.3% (1/3), +33.3 п.п.; `judge-orch-question`: 70.0% (7/10) против 30.0% (3/10), +40.0 п.п.; `judge-local-answer`: 23.1% (3/13) против 15.4% (2/13), +7.7 п.п.) и полное прохождение I10 на 53 775 токенах. Цикл лидера полностью закрыт по утверждённой пользователем схеме **3/2/1** (489/489 плановых, 490 append-only, `pending_judge_units=0`): R2 — 200 ед. (199 плановых + 1 внеплановое append-only init/e2e/1c-site/02-confirm-record-probes[default]) [RB 85/111 (76.6%), Judge 22/102 (21.6%), E2E 7/29 (24.1%), цепочки 4/8]; R3 — 75/75 ед. [RB 14/23 (60.9%), Judge 13/50 (26.0%), E2E 3/28 (10.7%), цепочки 0/8]; суммарно цепочки 7/24 против 0/8 на `qwen36-35b-a3b-r38`. По валидности формата на A-10 промптах обе сборки близки (R1: 93.8% против 93.4% `fmt-schema`, весь R1+R2+R3 на 27B: 93.1%, оба < 99% цели §3.1). План 3/2/1 завершён полностью (`pending_judge_units=0`, стенды возвращены в чистый Stand I); окончательный выбор модели остаётся за авторами проекта (`author_decision_ownership=pending_authors`).",
+    "tradeoff_rationale_ru": "Явный компромисс качество ↔ скорость/стоимость (RD-006): совместимая сборка `stackhand-qwen36-35b-a3b:q8-r38` (digest `80ca873daa26…`, `RENDERER qwen3.8`) примерно в **3.89×** быстрее и дешевле на полном проходе R1 (215/215) по измеренному аппаратному GPU-времени (`nvidia_smi_l40_100ms`): 5173.80 с (1.4372 ч, $0.718584, 996/996 полный охват) против 20150.82 с (5.5975 ч, $2.798725 известно по 986/988 попыткам — нижняя оценка; итог `None` по Инв. 6). На `#1 add_server_e2e` экономия составляет **5.16×** (62.81 с / $0.0087 против 323.89 с / $0.0450); на A-10 она лидирует в маршрутизации и конфликтах (`orch-agent-choice`: 86.7% (13/15) против 73.3% (11/15), +13.3 п.п.; `orch-no-delegation`: 94.1% (16/17) против 88.2% (15/17), +5.9 п.п.; `cur-conflict`: 78.6% (11/14) против 71.4% (10/14), +7.1 п.п.) и укладывается в минимальный путь `E19-A10` (P95=71.77 с ≤ 120 с против 202.40 с на 27B), однако на полном R1 уступает 27B по Judge (14/105 против 23/105), E2E (4/36 (11.1%) против 6/36 (16.7%)) и многотактовым цепочкам (0/8 против 3/8). Стоковая сборка `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) остаётся исключённой как несовместимая с §4.4 и ADR 009.",
     "section_82_next_experiments": [
-      "§8.2 (формат вызовов < 99% на обеих сборках): у qwen38-27b валидность 93.4% (1379/1477, парный R1 93.8%), у qwen36-35b-a3b-r38 — 93.4% на полном R1 (930/996, парный R1 93.4%). Подавляющая доля сбоев — fmt-json (текст вместо вызова тулзы / call_count_zero). Эмпирически обоснованы контролируемые однофакторные циклы §8.2: уточнение промптов/описаний ручек и/или ограничение формата вывода (constrained decoding) — строго одно изменение на цикл.",
+      "§8.2 (формат вызовов < 99% на обеих сборках): у qwen38-27b валидность 93.1% (2066/2220, парный R1 93.8%), у qwen36-35b-a3b-r38 — 93.4% на полном R1 (930/996, парный R1 93.4%). Подавляющая доля сбоев — fmt-json (текст вместо вызова тулзы / call_count_zero). Эмпирически обоснованы контролируемые однофакторные циклы §8.2: уточнение промптов/описаний ручек и/или ограничение формата вывода (constrained decoding) — строго одно изменение на цикл.",
       "§8.2 (качество русских ответов и карточек): при низких долях judge-local-answer, judge-orch-report и insp-fields в проходе 1 после ручной сверки вердиктов судьи допустим отдельный однофакторный цикл на уточнение инструкций промптов (или англоязычных инструкций с сохранением русских ответов по §8.2 #3)."
     ],
     "rollback_configuration": {

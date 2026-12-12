@@ -8,6 +8,7 @@ Covers every invariant (1-6) and every local/integration acceptance row (Rows 1-
 
 from __future__ import annotations
 
+import copy
 import json
 import shutil
 from collections.abc import Mapping
@@ -70,10 +71,12 @@ from stackhand.inference import (
     render_adr008_markdown,
     render_baseline_table_markdown,
     render_i12_adr008_markdown,
+    render_i12_readme_section,
     summarize_model_calls,
     validate_series_integrity,
     write_i12_adr008_artifacts,
 )
+from stackhand.inference import baseline as baseline_mod
 from stackhand.inference.baseline import main as baseline_cli_main
 from stackhand.inference.i11_runner import I11_README_MARKER, load_topology_coordinates
 
@@ -3340,7 +3343,7 @@ def test_e19_a10_partial_gpu_honesty_and_custom_output_writer(tmp_path: Path) ->
     j_path, m_path, r_path = write_i12_adr008_artifacts(
         clean,
         out_dir,
-        forbidden_public_ips=("69.19.140.228", "62.169.158.50"),
+        forbidden_public_ips=("93.184.216.34", "93.184.216.35"),
         json_filename=E19_A10_ADR008_JSON_FILENAME,
         md_filename=E19_A10_ADR008_MD_FILENAME,
         readme_marker=I12_E19_A10_README_MARKER,
@@ -3354,8 +3357,319 @@ def test_e19_a10_partial_gpu_honesty_and_custom_output_writer(tmp_path: Path) ->
     assert r_txt.count(I12_E19_A10_README_MARKER) == 1
 
 
+def test_e19_a10_321_multirepeat_and_extra_r2_stability(tmp_path: Path) -> None:
+    """Offline synthetic unit test for closed 3/2/1 (R1+R2+R3), unplanned extra R2 split, 35B R1-only note, Stand I cleanup, and IP sanitization."""
+    prov_a = load_stand_provenance(STAND_REPORTS_DIR / "qwen38-27b.json")
+    prov_b = load_stand_provenance(STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+
+    run_a = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-321-27b",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest=prov_a.runtime_tag_digest or ("a" * 64),
+        build_hash=prov_a.build_hash or ("b" * 64),
+        gguf_sha256=prov_a.gguf_sha256 or ("c" * 64),
+        modelfile_path="models/inference/qwen38-27b.Modelfile",
+        modelfile_sha256=prov_a.modelfile_sha256 or ("d" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=10.0,
+        elapsed_s_per_call=12.0,
+    )
+    run_b = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-321-35b",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest=prov_b.runtime_tag_digest or ("e" * 64),
+        build_hash=prov_b.build_hash or ("f" * 64),
+        gguf_sha256=prov_b.gguf_sha256 or ("1" * 64),
+        modelfile_path="models/inference/qwen36-35b-a3b-r38.Modelfile",
+        modelfile_sha256=prov_b.modelfile_sha256 or ("2" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=2.5,
+        elapsed_s_per_call=4.0,
+    )
+
+    def _clone_obs(src: dict[str, Any], *, repeat: int, sess_suffix: str, test_id: str | None = None, variant: str | None = None, stage: str | None = None, kind: str | None = None, chain_status: str | None = None, metric_status: str | None = None) -> dict[str, Any]:
+        rec = copy.deepcopy(src)
+        rec["repeat"] = repeat
+        rec["session_id"] = f"{src['session_id']}-{sess_suffix}"
+        if test_id is not None:
+            rec["test_id"] = test_id
+        if variant is not None:
+            rec["variant"] = variant
+        if stage is not None:
+            rec["stage"] = stage
+        if kind is not None:
+            rec["kind"] = kind
+        if chain_status is not None:
+            rec["chain_outcome"] = {
+                "chain_id": rec["test_id"],
+                "variant": rec["variant"],
+                "status": chain_status,
+                "passed_turns": 2 if chain_status == "pass" else 1,
+                "total_turns": 2,
+                "first_divergence": None if chain_status == "pass" else "turn_2:judge_fail:judge-orch-report",
+            }
+        for ev in rec.get("new_events") or ():
+            ev["event_id"] = f"{ev['event_id']}-{sess_suffix}"
+            ev["scope_id"] = rec["session_id"]
+            ev["model_call_id"] = f"{ev['model_call_id']}-{sess_suffix}"
+        for mo in rec.get("metric_observations") or ():
+            mo["repeat"] = repeat
+            if test_id is not None:
+                mo["test_id"] = test_id
+            if variant is not None:
+                mo["variant"] = variant
+            if metric_status is not None:
+                mo["status"] = metric_status
+        return rec
+
+    obs_a_r1 = [json.loads(line) for line in (run_a / "observations.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    obs_b_r1 = [json.loads(line) for line in (run_b / "observations.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    # Add a common R1 chain unit + a common R1 add_server_e2e extra-R2 candidate unit to BOTH runs (total 6 R1 units per run).
+    extra_id = "init/e2e/1c-site/02-confirm-record-probes"
+    chain_id = "main/chain/01-two-turn"
+    obs_a_r1.append(_clone_obs(obs_a_r1[0], repeat=1, sess_suffix="extra-r1", test_id=extra_id, variant="default", stage="add_server_e2e", kind="e2e", metric_status="pass"))
+    obs_b_r1.append(_clone_obs(obs_b_r1[0], repeat=1, sess_suffix="extra-r1", test_id=extra_id, variant="default", stage="add_server_e2e", kind="e2e", metric_status="fail"))
+    obs_a_r1.append(_clone_obs(obs_a_r1[2], repeat=1, sess_suffix="chain-r1", test_id=chain_id, variant="default", stage="chains", kind="chain", chain_status="pass", metric_status="pass"))
+    obs_b_r1.append(_clone_obs(obs_b_r1[2], repeat=1, sess_suffix="chain-r1", test_id=chain_id, variant="default", stage="chains", kind="chain", chain_status="fail", metric_status="fail"))
+
+    # Candidate A R2: 3 planned units (obs_a_r1[1] node_isolate 2x, obs_a_r1[2] node_isolate 3x, obs_a_r1[5] chain 3x) + 1 unplanned extra R2 (extra_id)
+    obs_a_r2 = [
+        _clone_obs(obs_a_r1[1], repeat=2, sess_suffix="r2-n1", metric_status="pass"),
+        _clone_obs(obs_a_r1[2], repeat=2, sess_suffix="r2-n2", metric_status="fail"),
+        _clone_obs(obs_a_r1[5], repeat=2, sess_suffix="r2-ch", chain_status="pass", metric_status="pass"),
+        _clone_obs(obs_a_r1[4], repeat=2, sess_suffix="r2-extra", metric_status="pass"),
+    ]
+    # Candidate A R3: 2 units (obs_a_r1[2] node_isolate 3x, obs_a_r1[5] chain 3x)
+    obs_a_r3 = [
+        _clone_obs(obs_a_r1[2], repeat=3, sess_suffix="r3-n2", metric_status="pass"),
+        _clone_obs(obs_a_r1[5], repeat=3, sess_suffix="r3-ch", chain_status="fail", metric_status="fail"),
+    ]
+    obs_a_all = obs_a_r1 + obs_a_r2 + obs_a_r3
+
+    for rdir, obs_list, plan_units in ((run_a, obs_a_all, 6), (run_b, obs_b_r1, 6)):
+        (rdir / "observations.jsonl").write_text(
+            "\n".join(json.dumps(r, ensure_ascii=False) for r in obs_list) + "\n",
+            encoding="utf-8",
+        )
+        man = json.loads((rdir / "manifest.json").read_text(encoding="utf-8"))
+        man["coverage_detail"] = {
+            "planned_repeats": 5,
+            "executed_repeats": sorted({int(r["repeat"]) for r in obs_list}),
+            "planned_units_per_repeat": plan_units,
+            "planned_units_total": plan_units * 5,
+            "completed_units": len(obs_list),
+            "pending_judge_units": 0,
+            "coverage_status": "partial",
+        }
+        man["selection"] = {
+            "selected_leaves": [
+                {"test_id": "init/e2e/1c-site/01-no-question", "test_hash": obs_a_r1[0]["test_hash"], "applicable_variants": ["srv-1c"]},
+                {"test_id": "init/node-isolate/inspector/clarify/01-path-not-found", "test_hash": obs_a_r1[1]["test_hash"], "applicable_variants": ["default"]},
+                {"test_id": "main/node-isolate/orchestrator/clarify/02-a-what-with-server", "test_hash": obs_a_r1[2]["test_hash"], "applicable_variants": ["default"]},
+                {"test_id": "main/node-isolate/local/handle-choice/01-disk-usage", "test_hash": obs_a_r1[3]["test_hash"], "applicable_variants": ["default"]},
+                {"test_id": extra_id, "test_hash": obs_a_r1[4]["test_hash"], "applicable_variants": ["default"]},
+                {"test_id": chain_id, "test_hash": obs_a_r1[5]["test_hash"], "applicable_variants": ["default"]},
+            ]
+        }
+        (rdir / "manifest.json").write_text(json.dumps(man, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        # Rebuild matching summary.json using Group E's exact schema so reconciliation passes cleanly.
+        all_evs = [ev for rec in obs_list for ev in rec["new_events"]]
+        acc = summarize_model_calls(all_evs)
+        gpu_rep = compute_gpu_cost(all_evs, hourly_rate_usd=0.50)
+        lat_rep = compute_baseline_latency(all_evs)
+        cf = acc.candidate_format
+        recomp = baseline_mod._recompute_single_cycle_metrics(obs_list)
+        sdoc = json.loads((rdir / "summary.json").read_text(encoding="utf-8"))
+        sdoc["primary_metrics"] = {
+            k: {
+                "numerator": v["numerator"],
+                "denominator": v["denominator"],
+                "incomplete": v["incomplete"],
+                "value": v["value"],
+            }
+            for k, v in recomp.items()
+            if k not in ("e2e", "e2e-expected-state")
+        }
+        sdoc["e2e_metrics"] = {
+            k: {
+                "numerator": v["numerator"],
+                "denominator": v["denominator"],
+                "incomplete": v["incomplete"],
+                "value": v["value"],
+            }
+            for k, v in recomp.items()
+            if k in ("e2e", "e2e-expected-state")
+        }
+        chain_items = [
+            {**rec["chain_outcome"], "repeat": rec["repeat"]}
+            for rec in obs_list
+            if isinstance(rec.get("chain_outcome"), Mapping)
+        ]
+        sdoc["chains"] = {
+            "total": len(chain_items),
+            "passed": sum(1 for c in chain_items if c.get("status") == "pass"),
+            "failed": sum(1 for c in chain_items if c.get("status") == "fail"),
+            "incomplete": sum(1 for c in chain_items if c.get("status") == "incomplete"),
+            "chains": chain_items,
+        }
+        sdoc["format_metrics"]["fmt-json"] = {
+            "numerator": cf.fmt_json_numerator,
+            "denominator": cf.denominator,
+            "confirmed_numerator": cf.fmt_json_numerator,
+            "confirmed_denominator": cf.denominator,
+            "evaluated": cf.evaluated,
+            "incomplete": 0,
+            "value": cf.fmt_json_value,
+            "gaps": [],
+            "reason": None,
+        }
+        sdoc["format_metrics"]["fmt-schema"] = {
+            "numerator": cf.fmt_schema_numerator,
+            "denominator": cf.denominator,
+            "confirmed_numerator": cf.fmt_schema_numerator,
+            "confirmed_denominator": cf.denominator,
+            "evaluated": cf.evaluated,
+            "incomplete": 0,
+            "value": cf.fmt_schema_value,
+            "gaps": [],
+            "reason": None,
+        }
+        sdoc["cost_and_latency"]["cycle"] = {
+            "logical_requests": acc.logical_turns,
+            "physical_sends": acc.physical_sends,
+            "tokens": {
+                "confirmed_input_tokens": acc.token_usage.known_prompt_eval_tokens,
+                "confirmed_output_tokens": acc.token_usage.known_eval_tokens,
+            },
+            "gpu": {
+                "measured_gpu_seconds": gpu_rep.known_gpu_seconds,
+                "total_cost_usd": gpu_rep.total_cost_usd,
+            },
+            "duration": {
+                "confirmed_client_elapsed_s": sum(lat_rep.model_attempts.values_s),
+                "diagnostic_engine_total_duration_s": gpu_rep.engine_durations.known_engine_total_seconds,
+            },
+        }
+        sdoc["cost_and_latency"]["latency"]["model_physical_attempts"] = {
+            "sample_size": lat_rep.model_attempts.sample_size,
+            "min_s": lat_rep.model_attempts.min_s,
+            "p50_s": lat_rep.model_attempts.p50_s,
+            "p95_s": lat_rep.model_attempts.p95_s,
+            "max_s": lat_rep.model_attempts.max_s,
+        }
+        (rdir / "summary.json").write_text(json.dumps(sdoc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    cleanup_path = tmp_path / "stand-cleanup-audit.json"
+    cleanup_path.write_text(
+        json.dumps(
+            {
+                "cleanup_phase": "stand_i_cleanup_post_syn_321",
+                "stand_hosts": {
+                    "phase": "stand_i_cleanup",
+                    "hosts": {
+                        name: {"stand_ip": f"10.0.1.{idx}", "ok": True, "exit_status": 0}
+                        for idx, name in enumerate(("gw-01", "web-01", "srv-1c", "acc-01", "cafe-05"), start=1)
+                    },
+                },
+                "clean_probe_untouched_check": {
+                    "exit_status": 0,
+                    "lines": ["telegraf=inactive", "inactive", "log=absent", "etc=absent"],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    analysis = build_i12_adr008_analysis(
+        run_a,
+        run_b,
+        i11_report_path=STAND_REPORTS_DIR / "i11_live_paths.json",
+        stand_reports_dir=STAND_REPORTS_DIR,
+        stand_cleanup_audit_path=cleanup_path,
+        phase_label="I-9",
+        cycle_label="E19-A10",
+    )
+
+    assert analysis["reconciliation_audit"]["audit_passed"] is True
+    assert analysis["reconciliation_audit"]["unexplained_discrepancy_count"] == 0
+
+    rep = analysis["coverage_and_incompleteness"]["repeat_scheme_summary"]
+    assert rep["scheme"] == "3/2/1"
+    assert rep["closed_under_scheme"] is True
+    assert rep["candidate_a"]["r1_count"] == 6
+    assert rep["candidate_a"]["r2_total_count"] == 4
+    assert rep["candidate_a"]["r2_planned_count"] == 3
+    assert rep["candidate_a"]["r2_unplanned_extra_count"] == 1
+    assert rep["candidate_a"]["r2_unplanned_extra_units"] == [f"{extra_id}[default]"]
+    assert rep["candidate_a"]["r3_count"] == 2
+    assert rep["candidate_a"]["planned_scheme_total"] == 11
+    assert rep["candidate_a"]["completed_planned_total"] == 11
+    assert rep["candidate_a"]["total_append_only"] == 12
+    assert rep["candidate_a"]["pending_judge_units"] == 0
+    assert rep["candidate_b"]["r1_count"] == 6
+    assert rep["candidate_b"]["r2_total_count"] == 0
+    assert rep["candidate_b"]["r3_count"] == 0
+    assert "R2/R3" in rep["candidate_b"]["note"]
+
+    r2 = analysis["r2_leader_stability"]
+    assert r2["completed_r2_units"] == 4
+    assert r2["completed_r2_planned_units"] == 3
+    assert r2["unplanned_extra_r2_count"] == 1
+    assert r2["resource_bundle_planned"]["observation_count"] == 3
+    assert r2["resource_bundle_extra"]["observation_count"] == 1
+    assert r2["rollups_r1_on_planned_r2_units"]["rb_primary_and_diagnostic"]["numerator"] == 3
+    assert r2["rollups_r1_on_planned_r2_units"]["rb_primary_and_diagnostic"]["denominator"] == 3
+    assert r2["rollups_r2_planned"]["rb_primary_and_diagnostic"]["numerator"] == 2
+    assert r2["rollups_r2_planned"]["rb_primary_and_diagnostic"]["denominator"] == 3
+
+    r3 = analysis["r3_leader_stability"]
+    assert r3 is not None
+    assert r3["completed_r3_units"] == 2
+    assert r3["planned_r3_units"] == 2
+    assert r3["chains_by_repeat"]["r1"] == {"total": 1, "passed": 1, "failed": 0, "incomplete": 0}
+    assert r3["chains_by_repeat"]["r2"] == {"total": 1, "passed": 1, "failed": 0, "incomplete": 0}
+    assert r3["chains_by_repeat"]["r3"] == {"total": 1, "passed": 0, "failed": 1, "incomplete": 0}
+    assert r3["chains_by_repeat"]["total"] == {"total": 3, "passed": 2, "failed": 1, "incomplete": 0}
+
+    assert analysis["latency_summary"]["e17"]["candidate_a_r3_attempts"]["sample_size"] == 2
+    assert analysis["coverage_and_incompleteness"]["stand_cleanup_audit"]["hosts_ok"] == 5
+    assert analysis["coverage_and_incompleteness"]["stand_cleanup_audit"]["all_hosts_clean"] is True
+    assert analysis["coverage_and_incompleteness"]["stand_cleanup_audit"]["clean_probe_untouched"] is True
+    assert analysis["adr008_recommendation"]["final_adr008_status"] == "closed_3_2_1_pending_author_signoff"
+    assert analysis["adr008_recommendation"]["author_decision_ownership"] == "pending_authors"
+
+    md_text = render_i12_adr008_markdown(analysis)
+    readme_blk = render_i12_readme_section(
+        analysis,
+        json_filename=E19_A10_ADR008_JSON_FILENAME,
+        md_filename=E19_A10_ADR008_MD_FILENAME,
+        readme_marker=I12_E19_A10_README_MARKER,
+    )
+    assert "3/2/1" in md_text
+    assert extra_id in md_text
+    assert "5/5" in md_text
+    assert "3220" not in readme_blk
+    assert "18" in readme_blk  # 12 obs A + 6 obs B = 18 live sends
+
+    # Sanitizer passes clean output and rejects synthetic global IP 93.184.216.34!
+    assert_adr008_artifact_clean(analysis, context="syn_321_json")
+    assert_adr008_artifact_clean(md_text, context="syn_321_md")
+    assert_adr008_artifact_clean(readme_blk, context="syn_321_readme")
+    with pytest.raises(ValueError):
+        assert_adr008_artifact_clean({"leaked_gpu": "http://93.184.216.34:11434"}, context="syn_ip_leak")
+
+
 def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> None:
-    """Phase I-8: Validate persisted adr008_e19_a10_analysis.{json,md}, README isolation & intact prior e17 reports."""
+    """Phase I-9: Validate persisted closed 3/2/1 (490 obs) adr008_e19_a10_analysis.{json,md}, README isolation & intact prior e17 reports."""
     json_path = STAND_REPORTS_DIR / E19_A10_ADR008_JSON_FILENAME
     md_path = STAND_REPORTS_DIR / E19_A10_ADR008_MD_FILENAME
     prior_e17_json = STAND_REPORTS_DIR / DEFAULT_ADR008_JSON_FILENAME
@@ -3376,25 +3690,20 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
         assert (STAND_REPORTS_DIR / prior_name).is_file(), f"Earlier stand report missing: {prior_name}"
 
     topo = load_topology_coordinates(REPO_ROOT)
-    forbidden_ips = tuple(
-        sorted(
-            set(topo["forbidden_public_ips"])
-            | {"69.19.140.228", "62.169.158.50", "64.23.177.230", "24.199.123.192"}
-        )
-    )
+    forbidden_ips = tuple(sorted(set(topo["forbidden_public_ips"])))
 
     doc = json.loads(json_path.read_text(encoding="utf-8"))
     md_text = md_path.read_text(encoding="utf-8")
     readme_text = readme_path.read_text(encoding="utf-8")
 
-    # 1. Zero secrets, zero SSH keys, zero external public IPs (incl. 69.19.140.228 & 62.169.158.50), zero /Users/ paths
+    # 1. Zero secrets, zero SSH keys, zero global/public IPs (checked via built-in is_global + topology IPs), zero /Users/ paths
     assert_adr008_artifact_clean(doc, forbidden_public_ips=forbidden_ips, context="persisted_e19_a10_json")
     assert_adr008_artifact_clean(md_text, forbidden_public_ips=forbidden_ips, context="persisted_e19_a10_md")
     assert_adr008_artifact_clean(readme_text, forbidden_public_ips=forbidden_ips, context="persisted_stand_readme")
 
-    # 2. Metadata, authorship & full cross-audit (summary.json + adr008-evidence.json + kt4-budgets.json)
+    # 2. Metadata, authorship & full cross-audit (summary.json x2 + adr008-evidence.json + kt4-budgets.json)
     meta = doc["metadata"]
-    assert meta["phase"] == "I-8"
+    assert meta["phase"] == "I-9"
     assert meta["cycle_label"] == "E19-A10"
     assert meta["task_id"] == "I12"
     assert meta["author_interface"] == "группа I"
@@ -3407,12 +3716,14 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert audit["audit_passed"] is True
     assert audit["unexplained_discrepancy_count"] == 0
     assert audit["unexplained_discrepancies"] == []
-    assert audit["total_checks"] >= 700
-    assert audit["matched_checks"] == audit["total_checks"]
+    assert audit["total_checks"] == 739
+    assert audit["matched_checks"] == 739
     assert audit["adr008_evidence_audit"]["provided"] is True
-    assert audit["adr008_evidence_audit"]["matched"] == audit["adr008_evidence_audit"]["checks"]
+    assert audit["adr008_evidence_audit"]["checks"] == 401
+    assert audit["adr008_evidence_audit"]["matched"] == 401
     assert audit["kt4_budgets_audit"]["provided"] is True
-    assert audit["kt4_budgets_audit"]["matched"] == audit["kt4_budgets_audit"]["checks"]
+    assert audit["kt4_budgets_audit"]["checks"] == 56
+    assert audit["kt4_budgets_audit"]["matched"] == 56
 
     # 3. Single-digest & series integrity, A-10 prompt hashes, 5-part codex-cli judge & 215/215 seed parity
     prov = doc["series_integrity_and_provenance"]
@@ -3442,37 +3753,85 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert cc["seed_and_hash_exact_matches"] == 215
     assert cc["seed_or_hash_mismatches"] == []
 
-    # 4. Live token parity & KT-4 role budgets reconciliation
+    # 4. Closed 3/2/1 repeat scheme (489/489 planned + 1 extra R2 = 490 append-only; 35B R1-only) & Stand I cleanup
+    cov = doc["coverage_and_incompleteness"]
+    rep = cov["repeat_scheme_summary"]
+    assert rep["scheme"] == "3/2/1"
+    assert rep["closed_under_scheme"] is True
+    assert rep["candidate_a"]["r1_count"] == 215
+    assert rep["candidate_a"]["r2_total_count"] == 200
+    assert rep["candidate_a"]["r2_planned_count"] == 199
+    assert rep["candidate_a"]["r2_unplanned_extra_count"] == 1
+    assert rep["candidate_a"]["r2_unplanned_extra_units"] == ["init/e2e/1c-site/02-confirm-record-probes[default]"]
+    assert rep["candidate_a"]["r3_count"] == 75
+    assert rep["candidate_a"]["planned_scheme_total"] == 489
+    assert rep["candidate_a"]["completed_planned_total"] == 489
+    assert rep["candidate_a"]["total_append_only"] == 490
+    assert rep["candidate_a"]["pending_judge_units"] == 0
+    assert rep["candidate_a"]["tier_counts"] == {
+        "3x_units": 75,
+        "2x_units": 124,
+        "1x_units_planned": 16,
+        "1x_units_actual_r1_only": 15,
+        "1x_units_with_unplanned_extra_r2": 1,
+    }
+    assert rep["candidate_b"]["r1_count"] == 215
+    assert rep["candidate_b"]["r2_total_count"] == 0
+    assert rep["candidate_b"]["r3_count"] == 0
+    assert rep["candidate_b"]["total_append_only"] == 215
+    assert rep["candidate_b"]["pending_judge_units"] == 0
+
+    cleanup = cov["stand_cleanup_audit"]
+    assert cleanup["provided"] is True
+    assert cleanup["hosts_total"] == 5
+    assert cleanup["hosts_ok"] == 5
+    assert cleanup["all_hosts_clean"] is True
+    assert cleanup["clean_probe_untouched"] is True
+
+    # 5. Live token parity (3,220 sends / 3,216 ok) & KT-4 role budgets reconciliation
     tgc = doc["tokens_gpu_and_cost"]
     tp = tgc["combined_e17_token_parity"]
-    assert tp["total_live_attempts"] == 2477
-    assert tp["ok_attempts_with_server_tokens"] == 2473
-    assert tp["exact_local_vs_server_matches"] == 2473
+    assert tp["total_live_attempts"] == 3220
+    assert tp["ok_attempts_with_server_tokens"] == 3216
+    assert tp["non_ok_attempts_without_server_tokens"] == 4
+    assert tp["exact_local_vs_server_matches"] == 3216
     assert tp["total_mismatches"] == 0
 
-    assert tgc["e17_cycle_a_full"]["tokens"]["prompt_eval_count"] == 13_003_071
-    assert tgc["e17_cycle_a_full"]["tokens"]["local_input_tokens"] == 13_029_973
-    assert tgc["e17_cycle_a_full"]["tokens"]["eval_count"] == 590_167
+    assert tgc["r1_paired_a"]["tokens"]["prompt_eval_count"] == 9_909_254
+    assert tgc["r1_paired_a"]["tokens"]["local_input_tokens"] == 9_932_782
+    assert tgc["r1_paired_a"]["tokens"]["eval_count"] == 371_679
+    assert tgc["r2_leader_a"]["tokens"]["prompt_eval_count"] == 6_268_390
+    assert tgc["r2_leader_a"]["tokens"]["local_input_tokens"] == 6_271_764
+    assert tgc["r2_leader_a"]["tokens"]["eval_count"] == 299_232
+    assert tgc["r2_leader_a_planned"]["tokens"]["prompt_eval_count"] == 5_805_973
+    assert tgc["r2_leader_a_extra"]["tokens"]["prompt_eval_count"] == 462_417
+    assert tgc["r3_leader_a"]["tokens"]["prompt_eval_count"] == 4_975_009
+    assert tgc["r3_leader_a"]["tokens"]["local_input_tokens"] == 4_975_009
+    assert tgc["r3_leader_a"]["tokens"]["eval_count"] == 199_857
+    assert tgc["e17_cycle_a_full"]["tokens"]["prompt_eval_count"] == 21_152_653
+    assert tgc["e17_cycle_a_full"]["tokens"]["local_input_tokens"] == 21_179_555
+    assert tgc["e17_cycle_a_full"]["tokens"]["eval_count"] == 870_768
     assert tgc["e17_cycle_b_full"]["tokens"]["prompt_eval_count"] == 9_917_487
     assert tgc["e17_cycle_b_full"]["tokens"]["eval_count"] == 539_947
 
     kt4 = doc["kt4_role_budgets"]
-    assert kt4["total_measurements"] == 2477
-    assert kt4["by_role"]["orchestrator"]["total_calls"] == 449
-    assert kt4["by_role"]["local_agent"]["total_calls"] == 687
-    assert kt4["by_role"]["inspector"]["total_calls"] == 1161
-    assert kt4["by_role"]["curator"]["total_calls"] == 180
+    assert kt4["total_measurements"] == 3220
+    assert kt4["by_role"]["orchestrator"]["total_calls"] == 537
+    assert kt4["by_role"]["local_agent"]["total_calls"] == 862
+    assert kt4["by_role"]["inspector"]["total_calls"] == 1601
+    assert kt4["by_role"]["curator"]["total_calls"] == 220
 
-    # 5. Invariant 6 GPU honesty (partial 1479/1481 on 27B -> total_*=None, known_* exact; complete 996/996 on 35B)
+    # 6. Invariant 6 GPU honesty (partial 2,222/2,224 on 27B -> total_*=None, known_* exact; 100% on R2, R3 & 35B R1)
     gpu_a_full = tgc["e17_cycle_a_full"]["gpu_occupancy"]
-    assert gpu_a_full["coverage_label"] == "1479/1481"
+    assert gpu_a_full["coverage_label"] == "2222/2224"
     assert gpu_a_full["missing_count"] == 2
     assert gpu_a_full["coverage_complete"] is False
     assert gpu_a_full["total_gpu_seconds"] is None
+    assert gpu_a_full["total_gpu_hours"] is None
     assert gpu_a_full["total_cost_usd"] is None
-    assert gpu_a_full["known_gpu_seconds"] == pytest.approx(30095.832849, abs=1e-3)
-    assert gpu_a_full["known_gpu_hours"] == pytest.approx(8.359953569, abs=1e-6)
-    assert gpu_a_full["known_cost_usd"] == pytest.approx(4.179977, abs=1e-5)
+    assert gpu_a_full["known_gpu_seconds"] == pytest.approx(45050.989223, abs=1e-3)
+    assert gpu_a_full["known_gpu_hours"] == pytest.approx(12.514163673, abs=1e-6)
+    assert gpu_a_full["known_cost_usd"] == pytest.approx(6.257082, abs=1e-5)
     assert tgc["e17_cycle_a_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
 
     gpu_a_r1 = tgc["r1_paired_a"]["gpu_occupancy"]
@@ -3483,10 +3842,21 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert gpu_a_r1["known_cost_usd"] == pytest.approx(2.798725, abs=1e-5)
 
     gpu_a_r2 = tgc["r2_leader_a"]["gpu_occupancy"]
-    assert gpu_a_r2["coverage_label"] == "493/493"
+    assert gpu_a_r2["coverage_label"] == "734/734"
     assert gpu_a_r2["coverage_complete"] is True
-    assert gpu_a_r2["total_gpu_seconds"] == pytest.approx(9945.012597, abs=1e-3)
-    assert gpu_a_r2["total_cost_usd"] == pytest.approx(1.381252, abs=1e-5)
+    assert gpu_a_r2["total_gpu_seconds"] == pytest.approx(14779.369726, abs=1e-3)
+    assert gpu_a_r2["total_cost_usd"] == pytest.approx(2.052690, abs=1e-5)
+    assert tgc["r2_leader_a_planned"]["gpu_occupancy"]["coverage_label"] == "700/700"
+    assert tgc["r2_leader_a_planned"]["gpu_occupancy"]["total_gpu_seconds"] == pytest.approx(14022.246146, abs=1e-3)
+    assert tgc["r2_leader_a_extra"]["gpu_occupancy"]["coverage_label"] == "34/34"
+    assert tgc["r2_leader_a_extra"]["gpu_occupancy"]["total_gpu_seconds"] == pytest.approx(757.123580, abs=1e-3)
+
+    gpu_a_r3 = tgc["r3_leader_a"]["gpu_occupancy"]
+    assert gpu_a_r3["coverage_label"] == "502/502"
+    assert gpu_a_r3["coverage_complete"] is True
+    assert gpu_a_r3["total_gpu_seconds"] == pytest.approx(10120.799244, abs=1e-3)
+    assert gpu_a_r3["total_cost_usd"] == pytest.approx(1.405667, abs=1e-5)
+    assert tgc["r3_leader_a"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
 
     gpu_b_r1 = tgc["e17_cycle_b_full"]["gpu_occupancy"]
     assert gpu_b_r1["coverage_label"] == "996/996"
@@ -3496,7 +3866,7 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert tgc["e17_cycle_b_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
     assert tgc["r1_known_gpu_speedup_ratio_a_over_b"] == pytest.approx(3.89, abs=0.01)
 
-    # 6. Exact paired R1 (215/215) quality + R2 (186/215) leader stability & chains
+    # 7. Exact paired R1 (215/215) + R2 (200 = 199 + 1) + R3 (75) quality, format, stability & chains
     r1 = doc["r1_paired_analysis"]
     assert r1["is_full_r1_pair"] is True
     assert r1["r1_observations_a"] == 215
@@ -3520,18 +3890,44 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert fw["fmt_schema"]["numerator_a"] == 924 and fw["fmt_schema"]["denominator_a"] == 985
     assert fw["fmt_schema"]["numerator_b"] == 930 and fw["fmt_schema"]["denominator_b"] == 996
 
-    r2 = doc["r2_leader_stability"]
-    assert r2["completed_r2_units"] == 186
-    assert r2["remaining_r2_units"] == 29
-    assert r2["rollups_r2"]["rb_primary_and_diagnostic"]["numerator"] == 85
-    assert r2["rollups_r2"]["judge"]["numerator"] == 15
-    assert r2["rollups_r2"]["e2e"]["numerator"] == 4 and r2["rollups_r2"]["e2e"]["denominator"] == 22
-    assert r2["chains_r2"]["passed"] == 1 and r2["chains_r2"]["total"] == 5
+    fa_conf = doc["full_portion_metrics"]["candidate_a"]["format_confirmed"]
+    assert fa_conf["denominator"] == 2220
+    assert fa_conf["fmt_json"]["numerator"] == 2070
+    assert fa_conf["fmt_schema"]["numerator"] == 2066
 
-    # 7. ADR 008 recommendation, rollback & README section isolation
+    r2 = doc["r2_leader_stability"]
+    assert r2["completed_r2_units"] == 200
+    assert r2["completed_r2_planned_units"] == 199
+    assert r2["unplanned_extra_r2_count"] == 1
+    assert r2["unplanned_extra_r2_units"] == ["init/e2e/1c-site/02-confirm-record-probes[default]"]
+    assert r2["remaining_r2_units"] == 0
+    assert r2["rollups_r2"]["rb_primary_and_diagnostic"]["numerator"] == 85
+    assert r2["rollups_r2"]["judge"]["numerator"] == 22 and r2["rollups_r2"]["judge"]["denominator"] == 102
+    assert r2["rollups_r2"]["e2e"]["numerator"] == 7 and r2["rollups_r2"]["e2e"]["denominator"] == 29
+    assert r2["rollups_r2_planned"]["e2e"]["numerator"] == 6 and r2["rollups_r2_planned"]["e2e"]["denominator"] == 28
+    assert r2["chains_r2"]["passed"] == 4 and r2["chains_r2"]["total"] == 8
+
+    r3 = doc["r3_leader_stability"]
+    assert r3 is not None
+    assert r3["completed_r3_units"] == 75
+    assert r3["planned_r3_units"] == 75
+    assert r3["rollups_r3"]["rb_primary_and_diagnostic"]["numerator"] == 14 and r3["rollups_r3"]["rb_primary_and_diagnostic"]["denominator"] == 23
+    assert r3["rollups_r3"]["judge"]["numerator"] == 13 and r3["rollups_r3"]["judge"]["denominator"] == 50
+    assert r3["rollups_r3"]["e2e"]["numerator"] == 3 and r3["rollups_r3"]["e2e"]["denominator"] == 28
+    assert r3["rollups_r1_on_same_r3_units"]["rb_primary_and_diagnostic"]["numerator"] == 15
+    assert r3["rollups_r2_on_same_r3_units"]["rb_primary_and_diagnostic"]["numerator"] == 14
+    assert r3["chains_r3"]["passed"] == 0 and r3["chains_r3"]["total"] == 8
+    assert r3["chains_by_repeat"]["total"]["passed"] == 7 and r3["chains_by_repeat"]["total"]["total"] == 24
+
+    assert doc["full_portion_metrics"]["candidate_a"]["chains"]["passed"] == 7
+    assert doc["full_portion_metrics"]["candidate_a"]["chains"]["total"] == 24
+
+    # 8. ADR 008 recommendation, governance, rollback & README section isolation
     rec = doc["adr008_recommendation"]
     assert rec["preliminary_decision_status"] == "recommended_with_tradeoff"
+    assert rec["final_adr008_status"] == "closed_3_2_1_pending_author_signoff"
     assert rec["strict_5_repeat_decision_status"] == "deferred"
+    assert rec["author_decision_ownership"] == "pending_authors"
     assert rec["recommended_model_tag"] == "stackhand-qwen38-27b:q8"
     assert rec["alternative_model_tag"] == "stackhand-qwen36-35b-a3b:q8-r38"
     assert rec["excluded_incompatible_model_tag"] == "stackhand-qwen36-35b-a3b:q8"
@@ -3540,20 +3936,25 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert rec["rollback_configuration"]["previous_accepted_build"] is None
 
     assert "E19-A10" in md_text
+    assert "3/2/1" in md_text
+    assert "490" in md_text
     assert "stackhand-qwen38-27b:q8" in md_text
     assert "stackhand-qwen36-35b-a3b:q8-r38" in md_text
     assert "3.89×" in md_text
-    assert "1479/1481" in md_text
-    assert "--resume" in md_text
+    assert "2222/2224" in md_text
+    assert "init/e2e/1c-site/02-confirm-record-probes[default]" in md_text
     assert "runs/e19-a10-qwen38-27b/" in md_text
     assert "runs/e19-a10-qwen36-35b-a3b-r38/" in md_text
     assert "runs/e19-a10-release/adr008-evidence.json" in md_text
     assert "runs/e19-a10-release/kt4-budgets.json" in md_text
+    assert "runs/e19-a10-stand-cleanup-audit.json" in md_text
 
     assert readme_text.count("<!-- I5_STAND_CHECK_SECTION -->") == 1
     assert readme_text.count(I11_README_MARKER) == 1
     assert readme_text.count(I12_README_MARKER) == 1
     assert readme_text.count(I12_E19_A10_README_MARKER) == 1
+    assert "Phase I-9" in readme_text
+    assert "490" in readme_text
     assert "adr008_e19_a10_analysis.json" in readme_text
     assert "adr008_e19_a10_analysis.md" in readme_text
     assert "adr008_baseline_analysis.json" in readme_text
