@@ -217,3 +217,19 @@ Each checkpoint records high-level, user-vision-grounded verification (not merel
 
 
 
+
+---
+
+## Eval Catch-Up Extension (`e19-a10` Closed `3/2/1` Repeat Scheme for `27B`, Completed `2026-12-12 23:53–00:35 MSK`)
+- **Hardware & Schedule Pivot:** Resumed `runs/e19-a10-qwen38-27b/` on replacement L40 GPU host (`Ollama 0.40.21`, identical `stackhand-qwen38-27b:q8` digest `fc2c2411…`, Phoenix HTTP 200, `clean-probe` untouched), adopting the user-approved **`3/2/1` repeat scheme** (`154` tests / `489` planned runs: `R1=215`, `R2=199`, `R3=75`; `35B-MoE` kept at `215/215` R1 per explicit user decision).
+- **Completed Live Dataset (`ZERO_SECRET_IP_PATH_LEAKS_OK`):**
+  - `runs/e19-a10-qwen38-27b/`: **`490` live observations** (`489/489` planned `3/2/1` + `1` extra append-only R2 `init/e2e/1c-site/02-confirm-record-probes[default]` completed prior to switching and reported separately per §3.6), `pending_judge_units=0`, `series_digest_integrity=True`, **`2,222/2,224` HW GPU samples** (`100%` HW GPU coverage on all new R2/R3 calls; `total_cost_usd=None` per Invariant 6, known lower bound `45,050.99 s / 12.514 h / ≥ $6.26`):
+    - **R1 (`215/215`):** RB `86/111 (77.5%)`, Judge `23/105 (21.9%)`, `e2e` `6/36 (16.7%)`, `e2e-expected-state` `28/36` (`77.8%`, 1 timeout), Chains `3/8 (37.5%)`, known GPU `≥ 5.597 h / ≥ $2.80`.
+    - **R2 (`199` planned + `1` extra):** RB `85/111 (76.6%)`, Judge `22/102 (21.6%; 21/101 + 1/1)`, `e2e` `7/29 (24.1%; 6/28 + 1/1)`, `e2e-expected-state` `23/29 (79.3%)`, Chains **`4/8 (50.0%)`** (`01`, `06[A,B]`, `07`), HW GPU `4.105 h / $2.05` (`100%`).
+    - **R3 (`75/75`):** RB `14/23 (60.9%)`, Judge `13/50 (26.0%)`, `e2e` `3/28 (10.7%)`, `e2e-expected-state` `19/28 (67.9%)`, Chains `0/8 (0.0%)`, HW GPU `2.811 h / $1.41` (`100%`).
+    - **Combined (`490` obs):** RB `185/245 (75.5%, inc=6)`, Judge `58/257 (22.6%)`, `e2e` `16/93 (17.2%)`, `e2e-expected-state` `70/93 eval (75.3%; н/д 70/94, inc=1)`, Chains **`7/24 (29.2%)`**, `fmt-json`/`fmt-schema` `2,070/2,220 (93.2%)` / `2,066/2,220 (93.1%)`, minimal path `P50/P95 = 101.61 / 202.40 s (n=16)`.
+- **Independent Cross-Group Verification & Canon Publication:**
+  - **Group E (`e154f08`, `PASS`):** `17/17` bit-exact `recompute_reproducible_summary`, `19/19` files clean on `assert_no_public_ips_or_secrets`, `32/32` metrics matched, `3,220` KT-4 calls exact, `24/24` `E-F11` chain reconciliations verified.
+  - **Group I (`I-9`, `c3bb6c2` + `4b88257`, `APPROVED`):** `models/inference/stand_reports/adr008_e19_a10_analysis.{json,md}` — **`739/739` checks matched (`0` unexplained discrepancies)**, **`3,216/3,216` exact live token parity**, `220/220` `pytests/inference`, full repo pytest + `ruff` + `mypy` clean.
+  - **Stand Hygiene (`runs/e19-a10-stand-cleanup-audit.json`):** `5/5` stand VPSes restored to clean `Stand I` (`exit_status=0, ok=True`); `clean-probe` verified untouched (`telegraf=inactive`, `log=absent`, `etc=absent`).
+  - **Canon ADR 008:** Updated `docs/canon/{decisions,traceability}.md` with closed `3/2/1` reconciled evidence (`closed_3_2_1_pending_author_signoff` / `pending_authors`, `auto_rollback=False`), reviewed & approved by independent `Canon Reviewer`.
