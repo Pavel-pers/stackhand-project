@@ -140,6 +140,18 @@
   - Keep frozen `tests/` and historical `runs/` directories (`runs/e17-*`, `runs/e18-*`, `runs/exp-*`, `runs/e-f06-admission/`) strictly untouched.
 - **Rationale:** Closes both critical external audit defects so broken chain answers can never be masked as passing/admitted, and guarantees 100% single-schema parity between live Telegraf 1.40, Group H collectors/readers, and Group E synthetic history generation/validation.
 
+## ED-015 · Follow-Up Wave `E-F11`: Baseline Chain Judge Reconciliation Across `infer`, `judge`, and `recompute`
+- **Date:** 2026-12-12
+- **Phase:** `E-F11` (`1b7fef1`)
+- **Decision:**
+  - Implement a single pure, non-mutating, idempotent helper `reconcile_chain_report_with_judge(record)` (plus canonical `CHAIN_MANDATORY_JUDGE_TURNS` aligned 1:1 with `docs/evaluation/chains.md` and `CHAIN_JUDGE_TURN_FALLBACK` + regex turn fallback for legacy pre-fix `observations.jsonl` records) in `stackhand/eval/results.py` and re-export from `stackhand/eval/baseline_cycle.py` & `stackhand/eval/__init__.py`.
+  - Wire `reconcile_chain_report_with_judge` consistently across all three lifecycle stages:
+    1. `stackhand/eval/baseline_executors.py` (`build_chains_executor` / `--phase infer`): attach explicit `"turn"` and `"mandatory"` (`True` for canonical `docs/evaluation/chains.md` targets, `False` for diagnostic intermediate card checks on `chain/04` T2, `chain/06` T1, `chain/07` T1/T2), preserve per-turn `rb_passed`/`rb_reason`, fix confirm-only `chain/07` Turn 3 3rd-card extraction (`judge-chain-t3-card`, falling back to `cur_norm_all` when `confirm` emits no new `confirmation` event in `turn_new_events`), and emit `status="incomplete"` + `first_divergence="turn_{k}:pending_judge:{metric}"` whenever mandatory judge tasks remain pending (while keeping RB `"fail"` as `"fail"` and RB-only `chain/03` as `"pass"`).
+    2. `stackhand/eval/baseline_cycle.py` (`_execute_one` & `_evaluate_pending_judge_record` / `--phase judge`): propagate `"turn"` & `"mandatory"` into `judge_results` & `metric_observations` and reconcile `chain_report` before persisting `observations.jsonl`.
+    3. `stackhand/eval/results.py` (`ingest_observations` -> `recompute_reproducible_summary`, `recompute_e18_summary`, `stackhand-eval recompute`): reconcile every chain observation deterministically so even already-recorded pre-fix `observations.jsonl` files (such as live `e19-a10-qwen36-35b-a3b-r38`, where judge verdicts without explicit `mandatory=False` gate their mapped turns) immediately yield honest `summary.json["chains"]` (`fail > incomplete > pass`).
+- **Rationale:** Closes the decoupled baseline-runner sibling of Audit Finding #2 across all three stages (`infer`, `judge`, `recompute`) without mutating frozen `runs/e17-*`/`e18-*` directories or requiring re-inference on L40.
+
+
 
 
 
