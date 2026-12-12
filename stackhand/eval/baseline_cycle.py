@@ -80,6 +80,14 @@ from stackhand.eval.package import (
     load_test_package,
 )
 from stackhand.eval.probe_host import write_sanitized_json
+from stackhand.eval.repeat_schedule import (
+    DEFAULT_REPEAT_SCHEDULE,
+    REPEAT_SCHEDULE_VERSION,
+    RepeatScheduleMode,
+    RepeatScheduleSpec,
+    infer_schedule_from_manifest,
+    resolve_repeat_schedule,
+)
 from stackhand.eval.results import (
     DEFAULT_GPU_HOURLY_RATE_USD,
     METHODOLOGY_VERSION,
@@ -132,7 +140,7 @@ DEFAULT_JUDGE_WORKERS: int = 4
 
 ExecutionStage = Literal["add_server_e2e", "working_e2e", "node_isolate", "chains"]
 CyclePhaseMode = Literal["infer", "judge", "all"]
-CoverageStatus = Literal["full", "partial"]
+CoverageStatus = Literal["complete", "full", "partial"]
 GpuTimeStatus = Literal["measured", "unknown"]
 ManualReviewStatus = Literal["pending_human_review", "verified_agree", "verified_disagree"]
 ScreeningSliceAxis = Literal["all", "axis1", "axis2", "axis3"]
@@ -1521,15 +1529,39 @@ class BaselineCyclePlan:
     stage_order: tuple[ExecutionStage, ...]
     items: tuple[BaselineExecutionItem, ...]
     slice_name: str | None = None
+    repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE
+    repeat_schedule_version: str = REPEAT_SCHEDULE_VERSION
+    repeat_schedule_hash: str = ""
+    promoted_to_3x: tuple[str, ...] = ()
+    repeats_by_test_id: dict[str, int] = field(default_factory=dict)
+    planned_runs_by_repeat: dict[str, int] = field(default_factory=dict)
+    planned_units_total: int = 0
+
+    def schedule_spec(self) -> RepeatScheduleSpec:
+        return RepeatScheduleSpec(
+            repeat_schedule=self.repeat_schedule,
+            repeat_schedule_version=self.repeat_schedule_version,
+            repeat_schedule_hash=self.repeat_schedule_hash,
+            promoted_to_3x=self.promoted_to_3x,
+            repeats_by_test_id=dict(self.repeats_by_test_id),
+            planned_runs_by_repeat=dict(self.planned_runs_by_repeat),
+            planned_units_total=int(self.planned_units_total),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         selected_leaf_ids = sorted({it.test_id for it in self.items})
         selected_variant_pairs = sorted({(it.test_id, it.variant) for it in self.items})
+        test_hashes = {it.test_id: it.test_hash for it in self.items if it.test_hash}
+        sched_fields = self.schedule_spec().to_manifest_fields(
+            test_hashes=test_hashes,
+            escape_secret_keys=True,
+        )
         out: dict[str, Any] = {
             "dataset_version": self.dataset_version,
             "dataset_hash": self.dataset_hash,
             "planned_repeats": self.planned_repeats,
             "repeat_list": list(self.repeat_list),
+            **sched_fields,
             "minimum_active_leaves": self.minimum_active_leaves,
             "minimum_active_variants": self.minimum_active_variants,
             "node_isolate_variants": self.node_isolate_variants,
@@ -1578,6 +1610,8 @@ def build_baseline_cycle_plan(
     *,
     planned_repeats: int = BASELINE_PLANNED_REPEATS,
     repeat_list: Sequence[int] | None = None,
+    repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE,
+    promoted_to_3x: Sequence[str] = (),
     stages: Sequence[ExecutionStage] | None = None,
     test_ids: Sequence[str] | None = None,
     variant_filters: Mapping[str, Sequence[str]] | None = None,
@@ -1592,24 +1626,18 @@ def build_baseline_cycle_plan(
     2. ``working_e2e`` (Stand M/K/K-20),
     3. ``node_isolate`` (fixtures),
     4. ``chains`` (7 multi-turn chains / 8 variants, separate report).
+
+    Supports both canonical ``RD-007`` profiles:
+    - ``repeat_schedule="5x"`` (default, 1,075 runs at ``planned_repeats=5``),
+    - ``repeat_schedule="3-2-1"`` (489 runs: ``R1=215, R2=199, R3=75``; up to 521
+      with pre-start ``promoted_to_3x``).
     """
+    if repeat_schedule not in ("5x", "3-2-1"):
+        raise ValueError(
+            f"repeat_schedule must be '5x' or '3-2-1', got {repeat_schedule!r}"
+        )
     if not _is_non_neg_int(planned_repeats) or planned_repeats < 1:
         raise ValueError(f"planned_repeats must be a positive int, got {planned_repeats!r}")
-
-    if repeat_list is None:
-        resolved_repeats = tuple(range(1, planned_repeats + 1))
-    else:
-        seen_r: list[int] = []
-        for r in repeat_list:
-            if not _is_non_neg_int(r) or r < 1 or r > planned_repeats:
-                raise ValueError(
-                    f"Each repeat must be in 1..{planned_repeats}, got {r!r}"
-                )
-            if r not in seen_r:
-                seen_r.append(r)
-        if not seen_r:
-            raise ValueError("repeat_list must not be empty")
-        resolved_repeats = tuple(seen_r)
 
     resolved_slice_name: str | None = None
     eff_variant_filters: dict[str, set[str]] = {
@@ -1748,11 +1776,49 @@ def build_baseline_cycle_plan(
                 f"under {root}: {', '.join(missing_entries)}"
             )
 
+    # Resolve canonical repeat schedule over all selected (test_id, variant_count) pairs
+    applicable_variant_counts: dict[str, int] = {}
+    for stage in allowed_stages:
+        for tmpl in per_stage_templates[stage]:
+            tid_s = str(tmpl["test_id"])
+            applicable_variant_counts[tid_s] = applicable_variant_counts.get(tid_s, 0) + 1
+
+    schedule_spec = resolve_repeat_schedule(
+        repeat_schedule,
+        applicable_test_variants=applicable_variant_counts,
+        promoted_to_3x=promoted_to_3x,
+        uniform_repeats=planned_repeats if repeat_schedule == "5x" else None,
+    )
+    eff_planned_repeats = (
+        schedule_spec.max_planned_repeats
+        if repeat_schedule == "3-2-1" and schedule_spec.max_planned_repeats > 0
+        else int(planned_repeats)
+    )
+    max_allowed_repeat = max(eff_planned_repeats, 3 if repeat_schedule == "3-2-1" else eff_planned_repeats)
+
+    if repeat_list is None:
+        resolved_repeats = tuple(range(1, eff_planned_repeats + 1))
+    else:
+        seen_r: list[int] = []
+        for r in repeat_list:
+            if not _is_non_neg_int(r) or r < 1 or r > max_allowed_repeat:
+                raise ValueError(
+                    f"Each repeat must be in 1..{max_allowed_repeat}, got {r!r}"
+                )
+            if r not in seen_r:
+                seen_r.append(r)
+        if not seen_r:
+            raise ValueError("repeat_list must not be empty")
+        resolved_repeats = tuple(seen_r)
+
     items: list[BaselineExecutionItem] = []
     idx = 0
     for rep in resolved_repeats:
         for stage in allowed_stages:
             for tmpl in per_stage_templates[stage]:
+                tid_s = str(tmpl["test_id"])
+                if rep > schedule_spec.repeats_by_test_id[tid_s]:
+                    continue
                 idx += 1
                 items.append(
                     BaselineExecutionItem(
@@ -1774,7 +1840,7 @@ def build_baseline_cycle_plan(
     return BaselineCyclePlan(
         dataset_version=EVAL_FORMAT_VERSION,
         dataset_hash=compute_dataset_hash(root),
-        planned_repeats=planned_repeats,
+        planned_repeats=eff_planned_repeats,
         repeat_list=resolved_repeats,
         minimum_active_leaves=len(min_leaves_set),
         minimum_active_variants=node_iso_count + e2e_count,
@@ -1788,6 +1854,13 @@ def build_baseline_cycle_plan(
         stage_order=allowed_stages,
         items=tuple(items),
         slice_name=resolved_slice_name,
+        repeat_schedule=schedule_spec.repeat_schedule,
+        repeat_schedule_version=schedule_spec.repeat_schedule_version,
+        repeat_schedule_hash=schedule_spec.repeat_schedule_hash,
+        promoted_to_3x=schedule_spec.promoted_to_3x,
+        repeats_by_test_id=dict(schedule_spec.repeats_by_test_id),
+        planned_runs_by_repeat=dict(schedule_spec.planned_runs_by_repeat),
+        planned_units_total=schedule_spec.planned_units_total,
     )
 
 
@@ -2031,7 +2104,9 @@ class BaselineCycleConfig:
     stand_reports_dir: Path = field(default_factory=lambda: DEFAULT_STAND_REPORTS_DIR)
     stand_report_path: Path | None = None
     planned_repeats: int = BASELINE_PLANNED_REPEATS
-    repeat_list: tuple[int, ...] = (1,)
+    repeat_list: tuple[int, ...] | None = (1,)
+    repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE
+    promoted_to_3x: tuple[str, ...] = ()
     phase: CyclePhaseMode = "all"
     resume: bool = False
     judge_workers: int = DEFAULT_JUDGE_WORKERS
@@ -2299,8 +2374,11 @@ def _verify_resume_manifest_compatibility(
     expected_dataset_hash: str,
     expected_prompt_candidate: str | None = None,
     expected_handle_variant: str | None = None,
+    expected_repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE,
+    expected_repeat_schedule_hash: str | None = None,
+    expected_promoted_to_3x: Sequence[str] = (),
 ) -> None:
-    """Strictly reject ``--resume`` if digest, model identity, prompt hashes, or dataset drifted."""
+    """Strictly reject ``--resume`` if digest, model identity, prompt hashes, dataset, or repeat schedule drifted."""
     mismatches: list[str] = []
     ex_model = existing_manifest.get("model") if isinstance(existing_manifest.get("model"), Mapping) else {}
 
@@ -2344,9 +2422,23 @@ def _verify_resume_manifest_compatibility(
         if ex_hv != expected_handle_variant:
             mismatches.append(f"handle_variant:{ex_hv!r}!={expected_handle_variant!r}")
 
+    # Repeat schedule compatibility guard (with 100% backward compatibility for legacy 5x manifests!)
+    exp_prom = sorted({str(t).strip() for t in expected_promoted_to_3x if str(t).strip()})
+    ex_sched = infer_schedule_from_manifest(existing_manifest)
+    ex_mode = ex_sched["repeat_schedule"]
+    ex_prom = list(ex_sched["promoted_to_3x"])
+    if ex_mode != expected_repeat_schedule:
+        mismatches.append(f"repeat_schedule:{ex_mode!r}!={expected_repeat_schedule!r}")
+    if ex_prom != exp_prom:
+        mismatches.append(f"promoted_to_3x:{ex_prom!r}!={exp_prom!r}")
+    if not ex_sched["is_legacy_inferred"] and expected_repeat_schedule_hash is not None:
+        ex_hash = existing_manifest.get("repeat_schedule_hash")
+        if ex_hash and ex_hash != expected_repeat_schedule_hash:
+            mismatches.append(f"repeat_schedule_hash:{ex_hash!r}!={expected_repeat_schedule_hash!r}")
+
     if mismatches:
         raise ResumeCompatibilityError(
-            "Cannot resume run with incompatible build/prompt/dataset identity: " + "; ".join(mismatches)
+            "Cannot resume run with incompatible build/prompt/dataset/schedule identity: " + "; ".join(mismatches)
         )
 
 
@@ -2357,55 +2449,76 @@ def _compute_coverage_tracking(
     is_partial_slice: bool = False,
     slice_name: str | None = None,
 ) -> dict[str, Any]:
-    """Compute honest ``planned_repeats``, ``executed_repeats``, and ``coverage_status``."""
+    """Compute honest schedule-aware coverage separating scheduled vs extra unscheduled units."""
     by_repeat_planned: dict[int, set[tuple[str, str]]] = {}
+    scheduled_keys: set[tuple[str, str, int]] = set()
     for item in plan_full.items:
         by_repeat_planned.setdefault(item.repeat, set()).add((item.test_id, item.variant))
+        scheduled_keys.add(item.unit_key)
 
-    by_repeat_done: dict[int, set[tuple[str, str]]] = {}
-    pending_judge_count = 0
+    # Latest record per (test_id, variant, repeat) for non-system observations
+    latest_by_key: dict[tuple[str, str, int], Mapping[str, Any]] = {}
     for rec in records:
+        if not isinstance(rec, Mapping) or rec.get("kind") == "system":
+            continue
         tid = str(rec.get("test_id") or "")
         var = str(rec.get("variant") or "")
         rep = int(rec.get("repeat") or 0)
-        if rec.get("judge_status") == "pending_judge":
+        if not tid or rep < 1:
+            continue
+        latest_by_key[(tid, var, rep)] = rec
+
+    by_repeat_done: dict[int, set[tuple[str, str]]] = {}
+    scheduled_completed_units = 0
+    extra_unscheduled_units = 0
+    pending_judge_count = 0
+
+    for key, rec in latest_by_key.items():
+        tid, var, rep = key
+        is_pending = rec.get("judge_status") == "pending_judge"
+        if is_pending:
             pending_judge_count += 1
-        else:
+            continue
+        if key in scheduled_keys:
+            scheduled_completed_units += 1
             by_repeat_done.setdefault(rep, set()).add((tid, var))
+        else:
+            extra_unscheduled_units += 1
 
     executed_repeats: list[int] = []
     partial_repeats: list[int] = []
     for rep in sorted(by_repeat_planned.keys()):
         planned_pairs = by_repeat_planned[rep]
-        done_pairs = by_repeat_done.get(rep, set())
+        done_pairs = by_repeat_done.get(rep, set()) & planned_pairs
         if planned_pairs and planned_pairs.issubset(done_pairs):
             executed_repeats.append(rep)
         elif done_pairs:
             partial_repeats.append(rep)
 
-    planned_total = len(plan_full.items)
-    completed_total = sum(
-        1
-        for item in plan_full.items
-        if (item.test_id, item.variant) in by_repeat_done.get(item.repeat, set())
-    )
+    planned_total = len(scheduled_keys)
     eff_partial_slice = bool(is_partial_slice or plan_full.slice_name is not None)
     eff_slice_name = slice_name or plan_full.slice_name
-    full_complete = (
+    is_complete = (
         not eff_partial_slice
-        and len(executed_repeats) == plan_full.planned_repeats
-        and completed_total == planned_total
+        and scheduled_completed_units == planned_total
         and pending_judge_count == 0
         and planned_total > 0
     )
-    status: CoverageStatus = "full" if full_complete else "partial"
+    status: CoverageStatus = "complete" if is_complete else "partial"
     out: dict[str, Any] = {
+        "schedule_mode": plan_full.repeat_schedule,
+        "repeat_schedule": plan_full.repeat_schedule,
+        "repeat_schedule_version": plan_full.repeat_schedule_version,
+        "repeat_schedule_hash": plan_full.repeat_schedule_hash,
         "planned_repeats": plan_full.planned_repeats,
+        "planned_runs_by_repeat": dict(plan_full.planned_runs_by_repeat),
         "executed_repeats": executed_repeats,
         "executed_repeats_count": len(executed_repeats),
         "partial_repeats": partial_repeats,
         "planned_units_total": planned_total,
-        "completed_units": completed_total,
+        "scheduled_completed_units": scheduled_completed_units,
+        "extra_unscheduled_units": extra_unscheduled_units,
+        "completed_units": scheduled_completed_units + extra_unscheduled_units,
         "pending_judge_units": pending_judge_count,
         "coverage_status": status,
     }
@@ -2833,7 +2946,7 @@ class BaselineCycleOrchestrator:
             modes=sorted({it.kind for it in plan_full.items}),
             selected_leaves=list(leaf_map.values()),
             variants=sorted({it.variant for it in plan_full.items}),
-            repeats=self.config.planned_repeats,
+            repeats=plan_full.planned_repeats,
             seeds=seeds_map,
             seed_scheme=SEED_SCHEME,
             methodology_version=METHODOLOGY_VERSION,
@@ -2851,9 +2964,10 @@ class BaselineCycleOrchestrator:
             prompt_candidate=prompt_candidate,
             handle_variant=handle_variant,
             slice_name=plan_full.slice_name,
+            repeat_schedule_spec=plan_full.schedule_spec(),
         )
         manifest["is_canary"] = bool(self.config.is_canary)
-        manifest["planned_repeats"] = int(self.config.planned_repeats)
+        manifest["planned_repeats"] = int(plan_full.planned_repeats)
         manifest["scheduled_repeat_list"] = list(plan_stage.repeat_list)
         manifest["executed_repeats"] = list(coverage["executed_repeats"])
         manifest["coverage_status"] = coverage["coverage_status"]
@@ -2887,7 +3001,9 @@ class BaselineCycleOrchestrator:
         plan_full = build_baseline_cycle_plan(
             self.config.tests_dir,
             planned_repeats=self.config.planned_repeats,
-            repeat_list=tuple(range(1, self.config.planned_repeats + 1)),
+            repeat_list=None,
+            repeat_schedule=self.config.repeat_schedule,
+            promoted_to_3x=self.config.promoted_to_3x,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
@@ -2897,6 +3013,8 @@ class BaselineCycleOrchestrator:
             self.config.tests_dir,
             planned_repeats=self.config.planned_repeats,
             repeat_list=self.config.repeat_list,
+            repeat_schedule=self.config.repeat_schedule,
+            promoted_to_3x=self.config.promoted_to_3x,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
@@ -2926,6 +3044,9 @@ class BaselineCycleOrchestrator:
                 expected_dataset_hash=plan_full.dataset_hash,
                 expected_prompt_candidate=resolved_prompt_cand,
                 expected_handle_variant=resolved_handle_var,
+                expected_repeat_schedule=plan_full.repeat_schedule,
+                expected_repeat_schedule_hash=plan_full.repeat_schedule_hash,
+                expected_promoted_to_3x=plan_full.promoted_to_3x,
             )
             existing_records, completed_keys, truncated_recovered = _extract_existing_completed_keys(obs_path)
         else:

@@ -854,7 +854,7 @@ def test_f07_t03_two_candidate_cycles_order_resume_partial_and_digest_integrity(
     with pytest.raises(ResumeCompatibilityError):
         BaselineCycleOrchestrator(cfg_bad_digest, item_executor=_make_executor()).run()
 
-    # 5. Finish repeats 2..5 on candidate A -> coverage_status becomes "full"
+    # 5. Finish repeats 2..5 on candidate A -> coverage_status becomes "complete"
     cfg_a_rest = BaselineCycleConfig(
         run_id="cycle-qwen38-27b",
         candidate_profile="qwen38-27b",
@@ -874,7 +874,7 @@ def test_f07_t03_two_candidate_cycles_order_resume_partial_and_digest_integrity(
         judge_client=_RecordingJudgeClient(),
         gpu_sampler=StaticFakeGpuSampler(active_gpu_time_ns=4_000_000_000),
     ).run()
-    assert res_a_full["coverage"]["coverage_status"] == "full"
+    assert res_a_full["coverage"]["coverage_status"] == "complete"
     assert res_a_full["coverage"]["executed_repeats"] == [1, 2, 3, 4, 5]
     assert res_a_full["series_digest_integrity"]["valid"] is True
 
@@ -898,7 +898,7 @@ def test_f07_t03_two_candidate_cycles_order_resume_partial_and_digest_integrity(
         gpu_sampler=StaticFakeGpuSampler(active_gpu_time_ns=1_000_000_000),
     ).run()
     assert res_b["run_id"] != res_a_full["run_id"]
-    assert res_b["coverage"]["coverage_status"] == "full"
+    assert res_b["coverage"]["coverage_status"] == "complete"
     man_a = json.loads((runs_dir / "cycle-qwen38-27b" / "manifest.json").read_text(encoding="utf-8"))
     man_b = json.loads((runs_dir / "cycle-qwen36-35b-r38" / "manifest.json").read_text(encoding="utf-8"))
     assert man_a["seeds"] == man_b["seeds"]
@@ -2152,7 +2152,7 @@ def test_build_node_isolate_executor_end_to_end_decoupled_phases(tmp_path: Path)
     assert judge_out["judged_records_count"] == 1
     assert judge_out["summary"]["primary_metrics"]["judge-local-answer"]["value"] == 1.0
     assert judge_out["first_pass_manual_verification"]["total_repeat1_verdicts"] == 1
-    assert judge_out["coverage"]["coverage_status"] == "full"
+    assert judge_out["coverage"]["coverage_status"] == "complete"
 
 
 # ---------------------------------------------------------------------------
@@ -2565,7 +2565,7 @@ def test_stage1b_unified_four_stage_executor_infer_and_judge_cycle(tmp_path: Pat
     )
     judge_res = BaselineCycleOrchestrator(cfg_judge, judge_client=rec_judge).run()
     assert judge_res["judged_records_count"] == 9
-    assert judge_res["coverage"]["coverage_status"] == "full"
+    assert judge_res["coverage"]["coverage_status"] == "complete"
 
     # After all-pass --phase judge, ALL 4 chains reconcile cleanly to status="pass" in observations & summary!
     obs_after = [json.loads(line) for line in obs_path.read_text(encoding="utf-8").splitlines() if line.strip()]

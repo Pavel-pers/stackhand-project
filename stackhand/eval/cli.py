@@ -50,6 +50,10 @@ from stackhand.eval.release_gate import (
     propose_section_82_experiments,
     record_author_decision,
 )
+from stackhand.eval.repeat_schedule import (
+    DEFAULT_REPEAT_SCHEDULE,
+    parse_promote_to_3x_args,
+)
 from stackhand.eval.replay import (
     localize_first_divergence,
     replay_handle_call_stand_free,
@@ -460,8 +464,30 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_base.add_argument("--stand-reports-dir", type=Path, default=DEFAULT_STAND_REPORTS_DIR)
     p_base.add_argument("--stand-report", type=Path, default=None, help="Optional explicit stand report JSON path.")
-    p_base.add_argument("--planned-repeats", type=int, default=BASELINE_PLANNED_REPEATS)
-    p_base.add_argument("--repeats", type=int, default=1, help="Execute repeats 1..N (default: 1).")
+    p_base.add_argument(
+        "--repeat-schedule",
+        choices=("5x", "3-2-1"),
+        default=DEFAULT_REPEAT_SCHEDULE,
+        help="Canonical RD-007 repeat schedule: '5x' (default, 1075 runs) or '3-2-1' (489 runs).",
+    )
+    p_base.add_argument(
+        "--promote-to-3x",
+        action="append",
+        default=[],
+        help="Pre-start promotion of 1x/2x test_id(s) to 3x in '3-2-1' mode (comma-separated or repeated flag).",
+    )
+    p_base.add_argument(
+        "--planned-repeats",
+        type=int,
+        default=None,
+        help="Planned uniform repeats for '5x' mode (default: 5; '3-2-1' uses schedule max 3).",
+    )
+    p_base.add_argument(
+        "--repeats",
+        type=int,
+        default=None,
+        help="Execute/plan repeats 1..N (default: all scheduled repeats for --plan-only or 3-2-1; 1 for 5x execution).",
+    )
     p_base.add_argument("--repeat-list", default=None, help="Explicit comma-separated repeat list (e.g. 2,3).")
     p_base.add_argument("--phase", choices=("infer", "judge", "all"), default="all")
     p_base.add_argument("--resume", action="store_true", help="Resume existing run verifying manifest compatibility.")
@@ -919,10 +945,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res.get("admitted") else 1
 
     if args.command == "baseline":
+        repeat_schedule = args.repeat_schedule
+        promoted_to_3x = parse_promote_to_3x_args(args.promote_to_3x)
+        eff_planned_repeats = (
+            int(args.planned_repeats)
+            if args.planned_repeats is not None
+            else (3 if repeat_schedule == "3-2-1" else BASELINE_PLANNED_REPEATS)
+        )
         if args.repeat_list:
-            rep_tuple = tuple(int(tok.strip()) for tok in str(args.repeat_list).split(",") if tok.strip())
-        else:
+            rep_tuple: tuple[int, ...] | None = tuple(
+                int(tok.strip()) for tok in str(args.repeat_list).split(",") if tok.strip()
+            )
+        elif args.repeats is not None:
             rep_tuple = tuple(range(1, int(args.repeats) + 1))
+        elif args.plan_only:
+            rep_tuple = None
+        else:
+            rep_tuple = (1, 2, 3) if repeat_schedule == "3-2-1" else (1,)
 
         selected_stages: list[ExecutionStage] = []
         if args.stages:
@@ -973,19 +1012,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             i10 = verify_i10_long_context(sr_path, candidate_id=prov.candidate_id)
             plan = build_baseline_cycle_plan(
                 args.tests_dir,
-                planned_repeats=int(args.planned_repeats),
+                planned_repeats=eff_planned_repeats,
                 repeat_list=rep_tuple,
+                repeat_schedule=repeat_schedule,
+                promoted_to_3x=promoted_to_3x,
                 stages=stages_tuple,
                 test_ids=tuple(args.test_id) if args.test_id else None,
                 screening_slice=args.screening_slice,
             )
+            plan_dict = plan.to_dict()
             out: dict[str, object] = {
                 "prompt_candidate": resolved_prompt_cand,
                 "role_prompt_hashes": norm_prompt_hashes,
                 "prompt_hashes": dict(norm_prompt_hashes),
+                "repeat_schedule": plan_dict["repeat_schedule"],
+                "repeat_schedule_version": plan_dict["repeat_schedule_version"],
+                "repeat_schedule_hash": plan_dict["repeat_schedule_hash"],
+                "promoted_to_3x": plan_dict["promoted_to_3x"],
+                "repeats_by_test_id": plan_dict["repeats_by_test_id"],
+                "planned_runs_by_repeat": plan_dict["planned_runs_by_repeat"],
+                "planned_units_total": plan_dict["planned_units_total"],
                 "provenance_gate": prov.to_dict(),
                 "i10_verification": i10.to_dict(),
-                "plan": plan.to_dict(),
+                "plan": plan_dict,
             }
             if resolved_handle_var is not None:
                 out["handle_variant"] = resolved_handle_var
@@ -1034,8 +1083,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             screening_slice=args.screening_slice,
             stand_reports_dir=args.stand_reports_dir,
             stand_report_path=args.stand_report,
-            planned_repeats=int(args.planned_repeats),
+            planned_repeats=eff_planned_repeats,
             repeat_list=rep_tuple,
+            repeat_schedule=repeat_schedule,
+            promoted_to_3x=promoted_to_3x,
             phase=args.phase,
             resume=bool(args.resume),
             judge_workers=int(args.judge_workers),

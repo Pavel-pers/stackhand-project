@@ -56,6 +56,10 @@ from stackhand.eval.package import (
     E2E_STATE_METRIC,
     EVAL_FORMAT_VERSION,
 )
+from stackhand.eval.repeat_schedule import (
+    RepeatScheduleSpec,
+    infer_schedule_from_manifest,
+)
 from stackhand.eval.scoring import (
     DIAGNOSTIC_METRICS,
     PRIMARY_THRESHOLDS,
@@ -452,6 +456,7 @@ def build_reproducible_manifest(
     prompt_candidate: str | None = None,
     handle_variant: str | None = None,
     slice_name: str | None = None,
+    repeat_schedule_spec: RepeatScheduleSpec | None = None,
 ) -> dict[str, Any]:
     """Assemble complete, secret-free ``runs/<id>/manifest.json`` per E-F05 Inv 1 & RD-001/RD-003."""
     model_block = normalize_model_manifest_block(
@@ -576,6 +581,17 @@ def build_reproducible_manifest(
         manifest["handle_variant"] = eff_handle_var
     if slice_name:
         manifest["slice_name"] = str(slice_name)
+    if repeat_schedule_spec is not None:
+        for leaf in norm_leaves:
+            tid_val = str(leaf.get("test_id") or "")
+            if tid_val in repeat_schedule_spec.repeats_by_test_id:
+                leaf["planned_repeats"] = int(repeat_schedule_spec.repeats_by_test_id[tid_val])
+        manifest.update(
+            repeat_schedule_spec.to_manifest_fields(
+                test_hashes=hash_by_tid,
+                escape_secret_keys=True,
+            )
+        )
     assert_no_secrets(manifest, path="$.manifest")
     return manifest
 
@@ -3122,6 +3138,511 @@ def _build_format_summary_section(
     return section
 
 
+def _classify_extra_observations(
+    manifest: Mapping[str, Any],
+    observation_records: Sequence[Mapping[str, Any]],
+    ingested: IngestedObservations,
+    sched: Mapping[str, Any],
+) -> tuple[dict[str, Any], set[tuple[str, str, int]]]:
+    """Identify observations outside the declared manifest repeat schedule (RD-007 / E-F12).
+
+    Only active when ``manifest`` explicitly declares a repeat schedule (``repeat_schedule``,
+    ``repeats_by_test_id``, or ``repeat_schedule_hash``), keeping 100% backward compatibility
+    with legacy pre-``E-F12`` manifests.
+    """
+    if sched.get("is_legacy_inferred", True):
+        return {"count": 0, "items": []}, set()
+
+    repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    selected_variants_by_tid: dict[str, set[str]] = {}
+    for leaf in sel.get("selected_leaves") or ():
+        if isinstance(leaf, Mapping) and leaf.get("test_id"):
+            tid_l = str(leaf["test_id"])
+            app_v = leaf.get("applicable_variants")
+            if isinstance(app_v, Sequence) and not isinstance(app_v, (str, bytes)) and len(app_v) > 0:
+                selected_variants_by_tid[tid_l] = {str(v) for v in app_v}
+
+    # Index metric statuses per (test_id, variant, repeat) from ingested checks
+    checks_by_key: dict[tuple[str, str, int], list[OutcomeStatus]] = defaultdict(list)
+    for chk in ingested.metric_checks:
+        if not chk.is_e2e_diagnostic_link and not chk.is_fixture:
+            checks_by_key[(chk.test_id, chk.variant, chk.repeat)].append(chk.status)
+    chain_by_key: dict[tuple[str, str, int], OutcomeStatus] = {
+        (c.chain_id, c.variant, c.repeat): c.status for c in ingested.chain_reports
+    }
+
+    # Latest record per (test_id, variant, repeat) for non-system observations
+    latest_by_key: dict[tuple[str, str, int], Mapping[str, Any]] = {}
+    for rec in observation_records:
+        if not isinstance(rec, Mapping):
+            continue
+        if rec.get("kind") == "system":
+            continue
+        raw_tid = rec.get("test_id")
+        if not raw_tid:
+            continue
+        tid = str(raw_tid)
+        var = str(rec.get("variant") or "default")
+        rep = int(rec.get("repeat") or 1)
+        latest_by_key[(tid, var, rep)] = rec
+
+    extra_items: list[dict[str, Any]] = []
+    extra_keys: set[tuple[str, str, int]] = set()
+    for (tid, var, rep), rec in sorted(latest_by_key.items()):
+        reason: str | None = None
+        planned_k = int(repeats_by_tid.get(tid, 0))
+        if repeats_by_tid:
+            if tid not in repeats_by_tid:
+                reason = "unscheduled_test_id"
+            elif rep > planned_k:
+                reason = "repeat_exceeds_schedule"
+            elif tid in selected_variants_by_tid and var not in selected_variants_by_tid[tid]:
+                reason = "unscheduled_variant"
+        if reason is None:
+            continue
+
+        extra_keys.add((tid, var, rep))
+        if rec.get("judge_status") == "pending_judge":
+            obs_status: str = "pending_judge"
+        elif (tid, var, rep) in chain_by_key:
+            obs_status = chain_by_key[(tid, var, rep)]
+        elif checks_by_key.get((tid, var, rep)):
+            obs_status = aggregate_mandatory_statuses(checks_by_key[(tid, var, rep)])
+        else:
+            obs_status = "incomplete"
+
+        raw_seed = rec.get("seed")
+        seed_val = int(raw_seed) if _is_non_neg_int(raw_seed) else None
+        extra_items.append(
+            {
+                "test_id": tid,
+                "variant": var,
+                "repeat": rep,
+                "planned_repeats": planned_k,
+                "reason": reason,
+                "status": obs_status,
+                "seed": seed_val,
+            }
+        )
+
+    return {"count": len(extra_items), "items": extra_items}, extra_keys
+
+
+def _compute_recompute_coverage(
+    manifest: Mapping[str, Any],
+    observation_records: Sequence[Mapping[str, Any]],
+    sched: Mapping[str, Any],
+    extra_unit_keys: set[tuple[str, str, int]],
+) -> dict[str, Any] | None:
+    """Compute honest schedule-aware coverage tracking inside ``recompute_reproducible_summary``."""
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    has_schedule_info = (
+        not sched.get("is_legacy_inferred", True)
+        or bool(sched.get("repeats_by_test_id"))
+        or "planned_units_total" in manifest
+        or isinstance(manifest.get("coverage_detail"), Mapping)
+    )
+    if not has_schedule_info:
+        return None
+
+    repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+    planned_by_repeat: dict[int, set[tuple[str, str]]] = defaultdict(set)
+    scheduled_keys: set[tuple[str, str, int]] = set()
+    for leaf in raw_leaves:
+        if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
+            continue
+        tid = str(leaf["test_id"])
+        k_i = int(repeats_by_tid.get(tid, 0))
+        if k_i <= 0:
+            continue
+        app_vars = leaf.get("applicable_variants")
+        variants = (
+            [str(v) for v in app_vars]
+            if isinstance(app_vars, Sequence) and not isinstance(app_vars, (str, bytes)) and len(app_vars) > 0
+            else ["default"]
+        )
+        for rep in range(1, k_i + 1):
+            for var in variants:
+                planned_by_repeat[rep].add((tid, var))
+                scheduled_keys.add((tid, var, rep))
+
+    latest_records: dict[tuple[str, str, int], Mapping[str, Any]] = {}
+    for rec in observation_records:
+        if not isinstance(rec, Mapping) or rec.get("kind") == "system":
+            continue
+        if not rec.get("test_id"):
+            continue
+        key = (str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))
+        latest_records[key] = rec
+
+    by_repeat_done: dict[int, set[tuple[str, str]]] = defaultdict(set)
+    scheduled_completed = 0
+    extra_unscheduled = 0
+    pending_judge_count = 0
+
+    for key, rec in latest_records.items():
+        tid, var, rep = key
+        is_pending = rec.get("judge_status") == "pending_judge"
+        if is_pending:
+            pending_judge_count += 1
+        if key in extra_unit_keys or (scheduled_keys and key not in scheduled_keys):
+            if not is_pending:
+                extra_unscheduled += 1
+            continue
+        if not is_pending:
+            scheduled_completed += 1
+            by_repeat_done[rep].add((tid, var))
+
+    executed_repeats: list[int] = []
+    partial_repeats: list[int] = []
+    for rep in sorted(planned_by_repeat.keys()):
+        planned_pairs = planned_by_repeat[rep]
+        done_pairs = by_repeat_done.get(rep, set()) & planned_pairs
+        if planned_pairs and planned_pairs.issubset(done_pairs):
+            executed_repeats.append(rep)
+        elif done_pairs:
+            partial_repeats.append(rep)
+
+    planned_total = len(scheduled_keys) if scheduled_keys else int(sched.get("planned_units_total") or 0)
+    slice_name = manifest.get("slice_name") or sel.get("slice_name")
+    is_partial_slice = bool(slice_name)
+    is_complete = (
+        not is_partial_slice
+        and planned_total > 0
+        and scheduled_completed == planned_total
+        and pending_judge_count == 0
+    )
+    planned_repeats = max(repeats_by_tid.values(), default=int(manifest.get("planned_repeats") or sel.get("repeats") or 0))
+    cov: dict[str, Any] = {
+        "schedule_mode": sched["repeat_schedule"],
+        "repeat_schedule": sched["repeat_schedule"],
+        "repeat_schedule_version": sched["repeat_schedule_version"],
+        "repeat_schedule_hash": sched["repeat_schedule_hash"],
+        "planned_repeats": planned_repeats,
+        "planned_runs_by_repeat": dict(sched.get("planned_runs_by_repeat") or {}),
+        "executed_repeats": executed_repeats,
+        "executed_repeats_count": len(executed_repeats),
+        "partial_repeats": partial_repeats,
+        "planned_units_total": planned_total,
+        "scheduled_completed_units": scheduled_completed,
+        "extra_unscheduled_units": extra_unscheduled,
+        "completed_units": scheduled_completed + extra_unscheduled,
+        "pending_judge_units": pending_judge_count,
+        "coverage_status": "complete" if is_complete else "partial",
+    }
+    if slice_name:
+        cov["slice_name"] = str(slice_name)
+    return cov
+
+
+def _build_equal_weight_metrics(
+    checks: Sequence[IngestedMetricCheck],
+    *,
+    manifest: Mapping[str, Any],
+    sched: Mapping[str, Any],
+    all_metric_names: Sequence[str],
+    expected_units_by_metric: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
+    applicability_known_by_metric: Mapping[str, bool],
+) -> dict[str, dict[str, Any]]:
+    """Build equal-weight-by-test metrics (``docs/evaluation/repeat-schedule-3-2-1.md`` §3.4).
+
+    For each applicable primary/e2e metric ``M``:
+    - Each applicable ``test_id`` ``i`` has equal weight ``1 / N`` regardless of ``k_i ∈ {1, 2, 3, 5}``.
+    - Inside each scheduled repeat ``r ∈ 1..k_i``, all applicable variants aggregate via the
+      composite mandatory rule (all pass -> pass, any fail -> fail, else incomplete).
+    - ``test_pass_rate = passed_repeats / k_i`` iff ``incomplete_repeats == 0``, else ``None``.
+    - ``value = sum(p_i) / N`` iff ``N > 0`` and ``incomplete_tests == 0``, else ``None``;
+      ``confirmed_value`` averages ``p_i`` over completed tests only.
+    - ``by_test`` is a sorted ``list[dict]`` (100% secret-audit safe for ``*ssh-key*`` IDs).
+    """
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    selected_variants_by_tid: dict[str, tuple[str, ...]] = {}
+    for leaf in sel.get("selected_leaves") or ():
+        if isinstance(leaf, Mapping) and leaf.get("test_id"):
+            tid_l = str(leaf["test_id"])
+            app_v = leaf.get("applicable_variants")
+            if isinstance(app_v, Sequence) and not isinstance(app_v, (str, bytes)) and len(app_v) > 0:
+                selected_variants_by_tid[tid_l] = tuple(sorted(str(v) for v in app_v))
+
+    repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+    fallback_repeats = (
+        int(manifest["planned_repeats"])
+        if _is_pos_int(manifest.get("planned_repeats"))
+        else (int(sel["repeats"]) if _is_pos_int(sel.get("repeats")) else 1)
+    )
+
+    # Index non-fixture, non-e2e-diagnostic checks by metric -> test_id -> repeat -> variant
+    by_metric: dict[str, dict[str, dict[int, dict[str, list[IngestedMetricCheck]]]]] = defaultdict(
+        lambda: defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    )
+    for chk in checks:
+        if chk.is_e2e_diagnostic_link or chk.is_fixture:
+            continue
+        by_metric[chk.metric][chk.test_id][chk.repeat][chk.variant].append(chk)
+
+    out: dict[str, dict[str, Any]] = {}
+    for mname in sorted(all_metric_names):
+        if mname in DIAGNOSTIC_METRICS or mname in ("fmt-json", "fmt-schema"):
+            continue
+        m_obs = by_metric.get(mname, {})
+        exp_units = expected_units_by_metric.get(mname) or ()
+        exp_vars_by_tid_rep: dict[tuple[str, int], tuple[str, ...]] = {}
+        exp_tids: set[str] = set()
+        exp_max_rep_by_tid: dict[str, int] = defaultdict(int)
+        for raw_tid, raw_rep, raw_vars in exp_units:
+            tid_e = str(raw_tid)
+            rep_e = int(raw_rep)
+            exp_tids.add(tid_e)
+            exp_max_rep_by_tid[tid_e] = max(exp_max_rep_by_tid[tid_e], rep_e)
+            exp_vars_by_tid_rep[(tid_e, rep_e)] = tuple(sorted(str(v) for v in raw_vars))
+
+        applicable_tids = sorted(set(m_obs.keys()) | exp_tids)
+        by_test_rows: list[dict[str, Any]] = []
+        complete_rates: list[float] = []
+
+        for tid in applicable_tids:
+            tid_obs = m_obs.get(tid, {})
+            obs_max_rep = max(tid_obs.keys(), default=0)
+            if tid in repeats_by_tid and int(repeats_by_tid[tid]) >= 1:
+                k_i = int(repeats_by_tid[tid])
+            else:
+                k_i = max(obs_max_rep, exp_max_rep_by_tid.get(tid, 0), fallback_repeats, 1)
+
+            observed_vars_union = tuple(
+                sorted({v for rep_map in tid_obs.values() for v in rep_map})
+            )
+            default_vars = selected_variants_by_tid.get(tid) or observed_vars_union
+
+            repeat_outcomes: dict[str, str] = {}
+            passed_r = 0
+            failed_r = 0
+            incomplete_r = 0
+
+            for rep in range(1, k_i + 1):
+                exp_vars = exp_vars_by_tid_rep.get((tid, rep)) or default_vars
+                rep_map = tid_obs.get(rep, {})
+                if not exp_vars:
+                    rep_status: OutcomeStatus = "incomplete"
+                else:
+                    v_statuses: list[OutcomeStatus] = []
+                    for var in exp_vars:
+                        v_chks = rep_map.get(var)
+                        if not v_chks:
+                            v_statuses.append("incomplete")
+                        else:
+                            v_statuses.append(aggregate_mandatory_statuses([c.status for c in v_chks]))
+                    rep_status = aggregate_mandatory_statuses(v_statuses)
+                repeat_outcomes[str(rep)] = rep_status
+                if rep_status == "pass":
+                    passed_r += 1
+                elif rep_status == "fail":
+                    failed_r += 1
+                else:
+                    incomplete_r += 1
+
+            evaluated_r = passed_r + failed_r
+            test_pass_rate: float | None = (passed_r / k_i) if (incomplete_r == 0 and k_i > 0) else None
+            if test_pass_rate is not None:
+                complete_rates.append(test_pass_rate)
+
+            by_test_rows.append(
+                {
+                    "test_id": tid,
+                    "planned_repeats": k_i,
+                    "evaluated_repeats": evaluated_r,
+                    "passed_repeats": passed_r,
+                    "failed_repeats": failed_r,
+                    "incomplete_repeats": incomplete_r,
+                    "test_pass_rate": test_pass_rate,
+                    "repeat_outcomes": repeat_outcomes,
+                }
+            )
+
+        n_tests = len(by_test_rows)
+        complete_tests = len(complete_rates)
+        incomplete_tests = n_tests - complete_tests
+        confirmed_value: float | None = (
+            (sum(complete_rates) / complete_tests) if complete_tests > 0 else None
+        )
+
+        applicability_known = applicability_known_by_metric.get(mname, True)
+        if not applicability_known:
+            app_tests_out: int | None = None
+            val: float | None = None
+            reason: str | None = "unknown_applicability"
+        elif n_tests == 0:
+            app_tests_out = 0
+            val = None
+            reason = "no_applicable_tests"
+        elif incomplete_tests > 0:
+            app_tests_out = n_tests
+            val = None
+            reason = f"incomplete_tests ({complete_tests}/{n_tests} complete)"
+        else:
+            app_tests_out = n_tests
+            val = sum(complete_rates) / n_tests
+            reason = None
+
+        thresh = PRIMARY_THRESHOLDS.get(mname)
+        target = thresh["target"] if thresh else None
+        abs_alert = thresh["absolute_alert"] if thresh else None
+        signals: list[dict[str, Any]] = []
+        if val is not None and abs_alert is not None and val < abs_alert:
+            signals.append(
+                {
+                    "kind": "below_section_3_1_threshold",
+                    "metric": mname,
+                    "value": val,
+                    "threshold": abs_alert,
+                    "auto_rollback": False,
+                }
+            )
+
+        out[mname] = {
+            "metric": mname,
+            "category": _metric_category_name(mname),
+            "unit": "test_equal_weight",
+            "unit_kind": "test_equal_weight",
+            "applicable_tests": app_tests_out,
+            "complete_tests": complete_tests,
+            "incomplete_tests": incomplete_tests,
+            "value": val,
+            "confirmed_value": confirmed_value,
+            "reason": reason,
+            "target": target,
+            "absolute_alert": abs_alert,
+            "below_target": (val < target) if (val is not None and target is not None) else None,
+            "below_absolute_alert": (val < abs_alert) if (val is not None and abs_alert is not None) else None,
+            "signals": signals,
+            "by_test": by_test_rows,
+        }
+
+    return out
+
+
+def _build_r1_only_slice(
+    *,
+    manifest: Mapping[str, Any],
+    observation_records: Sequence[Mapping[str, Any]],
+    ingested: IngestedObservations,
+    scheduled_checks: Sequence[IngestedMetricCheck],
+    sched: Mapping[str, Any],
+    extra_unit_keys: set[tuple[str, str, int]],
+    expected_units_by_metric: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
+    applicability_known_by_metric: Mapping[str, bool],
+) -> dict[str, Any]:
+    """Build deterministic ``repeat == 1`` slice (``R1``) across primary, E2E, format & chains."""
+    r1_checks = [c for c in scheduled_checks if c.repeat == 1]
+
+    r1_exp_map: dict[str, list[tuple[str, int, Sequence[str]]]] = {}
+    for mname, units in expected_units_by_metric.items():
+        r1_u = [u for u in units if int(u[1]) == 1]
+        if r1_u:
+            r1_exp_map[mname] = r1_u
+
+    r1_metric_names: set[str] = set(r1_exp_map.keys())
+    for chk in r1_checks:
+        if not chk.is_e2e_diagnostic_link and not chk.is_fixture:
+            r1_metric_names.add(chk.metric)
+
+    r1_primary: dict[str, dict[str, Any]] = {}
+    r1_e2e: dict[str, dict[str, Any]] = {}
+    for mname in sorted(r1_metric_names):
+        if mname in DIAGNOSTIC_METRICS:
+            continue
+        row = build_summary_row(
+            metric=mname,
+            checks=r1_checks,
+            expected_units=r1_exp_map.get(mname),
+            applicability_known=applicability_known_by_metric.get(mname, True),
+            apply_primary_thresholds=True,
+        )
+        if mname in (E2E_STATE_METRIC, "e2e"):
+            r1_e2e[mname] = row
+        else:
+            r1_primary[mname] = row
+
+    # R1-only events & scopes (excluding system & unscheduled extra observations)
+    r1_events: list[NormalizedEvent] = []
+    r1_seen_eids: set[str] = set()
+    r1_scope_keys: set[tuple[str, str]] = set()
+    for rec_dict, rec_events in ingested.events_by_record:
+        if rec_dict.get("kind") == "system":
+            continue
+        rep_val = int(rec_dict.get("repeat") or 1)
+        tid_val = str(rec_dict.get("test_id") or "")
+        var_val = str(rec_dict.get("variant") or "default")
+        if rep_val != 1 or (tid_val, var_val, rep_val) in extra_unit_keys:
+            continue
+        if rec_dict.get("session_id"):
+            r1_scope_keys.add(("session", str(rec_dict["session_id"])))
+        for ev in rec_events:
+            r1_scope_keys.add((ev.scope_kind, ev.scope_id))
+            if ev.event_id not in r1_seen_eids:
+                r1_seen_eids.add(ev.event_id)
+                r1_events.append(ev)
+
+    r1_ingested_view = IngestedObservations(
+        events=r1_events,
+        scope_proofs={
+            sk: ingested.scope_proofs[sk]
+            for sk in r1_scope_keys
+            if sk in ingested.scope_proofs
+        },
+    )
+    r1_fmt_report = score_format_events(r1_events)
+    r1_format_section = _build_format_summary_section(r1_fmt_report, ingested=r1_ingested_view)
+
+    r1_chains = [
+        c
+        for c in ingested.chain_reports
+        if c.repeat == 1 and (c.chain_id, c.variant, c.repeat) not in extra_unit_keys
+    ]
+    r1_chain_section = {
+        "total": len(r1_chains),
+        "passed": sum(1 for c in r1_chains if c.status == "pass"),
+        "failed": sum(1 for c in r1_chains if c.status == "fail"),
+        "incomplete": sum(1 for c in r1_chains if c.status == "incomplete"),
+        "chains": [c.to_dict() for c in r1_chains],
+    }
+
+    r1_latest: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for rec in observation_records:
+        if not isinstance(rec, Mapping) or rec.get("kind") == "system":
+            continue
+        if not rec.get("test_id"):
+            continue
+        rep_val = int(rec.get("repeat") or 1)
+        if rep_val != 1:
+            continue
+        tid_val = str(rec["test_id"])
+        var_val = str(rec.get("variant") or "default")
+        if (tid_val, var_val, 1) in extra_unit_keys:
+            continue
+        r1_latest[(tid_val, var_val)] = rec
+
+    r1_completed = sum(1 for r in r1_latest.values() if r.get("judge_status") != "pending_judge")
+    r1_pending = sum(1 for r in r1_latest.values() if r.get("judge_status") == "pending_judge")
+    planned_by_rep = sched.get("planned_runs_by_repeat") or {}
+    if "1" in planned_by_rep and int(planned_by_rep["1"]) > 0:
+        r1_planned = int(planned_by_rep["1"])
+    else:
+        r1_planned = len(r1_latest)
+
+    return {
+        "repeat": 1,
+        "planned_units": r1_planned,
+        "completed_units": r1_completed,
+        "pending_judge_units": r1_pending,
+        "primary_metrics": r1_primary,
+        "e2e_metrics": r1_e2e,
+        "format_metrics": r1_format_section,
+        "chains": r1_chain_section,
+    }
+
+
 def recompute_reproducible_summary(
     run_dir_or_manifest: Path | str | Mapping[str, Any],
     observation_records: Sequence[Mapping[str, Any]] | None = None,
@@ -3179,12 +3700,60 @@ def recompute_reproducible_summary(
         resolved_rate = DEFAULT_GPU_HOURLY_RATE_USD
 
     ingested = ingest_observations(observation_records, bundle=bundle)
+    sched = infer_schedule_from_manifest(manifest)
+    extra_observations, extra_unit_keys = _classify_extra_observations(
+        manifest, observation_records, ingested, sched
+    )
+
+    if extra_unit_keys:
+        scheduled_checks = [
+            chk
+            for chk in ingested.metric_checks
+            if (chk.test_id, chk.variant, chk.repeat) not in extra_unit_keys
+        ]
+        scheduled_chains = [
+            c
+            for c in ingested.chain_reports
+            if (c.chain_id, c.variant, c.repeat) not in extra_unit_keys
+        ]
+        sched_events: list[NormalizedEvent] = []
+        sched_seen_eids: set[str] = set()
+        sched_scope_keys: set[tuple[str, str]] = set()
+        for rec_dict, rec_events in ingested.events_by_record:
+            if rec_dict.get("kind") != "system" and rec_dict.get("test_id"):
+                rk = (
+                    str(rec_dict["test_id"]),
+                    str(rec_dict.get("variant") or "default"),
+                    int(rec_dict.get("repeat") or 1),
+                )
+                if rk in extra_unit_keys:
+                    continue
+            if rec_dict.get("session_id"):
+                sched_scope_keys.add(("session", str(rec_dict["session_id"])))
+            for ev in rec_events:
+                sched_scope_keys.add((ev.scope_kind, ev.scope_id))
+                if ev.event_id not in sched_seen_eids:
+                    sched_seen_eids.add(ev.event_id)
+                    sched_events.append(ev)
+        format_ingested_view = IngestedObservations(
+            events=sched_events,
+            scope_proofs={
+                sk: ingested.scope_proofs[sk]
+                for sk in sched_scope_keys
+                if sk in ingested.scope_proofs
+            },
+            duplicate_events_collapsed=ingested.duplicate_events_collapsed,
+        )
+    else:
+        scheduled_checks = ingested.metric_checks
+        scheduled_chains = ingested.chain_reports
+        format_ingested_view = ingested
 
     exp_map = dict(expected_units_by_metric or {})
     known_map = dict(applicability_known_by_metric or {})
 
     all_metric_names: set[str] = set(exp_map.keys()) | set(known_map.keys())
-    for chk in ingested.metric_checks:
+    for chk in scheduled_checks:
         if not chk.is_e2e_diagnostic_link and not chk.is_fixture:
             all_metric_names.add(chk.metric)
 
@@ -3195,7 +3764,7 @@ def recompute_reproducible_summary(
     for mname in sorted(all_metric_names):
         row = build_summary_row(
             metric=mname,
-            checks=ingested.metric_checks,
+            checks=scheduled_checks,
             expected_units=exp_map.get(mname),
             applicability_known=known_map.get(mname, True),
             apply_primary_thresholds=mname not in DIAGNOSTIC_METRICS,
@@ -3207,13 +3776,22 @@ def recompute_reproducible_summary(
         else:
             primary_metrics[mname] = row
 
-    # Format metrics from deduplicated journal events
-    fmt_report = score_format_events(ingested.events)
-    format_section = _build_format_summary_section(fmt_report, ingested=ingested)
+    equal_weight_metrics = _build_equal_weight_metrics(
+        scheduled_checks,
+        manifest=manifest,
+        sched=sched,
+        all_metric_names=sorted(all_metric_names),
+        expected_units_by_metric=exp_map,
+        applicability_known_by_metric=known_map,
+    )
+
+    # Format metrics from deduplicated journal events (strictly per logical model turn!)
+    fmt_report = score_format_events(format_ingested_view.events)
+    format_section = _build_format_summary_section(fmt_report, ingested=format_ingested_view)
 
     # Separate judge-local-error breakdown by (handle, code, subcode)
     local_err_slices: dict[str, list[IngestedMetricCheck]] = defaultdict(list)
-    for chk in ingested.metric_checks:
+    for chk in scheduled_checks:
         if chk.metric == "judge-local-error" and chk.slice_key and not chk.is_fixture:
             local_err_slices[chk.slice_key].append(chk)
     judge_local_error_breakdown: dict[str, dict[str, Any]] = {}
@@ -3238,14 +3816,28 @@ def recompute_reproducible_summary(
         "outcomes": [s.to_dict() for s in ingested.system_outcomes],
     }
 
-    # 7-chain report section
+    # 7-chain report section (per-variant / divergence)
     chain_section = {
-        "total": len(ingested.chain_reports),
-        "passed": sum(1 for c in ingested.chain_reports if c.status == "pass"),
-        "failed": sum(1 for c in ingested.chain_reports if c.status == "fail"),
-        "incomplete": sum(1 for c in ingested.chain_reports if c.status == "incomplete"),
-        "chains": [c.to_dict() for c in ingested.chain_reports],
+        "total": len(scheduled_chains),
+        "passed": sum(1 for c in scheduled_chains if c.status == "pass"),
+        "failed": sum(1 for c in scheduled_chains if c.status == "fail"),
+        "incomplete": sum(1 for c in scheduled_chains if c.status == "incomplete"),
+        "chains": [c.to_dict() for c in scheduled_chains],
     }
+
+    r1_only_slice = _build_r1_only_slice(
+        manifest=manifest,
+        observation_records=observation_records,
+        ingested=ingested,
+        scheduled_checks=scheduled_checks,
+        sched=sched,
+        extra_unit_keys=extra_unit_keys,
+        expected_units_by_metric=exp_map,
+        applicability_known_by_metric=known_map,
+    )
+    recomputed_coverage = _compute_recompute_coverage(
+        manifest, observation_records, sched, extra_unit_keys
+    )
 
     # Usage, latency P50/P95 & measured GPU cost
     cost_and_latency = compute_usage_cost_latency(
@@ -3288,8 +3880,11 @@ def recompute_reproducible_summary(
         "dataset_version": manifest.get("dataset_version", EVAL_FORMAT_VERSION),
         "dataset_hash": manifest.get("dataset_hash"),
         "primary_metrics": primary_metrics,
+        "equal_weight_metrics": equal_weight_metrics,
         "format_metrics": format_section,
         "e2e_metrics": e2e_metrics,
+        "r1_only_slice": r1_only_slice,
+        "extra_observations": extra_observations,
         "judge_local_error_breakdown": judge_local_error_breakdown,
         "diagnostic_metrics": diagnostic_metrics,
         "system": system_section,
@@ -3309,6 +3904,8 @@ def recompute_reproducible_summary(
         },
         "decision": decision_dict,
     }
+    if recomputed_coverage is not None:
+        summary["coverage"] = recomputed_coverage
     assert_no_secrets(summary, path="$.summary")
 
     if write and run_dir is not None:
@@ -3522,7 +4119,11 @@ def evaluate_primary_signals(
 def _group_metric_units(
     cycle: CycleData,
 ) -> tuple[dict[str, dict[tuple[str, int], list[IngestedMetricCheck]]], list[dict[str, Any]]]:
-    """Group non-fixture, non-e2e-diagnostic checks by ``metric -> (test_id, repeat)``."""
+    """Group non-fixture, non-e2e-diagnostic scheduled checks by ``metric -> (test_id, repeat)``."""
+    sched = infer_schedule_from_manifest(cycle.manifest)
+    _, extra_unit_keys = _classify_extra_observations(
+        cycle.manifest, cycle.ingested.raw_records, cycle.ingested, sched
+    )
     grouped: dict[str, dict[tuple[str, int], list[IngestedMetricCheck]]] = defaultdict(
         lambda: defaultdict(list)
     )
@@ -3530,6 +4131,8 @@ def _group_metric_units(
 
     for chk in cycle.ingested.metric_checks:
         if chk.is_e2e_diagnostic_link:
+            continue
+        if (chk.test_id, chk.variant, chk.repeat) in extra_unit_keys:
             continue
         if chk.is_fixture:
             excluded_fixtures.append(
@@ -3648,6 +4251,23 @@ def compute_manifest_factor_diff(
     if sampling_changed:
         changed_factors.append("sampling")
 
+    cur_sched = infer_schedule_from_manifest(current_manifest)
+    ref_sched = infer_schedule_from_manifest(reference_manifest)
+    schedule_diff = {
+        "current_schedule": cur_sched["repeat_schedule"],
+        "reference_schedule": ref_sched["repeat_schedule"],
+        "current_repeat_schedule_version": cur_sched["repeat_schedule_version"],
+        "reference_repeat_schedule_version": ref_sched["repeat_schedule_version"],
+        "current_repeat_schedule_hash": cur_sched["repeat_schedule_hash"],
+        "reference_repeat_schedule_hash": ref_sched["repeat_schedule_hash"],
+        "current_promoted_to_3x": list(cur_sched["promoted_to_3x"]),
+        "reference_promoted_to_3x": list(ref_sched["promoted_to_3x"]),
+        "repeat_schedule_changed": (
+            cur_sched["repeat_schedule"] != ref_sched["repeat_schedule"]
+            or cur_sched["repeat_schedule_hash"] != ref_sched["repeat_schedule_hash"]
+        ),
+    }
+
     return {
         "prompt_hashes_changed": prompt_hashes_changed,
         "changed_prompt_roles": changed_prompt_roles,
@@ -3666,6 +4286,7 @@ def compute_manifest_factor_diff(
         "changed_factors": changed_factors,
         "changed_factor_count": len(changed_factors),
         "single_factor_clean": len(changed_factors) <= 1,
+        "schedule_diff": schedule_diff,
     }
 
 
@@ -3695,6 +4316,8 @@ def compare_cycles(
         reeval_dict = dict(shared_reeval_judge_config)
 
     metric_comparisons: dict[str, dict[str, Any]] = {}
+    equal_weight_comparison: dict[str, dict[str, Any]] = {}
+    r1_metric_comparisons: dict[str, dict[str, Any]] = {}
     all_signals: list[dict[str, Any]] = []
     all_excluded: list[dict[str, Any]] = list(cur_fixture_excl) + list(ref_fixture_excl)
 
@@ -3774,6 +4397,31 @@ def compare_cycles(
                 "signals": [],
                 "auto_rollback": False,
             }
+            if not is_diag:
+                equal_weight_comparison[metric] = {
+                    "metric": metric,
+                    "is_diagnostic": False,
+                    "unit": "test_equal_weight",
+                    "status": "no_comparable_observations",
+                    "comparable_tests": 0,
+                    "comparable_pairs": 0,
+                    "current_value": None,
+                    "reference_value": None,
+                    "delta_pp": None,
+                    "by_test": [],
+                }
+            r1_metric_comparisons[metric] = {
+                "metric": metric,
+                "is_diagnostic": is_diag,
+                "status": "no_comparable_observations",
+                "comparable_count": 0,
+                "comparable_tests": 0,
+                "reference_fraction": None,
+                "current_intersection_fraction": None,
+                "delta_pp": None,
+                "regressed_tests": [],
+                "by_test": [],
+            }
             continue
 
         n = len(comparable_pairs)
@@ -3839,6 +4487,140 @@ def compare_cycles(
             "auto_rollback": False,
         }
 
+        # Unified equal-weight-by-test comparison over the exact common comparable intersection
+        if not is_diag:
+            pairs_by_tid: dict[str, list[tuple[int, dict[str, Any], dict[str, Any]]]] = defaultdict(list)
+            for (tid, rep), ru, cu in comparable_pairs:
+                pairs_by_tid[tid].append((rep, ru, cu))
+            ew_by_test: list[dict[str, Any]] = []
+            cur_rates: list[float] = []
+            ref_rates: list[float] = []
+            cur_all_complete = True
+            ref_all_complete = True
+            for tid in sorted(pairs_by_tid.keys()):
+                t_entries = sorted(pairs_by_tid[tid], key=lambda item: item[0])
+                k_common = len(t_entries)
+                c_pass = sum(1 for _, _, cu in t_entries if cu["status"] == "pass")
+                c_inc = sum(1 for _, _, cu in t_entries if cu["status"] == "incomplete")
+                r_pass = sum(1 for _, ru, _ in t_entries if ru["status"] == "pass")
+                r_inc = sum(1 for _, ru, _ in t_entries if ru["status"] == "incomplete")
+                c_rate = (c_pass / k_common) if c_inc == 0 else None
+                r_rate = (r_pass / k_common) if r_inc == 0 else None
+                if c_rate is None:
+                    cur_all_complete = False
+                else:
+                    cur_rates.append(c_rate)
+                if r_rate is None:
+                    ref_all_complete = False
+                else:
+                    ref_rates.append(r_rate)
+                ew_by_test.append(
+                    {
+                        "test_id": tid,
+                        "common_repeats": [rep for rep, _, _ in t_entries],
+                        "common_repeat_count": k_common,
+                        "current_passed_repeats": c_pass,
+                        "current_incomplete_repeats": c_inc,
+                        "current_test_pass_rate": c_rate,
+                        "reference_passed_repeats": r_pass,
+                        "reference_incomplete_repeats": r_inc,
+                        "reference_test_pass_rate": r_rate,
+                        "current_repeat_outcomes": {str(rep): cu["status"] for rep, _, cu in t_entries},
+                        "reference_repeat_outcomes": {str(rep): ru["status"] for rep, ru, _ in t_entries},
+                    }
+                )
+            n_ew_tests = len(ew_by_test)
+            ew_cur_val = (sum(cur_rates) / n_ew_tests) if (n_ew_tests > 0 and cur_all_complete) else None
+            ew_ref_val = (sum(ref_rates) / n_ew_tests) if (n_ew_tests > 0 and ref_all_complete) else None
+            ew_delta = (
+                round((ew_cur_val - ew_ref_val) * 100.0, 6)
+                if (ew_cur_val is not None and ew_ref_val is not None)
+                else None
+            )
+            equal_weight_comparison[metric] = {
+                "metric": metric,
+                "is_diagnostic": False,
+                "unit": "test_equal_weight",
+                "status": "comparable" if ew_delta is not None else "incomplete_intersection",
+                "comparable_tests": n_ew_tests,
+                "comparable_pairs": n,
+                "current_value": ew_cur_val,
+                "reference_value": ew_ref_val,
+                "delta_pp": ew_delta,
+                "by_test": ew_by_test,
+            }
+
+        # Exact common R1-only comparison slice
+        r1_pairs = [(uk, ru, cu) for uk, ru, cu in comparable_pairs if uk[1] == 1]
+        if not r1_pairs:
+            r1_metric_comparisons[metric] = {
+                "metric": metric,
+                "is_diagnostic": is_diag,
+                "status": "no_comparable_observations",
+                "comparable_count": 0,
+                "comparable_tests": 0,
+                "reference_fraction": None,
+                "current_intersection_fraction": None,
+                "delta_pp": None,
+                "regressed_tests": [],
+                "by_test": [],
+            }
+        else:
+            r1_n = len(r1_pairs)
+            r1_ref_pass = sum(1 for _, ru, _ in r1_pairs if ru["status"] == "pass")
+            r1_ref_inc = sum(1 for _, ru, _ in r1_pairs if ru["status"] == "incomplete")
+            r1_cur_pass = sum(1 for _, _, cu in r1_pairs if cu["status"] == "pass")
+            r1_cur_inc = sum(1 for _, _, cu in r1_pairs if cu["status"] == "incomplete")
+            r1_ref_val = (r1_ref_pass / r1_n) if r1_ref_inc == 0 else None
+            r1_cur_val = (r1_cur_pass / r1_n) if r1_cur_inc == 0 else None
+            r1_delta = (
+                round((r1_cur_val - r1_ref_val) * 100.0, 6)
+                if (r1_ref_val is not None and r1_cur_val is not None)
+                else None
+            )
+            r1_regressed = [
+                {
+                    "test_id": tid,
+                    "repeat": 1,
+                    "variants": list(cu["variants"]),
+                    "seed": cu["seed"],
+                    "reference_status": ru["status"],
+                    "current_status": cu["status"],
+                }
+                for (tid, _), ru, cu in r1_pairs
+                if ru["status"] == "pass" and cu["status"] == "fail"
+            ]
+            r1_metric_comparisons[metric] = {
+                "metric": metric,
+                "is_diagnostic": is_diag,
+                "status": "comparable" if r1_delta is not None else "incomplete_intersection",
+                "comparable_count": r1_n,
+                "comparable_tests": r1_n,
+                "reference_fraction": {
+                    "numerator": r1_ref_pass,
+                    "denominator": r1_n,
+                    "incomplete": r1_ref_inc,
+                    "value": r1_ref_val,
+                },
+                "current_intersection_fraction": {
+                    "numerator": r1_cur_pass,
+                    "denominator": r1_n,
+                    "incomplete": r1_cur_inc,
+                    "value": r1_cur_val,
+                },
+                "delta_pp": r1_delta,
+                "regressed_tests": r1_regressed,
+                "by_test": [
+                    {
+                        "test_id": tid,
+                        "seed": cu["seed"],
+                        "current_status": cu["status"],
+                        "reference_status": ru["status"],
+                    }
+                    for (tid, _), ru, cu in sorted(r1_pairs, key=lambda item: item[0][0])
+                ],
+            }
+
     # Also compare format metrics (`fmt-json`, `fmt-schema`) on common non-fixture comparable turns.
     cur_fmt = cur.summary.get("format_metrics") if isinstance(cur.summary.get("format_metrics"), Mapping) else {}
     ref_fmt = ref.summary.get("format_metrics") if isinstance(ref.summary.get("format_metrics"), Mapping) else {}
@@ -3896,7 +4678,60 @@ def compare_cycles(
             "auto_rollback": False,
         }
 
+    # Also populate R1-only format comparison from each cycle's R1 slice
+    cur_r1_slice = cur.summary.get("r1_only_slice") if isinstance(cur.summary.get("r1_only_slice"), Mapping) else {}
+    ref_r1_slice = ref.summary.get("r1_only_slice") if isinstance(ref.summary.get("r1_only_slice"), Mapping) else {}
+    cur_r1_fmt = cur_r1_slice.get("format_metrics") if isinstance(cur_r1_slice.get("format_metrics"), Mapping) else {}
+    ref_r1_fmt = ref_r1_slice.get("format_metrics") if isinstance(ref_r1_slice.get("format_metrics"), Mapping) else {}
+    for fm_name in ("fmt-json", "fmt-schema"):
+        c_row = cur_r1_fmt.get(fm_name) if isinstance(cur_r1_fmt.get(fm_name), Mapping) else None
+        r_row = ref_r1_fmt.get(fm_name) if isinstance(ref_r1_fmt.get(fm_name), Mapping) else None
+        if c_row is None and r_row is None:
+            continue
+        c_val = c_row.get("value") if isinstance(c_row, Mapping) else None
+        r_val = r_row.get("value") if isinstance(r_row, Mapping) else None
+        if c_val is None or r_val is None:
+            fm_delta = None
+            fm_status = "no_comparable_observations" if (c_row is None or r_row is None) else "incomplete_intersection"
+        else:
+            fm_delta = round((float(c_val) - float(r_val)) * 100.0, 6)
+            fm_status = "comparable"
+        r1_metric_comparisons[fm_name] = {
+            "metric": fm_name,
+            "is_diagnostic": False,
+            "status": fm_status,
+            "comparable_count": min(
+                int(c_row.get("denominator") or 0) if isinstance(c_row, Mapping) else 0,
+                int(r_row.get("denominator") or 0) if isinstance(r_row, Mapping) else 0,
+            ),
+            "reference_fraction": (
+                {
+                    "numerator": r_row.get("numerator"),
+                    "denominator": r_row.get("denominator"),
+                    "value": r_val,
+                }
+                if isinstance(r_row, Mapping)
+                else None
+            ),
+            "current_intersection_fraction": (
+                {
+                    "numerator": c_row.get("numerator"),
+                    "denominator": c_row.get("denominator"),
+                    "value": c_val,
+                }
+                if isinstance(c_row, Mapping)
+                else None
+            ),
+            "delta_pp": fm_delta,
+            "regressed_tests": [],
+        }
+
     any_comparable = any(mc["status"] == "comparable" for mc in metric_comparisons.values())
+    any_r1_comparable = any(mc["status"] == "comparable" for mc in r1_metric_comparisons.values())
+    max_r1_comparable = max(
+        (int(mc.get("comparable_count") or 0) for mc in r1_metric_comparisons.values() if mc.get("status") == "comparable"),
+        default=0,
+    )
     factor_diff = compute_manifest_factor_diff(cur.manifest, ref.manifest)
     return {
         "available": True,
@@ -3905,8 +4740,16 @@ def compare_cycles(
         "reference_cycle_id": ref.run_id,
         "status": "comparable" if any_comparable else "no_comparable_observations",
         "factor_diff": factor_diff,
+        "schedule_diff": factor_diff["schedule_diff"],
         "reevaluation_conditions": reeval_dict,
         "metrics": metric_comparisons,
+        "equal_weight_comparison": equal_weight_comparison,
+        "r1_only_comparison": {
+            "repeat": 1,
+            "status": "comparable" if any_r1_comparable else "no_comparable_observations",
+            "comparable_units": max_r1_comparable,
+            "metrics": r1_metric_comparisons,
+        },
         "excluded_non_comparable": all_excluded,
         "signals": all_signals,
         "auto_rollback": False,

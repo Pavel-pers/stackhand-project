@@ -289,25 +289,71 @@ def _compare_one_pair_e18(
                 e2e_row["signals"] = []
                 e2e_row["excluded_non_comparable"] = list(e2e_row.get("excluded_non_comparable") or []) + [excl_entry]
                 comp["excluded_non_comparable"] = list(comp.get("excluded_non_comparable") or []) + [excl_entry]
+                ew_block = comp.get("equal_weight_comparison")
+                if isinstance(ew_block, dict) and "e2e" in ew_block:
+                    ew_block["e2e"] = {
+                        "metric": "e2e",
+                        "is_diagnostic": False,
+                        "unit": "test_equal_weight",
+                        "status": "no_comparable_observations",
+                        "message": EMPTY_INTERSECTION_MESSAGE,
+                        "comparable_tests": 0,
+                        "comparable_pairs": 0,
+                        "current_value": None,
+                        "reference_value": None,
+                        "delta_pp": None,
+                        "by_test": [],
+                    }
+                r1_block = comp.get("r1_only_comparison")
+                if isinstance(r1_block, dict) and isinstance(r1_block.get("metrics"), dict) and "e2e" in r1_block["metrics"]:
+                    r1_block["metrics"]["e2e"] = {
+                        "metric": "e2e",
+                        "is_diagnostic": False,
+                        "status": "no_comparable_observations",
+                        "message": EMPTY_INTERSECTION_MESSAGE,
+                        "comparable_count": 0,
+                        "comparable_tests": 0,
+                        "reference_fraction": None,
+                        "current_intersection_fraction": None,
+                        "delta_pp": None,
+                        "regressed_tests": [],
+                        "by_test": [],
+                    }
 
     # Recompute format metrics (`fmt-json`, `fmt-schema`) strictly on common comparable (test_id, variant, repeat) records
     # whenever both cycles have observation records with events (ensures mutated test_hash/seed excludes turns!).
+    cur_extra_keys = {
+        (str(it["test_id"]), str(it["variant"]), int(it["repeat"]))
+        for it in ((cur.summary.get("extra_observations") or {}).get("items") or ())
+        if isinstance(it, Mapping)
+    }
+    ref_extra_keys = {
+        (str(it["test_id"]), str(it["variant"]), int(it["repeat"]))
+        for it in ((ref.summary.get("extra_observations") or {}).get("items") or ())
+        if isinstance(it, Mapping)
+    }
     cur_rec_map: dict[tuple[str, str, int], dict[str, Any]] = {}
     ref_rec_map: dict[tuple[str, str, int], dict[str, Any]] = {}
     for rec in cur.ingested.raw_records:
         if rec.get("kind") == "system":
             continue
         if rec.get("test_id"):
-            cur_rec_map[(str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))] = rec
+            rk = (str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))
+            if rk not in cur_extra_keys:
+                cur_rec_map[rk] = rec
     for rec in ref.ingested.raw_records:
         if rec.get("kind") == "system":
             continue
         if rec.get("test_id"):
-            ref_rec_map[(str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))] = rec
+            rk = (str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))
+            if rk not in ref_extra_keys:
+                ref_rec_map[rk] = rec
 
     if cur_rec_map and ref_rec_map:
         matched_cur_events: list[Any] = []
         matched_ref_events: list[Any] = []
+        matched_cur_r1_events: list[Any] = []
+        matched_ref_r1_events: list[Any] = []
         cur_has_events = any(bool(r.get("new_events") or r.get("events")) for r in cur_rec_map.values())
         ref_has_events = any(bool(r.get("new_events") or r.get("events")) for r in ref_rec_map.values())
         if cur_has_events and ref_has_events:
@@ -329,8 +375,13 @@ def _compare_one_pair_e18(
                     continue
                 if r_c.get("seed") != r_r.get("seed") or r_c.get("seed") is None:
                     continue
-                matched_cur_events.extend(r_c.get("new_events") or r_c.get("events") or ())
-                matched_ref_events.extend(r_r.get("new_events") or r_r.get("events") or ())
+                c_evs = r_c.get("new_events") or r_c.get("events") or ()
+                r_evs = r_r.get("new_events") or r_r.get("events") or ()
+                matched_cur_events.extend(c_evs)
+                matched_ref_events.extend(r_evs)
+                if rep == 1:
+                    matched_cur_r1_events.extend(c_evs)
+                    matched_ref_r1_events.extend(r_evs)
 
             fmt_c = score_format_events(matched_cur_events)
             fmt_r = score_format_events(matched_ref_events)
@@ -380,6 +431,52 @@ def _compare_one_pair_e18(
                         "signals": fm_sigs,
                         "auto_rollback": False,
                     }
+
+            # Mirror matched R1 format comparison into r1_only_comparison
+            r1_comp = comp.get("r1_only_comparison")
+            if isinstance(r1_comp, dict) and isinstance(r1_comp.get("metrics"), dict):
+                fmt_r1_c = score_format_events(matched_cur_r1_events)
+                fmt_r1_r = score_format_events(matched_ref_r1_events)
+                for fm_name, c_num, c_val, r_num, r_val in (
+                    ("fmt-json", fmt_r1_c.fmt_json_numerator, fmt_r1_c.fmt_json_value, fmt_r1_r.fmt_json_numerator, fmt_r1_r.fmt_json_value),
+                    ("fmt-schema", fmt_r1_c.fmt_schema_numerator, fmt_r1_c.fmt_schema_value, fmt_r1_r.fmt_schema_numerator, fmt_r1_r.fmt_schema_value),
+                ):
+                    c_den = fmt_r1_c.candidate_denominator
+                    r_den = fmt_r1_r.candidate_denominator
+                    if c_den == 0 or r_den == 0:
+                        r1_comp["metrics"][fm_name] = {
+                            "metric": fm_name,
+                            "is_diagnostic": False,
+                            "status": "no_comparable_observations",
+                            "message": EMPTY_INTERSECTION_MESSAGE,
+                            "comparable_count": 0,
+                            "reference_fraction": None,
+                            "current_intersection_fraction": None,
+                            "delta_pp": None,
+                            "regressed_tests": [],
+                        }
+                    else:
+                        r1_delta = round((float(c_val) - float(r_val)) * 100.0, 6) if (c_val is not None and r_val is not None) else None
+                        r1_comp["metrics"][fm_name] = {
+                            "metric": fm_name,
+                            "is_diagnostic": False,
+                            "status": "comparable" if r1_delta is not None else "incomplete_intersection",
+                            "comparable_count": min(c_den, r_den),
+                            "reference_fraction": {"numerator": r_num, "denominator": r_den, "value": r_val},
+                            "current_intersection_fraction": {"numerator": c_num, "denominator": c_den, "value": c_val},
+                            "delta_pp": r1_delta,
+                            "regressed_tests": [],
+                        }
+                any_r1_comp = any(m.get("status") == "comparable" for m in r1_comp["metrics"].values())
+                r1_comp["status"] = "comparable" if any_r1_comp else "no_comparable_observations"
+                r1_comp["comparable_units"] = (
+                    max(
+                        (int(m.get("comparable_count") or 0) for m in r1_comp["metrics"].values() if m.get("status") == "comparable"),
+                        default=0,
+                    )
+                    if any_r1_comp
+                    else 0
+                )
 
     # Recompute aggregated signals & explicit Russian empty-intersection wording
     rebuilt_signals: list[dict[str, Any]] = []
