@@ -86,6 +86,7 @@ from stackhand.eval.results import (
     build_reproducible_manifest,
     load_stand_image_identities,
     recompute_reproducible_summary,
+    reconcile_chain_report_with_judge,
 )
 from stackhand.eval.runner import (
     DEFAULT_ROLE_PROMPTS_DIR,
@@ -2422,6 +2423,8 @@ def _evaluate_pending_judge_record(
     tasks = list(updated.get("pending_judge_tasks") or ())
     if not tasks:
         updated["judge_status"] = "not_required"
+        if isinstance(updated.get("chain_report"), Mapping):
+            updated["chain_report"] = reconcile_chain_report_with_judge(updated)
         return updated
 
     tid = str(updated.get("test_id") or "")
@@ -2479,6 +2482,10 @@ def _evaluate_pending_judge_record(
         v_dict["expected_criteria"] = criteria
         if task.get("event_id"):
             v_dict["event_id"] = task["event_id"]
+        if isinstance(task.get("turn"), int) and not isinstance(task.get("turn"), bool):
+            v_dict["turn"] = int(task["turn"])
+        if isinstance(task.get("mandatory"), bool):
+            v_dict["mandatory"] = task["mandatory"]
         judge_results[metric] = v_dict
 
         # Update task material in record so repeat-1 ledger sees exact sanitized passport!
@@ -2488,24 +2495,27 @@ def _evaluate_pending_judge_record(
             if orig_t is task:
                 tasks[idx_t] = task_copy
 
-        metric_obs.append(
-            {
-                "test_id": tid,
-                "test_hash": thash,
-                "variant": var,
-                "repeat": rep,
-                "seed": seed,
-                "metric": metric,
-                "status": verdict.status,
-                "reason": verdict.reason,
-                "kind": kind,
-                "session_id": session_id,
-                "event_id": task.get("event_id"),
-                "rubric_hash": verdict.rubric_hash or (hash_rubric(criteria) if criteria else None),
-                "judge_verdict": v_dict,
-                "slice_key": task.get("slice_key"),
-            }
-        )
+        mo_entry: dict[str, Any] = {
+            "test_id": tid,
+            "test_hash": thash,
+            "variant": var,
+            "repeat": rep,
+            "seed": seed,
+            "metric": metric,
+            "status": verdict.status,
+            "reason": verdict.reason,
+            "kind": kind,
+            "session_id": session_id,
+            "event_id": task.get("event_id"),
+            "rubric_hash": verdict.rubric_hash or (hash_rubric(criteria) if criteria else None),
+            "judge_verdict": v_dict,
+            "slice_key": task.get("slice_key"),
+        }
+        if isinstance(task.get("turn"), int) and not isinstance(task.get("turn"), bool):
+            mo_entry["turn"] = int(task["turn"])
+        if isinstance(task.get("mandatory"), bool):
+            mo_entry["mandatory"] = task["mandatory"]
+        metric_obs.append(mo_entry)
 
     # Recompute composite e2e verdict if e2e-expected-state is present!
     state_mo = next((mo for mo in metric_obs if mo.get("metric") == "e2e-expected-state"), None)
@@ -2539,6 +2549,8 @@ def _evaluate_pending_judge_record(
     updated["judge_results"] = judge_results
     updated["metric_observations"] = metric_obs
     updated["judge_status"] = "judged"
+    if isinstance(updated.get("chain_report"), Mapping):
+        updated["chain_report"] = reconcile_chain_report_with_judge(updated)
     return updated
 
 
@@ -3195,20 +3207,23 @@ class BaselineCycleOrchestrator:
                                     )
                                 sanitized_pending.append(t_copy)
                                 if not any(mo.get("metric") == metric_name for mo in metric_obs):
-                                    metric_obs.append(
-                                        {
-                                            "test_id": item.test_id,
-                                            "test_hash": item.test_hash,
-                                            "variant": item.variant,
-                                            "repeat": item.repeat,
-                                            "seed": item.seed,
-                                            "metric": metric_name,
-                                            "status": "incomplete",
-                                            "reason": "pending_judge",
-                                            "kind": item.kind,
-                                            "session_id": raw_res.get("session_id"),
-                                        }
-                                    )
+                                    pending_mo: dict[str, Any] = {
+                                        "test_id": item.test_id,
+                                        "test_hash": item.test_hash,
+                                        "variant": item.variant,
+                                        "repeat": item.repeat,
+                                        "seed": item.seed,
+                                        "metric": metric_name,
+                                        "status": "incomplete",
+                                        "reason": "pending_judge",
+                                        "kind": item.kind,
+                                        "session_id": raw_res.get("session_id"),
+                                    }
+                                    if isinstance(t_copy.get("turn"), int) and not isinstance(t_copy.get("turn"), bool):
+                                        pending_mo["turn"] = int(t_copy["turn"])
+                                    if isinstance(t_copy.get("mandatory"), bool):
+                                        pending_mo["mandatory"] = t_copy["mandatory"]
+                                    metric_obs.append(pending_mo)
                         else:
                             judge_status = "not_required"
 
@@ -3244,6 +3259,8 @@ class BaselineCycleOrchestrator:
                             obs_record["pre_cleanup_export_dir"] = str(raw_res["pre_cleanup_export_dir"])
                         if raw_res.get("runtime_error") is not None:
                             obs_record["runtime_error"] = str(raw_res["runtime_error"])
+                        if isinstance(obs_record.get("chain_report"), Mapping):
+                            obs_record["chain_report"] = reconcile_chain_report_with_judge(obs_record)
 
                         async with write_lock:
                             _append_jsonl_crash_safe(obs_path, obs_record)
@@ -3499,6 +3516,7 @@ __all__ = [
     "load_forbidden_public_ip_map",
     "open_optional_hardware_gpu_sampler",
     "prepare_live_stand_m_history",
+    "reconcile_chain_report_with_judge",
     "resolve_context_gate",
     "resolve_default_stand_report_path",
     "resolve_screening_slice_spec",

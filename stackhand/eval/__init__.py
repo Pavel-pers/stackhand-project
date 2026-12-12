@@ -260,6 +260,8 @@ from .replay import (
 )
 from .results import (
     CANONICAL_ROLE_PROMPT_KEYS,
+    CHAIN_JUDGE_TURN_FALLBACK,
+    CHAIN_MANDATORY_JUDGE_TURNS,
     DEFAULT_GPU_HOURLY_RATE_USD,
     METHODOLOGY_VERSION,
     MINIMAL_PATH_P95_BUDGET_S,
@@ -292,6 +294,7 @@ from .results import (
     normalize_model_manifest_block,
     proof_from_u_p3_scope,
     recompute_reproducible_summary,
+    reconcile_chain_report_with_judge,
     validate_reproducible_manifest,
     verify_scope_completeness,
 )
@@ -494,6 +497,8 @@ __all__ = [
     "CANONICAL_ROLE_PROMPT_KEYS",
     "CATALOG_CHAPTER_FILES",
     "CHAIN_ACCEPTANCE_MAP",
+    "CHAIN_JUDGE_TURN_FALLBACK",
+    "CHAIN_MANDATORY_JUDGE_TURNS",
     "COVERAGE_STATES",
     "DEFAULT_EVALBOT_KEY_PATH",
     "DEFAULT_EVAL_SEED_KEY_PATH",
@@ -872,6 +877,7 @@ __all__ = [
     "recompute_e18_summary",
     "recompute_reproducible_summary",
     "recompute_run_summary",
+    "reconcile_chain_report_with_judge",
     "record_author_decision",
     "render_adr008_evidence_markdown",
     "render_all_host_provision_scripts",
