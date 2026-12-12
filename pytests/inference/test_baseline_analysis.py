@@ -9,6 +9,7 @@ Covers every invariant (1-6) and every local/integration acceptance row (Rows 1-
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import shutil
 from collections.abc import Mapping
@@ -44,14 +45,19 @@ from stackhand.inference import (
     DEFAULT_ADR008_MD_FILENAME,
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_SOURCE,
+    DEFAULT_LEGACY_PLANNED_REPEATS,
+    DEFAULT_LEGACY_PLANNED_UNITS_TOTAL,
+    DEFAULT_LEGACY_REPEAT_SCHEDULE,
     E19_A10_ADR008_JSON_FILENAME,
     E19_A10_ADR008_MD_FILENAME,
     I12_E19_A10_README_MARKER,
     I12_README_MARKER,
     MINIMAL_PATH_P95_BUDGET_S,
+    SUPPORTED_REPEAT_SCHEDULES,
     EvalCycleData,
     GpuMeasurementObservation,
     LatencyInterval,
+    RepeatScheduleSpec,
     RollbackBuildSpec,
     ScriptedAttemptClient,
     ScriptedProvenance,
@@ -59,15 +65,21 @@ from stackhand.inference import (
     analyze_eval_cycle,
     assert_adr008_artifact_clean,
     build_i12_adr008_analysis,
+    build_schedule_diff,
     compare_eval_cycles,
     compute_baseline_latency,
+    compute_equal_weight_metrics,
     compute_gpu_cost,
     compute_percentile,
+    compute_repeat_schedule_hash,
     evaluate_adr008_decision,
+    extract_manifest_repeat_schedule,
     load_eval_cycle,
     load_journal_events,
     load_stand_provenance,
     make_scripted_failure,
+    normalize_coverage_status,
+    partition_scheduled_and_extra_observations,
     render_adr008_markdown,
     render_baseline_table_markdown,
     render_i12_adr008_markdown,
@@ -3958,3 +3970,763 @@ def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> No
     assert "adr008_e19_a10_analysis.json" in readme_text
     assert "adr008_e19_a10_analysis.md" in readme_text
     assert "adr008_baseline_analysis.json" in readme_text
+
+
+# ---------------------------------------------------------------------------
+# Wave I-10: E-F12 / RD-007 3/2/1 Repeat Schedule Compatibility Tests
+# ---------------------------------------------------------------------------
+
+
+def _make_ef12_obs(
+    *,
+    test_id: str,
+    test_hash: str,
+    repeat: int,
+    seed: int,
+    session_id: str,
+    metric_rows: list[tuple[str, str]],
+    variant: str = "default",
+    kind: str = "node-isolate",
+    stage: str = "node_isolate",
+    model_tag: str = "stackhand-qwen38-27b:q8",
+    digest: str = "a" * 64,
+    model_hash: str = "b" * 64,
+    gpu_s: float = 4.0,
+    elapsed_s: float = 5.0,
+    format_valid: bool = True,
+    chain_status: str | None = None,
+    judge_status: str = "evaluated",
+    rubric_hash: str | None = None,
+) -> dict[str, Any]:
+    """Build a deterministic E-F12 synthetic observation record with embedded model events."""
+    base_dt = datetime(2026, 12, 12, 10, 0, 0, tzinfo=UTC)
+    evs = [
+        {
+            "event_id": f"ev-{session_id}-1",
+            "scope_kind": "session",
+            "scope_id": session_id,
+            "seq": 1,
+            "ts": _iso(base_dt, 0.0),
+            "kind": "model.started",
+            "role": "local",
+            "model_call_id": f"mc-{session_id}",
+            "attempt_no": 1,
+            "is_fixture": False,
+            "payload": {
+                "model": model_tag,
+                "runtime_tag_digest": digest,
+                "model_hash": model_hash,
+            },
+        },
+        {
+            "event_id": f"ev-{session_id}-2",
+            "scope_kind": "session",
+            "scope_id": session_id,
+            "seq": 2,
+            "ts": _iso(base_dt, elapsed_s),
+            "kind": "model.finished",
+            "role": "local",
+            "model_call_id": f"mc-{session_id}",
+            "attempt_no": 1,
+            "is_fixture": False,
+            "payload": {
+                "status": "ok",
+                "model": model_tag,
+                "runtime_tag_digest": digest,
+                "model_hash": model_hash,
+                "elapsed_ns": int(elapsed_s * 1e9),
+                "gpu_time_ns": int(gpu_s * 1e9),
+                "gpu_time_source": "nvidia_smi_l40_100ms",
+                "prompt_eval_count": 1000,
+                "eval_count": 100,
+                "input_tokens": 1000,
+                "total_duration": int(gpu_s * 1e9),
+                "prompt_eval_duration": int(gpu_s * 0.4 * 1e9),
+                "eval_duration": int(gpu_s * 0.6 * 1e9),
+                "load_duration": 0,
+                "expected_tool": True,
+                "format_valid": format_valid,
+                "fmt_json": format_valid,
+                "fmt_schema": format_valid,
+                "executed": format_valid,
+                "output": {
+                    "content": "" if format_valid else "plain text",
+                    "tool_calls": [{"name": "answer", "args": {"text": "ok"}, "id": "tc-1"}] if format_valid else [],
+                },
+            },
+        },
+    ]
+    mos: list[dict[str, Any]] = []
+    for mname, st in metric_rows:
+        mo: dict[str, Any] = {
+            "test_id": test_id,
+            "test_hash": test_hash,
+            "variant": variant,
+            "repeat": repeat,
+            "metric": mname,
+            "status": st,
+        }
+        if rubric_hash is not None and mname.startswith("judge-"):
+            mo["rubric_hash"] = rubric_hash
+        mos.append(mo)
+    rec: dict[str, Any] = {
+        "test_id": test_id,
+        "test_hash": test_hash,
+        "variant": variant,
+        "repeat": repeat,
+        "seed": seed,
+        "kind": kind,
+        "stage": stage,
+        "session_id": session_id,
+        "judge_status": judge_status,
+        "new_events": evs,
+        "metric_observations": mos,
+    }
+    if chain_status is not None:
+        rec["chain_report"] = {
+            "chain_id": test_id,
+            "variant": variant,
+            "repeat": repeat,
+            "status": chain_status,
+            "passed_turns": 2 if chain_status == "pass" else 1,
+            "total_turns": 2,
+            "first_divergence": None if chain_status == "pass" else "turn_2:judge_fail",
+            "last_proven_turn": 2 if chain_status == "pass" else 1,
+        }
+    return rec
+
+
+def test_ef12_manifest_schedule_parsing_legacy_fallback_and_hash_integrity() -> None:
+    """Wave I-10: Legacy manifests default to 5x/1075 cleanly; 3-2-1 canonical SHA-256 hash & secret-safe aliases validated."""
+    assert DEFAULT_LEGACY_REPEAT_SCHEDULE == "5x"
+    assert DEFAULT_LEGACY_PLANNED_REPEATS == 5
+    assert DEFAULT_LEGACY_PLANNED_UNITS_TOTAL == 1075
+    assert SUPPORTED_REPEAT_SCHEDULES == frozenset({"5x", "3-2-1"})
+
+    # 1. Legacy empty manifest lacking repeat_schedule defaults cleanly to 5x / 1075 without violations
+    legacy_spec = extract_manifest_repeat_schedule({"run_id": "legacy-run"})
+    assert isinstance(legacy_spec, RepeatScheduleSpec)
+    assert legacy_spec.repeat_schedule == "5x"
+    assert legacy_spec.repeat_schedule_version is None
+    assert legacy_spec.repeat_schedule_hash is None
+    assert legacy_spec.promoted_to_3x == ()
+    assert legacy_spec.planned_repeats == 5
+    assert legacy_spec.planned_units_total == 1075
+    assert legacy_spec.is_legacy_default is True
+    assert legacy_spec.hash_valid is None
+    assert legacy_spec.has_per_test_schedule is False
+
+    legacy_cycle = EvalCycleData(
+        run_id="legacy-run",
+        manifest={"run_id": "legacy-run", "model": {"model_tag": "stackhand-qwen38-27b:q8", "runtime_tag_digest": "a" * 64}},
+        observations=(),
+        summary={},
+    )
+    legacy_int = validate_series_integrity(legacy_cycle)
+    assert legacy_int.series_valid is True
+    assert legacy_int.violations == ()
+    assert legacy_int.repeat_schedule == "5x"
+    assert legacy_int.repeat_schedule_hash is None
+    assert legacy_int.repeat_schedule_is_legacy_default is True
+    assert legacy_int.planned_units_total == 1075
+
+    # 2. Valid 3-2-1 manifest with secret-safe hash:<test_hash> alias for 01-ssh-key-rejected
+    ssh_tid = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    ssh_hash = "e" * 64
+    logical_rbt = {
+        "chain/01": 3,
+        "init/e2e/1c-site/02-confirm-record-probes": 1,
+        ssh_tid: 2,
+    }
+    sanitized_rbt = {
+        "chain/01": 3,
+        "init/e2e/1c-site/02-confirm-record-probes": 1,
+        f"hash:{ssh_hash}": 2,
+    }
+    sched_hash = compute_repeat_schedule_hash(
+        repeat_schedule="3-2-1",
+        repeat_schedule_version="1",
+        promoted_to_3x=["chain/01"],
+        repeats_by_test_id=logical_rbt,
+    )
+    assert len(sched_hash) == 64 and sched_hash == sched_hash.lower()
+
+    man_321: dict[str, Any] = {
+        "run_id": "ef12-321",
+        "repeat_schedule": "3-2-1",
+        "repeat_schedule_version": "1",
+        "repeat_schedule_hash": sched_hash,
+        "promoted_to_3x": ["chain/01"],
+        "repeats_by_test_id": sanitized_rbt,
+        "planned_runs_by_repeat": {"1": 215, "2": 199, "3": 75},
+        "planned_units_total": 489,
+        "selection": {
+            "selected_leaves": [
+                {"test_id": "chain/01", "test_hash": "1" * 64, "applicable_variants": ["default"]},
+                {"test_id": "init/e2e/1c-site/02-confirm-record-probes", "test_hash": "2" * 64, "applicable_variants": ["default"]},
+                {"test_id": ssh_tid, "test_hash": ssh_hash, "applicable_variants": ["default"]},
+            ]
+        },
+        "model": {"model_tag": "stackhand-qwen38-27b:q8", "runtime_tag_digest": "a" * 64},
+    }
+    spec_321 = extract_manifest_repeat_schedule(man_321)
+    assert spec_321.repeat_schedule == "3-2-1"
+    assert spec_321.repeat_schedule_version == "1"
+    assert spec_321.repeat_schedule_hash == sched_hash
+    assert spec_321.hash_valid is True
+    assert spec_321.is_legacy_default is False
+    assert spec_321.planned_repeats == 3
+    assert spec_321.planned_units_total == 489
+    assert spec_321.planned_runs_by_repeat == {"1": 215, "2": 199, "3": 75}
+    assert spec_321.planned_repeats_for(ssh_tid, test_hash=ssh_hash) == 2
+    assert spec_321.planned_repeats_for(ssh_tid) == 2
+    assert spec_321.planned_repeats_for("chain/01") == 3
+    assert spec_321.planned_repeats_for("init/e2e/1c-site/02-confirm-record-probes") == 1
+    # to_dict() must be 100% assert_no_secrets-safe even with 01-ssh-key-rejected!
+    assert_adr008_artifact_clean(spec_321.to_dict(), context="repeat_schedule_spec_dict")
+
+    int_ok = validate_series_integrity(EvalCycleData("ef12-321", man_321, (), {}))
+    assert int_ok.series_valid is True
+    assert int_ok.repeat_schedule == "3-2-1"
+    assert int_ok.repeat_schedule_hash == sched_hash
+    assert int_ok.repeat_schedule_is_legacy_default is False
+    assert_adr008_artifact_clean(int_ok.to_dict(), context="series_integrity_321")
+
+    # 3. Hash alias via sha256(test_id) also resolves cleanly without selected_leaves
+    tid_sha_key = f"hash:{hashlib.sha256(ssh_tid.encode('utf-8')).hexdigest()}"
+    spec_sha = extract_manifest_repeat_schedule(
+        {
+            "repeat_schedule": "3-2-1",
+            "repeat_schedule_version": "1",
+            "repeats_by_test_id": {tid_sha_key: 2},
+        }
+    )
+    assert spec_sha.planned_repeats_for(ssh_tid) == 2
+
+    # 4. Tampered hash, tampered repeats_by_test_id, tampered promoted_to_3x, or malformed non-64-hex -> violation!
+    for bad_label, mut_man in (
+        ("wrong_64_hex", {**man_321, "repeat_schedule_hash": "0" * 64}),
+        ("malformed_hex", {**man_321, "repeat_schedule_hash": "not-a-valid-sha256"}),
+        ("empty_hash", {**man_321, "repeat_schedule_hash": ""}),
+        ("tampered_repeats", {**man_321, "repeats_by_test_id": {**sanitized_rbt, "chain/01": 2}}),
+        ("tampered_promoted", {**man_321, "promoted_to_3x": []}),
+    ):
+        bad_int = validate_series_integrity(EvalCycleData(f"ef12-bad-{bad_label}", mut_man, (), {}))
+        assert bad_int.series_valid is False, f"Expected violation for {bad_label}"
+        assert any(v.field == "repeat_schedule_hash" for v in bad_int.violations), f"Missing field for {bad_label}"
+
+
+def test_ef12_equal_weight_math_ssh_key_safety_and_extra_isolation() -> None:
+    """Wave I-10: Equal-weight math (3/3 + 0/1 = 0.50 vs pair-weighted 0.75), 01-ssh-key-rejected list safety, multi-variant, incomplete & extra exclusion."""
+    ssh_tid = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    ssh_hash = "d" * 64
+    rbt = {
+        "test/a": 3,
+        ssh_tid: 1,
+        "test/multi": 2,
+        "test/incomplete": 2,
+    }
+    sched_hash = compute_repeat_schedule_hash(
+        repeat_schedule="3-2-1",
+        repeat_schedule_version="1",
+        promoted_to_3x=[],
+        repeats_by_test_id=rbt,
+    )
+    manifest: dict[str, Any] = {
+        "run_id": "eq-math",
+        "repeat_schedule": "3-2-1",
+        "repeat_schedule_version": "1",
+        "repeat_schedule_hash": sched_hash,
+        "promoted_to_3x": [],
+        "repeats_by_test_id": rbt,
+        "planned_runs_by_repeat": {"1": 4, "2": 3, "3": 1},
+        "planned_units_total": 8,
+    }
+    sched = extract_manifest_repeat_schedule(manifest)
+
+    obs = [
+        # Test A (3x): 3/3 pass -> test_pass_rate = 1.0
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=1, seed=11, session_id="s-a1", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=2, seed=12, session_id="s-a2", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=3, seed=13, session_id="s-a3", metric_rows=[("local-handle-choice", "pass")]),
+        # Test B (1x, ssh-key-rejected): 0/1 fail -> test_pass_rate = 0.0
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=1, seed=21, session_id="s-b1", metric_rows=[("local-handle-choice", "fail")]),
+        # EXTRA unscheduled repeat=2 on 1x Test B (pass!) -> MUST be excluded!
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=2, seed=22, session_id="s-b2-extra", metric_rows=[("local-handle-choice", "pass")]),
+        # EXTRA unscheduled test_id -> MUST be excluded!
+        _make_ef12_obs(test_id="test/unscheduled", test_hash="9" * 64, repeat=1, seed=91, session_id="s-u1-extra", metric_rows=[("local-handle-choice", "pass")]),
+        # Multi-variant leaf (2x): R1 (A=pass, B=fail -> fail), R2 (A=pass, B=pass -> pass) -> 1/2 = 0.5
+        _make_ef12_obs(test_id="test/multi", test_hash="3" * 64, variant="A", repeat=1, seed=31, session_id="s-m1a", metric_rows=[("orch-clarify-A", "pass")]),
+        _make_ef12_obs(test_id="test/multi", test_hash="3" * 64, variant="B", repeat=1, seed=31, session_id="s-m1b", metric_rows=[("orch-clarify-A", "fail")]),
+        _make_ef12_obs(test_id="test/multi", test_hash="3" * 64, variant="A", repeat=2, seed=32, session_id="s-m2a", metric_rows=[("orch-clarify-A", "pass")]),
+        _make_ef12_obs(test_id="test/multi", test_hash="3" * 64, variant="B", repeat=2, seed=32, session_id="s-m2b", metric_rows=[("orch-clarify-A", "pass")]),
+        # Incomplete test (2x): only R1 pass (R2 missing) -> test_pass_rate=None, metric value=None, confirmed_value over complete tests only
+        _make_ef12_obs(test_id="test/incomplete", test_hash="4" * 64, repeat=1, seed=41, session_id="s-i1", metric_rows=[("orch-clarify-A", "pass")]),
+    ]
+
+    sched_obs, extra_obs, extra_items = partition_scheduled_and_extra_observations(obs, sched)
+    assert len(extra_obs) == 2
+    assert [(it["test_id"], it["variant"], it["repeat"], it["planned_repeats"]) for it in extra_items] == [
+        (ssh_tid, "default", 2, 1),
+        ("test/unscheduled", "default", 1, 0),
+    ]
+    assert len(sched_obs) == len(obs) - 2
+
+    # Pair-weighted over scheduled observations gives 3/4 = 0.75, whereas equal-weight MUST give (1.0 + 0.0)/2 = 0.50!
+    pair_weighted = baseline_mod._recompute_single_cycle_metrics(sched_obs)
+    assert pair_weighted["local-handle-choice"]["numerator"] == 3
+    assert pair_weighted["local-handle-choice"]["denominator"] == 4
+    assert pair_weighted["local-handle-choice"]["value"] == pytest.approx(0.75)
+
+    eq = compute_equal_weight_metrics(obs, schedule=sched)
+    assert "fmt-json" not in eq and "fmt-schema" not in eq
+
+    lhc = eq["local-handle-choice"]
+    assert lhc["aggregation"] == "equal_weight_by_test"
+    assert lhc["applicable_tests"] == 2
+    assert lhc["complete_tests"] == 2
+    assert lhc["incomplete_tests"] == 0
+    assert lhc["value"] == pytest.approx(0.5)
+    assert lhc["confirmed_value"] == pytest.approx(0.5)
+    assert isinstance(lhc["by_test"], list)
+    assert [row["test_id"] for row in lhc["by_test"]] == [ssh_tid, "test/a"]
+    assert lhc["by_test"][0] == {
+        "test_id": ssh_tid,
+        "planned_repeats": 1,
+        "evaluated_repeats": 1,
+        "passed_repeats": 0,
+        "failed_repeats": 1,
+        "incomplete_repeats": 0,
+        "test_pass_rate": 0.0,
+        "repeat_outcomes": {"1": "fail"},
+    }
+    assert lhc["by_test"][1] == {
+        "test_id": "test/a",
+        "planned_repeats": 3,
+        "evaluated_repeats": 3,
+        "passed_repeats": 3,
+        "failed_repeats": 0,
+        "incomplete_repeats": 0,
+        "test_pass_rate": 1.0,
+        "repeat_outcomes": {"1": "pass", "2": "pass", "3": "pass"},
+    }
+
+    # Multi-variant + incomplete test verification
+    oca = eq["orch-clarify-A"]
+    assert oca["applicable_tests"] == 2
+    assert oca["complete_tests"] == 1
+    assert oca["incomplete_tests"] == 1
+    assert oca["value"] is None
+    assert oca["confirmed_value"] == pytest.approx(0.5)
+    by_tid = {r["test_id"]: r for r in oca["by_test"]}
+    assert by_tid["test/multi"]["repeat_outcomes"] == {"1": "fail", "2": "pass"}
+    assert by_tid["test/multi"]["test_pass_rate"] == pytest.approx(0.5)
+    assert by_tid["test/incomplete"]["evaluated_repeats"] == 1
+    assert by_tid["test/incomplete"]["incomplete_repeats"] == 1
+    assert by_tid["test/incomplete"]["test_pass_rate"] is None
+
+    # Critical assert_no_secrets safety: 01-ssh-key-rejected inside list[dict] MUST pass assert_adr008_artifact_clean!
+    assert_adr008_artifact_clean(eq, context="equal_weight_metrics_with_ssh_key_tid")
+    assert_adr008_artifact_clean({"extra_observations": {"count": len(extra_items), "items": extra_items}}, context="extra_obs_with_ssh_key_tid")
+
+
+def test_ef12_summary_reconciliation_coverage_r1_slice_and_drift_detection() -> None:
+    """Wave I-10: Full E-F12 summary reconciliation (coverage, complete/full alias, equal_weight_metrics, extra_observations, r1_only_slice) & drift detection."""
+    ssh_tid = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    ssh_hash = "c" * 64
+    rbt = {"test/a": 3, ssh_tid: 1, "chain/01": 2}
+    sanitized_rbt = {"test/a": 3, f"hash:{ssh_hash}": 1, "chain/01": 2}
+    sched_hash = compute_repeat_schedule_hash(
+        repeat_schedule="3-2-1",
+        repeat_schedule_version="1",
+        promoted_to_3x=[],
+        repeats_by_test_id=rbt,
+    )
+    manifest: dict[str, Any] = {
+        "run_id": "ef12-full-reconcile",
+        "repeat_schedule": "3-2-1",
+        "repeat_schedule_version": "1",
+        "repeat_schedule_hash": sched_hash,
+        "promoted_to_3x": [],
+        "repeats_by_test_id": sanitized_rbt,
+        "planned_runs_by_repeat": {"1": 3, "2": 2, "3": 1},
+        "planned_units_total": 6,
+        "selection": {
+            "selected_leaves": [
+                {"test_id": "test/a", "test_hash": "1" * 64, "applicable_variants": ["default"]},
+                {"test_id": ssh_tid, "test_hash": ssh_hash, "applicable_variants": ["default"]},
+                {"test_id": "chain/01", "test_hash": "2" * 64, "applicable_variants": ["default"]},
+            ]
+        },
+        "model": {"model_tag": "stackhand-qwen38-27b:q8", "runtime_tag_digest": "a" * 64},
+    }
+    sched = extract_manifest_repeat_schedule(manifest)
+
+    # 6 scheduled units + 1 extra R2 on 1x ssh_tid (with format_valid=False so we prove extra is excluded from format_metrics too!)
+    observations = [
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=1, seed=101, session_id="s-a1", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=2, seed=102, session_id="s-a2", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=3, seed=103, session_id="s-a3", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=1, seed=201, session_id="s-b1", metric_rows=[("local-handle-choice", "fail")]),
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=2, seed=202, session_id="s-b2-extra", metric_rows=[("local-handle-choice", "pass")], format_valid=False),
+        _make_ef12_obs(test_id="chain/01", test_hash="2" * 64, repeat=1, seed=301, session_id="s-c1", kind="chain", stage="chains", metric_rows=[("e2e", "pass")], chain_status="pass"),
+        _make_ef12_obs(test_id="chain/01", test_hash="2" * 64, repeat=2, seed=302, session_id="s-c2", kind="chain", stage="chains", metric_rows=[("e2e", "fail")], chain_status="fail"),
+    ]
+    sched_obs, extra_obs, extra_items = partition_scheduled_and_extra_observations(observations, sched)
+    assert len(sched_obs) == 6 and len(extra_obs) == 1
+
+    sched_metrics = baseline_mod._recompute_single_cycle_metrics(sched_obs)
+    r1_obs = [r for r in sched_obs if int(r["repeat"]) == 1]
+    r1_metrics = baseline_mod._recompute_single_cycle_metrics(r1_obs)
+    eq_metrics = compute_equal_weight_metrics(observations, schedule=sched)
+    res_full = baseline_mod._compute_records_resource_bundle(observations, hourly_rate_usd=0.50, rate_source="RD-003")
+    res_sched = baseline_mod._compute_records_resource_bundle(sched_obs, hourly_rate_usd=0.50, rate_source="RD-003")
+    res_r1 = baseline_mod._compute_records_resource_bundle(r1_obs, hourly_rate_usd=0.50, rate_source="RD-003")
+
+    summary: dict[str, Any] = {
+        "run_id": "ef12-full-reconcile",
+        "coverage": {
+            "schedule_mode": "3-2-1",
+            "repeat_schedule": "3-2-1",
+            "repeat_schedule_hash": sched_hash,
+            "planned_repeats": 3,
+            "planned_units_total": 6,
+            "scheduled_completed_units": 6,
+            "extra_unscheduled_units": 1,
+            "completed_units": 7,
+            "pending_judge_units": 0,
+            "coverage_status": "complete",
+        },
+        "primary_metrics": {
+            "local-handle-choice": {
+                "numerator": sched_metrics["local-handle-choice"]["numerator"],
+                "denominator": sched_metrics["local-handle-choice"]["denominator"],
+                "incomplete": 0,
+                "value": sched_metrics["local-handle-choice"]["value"],
+            }
+        },
+        "e2e_metrics": {
+            "e2e": {
+                "numerator": sched_metrics["e2e"]["numerator"],
+                "denominator": sched_metrics["e2e"]["denominator"],
+                "incomplete": 0,
+                "value": sched_metrics["e2e"]["value"],
+            }
+        },
+        "format_metrics": {
+            "fmt-json": {
+                "confirmed_numerator": res_sched["format_validity"]["fmt_json"]["numerator"],
+                "confirmed_denominator": res_sched["format_validity"]["denominator"],
+                "value": res_sched["format_validity"]["fmt_json"]["value"],
+            },
+            "fmt-schema": {
+                "confirmed_numerator": res_sched["format_validity"]["fmt_schema"]["numerator"],
+                "confirmed_denominator": res_sched["format_validity"]["denominator"],
+                "value": res_sched["format_validity"]["fmt_schema"]["value"],
+            },
+        },
+        "chains": {"total": 2, "passed": 1, "failed": 1, "incomplete": 0},
+        "equal_weight_metrics": eq_metrics,
+        "extra_observations": {"count": len(extra_items), "items": extra_items},
+        "r1_only_slice": {
+            "repeat": 1,
+            "planned_units": 3,
+            "completed_units": 3,
+            "primary_metrics": {
+                "local-handle-choice": {
+                    "numerator": r1_metrics["local-handle-choice"]["numerator"],
+                    "denominator": r1_metrics["local-handle-choice"]["denominator"],
+                    "incomplete": 0,
+                    "value": r1_metrics["local-handle-choice"]["value"],
+                }
+            },
+            "e2e_metrics": {
+                "e2e": {
+                    "numerator": r1_metrics["e2e"]["numerator"],
+                    "denominator": r1_metrics["e2e"]["denominator"],
+                    "incomplete": 0,
+                    "value": r1_metrics["e2e"]["value"],
+                }
+            },
+            "format_metrics": {
+                "fmt-json": {
+                    "confirmed_numerator": res_r1["format_validity"]["fmt_json"]["numerator"],
+                    "confirmed_denominator": res_r1["format_validity"]["denominator"],
+                    "value": res_r1["format_validity"]["fmt_json"]["value"],
+                },
+                "fmt-schema": {
+                    "confirmed_numerator": res_r1["format_validity"]["fmt_schema"]["numerator"],
+                    "confirmed_denominator": res_r1["format_validity"]["denominator"],
+                    "value": res_r1["format_validity"]["fmt_schema"]["value"],
+                },
+            },
+            "chains": {"total": 1, "passed": 1, "failed": 0, "incomplete": 0},
+        },
+    }
+
+    assert_adr008_artifact_clean(summary, context="ef12_summary")
+
+    cycle = EvalCycleData("ef12-full-reconcile", manifest, tuple(observations), summary)
+    recomp_all = baseline_mod._recompute_single_cycle_metrics(observations)
+    checks, matched, discrepancies, _notes = baseline_mod._reconcile_single_cycle_against_summary(
+        "ef12-full-reconcile", cycle, recomp_all, res_full
+    )
+    assert discrepancies == []
+    assert checks > 50
+    assert matched == checks
+
+    # Verify analyze_eval_cycle surfaces schedule metadata, equal_weight_metrics & extra_observations_count cleanly
+    analyzed = analyze_eval_cycle(cycle)
+    assert analyzed.repeat_schedule == "3-2-1"
+    assert analyzed.repeat_schedule_hash == sched_hash
+    assert analyzed.extra_observations_count == 1
+    assert analyzed.equal_weight_metrics["local-handle-choice"]["value"] == pytest.approx(0.5)
+    assert_adr008_artifact_clean(analyzed.to_dict(), context="ef12_analyzed_cycle")
+
+    # Coverage rule: 5 scheduled + 1 extra (completed_units=6 == planned_units_total=6) MUST be "partial", NOT "complete"!
+    missing_one_obs = [r for r in observations if r["session_id"] != "s-a3"]
+    sum_missing = copy.deepcopy(summary)
+    sum_missing["coverage"]["scheduled_completed_units"] = 5
+    sum_missing["coverage"]["completed_units"] = 6
+    sum_missing["coverage"]["coverage_status"] = "complete"  # WRONG! Must be "partial"
+    c_m, m_m, d_m, _ = baseline_mod._reconcile_single_cycle_against_summary(
+        "ef12-incomplete",
+        EvalCycleData("ef12-incomplete", manifest, tuple(missing_one_obs), sum_missing),
+        baseline_mod._recompute_single_cycle_metrics(missing_one_obs),
+        baseline_mod._compute_records_resource_bundle(missing_one_obs, hourly_rate_usd=0.50, rate_source="RD-003"),
+    )
+    assert any(d["scope"].endswith("coverage.coverage_status") and d["group_i_recomputed"] == "partial" for d in d_m)
+    assert m_m < c_m
+
+    # Screening slice rule: partial slice MUST stay "partial" even if all slice units ran
+    man_slice = {**manifest, "slice_name": "screening-slice"}
+    sum_slice_bad = copy.deepcopy(summary)
+    sum_slice_bad["coverage"]["coverage_status"] = "complete"
+    _, _, d_slice, _ = baseline_mod._reconcile_single_cycle_against_summary(
+        "ef12-slice",
+        EvalCycleData("ef12-slice", man_slice, tuple(observations), sum_slice_bad),
+        recomp_all,
+        res_full,
+    )
+    assert any(d["scope"].endswith("coverage.coverage_status") and d["group_i_recomputed"] == "partial" for d in d_slice)
+
+    # Legacy "full" alias on complete 5x summary MUST be accepted as equivalent to "complete"!
+    assert normalize_coverage_status("full") == "complete"
+    assert normalize_coverage_status("complete") == "complete"
+    assert normalize_coverage_status("partial") == "partial"
+    assert normalize_coverage_status(None) is None
+    legacy_5x_obs = [
+        _make_ef12_obs(test_id="test/x", test_hash="7" * 64, repeat=r, seed=700 + r, session_id=f"s-x{r}", metric_rows=[("local-handle-choice", "pass")])
+        for r in range(1, 6)
+    ]
+    legacy_5x_man = {"run_id": "legacy-5x-full", "coverage_detail": {"planned_repeats": 5, "planned_units_total": 5}}
+    legacy_5x_sum = {
+        "coverage": {
+            "planned_repeats": 5,
+            "planned_units_total": 5,
+            "completed_units": 5,
+            "pending_judge_units": 0,
+            "coverage_status": "full",
+        },
+        "primary_metrics": {"local-handle-choice": {"numerator": 5, "denominator": 5, "incomplete": 0, "value": 1.0}},
+    }
+    _, _, d_legacy_full, _ = baseline_mod._reconcile_single_cycle_against_summary(
+        "legacy-5x-full",
+        EvalCycleData("legacy-5x-full", legacy_5x_man, tuple(legacy_5x_obs), legacy_5x_sum),
+        baseline_mod._recompute_single_cycle_metrics(legacy_5x_obs),
+        baseline_mod._compute_records_resource_bundle(legacy_5x_obs, hourly_rate_usd=0.50, rate_source="RD-003"),
+    )
+    assert d_legacy_full == []
+
+    # Drift detection across every E-F12 summary block
+    for drift_name, mutator, expected_scope_substr in (
+        ("eq_pair_weighted_value", lambda s: s["equal_weight_metrics"]["local-handle-choice"].__setitem__("value", 0.75), "equal_weight_metrics.local-handle-choice.value"),
+        ("eq_by_test_dict", lambda s: s["equal_weight_metrics"]["local-handle-choice"].__setitem__("by_test", {"test/a": {}}), "by_test_is_list"),
+        ("extra_count", lambda s: s["extra_observations"].__setitem__("count", 0), "extra_observations.count"),
+        ("r1_completed_units", lambda s: s["r1_only_slice"].__setitem__("completed_units", 2), "r1_only_slice.completed_units"),
+        ("r1_chains_passed", lambda s: s["r1_only_slice"]["chains"].__setitem__("passed", 0), "r1_only_slice.chains.passed"),
+        ("cov_schedule_mode", lambda s: s["coverage"].__setitem__("schedule_mode", "5x"), "coverage.schedule_mode"),
+    ):
+        s_bad = copy.deepcopy(summary)
+        mutator(s_bad)
+        _, _, d_bad, _ = baseline_mod._reconcile_single_cycle_against_summary(
+            f"drift-{drift_name}",
+            EvalCycleData(f"drift-{drift_name}", manifest, tuple(observations), s_bad),
+            recomp_all,
+            res_full,
+        )
+        assert any(expected_scope_substr in d["scope"] for d in d_bad), f"Drift {drift_name} missed: {d_bad}"
+
+
+def test_ef12_legacy_summary_adds_zero_extra_reconciliation_checks() -> None:
+    """Wave I-10 backward compatibility: legacy summaries without E-F12 keys trigger ZERO extra audit checks."""
+    obs = [
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=1, seed=101, session_id="s-l1", metric_rows=[("local-handle-choice", "pass")]),
+        _make_ef12_obs(test_id="test/b", test_hash="2" * 64, repeat=1, seed=201, session_id="s-l2", metric_rows=[("local-handle-choice", "fail")]),
+    ]
+    legacy_man = {
+        "run_id": "legacy-partial",
+        "coverage_detail": {"planned_repeats": 5, "planned_units_total": 1075, "completed_units": 2, "pending_judge_units": 0, "coverage_status": "partial"},
+    }
+    legacy_sum = {
+        "coverage": {"planned_repeats": 5, "planned_units_total": 1075, "completed_units": 2, "pending_judge_units": 0, "coverage_status": "partial"},
+        "primary_metrics": {"local-handle-choice": {"numerator": 1, "denominator": 2, "incomplete": 0, "value": 0.5}},
+    }
+    cycle = EvalCycleData("legacy-partial", legacy_man, tuple(obs), legacy_sum)
+    recomp = baseline_mod._recompute_single_cycle_metrics(obs)
+    res = baseline_mod._compute_records_resource_bundle(obs, hourly_rate_usd=0.50, rate_source="RD-003")
+
+    checks, matched, discrepancies, _ = baseline_mod._reconcile_single_cycle_against_summary("legacy-partial", cycle, recomp, res)
+    # Exactly 4 primary_metrics checks (numerator, denominator, incomplete, value) + 1 pending_judge_units = 5 checks; 0 E-F12 checks!
+    assert discrepancies == []
+    assert checks == 5
+    assert matched == 5
+
+
+def test_ef12_compare_eval_cycles_schedule_diff_and_equal_weight_comparison() -> None:
+    """Wave I-10: compare_eval_cycles schedule_diff (cycle_a=ref, cycle_b=cur), equal_weight_comparison over common tests, rubric exclusion & secret safety."""
+    ssh_tid = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    ssh_hash = "d" * 64
+    prompts = {"curator": "c" * 64, "inspector": "i" * 64, "local": "l" * 64, "orchestrator": "o" * 64}
+    judge_base = JudgeManifestConfig(codex_cli_version="0.172.0").to_dict()
+
+    rbt_321 = {"test/a": 3, ssh_tid: 1}
+    rbt_321_promoted = {"test/a": 3, ssh_tid: 3}
+    hash_321 = compute_repeat_schedule_hash(
+        repeat_schedule="3-2-1",
+        repeat_schedule_version="1",
+        promoted_to_3x=[],
+        repeats_by_test_id=rbt_321,
+    )
+    hash_321_promoted = compute_repeat_schedule_hash(
+        repeat_schedule="3-2-1",
+        repeat_schedule_version="1",
+        promoted_to_3x=[ssh_tid],
+        repeats_by_test_id=rbt_321_promoted,
+    )
+
+    def _manifest_321(run_id: str, model_tag: str, digest: str, *, rbt: dict[str, int], shash: str, promoted: list[str], judge_cfg: dict[str, Any]) -> dict[str, Any]:
+        sanitized = {f"hash:{ssh_hash}" if k == ssh_tid else k: v for k, v in rbt.items()}
+        return {
+            "run_id": run_id,
+            "repeat_schedule": "3-2-1",
+            "repeat_schedule_version": "1",
+            "repeat_schedule_hash": shash,
+            "promoted_to_3x": promoted,
+            "repeats_by_test_id": sanitized,
+            "planned_runs_by_repeat": {"1": 2, "2": 1 + (1 if rbt[ssh_tid] >= 2 else 0), "3": 1 + (1 if rbt[ssh_tid] >= 3 else 0)},
+            "planned_units_total": sum(rbt.values()),
+            "selection": {
+                "selected_leaves": [
+                    {"test_id": "test/a", "test_hash": "1" * 64, "applicable_variants": ["default"]},
+                    {"test_id": ssh_tid, "test_hash": ssh_hash, "applicable_variants": ["default"]},
+                ]
+            },
+            "role_prompt_hashes": prompts,
+            "model": {"candidate_id": run_id, "model_tag": model_tag, "runtime_tag_digest": digest, "model_hash": digest},
+            "judge": judge_cfg,
+        }
+
+    # Reference Cycle A (3-2-1): test/a = 3/3 pass (1.0), ssh_tid = 0/1 fail (0.0) -> eq_value = 0.50; plus extra repeat=2 on ssh_tid!
+    obs_a = (
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=1, seed=101, session_id="a-1", model_tag="m-a", digest="1" * 64, model_hash="1" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=2, seed=102, session_id="a-2", model_tag="m-a", digest="1" * 64, model_hash="1" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "pass")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=3, seed=103, session_id="a-3", model_tag="m-a", digest="1" * 64, model_hash="1" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "pass")]),
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=1, seed=201, session_id="a-s1", model_tag="m-a", digest="1" * 64, model_hash="1" * 64, metric_rows=[("local-handle-choice", "fail"), ("judge-local-answer", "fail")]),
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=2, seed=202, session_id="a-s2-extra", model_tag="m-a", digest="1" * 64, model_hash="1" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "pass")]),
+    )
+    # Current Cycle B (identical 3-2-1): test/a = 2/3 pass (2/3), ssh_tid = 1/1 pass (1.0) -> eq_value = (2/3 + 1.0)/2 = 5/6
+    obs_b = (
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=1, seed=101, session_id="b-1", model_tag="m-b", digest="2" * 64, model_hash="2" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "fail")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=2, seed=102, session_id="b-2", model_tag="m-b", digest="2" * 64, model_hash="2" * 64, metric_rows=[("local-handle-choice", "fail"), ("judge-local-answer", "fail")]),
+        _make_ef12_obs(test_id="test/a", test_hash="1" * 64, repeat=3, seed=103, session_id="b-3", model_tag="m-b", digest="2" * 64, model_hash="2" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "fail")]),
+        _make_ef12_obs(test_id=ssh_tid, test_hash=ssh_hash, repeat=1, seed=201, session_id="b-s1", model_tag="m-b", digest="2" * 64, model_hash="2" * 64, metric_rows=[("local-handle-choice", "pass"), ("judge-local-answer", "fail")]),
+    )
+
+    cyc_a = EvalCycleData("ref-321", _manifest_321("ref-321", "m-a", "1" * 64, rbt=rbt_321, shash=hash_321, promoted=[], judge_cfg=judge_base), obs_a, {})
+    cyc_b = EvalCycleData("cur-321", _manifest_321("cur-321", "m-b", "2" * 64, rbt=rbt_321, shash=hash_321, promoted=[], judge_cfg=judge_base), obs_b, {})
+
+    # 1. Identical 3-2-1 schedules -> repeat_schedule_changed is False; extra_obs excluded; equal_weight_comparison exact!
+    cmp_same = compare_eval_cycles(cyc_a, cyc_b)
+    assert cmp_same.comparable is True
+    assert cmp_same.schedule_diff == {
+        "current_schedule": "3-2-1",
+        "reference_schedule": "3-2-1",
+        "current_repeat_schedule_hash": hash_321,
+        "reference_repeat_schedule_hash": hash_321,
+        "repeat_schedule_changed": False,
+    }
+    assert any(e.reason == "extra_unscheduled_observation" and ssh_tid in e.key for e in cmp_same.excluded_items)
+    eq_lhc = cmp_same.equal_weight_comparison["local-handle-choice"]
+    assert eq_lhc["comparable"] is True
+    assert eq_lhc["common_tests"] == 2
+    assert eq_lhc["value_a"] == pytest.approx(0.5)
+    assert eq_lhc["value_b"] == pytest.approx((2.0 / 3.0 + 1.0) / 2.0)
+    assert eq_lhc["delta_pp"] == pytest.approx(((2.0 / 3.0 + 1.0) / 2.0 - 0.5) * 100.0)
+    assert isinstance(eq_lhc["by_test"], list)
+    assert [t["test_id"] for t in eq_lhc["by_test"]] == [ssh_tid, "test/a"]
+    # Secret-safe even with 01-ssh-key-rejected!
+    assert_adr008_artifact_clean(cmp_same.to_dict(), context="cmp_321_same")
+
+    # 2. Same mode ("3-2-1") but different repeat_schedule_hash (--promote-to-3x) -> repeat_schedule_changed is True!
+    cyc_b_prom = EvalCycleData(
+        "cur-321-prom",
+        _manifest_321("cur-321-prom", "m-b", "2" * 64, rbt=rbt_321_promoted, shash=hash_321_promoted, promoted=[ssh_tid], judge_cfg=judge_base),
+        obs_b,
+        {},
+    )
+    cmp_prom = compare_eval_cycles(cyc_a, cyc_b_prom)
+    assert cmp_prom.schedule_diff["repeat_schedule_changed"] is True
+    assert cmp_prom.schedule_diff["reference_repeat_schedule_hash"] == hash_321
+    assert cmp_prom.schedule_diff["current_repeat_schedule_hash"] == hash_321_promoted
+
+    # 3. Legacy 5x (reference=cycle_a) vs 3-2-1 (current=cycle_b) -> repeat_schedule_changed is True, comparable stays True!
+    legacy_man_a = {
+        "run_id": "ref-legacy-5x",
+        "role_prompt_hashes": prompts,
+        "model": {"candidate_id": "ref-legacy-5x", "model_tag": "m-a", "runtime_tag_digest": "1" * 64, "model_hash": "1" * 64},
+        "judge": judge_base,
+    }
+    cyc_legacy_a = EvalCycleData("ref-legacy-5x", legacy_man_a, obs_a[:4], {})
+    cmp_5x_vs_321 = compare_eval_cycles(cyc_legacy_a, cyc_b)
+    assert cmp_5x_vs_321.comparable is True
+    assert cmp_5x_vs_321.schedule_diff == {
+        "current_schedule": "3-2-1",
+        "reference_schedule": "5x",
+        "current_repeat_schedule_hash": hash_321,
+        "reference_repeat_schedule_hash": None,
+        "repeat_schedule_changed": True,
+    }
+    # Standalone build_schedule_diff helper matches identically
+    assert build_schedule_diff(legacy_man_a, cyc_b.manifest) == cmp_5x_vs_321.schedule_diff
+
+    # 4. Legacy 5x vs Legacy 5x -> repeat_schedule_changed is False & equal_weight_comparison stays empty {}
+    legacy_man_b = {
+        "run_id": "cur-legacy-5x",
+        "role_prompt_hashes": prompts,
+        "model": {"candidate_id": "cur-legacy-5x", "model_tag": "m-b", "runtime_tag_digest": "2" * 64, "model_hash": "2" * 64},
+        "judge": judge_base,
+    }
+    cmp_legacy_pair = compare_eval_cycles(cyc_legacy_a, EvalCycleData("cur-legacy-5x", legacy_man_b, obs_b, {}))
+    assert cmp_legacy_pair.schedule_diff == {
+        "current_schedule": "5x",
+        "reference_schedule": "5x",
+        "current_repeat_schedule_hash": None,
+        "reference_repeat_schedule_hash": None,
+        "repeat_schedule_changed": False,
+    }
+    assert cmp_legacy_pair.equal_weight_comparison == {}
+
+    # 5. Altered judge rubric hash excludes judge-local-answer from equal_weight_comparison while RB stays comparable!
+    judge_mut = copy.deepcopy(judge_base)
+    judge_mut["rubric_hashes"]["judge-local-answer"] = "f" * 64
+    cyc_b_rub = EvalCycleData(
+        "cur-321-rub",
+        _manifest_321("cur-321-rub", "m-b", "2" * 64, rbt=rbt_321, shash=hash_321, promoted=[], judge_cfg=judge_mut),
+        obs_b,
+        {},
+    )
+    cmp_rub = compare_eval_cycles(cyc_a, cyc_b_rub)
+    assert cmp_rub.equal_weight_comparison["judge-local-answer"]["comparable"] is False
+    assert cmp_rub.equal_weight_comparison["judge-local-answer"]["exclusion_reason"] == "rubric_hash_mismatch"
+    assert cmp_rub.equal_weight_comparison["local-handle-choice"]["comparable"] is True
