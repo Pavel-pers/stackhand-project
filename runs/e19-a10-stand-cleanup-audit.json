@@ -1,30 +1,42 @@
 {
-  "phase": "stand_i_cleanup",
-  "hosts": {
-    "web-01": {
-      "stand_ip": "10.0.1.11",
-      "exit_status": 0,
-      "ok": true
-    },
-    "srv-1c": {
-      "stand_ip": "10.0.1.12",
-      "exit_status": 0,
-      "ok": true
-    },
-    "acc-01": {
-      "stand_ip": "10.0.1.13",
-      "exit_status": 0,
-      "ok": true
-    },
-    "gw-01": {
-      "stand_ip": "10.0.1.1",
-      "exit_status": 0,
-      "ok": true
-    },
-    "cafe-05": {
-      "stand_ip": "10.30.5.10",
-      "exit_status": 0,
-      "ok": true
+  "cleanup_phase": "stand_i_cleanup_post_e19_a10_27b_r2_r3_321",
+  "stand_hosts": {
+    "phase": "stand_i_cleanup",
+    "hosts": {
+      "web-01": {
+        "stand_ip": "10.0.1.11",
+        "exit_status": 0,
+        "ok": true
+      },
+      "srv-1c": {
+        "stand_ip": "10.0.1.12",
+        "exit_status": 0,
+        "ok": true
+      },
+      "acc-01": {
+        "stand_ip": "10.0.1.13",
+        "exit_status": 0,
+        "ok": true
+      },
+      "gw-01": {
+        "stand_ip": "10.0.1.1",
+        "exit_status": 0,
+        "ok": true
+      },
+      "cafe-05": {
+        "stand_ip": "10.30.5.10",
+        "exit_status": 0,
+        "ok": true
+      }
     }
+  },
+  "clean_probe_untouched_check": {
+    "exit_status": 0,
+    "lines": [
+      "telegraf=inactive",
+      "inactive",
+      "log=absent",
+      "etc=absent"
+    ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "run_id": "e19-a10-qwen38-27b",
-  "created_at": "2026-12-12T12:46:18.655657+00:00",
+  "created_at": "2026-12-12T20:53:56.693996+00:00",
   "label": "baseline",
   "methodology_version": "0.5",
   "dataset_version": "0.5",
@@ -2592,7 +2592,7 @@
   "is_canary": false,
   "planned_repeats": 5,
   "scheduled_repeat_list": [
-    2
+    3
   ],
   "executed_repeats": [
     1
@@ -2605,10 +2605,11 @@
     ],
     "executed_repeats_count": 1,
     "partial_repeats": [
-      2
+      2,
+      3
     ],
     "planned_units_total": 1075,
-    "completed_units": 401,
+    "completed_units": 490,
     "pending_judge_units": 0,
     "coverage_status": "partial"
   },
@@ -2796,6 +2797,6 @@
   "gpu_sampler_attached": false,
   "stand_mode": "live",
   "context_gate_mode": "real",
-  "phoenix_configured": false,
-  "gpu_ssh_target_configured": false
+  "phoenix_configured": true,
+  "gpu_ssh_target_configured": true
 }
