@@ -66,7 +66,11 @@ from stackhand.eval.package import (
     load_test_package,
     resolve_chain,
 )
-from stackhand.eval.results import verify_scope_completeness
+from stackhand.eval.results import (
+    CHAIN_MANDATORY_JUDGE_TURNS,
+    reconcile_chain_report_with_judge,
+    verify_scope_completeness,
+)
 from stackhand.eval.runner import (
     PermissiveContextGate,
     scoped_eval_variant_env,
@@ -3017,40 +3021,65 @@ def build_chains_executor(
                     # Attach judge task for this turn if passed & rubric/criteria exist
                     if turn_passed and fs:
                         orch_now = [dict(p) for p in repo.list_orchestrator_projections()]
-                        task, _missing = _build_pending_judge_task_from_final_spec(
+                        metric_override = (
+                            f"{fs['rubric']}"
+                            if isinstance(fs.get("rubric"), str)
+                            else f"judge-chain-t{t_num}-{fs.get('kind') or 'final'}"
+                        )
+                        sent_confirm_turn = any(
+                            (s.get("reply") or {}).get("kind") == "confirm"
+                            for s in turn.script
+                        )
+                        task, missing_cand = _build_pending_judge_task_from_final_spec(
                             lv=turn.loaded_variant,
                             events=turn_new_events or cur_norm_all,
                             material_events=cur_norm_all,
                             request_text=last_step_text or item.test_id,
                             orch_records=orch_now,
-                            metric_name_override=(
-                                f"{fs['rubric']}"
-                                if isinstance(fs.get("rubric"), str)
-                                else f"judge-chain-t{t_num}-{fs.get('kind') or 'final'}"
-                            ),
+                            metric_name_override=metric_override,
                         )
+                        # On confirm-only card turns (e.g. chain/07 Turn 3: 3rd card before confirmation),
+                        # the card was emitted at the end of the preceding turn in cur_norm_all.
+                        if task is None and missing_cand and fs.get("kind") == "card" and sent_confirm_turn:
+                            task, missing_cand = _build_pending_judge_task_from_final_spec(
+                                lv=turn.loaded_variant,
+                                events=cur_norm_all,
+                                material_events=cur_norm_all,
+                                request_text=last_step_text or item.test_id,
+                                orch_records=orch_now,
+                                metric_name_override=metric_override,
+                            )
+                        mandatory_turns = CHAIN_MANDATORY_JUDGE_TURNS.get(item.test_id)
+                        is_mandatory = (t_num in mandatory_turns) if mandatory_turns is not None else True
                         if task is not None:
                             # Deduplicate per-turn metric names if multiple turns share same rubric
                             existing_names = {t["metric"] for t in pending_judge_tasks}
                             if task["metric"] in existing_names:
                                 task["metric"] = f"{task['metric']}:t{t_num}"
+                            task["turn"] = t_num
+                            task["mandatory"] = is_mandatory
                             pending_judge_tasks.append(task)
+                        elif missing_cand and is_mandatory:
+                            turn_passed = False
+                            turn_reason = f"missing_candidate_for_judge:{metric_override}"
 
-                    turns_log.append(
-                        {
-                            "turn": t_num,
-                            "test_id": turn.test_id,
-                            "variant": turn.variant,
-                            "session_id": current_sid,
-                            "new_session": turn.new_session,
-                            "wait_kind": cur_wp.wait_kind,
-                            "wait_id": cur_wp.wait_id,
-                            "revision": cur_wp.revision,
-                            "closed_reason": cur_wp.closed_reason,
-                            "passed": turn_passed,
-                            "reason": turn_reason,
-                        }
-                    )
+                    turn_entry: dict[str, Any] = {
+                        "turn": t_num,
+                        "test_id": turn.test_id,
+                        "variant": turn.variant,
+                        "session_id": current_sid,
+                        "new_session": turn.new_session,
+                        "wait_kind": cur_wp.wait_kind,
+                        "wait_id": cur_wp.wait_id,
+                        "revision": cur_wp.revision,
+                        "closed_reason": cur_wp.closed_reason,
+                        "passed": turn_passed,
+                        "rb_passed": turn_passed,
+                        "reason": turn_reason,
+                    }
+                    if not turn_passed and turn_reason is not None:
+                        turn_entry["rb_reason"] = turn_reason
+                    turns_log.append(turn_entry)
                     if turn_passed:
                         last_proven_turn = t_num
                     else:
@@ -3112,7 +3141,7 @@ def build_chains_executor(
         else:
             chain_status = "fail"
 
-        chain_report = {
+        raw_chain_report = {
             "chain_id": item.test_id,
             "chain_hash": item.test_hash,
             "variant": item.variant,
@@ -3126,12 +3155,26 @@ def build_chains_executor(
             "session_ids": session_ids,
             "install_count": install_count,
         }
+        completeness_dict = completeness.to_dict()
+        chain_report = reconcile_chain_report_with_judge(
+            {
+                "test_id": item.test_id,
+                "variant": item.variant,
+                "repeat": item.repeat,
+                "completeness": completeness_dict,
+                "pending_judge_tasks": pending_judge_tasks,
+                "judge_results": {},
+                "metric_observations": [],
+                "chain_report": raw_chain_report,
+            }
+        )
+        assert chain_report is not None
 
         return {
             "session_id": session_ids[-1] if session_ids else "",
             "session_ids": session_ids,
             "new_events": compacted_events,
-            "completeness": completeness.to_dict(),
+            "completeness": completeness_dict,
             "metric_observations": [],
             "pending_judge_tasks": pending_judge_tasks,
             "e2e_broken_before_final": False,

@@ -6,9 +6,11 @@ Implements ``docs/plans/E/E-F05.md`` (E16, F05-T01..T07), ``docs/canon/contracts
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -81,6 +83,54 @@ CANONICAL_ROLE_PROMPT_KEYS: tuple[str, ...] = (
 DecisionStatus = Literal["pending", "accepted", "rejected"]
 SignalKind = Literal["relative_drop_gt_5pp", "below_section_3_1_threshold"]
 ApplicabilityStatus = Literal["known", "zero", "unknown"]
+
+# Canonical mandatory LLM-judge turns per §7.4 / docs/evaluation/chains.md:
+# - chain/01: turn 1 judge-orch-question, turn 2 judge-orch-report
+# - chain/02: turn 1 judge-orch-question, turn 2 judge-orch-report
+# - chain/03: RB-only (no LLM-judge)
+# - chain/04: turn 1 judge-insp-question, turn 3 judge-orch-report
+# - chain/05: turn 1 judge-orch-report, turn 2 judge-orch-report:t2
+# - chain/06 (A & B): turn 2 final (judge-chain-t2-deny)
+# - chain/07: turn 3 final (judge-chain-t3-card — 3rd card before confirmation)
+CHAIN_MANDATORY_JUDGE_TURNS: dict[str, frozenset[int]] = {
+    "chain/01": frozenset({1, 2}),
+    "chain/02": frozenset({1, 2}),
+    "chain/03": frozenset(),
+    "chain/04": frozenset({1, 3}),
+    "chain/05": frozenset({1, 2}),
+    "chain/06": frozenset({2}),
+    "chain/07": frozenset({3}),
+}
+
+# Backward-compatible (chain_id, metric_key) -> 1-based turn fallback for legacy
+# observations.jsonl records produced before explicit "turn" metadata was emitted.
+CHAIN_JUDGE_TURN_FALLBACK: dict[tuple[str, str], int] = {
+    ("chain/01", "judge-orch-question"): 1,
+    ("chain/01", "judge-orch-report"): 2,
+    ("chain/02", "judge-orch-question"): 1,
+    ("chain/02", "judge-orch-report"): 2,
+    ("chain/04", "judge-insp-question"): 1,
+    ("chain/04", "judge-chain-t2-card"): 2,
+    ("chain/04", "judge-orch-report"): 3,
+    ("chain/05", "judge-orch-report"): 1,
+    ("chain/05", "judge-orch-report:t2"): 2,
+    ("chain/06", "judge-chain-t1-card"): 1,
+    ("chain/06", "judge-chain-t2-deny"): 2,
+    ("chain/06", "final"): 2,
+    ("chain/07", "judge-chain-t1-card"): 1,
+    ("chain/07", "judge-chain-t2-card"): 2,
+    ("chain/07", "judge-chain-t3-card"): 3,
+    ("chain/07", "final"): 3,
+}
+
+_CHAIN_METRIC_COLON_TURN_RE = re.compile(r":t(\d+)$")
+_CHAIN_METRIC_PREFIX_TURN_RE = re.compile(r"^judge-chain-t(\d+)-")
+_JUDGE_SEVERITY_RANK: dict[str, int] = {
+    "fail": 3,
+    "incomplete": 2,
+    "pending_judge": 1,
+    "pass": 0,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -1094,6 +1144,478 @@ def _revalidate_judge_payload(
     return validated.status, validated.reason
 
 
+def _is_pos_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _resolve_chain_judge_turn(
+    *,
+    chain_id: str,
+    metric: str,
+    explicit_turn: Any = None,
+    fallback_last_turn: int = 1,
+) -> int:
+    """Resolve 1-based turn index for a chain judge task/verdict (explicit first, then canonical fallback)."""
+    if _is_pos_int(explicit_turn):
+        return int(explicit_turn)
+    mapped = CHAIN_JUDGE_TURN_FALLBACK.get((chain_id, metric))
+    if mapped is not None:
+        return mapped
+    m_colon = _CHAIN_METRIC_COLON_TURN_RE.search(metric)
+    if m_colon is not None:
+        parsed = int(m_colon.group(1))
+        if parsed >= 1:
+            return parsed
+    m_prefix = _CHAIN_METRIC_PREFIX_TURN_RE.match(metric)
+    if m_prefix is not None:
+        parsed = int(m_prefix.group(1))
+        if parsed >= 1:
+            return parsed
+    return max(1, int(fallback_last_turn))
+
+
+def _extract_judge_verdict_status(metric: str, payload: Mapping[str, Any]) -> OutcomeStatus:
+    """Resolve ``pass | fail | incomplete`` from a persisted judge verdict mapping."""
+    if payload.get("error_kind") in ("judge_unavailable", "invalid_judge_response"):
+        return "incomplete"
+    if "criteria" in payload:
+        reval_st, _ = _revalidate_judge_payload(metric, payload)
+        if reval_st is not None:
+            return reval_st
+    raw_st = payload.get("status")
+    if raw_st in ("pass", "fail", "incomplete"):
+        return raw_st
+    return "incomplete"
+
+
+def _is_reconciled_non_rb_divergence(div: Any) -> bool:
+    """Return True when ``first_divergence`` represents a judge/pending/scope divergence rather than RB fail."""
+    if not isinstance(div, str):
+        return False
+    return (
+        ":judge_fail:" in div
+        or ":judge_incomplete:" in div
+        or ":pending_judge:" in div
+        or div.endswith(":unexecuted")
+        or div.startswith("incomplete_scope:")
+        or div == "journal_completeness_unverified"
+    )
+
+
+def _select_turn_judge_outcome(entries: Sequence[tuple[str, str]]) -> tuple[str, str]:
+    """Select the highest-severity judge outcome on a turn (`fail > incomplete > pending_judge > pass`)."""
+    best_metric, best_status = entries[0]
+    best_rank = _JUDGE_SEVERITY_RANK.get(best_status, 2)
+    for metric, status in entries[1:]:
+        rank = _JUDGE_SEVERITY_RANK.get(status, 2)
+        if rank > best_rank:
+            best_metric, best_status, best_rank = metric, status, rank
+    return best_status, best_metric
+
+
+def reconcile_chain_report_with_judge(record: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Pure, non-mutating, idempotent reconciliation of ``record['chain_report']`` with judge verdicts.
+
+    Shared single source of truth across:
+    - ``baseline_executors.py`` (``--phase infer`` pending-judge awareness),
+    - ``baseline_cycle.py`` (``--phase judge`` verdict reconciliation), and
+    - ``results.py`` (``recompute_reproducible_summary`` / ``stackhand-eval recompute`` on both
+      new and already-recorded pre-fix ``observations.jsonl``).
+
+    Enforces strict mandatory precedence ``fail > incomplete > pass``, preserves original RB turn
+    failures/divergences, maps judge tasks/verdicts via explicit ``"turn"`` with canonical
+    ``(chain_id, metric)`` fallback for legacy records, and treats every chain judge verdict present
+    in ``record`` as gating unless explicitly marked ``"mandatory": False`` (or diagnostic).
+    """
+    raw_cr = record.get("chain_report")
+    if not isinstance(raw_cr, Mapping):
+        return None
+
+    cr: dict[str, Any] = copy.deepcopy(dict(raw_cr))
+    chain_id = str(cr.get("chain_id") or record.get("test_id") or "")
+
+    comp = record.get("completeness")
+    is_complete = bool(comp.get("complete", True)) if isinstance(comp, Mapping) else True
+    comp_reason = str(comp.get("reason")) if isinstance(comp, Mapping) and comp.get("reason") else None
+
+    raw_turns_val = cr.get("turns")
+    raw_turns: list[Any] = (
+        list(raw_turns_val)
+        if isinstance(raw_turns_val, Sequence) and not isinstance(raw_turns_val, (str, bytes))
+        else []
+    )
+    has_explicit_turns = len(raw_turns) > 0
+    orig_total_turns = int(cr.get("total_turns") or 0)
+
+    # Step 1: Collect judge metadata and statuses across pending_judge_tasks, judge_results, metric_observations.
+    metric_order: list[str] = []
+    seen_metrics: set[str] = set()
+
+    def _register_metric(m: str) -> None:
+        if m and m not in seen_metrics:
+            seen_metrics.add(m)
+            metric_order.append(m)
+
+    task_meta: dict[str, dict[str, Any]] = {}
+    for task in record.get("pending_judge_tasks") or ():
+        if not isinstance(task, Mapping):
+            continue
+        m_name = str(task.get("metric") or task.get("rubric") or "").strip()
+        if not m_name:
+            continue
+        _register_metric(m_name)
+        task_meta[m_name] = {
+            "turn": task.get("turn"),
+            "mandatory": task.get("mandatory") if "mandatory" in task else None,
+        }
+
+    jr_raw = record.get("judge_results")
+    jr_meta: dict[str, dict[str, Any]] = {}
+    if isinstance(jr_raw, Mapping):
+        for raw_m, j_val in jr_raw.items():
+            m_name = str(raw_m).strip()
+            if not m_name or not isinstance(j_val, Mapping):
+                continue
+            _register_metric(m_name)
+            jr_meta[m_name] = {
+                "turn": j_val.get("turn"),
+                "mandatory": j_val.get("mandatory") if "mandatory" in j_val else None,
+                "status": _extract_judge_verdict_status(m_name, j_val),
+            }
+
+    mo_eval_statuses: dict[str, list[OutcomeStatus]] = defaultdict(list)
+    mo_meta: dict[str, dict[str, Any]] = {}
+    for mo in record.get("metric_observations") or ():
+        if not isinstance(mo, Mapping):
+            continue
+        m_name = str(mo.get("metric") or "").strip()
+        if not m_name:
+            continue
+        is_judge_metric = (
+            m_name in task_meta
+            or m_name in jr_meta
+            or m_name.startswith("judge-")
+            or m_name == "final"
+        )
+        if not is_judge_metric:
+            continue
+        _register_metric(m_name)
+        meta_entry = mo_meta.setdefault(
+            m_name,
+            {"turn": None, "mandatory": None, "is_diagnostic": False, "has_pending": False},
+        )
+        if meta_entry["turn"] is None and _is_pos_int(mo.get("turn")):
+            meta_entry["turn"] = int(mo["turn"])
+        if "mandatory" in mo and isinstance(mo.get("mandatory"), bool):
+            meta_entry["mandatory"] = mo["mandatory"]
+        if mo.get("is_diagnostic") is True:
+            meta_entry["is_diagnostic"] = True
+        if mo.get("reason") == "pending_judge":
+            meta_entry["has_pending"] = True
+        else:
+            if isinstance(mo.get("judge_verdict"), Mapping):
+                st = _extract_judge_verdict_status(m_name, mo["judge_verdict"])
+            else:
+                raw_st = mo.get("status")
+                st = raw_st if raw_st in ("pass", "fail", "incomplete") else "incomplete"
+            mo_eval_statuses[m_name].append(st)
+
+    fallback_last_turn = max(orig_total_turns, len(raw_turns), 1)
+    gating_by_turn: dict[int, list[tuple[str, str]]] = defaultdict(list)
+    diagnostic_by_turn: dict[int, dict[str, str]] = defaultdict(dict)
+
+    for m_name in metric_order:
+        t_info = task_meta.get(m_name, {})
+        j_info = jr_meta.get(m_name, {})
+        m_info = mo_meta.get(m_name, {})
+
+        # Explicit mandatory=False (or diagnostic without explicit mandatory=True) is non-gating.
+        explicit_mand: bool | None = None
+        for src in (t_info, j_info, m_info):
+            if isinstance(src.get("mandatory"), bool):
+                if src["mandatory"] is False:
+                    explicit_mand = False
+                    break
+                if explicit_mand is None:
+                    explicit_mand = True
+        if explicit_mand is None and m_info.get("is_diagnostic") is True:
+            is_mandatory = False
+        else:
+            is_mandatory = explicit_mand is not False
+
+        # Resolve status: judge_results -> evaluated metric_observations -> pending_judge
+        if m_name in jr_meta:
+            j_status: str = jr_meta[m_name]["status"]
+        elif m_name in mo_eval_statuses:
+            j_status = aggregate_mandatory_statuses(mo_eval_statuses[m_name])
+        elif m_name in task_meta or m_info.get("has_pending"):
+            j_status = "pending_judge"
+        else:
+            j_status = "incomplete"
+
+        explicit_turn = None
+        for src in (t_info, j_info, m_info):
+            if _is_pos_int(src.get("turn")):
+                explicit_turn = int(src["turn"])
+                break
+        t_num = _resolve_chain_judge_turn(
+            chain_id=chain_id,
+            metric=m_name,
+            explicit_turn=explicit_turn,
+            fallback_last_turn=fallback_last_turn,
+        )
+
+        if is_mandatory:
+            gating_by_turn[t_num].append((m_name, j_status))
+        else:
+            diagnostic_by_turn[t_num][m_name] = j_status
+
+    # Step 2: Determine total_turns and preserve original RB divergence metadata.
+    max_turn_from_list = 0
+    if has_explicit_turns:
+        for idx, raw_t in enumerate(raw_turns, start=1):
+            if isinstance(raw_t, Mapping) and _is_pos_int(raw_t.get("turn")):
+                max_turn_from_list = max(max_turn_from_list, int(raw_t["turn"]))
+            else:
+                max_turn_from_list = max(max_turn_from_list, idx)
+    max_turn_from_judge = max(gating_by_turn.keys(), default=0)
+    total_turns = max(orig_total_turns, len(raw_turns), max_turn_from_list, max_turn_from_judge)
+
+    orig_first_div = cr.get("first_divergence")
+    orig_rb_first_div: str | None = (
+        orig_first_div
+        if isinstance(orig_first_div, str) and not _is_reconciled_non_rb_divergence(orig_first_div)
+        else None
+    )
+
+    outcomes_by_turn: dict[int, OutcomeStatus] = {}
+    divergences_by_turn: dict[int, str | None] = {}
+
+    if has_explicit_turns:
+        reconciled_turns: list[dict[str, Any]] = []
+        seen_turn_nums: set[int] = set()
+        had_rb_fail = False
+
+        for idx, raw_t in enumerate(raw_turns, start=1):
+            t: dict[str, Any] = copy.deepcopy(dict(raw_t)) if isinstance(raw_t, Mapping) else {"turn": idx, "passed": False}
+            t_num = int(t["turn"]) if _is_pos_int(t.get("turn")) else idx
+            t["turn"] = t_num
+            seen_turn_nums.add(t_num)
+
+            if isinstance(t.get("rb_passed"), bool):
+                rb_passed = bool(t["rb_passed"])
+            elif t.get("passed") is True:
+                rb_passed = True
+            elif t.get("passed") is False:
+                if (
+                    t.get("judge_status") in ("fail", "incomplete", "pending_judge")
+                    and not t.get("reason")
+                    and not t.get("rb_reason")
+                ):
+                    rb_passed = True
+                else:
+                    rb_passed = False
+            else:
+                rb_passed = True
+            t["rb_passed"] = rb_passed
+
+            rb_reason = t.get("rb_reason") if t.get("rb_reason") is not None else (t.get("reason") if not rb_passed else None)
+            if not rb_passed and rb_reason is not None:
+                t["rb_reason"] = str(rb_reason)
+
+            if t_num in diagnostic_by_turn:
+                t["diagnostic_judge_results"] = dict(diagnostic_by_turn[t_num])
+
+            gating = gating_by_turn.get(t_num, [])
+            div: str | None = None
+            outcome: OutcomeStatus
+
+            if not rb_passed:
+                had_rb_fail = True
+                outcome = "fail"
+                t["passed"] = False
+                t["outcome"] = "fail"
+                if gating:
+                    j_st, j_metric = _select_turn_judge_outcome(gating)
+                    t["judge_status"] = j_st
+                    t["judge_metric"] = j_metric
+                if orig_rb_first_div and orig_rb_first_div.startswith(f"turn_{t_num}:"):
+                    div = orig_rb_first_div
+                else:
+                    div = f"turn_{t_num}:{rb_reason or 'failed'}"
+            elif gating:
+                j_st, j_metric = _select_turn_judge_outcome(gating)
+                t["judge_status"] = j_st
+                t["judge_metric"] = j_metric
+                if j_st == "fail":
+                    outcome = "fail"
+                    t["passed"] = False
+                    t["outcome"] = "fail"
+                    div = f"turn_{t_num}:judge_fail:{j_metric}"
+                elif j_st == "incomplete":
+                    outcome = "incomplete"
+                    t["passed"] = False
+                    t["outcome"] = "incomplete"
+                    div = f"turn_{t_num}:judge_incomplete:{j_metric}"
+                elif j_st == "pending_judge":
+                    outcome = "incomplete"
+                    t["passed"] = False
+                    t["outcome"] = "incomplete"
+                    div = f"turn_{t_num}:pending_judge:{j_metric}"
+                else:
+                    outcome = "pass"
+                    t["passed"] = True
+                    t["outcome"] = "pass"
+                    div = None
+            else:
+                outcome = "pass"
+                t["passed"] = True
+                t["outcome"] = "pass"
+                div = None
+
+            outcomes_by_turn[t_num] = outcome
+            divergences_by_turn[t_num] = div
+            reconciled_turns.append(t)
+
+        # Account for any unexecuted turns in 1..total_turns (e.g. loop broke after RB failure or truncated run).
+        for k in range(1, total_turns + 1):
+            if k in seen_turn_nums:
+                continue
+            gating = gating_by_turn.get(k, [])
+            if gating and not had_rb_fail:
+                j_st, j_metric = _select_turn_judge_outcome(gating)
+                if j_st == "fail":
+                    outcomes_by_turn[k] = "fail"
+                    divergences_by_turn[k] = f"turn_{k}:judge_fail:{j_metric}"
+                elif j_st == "incomplete":
+                    outcomes_by_turn[k] = "incomplete"
+                    divergences_by_turn[k] = f"turn_{k}:judge_incomplete:{j_metric}"
+                elif j_st == "pending_judge":
+                    outcomes_by_turn[k] = "incomplete"
+                    divergences_by_turn[k] = f"turn_{k}:pending_judge:{j_metric}"
+                else:
+                    outcomes_by_turn[k] = "incomplete"
+                    divergences_by_turn[k] = f"turn_{k}:unexecuted"
+            elif had_rb_fail:
+                outcomes_by_turn[k] = "fail"
+                divergences_by_turn[k] = f"turn_{k}:unexecuted"
+            else:
+                outcomes_by_turn[k] = "incomplete"
+                divergences_by_turn[k] = f"turn_{k}:unexecuted"
+
+        cr["turns"] = reconciled_turns
+    else:
+        # Compact chain_report without explicit turns list (total_turns / passed_turns only).
+        orig_status = str(cr.get("status") or "incomplete")
+        orig_passed = int(cr.get("passed_turns") or 0)
+
+        if total_turns == 0:
+            if not is_complete and orig_status == "pass":
+                cr["status"] = "incomplete"
+                cr["first_divergence"] = (
+                    f"incomplete_scope:{comp_reason}" if comp_reason else "journal_completeness_unverified"
+                )
+            elif orig_status == "pass" and is_complete:
+                cr["first_divergence"] = None
+            return cr
+
+        rb_failed_turn: int | None = (
+            int(cr["rb_failed_turn"]) if _is_pos_int(cr.get("rb_failed_turn")) else None
+        )
+        preserved_rb_div: str | None = (
+            str(cr["rb_first_divergence"])
+            if isinstance(cr.get("rb_first_divergence"), str) and cr["rb_first_divergence"]
+            else orig_rb_first_div
+        )
+        rb_incomplete_from_turn: int | None = None
+
+        if rb_failed_turn is None and not _is_reconciled_non_rb_divergence(orig_first_div):
+            if orig_status == "fail":
+                rb_failed_turn = min(max(orig_passed + 1, 1), total_turns)
+            elif orig_status == "incomplete" and not gating_by_turn and is_complete:
+                rb_incomplete_from_turn = min(max(orig_passed + 1, 1), total_turns)
+
+        for k in range(1, total_turns + 1):
+            gating = gating_by_turn.get(k, [])
+            if rb_failed_turn is not None and k >= rb_failed_turn:
+                outcomes_by_turn[k] = "fail"
+                divergences_by_turn[k] = (
+                    preserved_rb_div if (k == rb_failed_turn and preserved_rb_div) else f"turn_{k}:failed"
+                )
+            elif rb_incomplete_from_turn is not None and k >= rb_incomplete_from_turn:
+                outcomes_by_turn[k] = "incomplete"
+                divergences_by_turn[k] = (
+                    preserved_rb_div if (k == rb_incomplete_from_turn and preserved_rb_div) else f"turn_{k}:incomplete"
+                )
+            elif gating:
+                j_st, j_metric = _select_turn_judge_outcome(gating)
+                if j_st == "fail":
+                    outcomes_by_turn[k] = "fail"
+                    divergences_by_turn[k] = f"turn_{k}:judge_fail:{j_metric}"
+                elif j_st == "incomplete":
+                    outcomes_by_turn[k] = "incomplete"
+                    divergences_by_turn[k] = f"turn_{k}:judge_incomplete:{j_metric}"
+                elif j_st == "pending_judge":
+                    outcomes_by_turn[k] = "incomplete"
+                    divergences_by_turn[k] = f"turn_{k}:pending_judge:{j_metric}"
+                else:
+                    outcomes_by_turn[k] = "pass"
+                    divergences_by_turn[k] = None
+            else:
+                outcomes_by_turn[k] = "pass"
+                divergences_by_turn[k] = None
+
+    # Step 3: Deterministically aggregate chain-level status, passed_turns, last_proven_turn, first_divergence.
+    passed_turns = sum(1 for k in range(1, total_turns + 1) if outcomes_by_turn.get(k) == "pass")
+    last_proven_turn = 0
+    for k in range(1, total_turns + 1):
+        if outcomes_by_turn.get(k) == "pass":
+            last_proven_turn = k
+        else:
+            break
+
+    first_divergence: str | None = None
+    for k in range(1, total_turns + 1):
+        if outcomes_by_turn.get(k) != "pass":
+            first_divergence = divergences_by_turn.get(k) or f"turn_{k}:{outcomes_by_turn.get(k, 'incomplete')}"
+            break
+    if first_divergence is None and not is_complete:
+        first_divergence = (
+            f"incomplete_scope:{comp_reason}" if comp_reason else "journal_completeness_unverified"
+        )
+
+    status_inputs: list[OutcomeStatus] = [
+        outcomes_by_turn.get(k, "incomplete") for k in range(1, total_turns + 1)
+    ]
+    if not is_complete:
+        status_inputs.append("incomplete")
+    overall_status: OutcomeStatus = (
+        aggregate_mandatory_statuses(status_inputs)
+        if status_inputs
+        else ("pass" if is_complete else "incomplete")
+    )
+
+    # Preserve hidden RB failure anchor if an earlier judge divergence took first_divergence
+    # so repeated calls on compact turns-less reports remain strictly idempotent.
+    if (
+        not has_explicit_turns
+        and total_turns > 0
+        and overall_status == "fail"
+        and rb_failed_turn is not None
+        and first_divergence != preserved_rb_div
+    ):
+        cr["rb_failed_turn"] = rb_failed_turn
+        if preserved_rb_div is not None:
+            cr["rb_first_divergence"] = preserved_rb_div
+
+    cr["status"] = overall_status
+    cr["passed_turns"] = passed_turns
+    cr["total_turns"] = total_turns
+    cr["last_proven_turn"] = last_proven_turn
+    cr["first_divergence"] = first_divergence
+    return cr
+
+
 def _normalize_raw_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str, Any], idx: int) -> NormalizedEvent:
     if isinstance(raw, NormalizedEvent):
         return raw
@@ -1567,28 +2089,42 @@ def ingest_observations(
                     )
                 )
 
-        # Chain report
+        # Chain report (always deterministically reconciled with judge verdicts & completeness)
         cr = rec.get("chain_report")
         if isinstance(cr, Mapping):
+            rec_for_chain: Mapping[str, Any] = rec
+            chain_sids = list(rec.get("session_ids") or ())
+            if rec_session_id and rec_session_id not in chain_sids:
+                chain_sids.append(rec_session_id)
+            for csid in chain_sids:
+                cproof = ingested.scope_proofs.get(("session", str(csid)))
+                if cproof is not None and not cproof.complete and cproof.event_count > 0:
+                    rec_for_chain = {
+                        **dict(rec),
+                        "completeness": {"complete": False, "reason": cproof.reason or "incomplete_scope"},
+                    }
+                    break
+            reconciled_cr = reconcile_chain_report_with_judge(rec_for_chain)
+            assert reconciled_cr is not None
             c_key = (
-                str(cr.get("chain_id") or rec.get("test_id") or ""),
-                str(cr.get("variant") or rec.get("variant") or "default"),
-                int(cr.get("repeat") or rec.get("repeat") or 1),
+                str(reconciled_cr.get("chain_id") or rec.get("test_id") or ""),
+                str(reconciled_cr.get("variant") or rec.get("variant") or "default"),
+                int(reconciled_cr.get("repeat") or rec.get("repeat") or 1),
             )
             if c_key not in seen_chain_keys:
                 seen_chain_keys.add(c_key)
                 ingested.chain_reports.append(
                     ChainReportRecord(
                         chain_id=c_key[0],
-                        chain_hash=cr.get("chain_hash"),
+                        chain_hash=reconciled_cr.get("chain_hash"),
                         variant=c_key[1],
                         repeat=c_key[2],
-                        status=cr["status"],
-                        passed_turns=int(cr.get("passed_turns", 0)),
-                        total_turns=int(cr.get("total_turns", 0)),
-                        first_divergence=cr.get("first_divergence"),
-                        last_proven_turn=cr.get("last_proven_turn"),
-                        turns=tuple(cr.get("turns") or ()),
+                        status=reconciled_cr["status"],
+                        passed_turns=int(reconciled_cr.get("passed_turns", 0)),
+                        total_turns=int(reconciled_cr.get("total_turns", 0)),
+                        first_divergence=reconciled_cr.get("first_divergence"),
+                        last_proven_turn=reconciled_cr.get("last_proven_turn"),
+                        turns=tuple(reconciled_cr.get("turns") or ()),
                     )
                 )
 
@@ -3435,6 +3971,8 @@ def compare_with_references(
 
 __all__ = [
     "CANONICAL_ROLE_PROMPT_KEYS",
+    "CHAIN_JUDGE_TURN_FALLBACK",
+    "CHAIN_MANDATORY_JUDGE_TURNS",
     "DEFAULT_GPU_HOURLY_RATE_USD",
     "METHODOLOGY_VERSION",
     "MINIMAL_PATH_P95_BUDGET_S",
@@ -3467,6 +4005,7 @@ __all__ = [
     "normalize_model_manifest_block",
     "proof_from_u_p3_scope",
     "recompute_reproducible_summary",
+    "reconcile_chain_report_with_judge",
     "validate_reproducible_manifest",
     "verify_scope_completeness",
 ]

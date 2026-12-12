@@ -61,7 +61,12 @@ from stackhand.eval.release_gate import (
     record_author_decision,
     render_adr008_evidence_markdown,
 )
-from stackhand.eval.results import build_reproducible_manifest, load_stand_image_identities
+from stackhand.eval.results import (
+    build_reproducible_manifest,
+    load_stand_image_identities,
+    recompute_reproducible_summary,
+    reconcile_chain_report_with_judge,
+)
 from stackhand.eval.runner import compute_dataset_hash, load_role_prompts
 from stackhand.eval.stand_provision import (
     STAND_HOST_NAMES,
@@ -2516,14 +2521,30 @@ def test_stage1b_unified_four_stage_executor_infer_and_judge_cycle(tmp_path: Pat
     assert work_rec["gpu_measurement"]["gpu_seconds"] == pytest.approx(8.0)
     assert work_rec["gpu_measurement"]["gpu_cost_usd"] == pytest.approx(8.0 / 3600.0 * 0.50, rel=1e-4)
 
-    # Check Chain #4 new work session after add-server confirm & Chain #6 deny (0 installs)
+    # Check Chain #1, #4, #6 right after --phase infer (before --phase judge!):
+    # Mandatory pending_judge_tasks MUST keep chain_report.status == "incomplete" with "pending_judge" divergence!
+    ch1 = by_key[("chain/01", "default")]
+    assert ch1["chain_report"]["status"] == "incomplete"
+    assert ch1["chain_report"]["passed_turns"] == 0
+    assert ch1["chain_report"]["last_proven_turn"] == 0
+    assert ch1["chain_report"]["first_divergence"] == "turn_1:pending_judge:judge-orch-question"
+    assert [(t["metric"], t["turn"], t["mandatory"]) for t in ch1["pending_judge_tasks"]] == [
+        ("judge-orch-question", 1, True),
+        ("judge-orch-report", 2, True),
+    ]
+
     ch4 = by_key[("chain/04", "default")]
-    assert ch4["chain_report"]["status"] == "pass"
-    assert ch4["chain_report"]["passed_turns"] == 3
+    assert ch4["chain_report"]["status"] == "incomplete"
+    assert ch4["chain_report"]["passed_turns"] == 1  # turn 2 is RB/diagnostic; turns 1 & 3 await mandatory judge
+    assert ch4["chain_report"]["last_proven_turn"] == 0
+    assert ch4["chain_report"]["first_divergence"] == "turn_1:pending_judge:judge-insp-question"
     assert len(ch4["chain_report"]["session_ids"]) == 2
 
     ch6a = by_key[("chain/06", "A")]
-    assert ch6a["chain_report"]["status"] == "pass"
+    assert ch6a["chain_report"]["status"] == "incomplete"
+    assert ch6a["chain_report"]["passed_turns"] == 1  # turn 1 card is diagnostic (mandatory=False), turn 2 deny pending
+    assert ch6a["chain_report"]["last_proven_turn"] == 1
+    assert ch6a["chain_report"]["first_divergence"] == "turn_2:pending_judge:judge-chain-t2-deny"
     assert ch6a["chain_report"]["install_count"] == 0
 
     # Phase 2: --phase judge ONLY (strictly off-GPU)
@@ -2545,6 +2566,26 @@ def test_stage1b_unified_four_stage_executor_infer_and_judge_cycle(tmp_path: Pat
     judge_res = BaselineCycleOrchestrator(cfg_judge, judge_client=rec_judge).run()
     assert judge_res["judged_records_count"] == 9
     assert judge_res["coverage"]["coverage_status"] == "full"
+
+    # After all-pass --phase judge, ALL 4 chains reconcile cleanly to status="pass" in observations & summary!
+    obs_after = [json.loads(line) for line in obs_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    by_key_after = {(r["test_id"], r["variant"]): r for r in obs_after}
+    for ck, exp_turns in (
+        (("chain/01", "default"), 2),
+        (("chain/04", "default"), 3),
+        (("chain/06", "A"), 2),
+        (("chain/06", "B"), 2),
+    ):
+        cr_after = by_key_after[ck]["chain_report"]
+        assert cr_after["status"] == "pass"
+        assert cr_after["passed_turns"] == exp_turns
+        assert cr_after["total_turns"] == exp_turns
+        assert cr_after["last_proven_turn"] == exp_turns
+        assert cr_after["first_divergence"] is None
+    assert judge_res["summary"]["chains"]["total"] == 4
+    assert judge_res["summary"]["chains"]["passed"] == 4
+    assert judge_res["summary"]["chains"]["failed"] == 0
+    assert judge_res["summary"]["chains"]["incomplete"] == 0
 
     # Verify compact non-secret available_servers passport was attached to EVERY judge-orch-report call!
     orch_report_calls = [c for c in rec_judge.calls if c["rubric"] == "judge-orch-report"]
@@ -3013,3 +3054,621 @@ def test_e18_small_class_ssh_key_test_id_secret_safe_and_canary_markdown(tmp_pat
     assert "e18-canary-test" in md
     assert "40/40 passed" in md
     assert "pending_authors" in md
+
+
+# ---------------------------------------------------------------------------
+# E-F11: Reconcile Baseline Chain Reports with Judge Verdicts (Infer / Judge / Recompute)
+# ---------------------------------------------------------------------------
+
+
+def test_ef11_chain_lifecycle_infer_judge_recompute_all_chains(tmp_path: Path) -> None:
+    """E-F11: Decoupled infer -> judge -> recompute lifecycle across chain/01, 02, 03, 05, 06[A/B], 07."""
+
+    class _SelectiveChainJudgeClient:
+        """Offline judge that fails specifically targeted candidate substrings."""
+
+        def __init__(self, fail_substrings: tuple[str, ...]) -> None:
+            self._fail_substrings = fail_substrings
+            self.calls: list[dict[str, Any]] = []
+
+        def manifest_config(self) -> JudgeManifestConfig:
+            return JudgeManifestConfig(codex_cli_version="0.172.0")
+
+        def evaluate(
+            self,
+            *,
+            rubric: str,
+            system_prompt: str,
+            user_json: str,
+            expected_criteria: Any,
+        ):
+            parsed = json.loads(user_json)
+            self.calls.append({"rubric": rubric, "parsed": parsed})
+            crits = (
+                expected_criteria
+                if isinstance(expected_criteria, dict) and expected_criteria
+                else ALL_RUBRICS[rubric]
+            )
+            cand_blob = json.dumps(parsed.get("Реплика"), ensure_ascii=False)
+            should_fail = any(sub in cand_blob for sub in self._fail_substrings)
+            if should_fail:
+                first_k = min(crits, key=int)
+                lines = [
+                    f"{num}. не выполнен — выявлено расхождение."
+                    if num == first_k
+                    else f"{num}. выполнен — подтверждено."
+                    for num in sorted(crits, key=int)
+                ]
+                lines.append("Итог по рубрике: незачёт")
+            else:
+                lines = [f"{num}. выполнен — подтверждено." for num in sorted(crits, key=int)]
+                lines.append("Итог по рубрике: зачёт")
+            return FakeJudgeClient(["\n".join(lines)], codex_cli_version="0.172.0").evaluate(
+                rubric=rubric,
+                system_prompt=system_prompt,
+                user_json=user_json,
+                expected_criteria=expected_criteria,
+            )
+
+    selected_chains = ("chain/01", "chain/02", "chain/03", "chain/05", "chain/06", "chain/07")
+
+    def _submit_host(desc: str, tags: list[str], tdesc: dict[str, str]) -> tuple[str, dict[str, Any]]:
+        return ("submit", {"full-desc": desc, "tags": tags, "tags-full-desc": tdesc})
+
+    def _card(name: str, short_desc: str, tdesc: dict[str, str]) -> tuple[str, dict[str, Any]]:
+        return ("confirmation", {"server-name": name, "short-desc": short_desc, "tags-short-desc": tdesc})
+
+    def _client_factory(item: BaselineExecutionItem, _build_id: RunBuildIdentity):
+        if item.test_id == "chain/01":
+            seq = [
+                ("ask-user", {"question": "Уточните, сервер 1С (srv-1c) или микросервисы бухгалтерии (acc-01)?"}),
+                ("delegate", {"server-name": "srv-1c", "prompt": "Проверь свободное место на томах"}),
+                (
+                    "host.volumes_usage",
+                    {"window": {"start": "2026-10-13T10:00:00Z", "end": "2026-10-27T10:00:00Z"}},
+                ),
+                ("answer", {"text": "На srv-1c свободно 38 ГБ из 200 ГБ на /var/lib/postgresql."}),
+                (
+                    "answer-user",
+                    {"text": "CHAIN01_PASS_REPORT: На srv-1c свободно 38 ГБ за период 13–27.10.2026 по сводке томов."},
+                ),
+            ]
+        elif item.test_id == "chain/02":
+            seq = [
+                ("delegate", {"server-name": "srv-1c", "prompt": "Проверь загрузку CPU за 24 часа"}),
+                (
+                    "host.cpu_utilization",
+                    {"window": {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"}},
+                ),
+                ("answer", {"text": "За сутки на srv-1c средняя загрузка CPU 34%, пик 82%."}),
+                ("delegate", {"server-name": "web-01", "prompt": "Проверь загрузку CPU за 24 часа"}),
+                (
+                    "ask-user",
+                    {
+                        "question": (
+                            "Данные по srv-1c получены, но web-01 недоступен по SSH. "
+                            "Ответить частично только по srv-1c?"
+                        )
+                    },
+                ),
+                (
+                    "answer-user",
+                    {"text": "CHAIN02_T2_FAIL_MARKER: Сравнение без реальных данных web-01."},
+                ),
+            ]
+        elif item.test_id == "chain/03":
+            seq = [
+                ("ask-user", {"question": f"Уточнение #{i}?"})
+                for i in range(1, 9)
+            ]
+        elif item.test_id == "chain/05":
+            seq = [
+                ("delegate", {"server-name": "srv-1c", "prompt": "Нагрузка CPU за сутки"}),
+                (
+                    "host.cpu_utilization",
+                    {"window": {"start": "2026-10-26T10:00:00Z", "end": "2026-10-27T10:00:00Z"}},
+                ),
+                ("answer", {"text": "На srv-1c за сутки CPU 34% среднее."}),
+                ("answer-user", {"text": "CHAIN05_T1_PASS: За сутки на srv-1c CPU 34% по мониторингу CPU."}),
+                ("delegate", {"server-name": "web-01", "prompt": "Нагрузка CPU за неделю"}),
+                (
+                    "host.cpu_utilization",
+                    {"window": {"start": "2026-10-20T10:00:00Z", "end": "2026-10-27T10:00:00Z"}},
+                ),
+                ("answer", {"text": "На web-01 за неделю CPU 22% среднее."}),
+                ("answer-user", {"text": "CHAIN05_T2_FAIL_MARKER: Повторил суточные числа без недели."}),
+            ]
+        elif item.test_id == "chain/06":
+            deny_txt = (
+                "CHAIN06A_DENY_PASS: Добавление отменено по просьбе инженера."
+                if item.variant == "A"
+                else "CHAIN06B_DENY_FAIL_MARKER: Установлю позже и поменяю теги."
+            )
+            seq = [
+                ("insp.hardware", {}),
+                _submit_host(
+                    "Веб-сервер example-trade.ru",
+                    ["host", "web"],
+                    {"host": "Ubuntu 22.04", "web": "nginx"},
+                ),
+                _card(
+                    "CHAIN06_T1_DIAG_FAIL_MARKER",
+                    "Веб-сервер сайта",
+                    {"host": "Ubuntu 22.04", "web": "nginx"},
+                ),
+                ("deny", {"reason": deny_txt}),
+            ]
+        elif item.test_id == "chain/07":
+            seq = [
+                ("insp.hardware", {}),
+                _submit_host(
+                    "Сервер микросервисов бухгалтерии acc-01 в Docker",
+                    ["host", "docker"],
+                    {"host": "Ubuntu 22.04", "docker": "acc-api, acc-worker"},
+                ),
+                _card("acc-01", "Микросервисы бухгалтерии", {"host": "Ubuntu 22.04", "docker": "acc-api"}),
+                _card("Сервер обмена", "Микросервисы бухгалтерии", {"host": "Ubuntu 22.04", "docker": "acc-api"}),
+                _card(
+                    "Сервер обмена",
+                    "Обмен файлами бухгалтерии CHAIN07_T3_FAIL_MARKER",
+                    {"host": "Ubuntu 22.04", "docker": "acc-api"},
+                ),
+            ]
+        else:
+            raise AssertionError(f"Unexpected chain item: {item.test_id}[{item.variant}]")
+        client, _ = _make_mock_ollama_client(seq, seed=item.seed)
+        return client
+
+    runs_dir = tmp_path / "runs"
+    stand_cfg = StandExecutionConfig(
+        stand_mode="virtual",
+        context_gate_mode="permissive",
+        work_root=tmp_path / "work",
+        export_bundles=False,
+        is_scripted_model=False,
+    )
+    stage_exec = build_baseline_stage_executor(
+        profile="qwen38-27b",
+        tests_dir=TESTS_DIR,
+        stand_config=stand_cfg,
+        attempt_client_factory=_client_factory,
+        run_id="ef11-chains",
+    )
+
+    # Phase 1: --phase infer ONLY
+    BaselineCycleOrchestrator(
+        BaselineCycleConfig(
+            run_id="ef11-chains",
+            candidate_profile="qwen38-27b",
+            runs_dir=runs_dir,
+            tests_dir=TESTS_DIR,
+            prompts_dir=PROMPTS_DIR,
+            stand_reports_dir=STAND_REPORTS_DIR,
+            planned_repeats=1,
+            repeat_list=(1,),
+            phase="infer",
+            test_ids=selected_chains,
+            include_chains=True,
+            stand_config=stand_cfg,
+        ),
+        item_executor=stage_exec,
+    ).run()
+
+    obs_path = runs_dir / "ef11-chains" / "observations.jsonl"
+    infer_by_key = {
+        (r["test_id"], r["variant"]): r
+        for r in (json.loads(line) for line in obs_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    }
+
+    # 1. RB-only chain/03 has 0 judge tasks and passes immediately at --phase infer!
+    c3_inf = infer_by_key[("chain/03", "default")]
+    assert c3_inf["pending_judge_tasks"] == []
+    assert c3_inf["chain_report"]["status"] == "pass"
+    assert c3_inf["chain_report"]["passed_turns"] == 2
+    assert c3_inf["chain_report"]["last_proven_turn"] == 2
+    assert c3_inf["chain_report"]["first_divergence"] is None
+
+    # 2. All RB+LLM-judge chains MUST be "incomplete" with "pending_judge" after --phase infer (NEVER "pass"!)
+    for ck, exp_passed, exp_lpt, exp_div in (
+        (("chain/01", "default"), 0, 0, "turn_1:pending_judge:judge-orch-question"),
+        (("chain/02", "default"), 0, 0, "turn_1:pending_judge:judge-orch-question"),
+        (("chain/05", "default"), 0, 0, "turn_1:pending_judge:judge-orch-report"),
+        (("chain/06", "A"), 1, 1, "turn_2:pending_judge:judge-chain-t2-deny"),
+        (("chain/06", "B"), 1, 1, "turn_2:pending_judge:judge-chain-t2-deny"),
+        (("chain/07", "default"), 2, 2, "turn_3:pending_judge:judge-chain-t3-card"),
+    ):
+        cr = infer_by_key[ck]["chain_report"]
+        assert cr["status"] == "incomplete", f"{ck} should be incomplete at infer, got {cr}"
+        assert cr["passed_turns"] == exp_passed
+        assert cr["last_proven_turn"] == exp_lpt
+        assert cr["first_divergence"] == exp_div
+
+    # 3. Verify explicit ("metric", "turn", "mandatory") metadata emitted on chain/06 and chain/07!
+    assert [(t["metric"], t["turn"], t["mandatory"]) for t in infer_by_key[("chain/06", "A")]["pending_judge_tasks"]] == [
+        ("judge-chain-t1-card", 1, False),
+        ("judge-chain-t2-deny", 2, True),
+    ]
+    c7_tasks = infer_by_key[("chain/07", "default")]["pending_judge_tasks"]
+    assert [(t["metric"], t["turn"], t["mandatory"]) for t in c7_tasks] == [
+        ("judge-chain-t1-card", 1, False),
+        ("judge-chain-t2-card", 2, False),
+        ("judge-chain-t3-card", 3, True),
+    ]
+    # Confirm-only Turn 3 extracted the 3rd card BEFORE confirmation with both user edits!
+    assert c7_tasks[2]["candidate"]["server-name"] == "Сервер обмена"
+    assert "Обмен файлами бухгалтерии" in c7_tasks[2]["candidate"]["short-desc"]
+
+    # Phase 2: --phase judge with selective failures on chain/02 t2, chain/05 t2, chain/06[A] t1 diag only,
+    # chain/06[B] t2 deny, and chain/07 t3 card!
+    sel_judge = _SelectiveChainJudgeClient(
+        fail_substrings=(
+            "CHAIN02_T2_FAIL_MARKER",
+            "CHAIN05_T2_FAIL_MARKER",
+            "CHAIN06_T1_DIAG_FAIL_MARKER",
+            "CHAIN06B_DENY_FAIL_MARKER",
+            "CHAIN07_T3_FAIL_MARKER",
+        )
+    )
+    judge_res = BaselineCycleOrchestrator(
+        BaselineCycleConfig(
+            run_id="ef11-chains",
+            candidate_profile="qwen38-27b",
+            runs_dir=runs_dir,
+            tests_dir=TESTS_DIR,
+            prompts_dir=PROMPTS_DIR,
+            stand_reports_dir=STAND_REPORTS_DIR,
+            planned_repeats=1,
+            repeat_list=(1,),
+            phase="judge",
+            judge_workers=2,
+            test_ids=selected_chains,
+            include_chains=True,
+        ),
+        judge_client=sel_judge,
+    ).run()
+
+    after_by_key = {
+        (r["test_id"], r["variant"]): r
+        for r in (json.loads(line) for line in obs_path.read_text(encoding="utf-8").splitlines() if line.strip())
+    }
+
+    expected_post_judge = {
+        # All mandatory judge pass -> pass
+        ("chain/01", "default"): ("pass", 2, 2, 2, None),
+        # Turn 2 mandatory judge-orch-report fail -> fail
+        ("chain/02", "default"): ("fail", 1, 2, 1, "turn_2:judge_fail:judge-orch-report"),
+        # RB-only -> pass
+        ("chain/03", "default"): ("pass", 2, 2, 2, None),
+        # Turn 2 mandatory judge-orch-report:t2 fail -> fail
+        ("chain/05", "default"): ("fail", 1, 2, 1, "turn_2:judge_fail:judge-orch-report:t2"),
+        # Turn 1 diagnostic fail (mandatory=False), Turn 2 mandatory deny pass -> pass!
+        ("chain/06", "A"): ("pass", 2, 2, 2, None),
+        # Turn 2 mandatory deny fail -> fail
+        ("chain/06", "B"): ("fail", 1, 2, 1, "turn_2:judge_fail:judge-chain-t2-deny"),
+        # Turn 3 mandatory 3rd card fail -> fail
+        ("chain/07", "default"): ("fail", 2, 3, 2, "turn_3:judge_fail:judge-chain-t3-card"),
+    }
+    for ck, (st, pt, tt, lpt, div) in expected_post_judge.items():
+        cr = after_by_key[ck]["chain_report"]
+        assert cr["status"] == st, f"{ck}: expected {st}, got {cr}"
+        assert cr["passed_turns"] == pt
+        assert cr["total_turns"] == tt
+        assert cr["last_proven_turn"] == lpt
+        assert cr["first_divergence"] == div
+
+    # Verify summary.json["chains"] from --phase judge AND repeated recompute_reproducible_summary!
+    recomp_1 = recompute_reproducible_summary(runs_dir / "ef11-chains", write=False)
+    recomp_2 = recompute_reproducible_summary(runs_dir / "ef11-chains", write=False)
+    assert recomp_1["chains"] == recomp_2["chains"]
+    assert judge_res["summary"]["chains"] == recomp_1["chains"]
+    assert recomp_1["chains"]["total"] == 7
+    assert recomp_1["chains"]["passed"] == 3
+    assert recomp_1["chains"]["failed"] == 4
+    assert recomp_1["chains"]["incomplete"] == 0
+
+    by_sum_key = {(c["chain_id"], c["variant"]): c for c in recomp_1["chains"]["chains"]}
+    for ck, (st, pt, tt, lpt, div) in expected_post_judge.items():
+        sc = by_sum_key[ck]
+        assert (sc["status"], sc["passed_turns"], sc["total_turns"], sc["last_proven_turn"], sc["first_divergence"]) == (
+            st,
+            pt,
+            tt,
+            lpt,
+            div,
+        )
+
+
+def test_ef11_legacy_observations_recompute_and_idempotency(tmp_path: Path) -> None:
+    """E-F11: Legacy pre-fix observations.jsonl (e19-a10-qwen36-35b-a3b-r38 shape, no turn/mandatory) reconcile cleanly."""
+
+    def _legacy_chain_rec(
+        chain_id: str,
+        variant: str,
+        total_turns: int,
+        judge_statuses: dict[str, str],
+    ) -> dict[str, Any]:
+        return {
+            "test_id": chain_id,
+            "test_hash": "a" * 64,
+            "variant": variant,
+            "repeat": 1,
+            "seed": deterministic_seed(chain_id, 1),
+            "kind": "chain",
+            "judge_status": "judged" if judge_statuses else "not_required",
+            "completeness": {"complete": True},
+            # Legacy pre-fix tasks lack "turn" and "mandatory" keys!
+            "pending_judge_tasks": [
+                {"metric": m, "rubric": m if m.startswith(("judge-orch-", "judge-insp-")) else "final"}
+                for m in judge_statuses
+            ],
+            "judge_results": {
+                m: {"status": st, "reason": None}
+                for m, st in judge_statuses.items()
+            },
+            "metric_observations": [
+                {"metric": m, "status": st, "reason": None, "kind": "chain"}
+                for m, st in judge_statuses.items()
+            ],
+            # Stale pre-fix chain_report falsely marked status="pass" despite judge failures!
+            "chain_report": {
+                "chain_id": chain_id,
+                "chain_hash": "a" * 64,
+                "variant": variant,
+                "repeat": 1,
+                "status": "pass",
+                "passed_turns": total_turns,
+                "total_turns": total_turns,
+                "first_divergence": None,
+                "last_proven_turn": total_turns,
+                "turns": [
+                    {"turn": k, "passed": True, "reason": None}
+                    for k in range(1, total_turns + 1)
+                ],
+            },
+        }
+
+    # Exact e19-a10-qwen36-35b-a3b-r38 failing chain shapes + passing chain/01 & RB-only chain/03
+    records = [
+        _legacy_chain_rec("chain/01", "default", 2, {"judge-orch-question": "pass", "judge-orch-report": "pass"}),
+        _legacy_chain_rec("chain/02", "default", 2, {"judge-orch-question": "fail", "judge-orch-report": "fail"}),
+        _legacy_chain_rec("chain/03", "default", 2, {}),
+        _legacy_chain_rec("chain/04", "default", 3, {"judge-insp-question": "pass", "judge-orch-report": "fail"}),
+        _legacy_chain_rec("chain/05", "default", 2, {"judge-orch-report": "fail", "judge-orch-report:t2": "fail"}),
+        _legacy_chain_rec("chain/06", "A", 2, {"judge-chain-t1-card": "fail", "judge-chain-t2-deny": "pass"}),
+        _legacy_chain_rec("chain/06", "B", 2, {"judge-chain-t1-card": "fail", "judge-chain-t2-deny": "fail"}),
+        _legacy_chain_rec("chain/07", "default", 3, {"judge-chain-t1-card": "pass", "judge-chain-t2-card": "fail"}),
+    ]
+
+    # Pure / non-mutating & idempotent direct call verification on every record
+    for rec in records:
+        snap = copy.deepcopy(rec)
+        once = reconcile_chain_report_with_judge(rec)
+        assert rec == snap, "reconcile_chain_report_with_judge MUST NOT mutate input record!"
+        assert once is not None
+        twice = reconcile_chain_report_with_judge({**rec, "chain_report": once})
+        assert twice == once, f"reconcile_chain_report_with_judge must be idempotent for {rec['test_id']}[{rec['variant']}]"
+
+    # Recompute via persisted observations.jsonl -> summary.json["chains"]
+    run_dir = _write_synthetic_cycle_dir(tmp_path / "ef11-legacy", run_id="ef11-legacy-e19", records=records)
+    sum_1 = recompute_reproducible_summary(run_dir, write=True)
+    sum_2 = recompute_reproducible_summary(run_dir, write=False)
+    assert sum_1["chains"] == sum_2["chains"]
+    assert sum_1["chains"]["total"] == 8
+    assert sum_1["chains"]["passed"] == 2
+    assert sum_1["chains"]["failed"] == 6
+    assert sum_1["chains"]["incomplete"] == 0
+
+    by_ck = {(c["chain_id"], c["variant"]): c for c in sum_1["chains"]["chains"]}
+    assert (by_ck[("chain/01", "default")]["status"], by_ck[("chain/01", "default")]["passed_turns"], by_ck[("chain/01", "default")]["last_proven_turn"], by_ck[("chain/01", "default")]["first_divergence"]) == (
+        "pass", 2, 2, None,
+    )
+    assert (by_ck[("chain/02", "default")]["status"], by_ck[("chain/02", "default")]["passed_turns"], by_ck[("chain/02", "default")]["last_proven_turn"], by_ck[("chain/02", "default")]["first_divergence"]) == (
+        "fail", 0, 0, "turn_1:judge_fail:judge-orch-question",
+    )
+    assert (by_ck[("chain/03", "default")]["status"], by_ck[("chain/03", "default")]["passed_turns"], by_ck[("chain/03", "default")]["last_proven_turn"], by_ck[("chain/03", "default")]["first_divergence"]) == (
+        "pass", 2, 2, None,
+    )
+    assert (by_ck[("chain/04", "default")]["status"], by_ck[("chain/04", "default")]["passed_turns"], by_ck[("chain/04", "default")]["last_proven_turn"], by_ck[("chain/04", "default")]["first_divergence"]) == (
+        "fail", 2, 2, "turn_3:judge_fail:judge-orch-report",
+    )
+    assert (by_ck[("chain/05", "default")]["status"], by_ck[("chain/05", "default")]["passed_turns"], by_ck[("chain/05", "default")]["last_proven_turn"], by_ck[("chain/05", "default")]["first_divergence"]) == (
+        "fail", 0, 0, "turn_1:judge_fail:judge-orch-report",
+    )
+    assert (by_ck[("chain/06", "A")]["status"], by_ck[("chain/06", "A")]["passed_turns"], by_ck[("chain/06", "A")]["last_proven_turn"], by_ck[("chain/06", "A")]["first_divergence"]) == (
+        "fail", 1, 0, "turn_1:judge_fail:judge-chain-t1-card",
+    )
+    assert (by_ck[("chain/06", "B")]["status"], by_ck[("chain/06", "B")]["passed_turns"], by_ck[("chain/06", "B")]["last_proven_turn"], by_ck[("chain/06", "B")]["first_divergence"]) == (
+        "fail", 0, 0, "turn_1:judge_fail:judge-chain-t1-card",
+    )
+    assert (by_ck[("chain/07", "default")]["status"], by_ck[("chain/07", "default")]["passed_turns"], by_ck[("chain/07", "default")]["last_proven_turn"], by_ck[("chain/07", "default")]["first_divergence"]) == (
+        "fail", 2, 1, "turn_2:judge_fail:judge-chain-t2-card",
+    )
+
+    # Compact turns-less chain_report also reconciles accurately and idempotently!
+    compact_rec = {
+        "test_id": "chain/05",
+        "variant": "default",
+        "repeat": 1,
+        "completeness": {"complete": True},
+        "judge_results": {
+            "judge-orch-report": {"status": "pass"},
+            "judge-orch-report:t2": {"status": "fail"},
+        },
+        "chain_report": {
+            "chain_id": "chain/05",
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+        },
+    }
+    c_once = reconcile_chain_report_with_judge(compact_rec)
+    assert c_once is not None
+    assert (c_once["status"], c_once["passed_turns"], c_once["last_proven_turn"], c_once["first_divergence"]) == (
+        "fail", 1, 1, "turn_2:judge_fail:judge-orch-report:t2",
+    )
+    assert reconcile_chain_report_with_judge({**compact_rec, "chain_report": c_once}) == c_once
+
+
+def test_ef11_reconcile_precedence_fail_dominates_incomplete_and_rb_preserved() -> None:
+    """E-F11: Strict fail > incomplete > pass precedence, RB fail preservation, and completeness gating."""
+    # 1. Judge "incomplete" on turn 2 -> chain status == "incomplete", last_proven_turn == 1
+    rec_inc = {
+        "test_id": "chain/01",
+        "completeness": {"complete": True},
+        "judge_results": {
+            "judge-orch-question": {"status": "pass", "turn": 1, "mandatory": True},
+            "judge-orch-report": {"status": "incomplete", "error_kind": "judge_unavailable", "turn": 2, "mandatory": True},
+        },
+        "chain_report": {
+            "chain_id": "chain/01",
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+            "first_divergence": None,
+            "last_proven_turn": 2,
+            "turns": [{"turn": 1, "passed": True}, {"turn": 2, "passed": True}],
+        },
+    }
+    r_inc = reconcile_chain_report_with_judge(rec_inc)
+    assert r_inc is not None
+    assert r_inc["status"] == "incomplete"
+    assert r_inc["passed_turns"] == 1
+    assert r_inc["last_proven_turn"] == 1
+    assert r_inc["first_divergence"] == "turn_2:judge_incomplete:judge-orch-report"
+    assert r_inc["turns"][1]["outcome"] == "incomplete"
+    assert r_inc["turns"][1]["passed"] is False
+
+    # 2. Proven judge "fail" on turn 2 ALWAYS dominates judge "incomplete" on turn 1 -> status == "fail"!
+    rec_dom = {
+        "test_id": "chain/02",
+        "completeness": {"complete": True},
+        "judge_results": {
+            "judge-orch-question": {"status": "incomplete", "turn": 1, "mandatory": True},
+            "judge-orch-report": {"status": "fail", "turn": 2, "mandatory": True},
+        },
+        "chain_report": {
+            "chain_id": "chain/02",
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+            "first_divergence": None,
+            "last_proven_turn": 2,
+            "turns": [{"turn": 1, "passed": True}, {"turn": 2, "passed": True}],
+        },
+    }
+    r_dom = reconcile_chain_report_with_judge(rec_dom)
+    assert r_dom is not None
+    assert r_dom["status"] == "fail"
+    assert r_dom["passed_turns"] == 0
+    assert r_dom["last_proven_turn"] == 0
+    assert r_dom["first_divergence"] == "turn_1:judge_incomplete:judge-orch-question"
+    assert reconcile_chain_report_with_judge({**rec_dom, "chain_report": r_dom}) == r_dom
+
+    # 3. Proven RB "fail" on turn 1 ALWAYS keeps status == "fail" & preserves original RB divergence (even with incomplete scope!)
+    rec_rb = {
+        "test_id": "chain/02",
+        "completeness": {"complete": False, "reason": "missing_seq"},
+        "pending_judge_tasks": [{"metric": "judge-orch-question", "turn": 1, "mandatory": True}],
+        "judge_results": {},
+        "chain_report": {
+            "chain_id": "chain/02",
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 2,
+            "first_divergence": "turn_1:expected_question_wait_got:'prompt'",
+            "last_proven_turn": 0,
+            "turns": [
+                {"turn": 1, "passed": False, "rb_passed": False, "reason": "expected_question_wait_got:'prompt'"},
+            ],
+        },
+    }
+    r_rb = reconcile_chain_report_with_judge(rec_rb)
+    assert r_rb is not None
+    assert r_rb["status"] == "fail"
+    assert r_rb["passed_turns"] == 0
+    assert r_rb["last_proven_turn"] == 0
+    assert r_rb["first_divergence"] == "turn_1:expected_question_wait_got:'prompt'"
+    assert reconcile_chain_report_with_judge({**rec_rb, "chain_report": r_rb}) == r_rb
+
+    # 4. Turn 1 pending_judge + Turn 2 proven RB fail -> status == "fail" (RB fail dominates pending_judge),
+    #    and after Turn 1 judge passes, Turn 2 original RB divergence is preserved verbatim!
+    rec_t1_pend_t2_rb = {
+        "test_id": "chain/01",
+        "completeness": {"complete": True},
+        "pending_judge_tasks": [{"metric": "judge-orch-question", "turn": 1, "mandatory": True}],
+        "judge_results": {},
+        "chain_report": {
+            "chain_id": "chain/01",
+            "status": "fail",
+            "passed_turns": 1,
+            "total_turns": 2,
+            "first_divergence": "turn_2:missing_expected_answer_reply",
+            "last_proven_turn": 1,
+            "turns": [
+                {"turn": 1, "passed": True, "rb_passed": True, "reason": None},
+                {"turn": 2, "passed": False, "rb_passed": False, "reason": "missing_expected_answer_reply"},
+            ],
+        },
+    }
+    r_p_rb = reconcile_chain_report_with_judge(rec_t1_pend_t2_rb)
+    assert r_p_rb is not None
+    assert r_p_rb["status"] == "fail"
+    assert r_p_rb["passed_turns"] == 0
+    assert r_p_rb["last_proven_turn"] == 0
+    assert r_p_rb["first_divergence"] == "turn_1:pending_judge:judge-orch-question"
+    r_after_t1_pass = reconcile_chain_report_with_judge(
+        {
+            **rec_t1_pend_t2_rb,
+            "judge_results": {"judge-orch-question": {"status": "pass", "turn": 1, "mandatory": True}},
+            "chain_report": r_p_rb,
+        }
+    )
+    assert r_after_t1_pass is not None
+    assert r_after_t1_pass["status"] == "fail"
+    assert r_after_t1_pass["passed_turns"] == 1
+    assert r_after_t1_pass["last_proven_turn"] == 1
+    assert r_after_t1_pass["first_divergence"] == "turn_2:missing_expected_answer_reply"
+
+    # 5. All turns pass RB + mandatory judge, but completeness.complete == False -> NEVER "pass"!
+    rec_incomp_scope = {
+        "test_id": "chain/01",
+        "completeness": {"complete": False, "reason": "missing_seq_numbers:[4]"},
+        "judge_results": {
+            "judge-orch-question": {"status": "pass", "turn": 1, "mandatory": True},
+            "judge-orch-report": {"status": "pass", "turn": 2, "mandatory": True},
+        },
+        "chain_report": {
+            "chain_id": "chain/01",
+            "status": "pass",
+            "passed_turns": 2,
+            "total_turns": 2,
+            "first_divergence": None,
+            "last_proven_turn": 2,
+            "turns": [{"turn": 1, "passed": True}, {"turn": 2, "passed": True}],
+        },
+    }
+    r_scope = reconcile_chain_report_with_judge(rec_incomp_scope)
+    assert r_scope is not None
+    assert r_scope["status"] == "incomplete"
+    assert r_scope["first_divergence"] == "incomplete_scope:missing_seq_numbers:[4]"
+
+    # 6. Compact turns-less report: Turn 1 judge incomplete + Turn 2 RB fail -> fail & strictly idempotent!
+    rec_compact_dom = {
+        "test_id": "chain/02",
+        "completeness": {"complete": True},
+        "judge_results": {"judge-orch-question": {"status": "incomplete", "turn": 1, "mandatory": True}},
+        "chain_report": {
+            "chain_id": "chain/02",
+            "status": "fail",
+            "passed_turns": 1,
+            "total_turns": 2,
+            "first_divergence": "turn_2:missing_expected_answer_reply",
+        },
+    }
+    rc1 = reconcile_chain_report_with_judge(rec_compact_dom)
+    assert rc1 is not None
+    assert rc1["status"] == "fail"
+    assert rc1["passed_turns"] == 0
+    assert rc1["last_proven_turn"] == 0
+    assert rc1["first_divergence"] == "turn_1:judge_incomplete:judge-orch-question"
+    assert reconcile_chain_report_with_judge({**rec_compact_dom, "chain_report": rc1}) == rc1
