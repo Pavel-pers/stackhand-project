@@ -43,6 +43,9 @@ from stackhand.inference import (
     DEFAULT_ADR008_MD_FILENAME,
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_SOURCE,
+    E19_A10_ADR008_JSON_FILENAME,
+    E19_A10_ADR008_MD_FILENAME,
+    I12_E19_A10_README_MARKER,
     I12_README_MARKER,
     MINIMAL_PATH_P95_BUDGET_S,
     EvalCycleData,
@@ -3217,3 +3220,340 @@ def test_persisted_i12_adr008_artifacts_reconciled_and_sanitized() -> None:
     assert readme_text.count(I12_README_MARKER) == 1
     assert "adr008_baseline_analysis.json" in readme_text
     assert "adr008_baseline_analysis.md" in readme_text
+
+
+def test_e19_a10_partial_gpu_honesty_and_custom_output_writer(tmp_path: Path) -> None:
+    """Partial GPU coverage enforces total_*=None with known_* populated, custom filenames/markers isolate README, and KT-4 catches drift."""
+    prov_a = load_stand_provenance(STAND_REPORTS_DIR / "qwen38-27b.json")
+    prov_b = load_stand_provenance(STAND_REPORTS_DIR / "qwen36-35b-a3b-r38.json")
+
+    run_a = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e19-a10-27b",
+        candidate_id="qwen38-27b",
+        display_name="Qwen3.8-27B",
+        model_tag="stackhand-qwen38-27b:q8",
+        digest=prov_a.runtime_tag_digest or ("a" * 64),
+        build_hash=prov_a.build_hash or ("b" * 64),
+        gguf_sha256=prov_a.gguf_sha256 or ("c" * 64),
+        modelfile_path="models/inference/qwen38-27b.Modelfile",
+        modelfile_sha256=prov_a.modelfile_sha256 or ("d" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=10.0,
+        elapsed_s_per_call=12.0,
+    )
+    run_b = _build_synthetic_e17_run_dir(
+        tmp_path,
+        run_id="syn-e19-a10-35b",
+        candidate_id="qwen36-35b-a3b-r38",
+        display_name="Qwen3.6-35B-A3B (qwen3.8 renderer)",
+        model_tag="stackhand-qwen36-35b-a3b:q8-r38",
+        digest=prov_b.runtime_tag_digest or ("e" * 64),
+        build_hash=prov_b.build_hash or ("f" * 64),
+        gguf_sha256=prov_b.gguf_sha256 or ("1" * 64),
+        modelfile_path="models/inference/qwen36-35b-a3b-r38.Modelfile",
+        modelfile_sha256=prov_b.modelfile_sha256 or ("2" * 64),
+        include_web01_variant=False,
+        include_extra_b_leaf_and_timeout=False,
+        gpu_s_per_call=2.5,
+        elapsed_s_per_call=4.0,
+    )
+
+    # Strip gpu_time_ns from one attempt in run_a to test strict Invariant 6 partial GPU handling!
+    obs_lines = [json.loads(line) for line in (run_a / "observations.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    removed = False
+    for rec in obs_lines:
+        for ev in rec.get("new_events") or ():
+            if ev.get("kind") == "model.finished" and not removed:
+                ev["payload"].pop("gpu_time_ns", None)
+                ev["payload"].pop("gpu_ns", None)
+                removed = True
+                break
+        if removed:
+            break
+    assert removed is True
+    (run_a / "observations.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in obs_lines) + "\n",
+        encoding="utf-8",
+    )
+    # Update run_a summary.json to mirror partial GPU coverage (total_cost_usd=None, measured_gpu_seconds reduced by 10s)
+    sum_a = json.loads((run_a / "summary.json").read_text(encoding="utf-8"))
+    gpu_sum = sum_a["cost_and_latency"]["cycle"]["gpu"]
+    gpu_sum["measured_gpu_seconds"] = float(gpu_sum["measured_gpu_seconds"]) - 10.0
+    gpu_sum["measured_gpu_hours"] = gpu_sum["measured_gpu_seconds"] / 3600.0
+    gpu_sum["measured_cost_usd"] = gpu_sum["measured_gpu_seconds"] * 0.50 / 3600.0
+    gpu_sum["total_cost_usd"] = None
+    (run_a / "summary.json").write_text(json.dumps(sum_a, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    # Build a deliberately drifted KT-4 file to prove kt4-budgets cross-audit catches mismatches!
+    bad_kt4 = tmp_path / "bad-kt4.json"
+    bad_kt4.write_text(
+        json.dumps(
+            {
+                "schema_version": "kt4-role-budgets-v1",
+                "pilot_data_required": False,
+                "total_measurements": 9999,
+                "by_role": {},
+                "measurements": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    drifted = build_i12_adr008_analysis(
+        run_a,
+        run_b,
+        i11_report_path=STAND_REPORTS_DIR / "i11_live_paths.json",
+        stand_reports_dir=STAND_REPORTS_DIR,
+        kt4_budgets_path=bad_kt4,
+        phase_label="I-8",
+        cycle_label="E19-A10",
+    )
+    assert drifted["reconciliation_audit"]["audit_passed"] is False
+    assert drifted["reconciliation_audit"]["unexplained_discrepancy_count"] > 0
+
+    clean = build_i12_adr008_analysis(
+        run_a,
+        run_b,
+        i11_report_path=STAND_REPORTS_DIR / "i11_live_paths.json",
+        stand_reports_dir=STAND_REPORTS_DIR,
+        phase_label="I-8",
+        cycle_label="E19-A10",
+    )
+    assert clean["reconciliation_audit"]["audit_passed"] is True
+    gpu_a = clean["tokens_gpu_and_cost"]["e17_cycle_a_full"]["gpu_occupancy"]
+    assert gpu_a["coverage_complete"] is False
+    assert gpu_a["missing_count"] == 1
+    assert gpu_a["total_gpu_seconds"] is None
+    assert gpu_a["total_cost_usd"] is None
+    assert gpu_a["known_gpu_seconds"] > 0.0
+    assert gpu_a["known_cost_usd"] == pytest.approx(gpu_a["known_gpu_seconds"] * 0.50 / 3600.0, abs=1e-6)
+    assert len(gpu_a["missing_gpu_attempts"]) == 1
+
+    # Custom output filenames + custom README marker preserve prior I12_README_MARKER untouched!
+    out_dir = tmp_path / "custom_reports"
+    out_dir.mkdir(parents=True)
+    prior_readme = f"{I12_README_MARKER}\n\nPrior e17 section stays verbatim.\n\n<!-- I12_ADR008_SECTION_END -->\n"
+    (out_dir / "README.md").write_text(prior_readme, encoding="utf-8")
+
+    j_path, m_path, r_path = write_i12_adr008_artifacts(
+        clean,
+        out_dir,
+        forbidden_public_ips=("69.19.140.228", "62.169.158.50"),
+        json_filename=E19_A10_ADR008_JSON_FILENAME,
+        md_filename=E19_A10_ADR008_MD_FILENAME,
+        readme_marker=I12_E19_A10_README_MARKER,
+    )
+    assert j_path.name == E19_A10_ADR008_JSON_FILENAME and j_path.is_file()
+    assert m_path.name == E19_A10_ADR008_MD_FILENAME and m_path.is_file()
+    assert r_path is not None and r_path.is_file()
+    r_txt = r_path.read_text(encoding="utf-8")
+    assert "Prior e17 section stays verbatim." in r_txt
+    assert r_txt.count(I12_README_MARKER) == 1
+    assert r_txt.count(I12_E19_A10_README_MARKER) == 1
+
+
+def test_persisted_i12_e19_a10_adr008_artifacts_reconciled_and_sanitized() -> None:
+    """Phase I-8: Validate persisted adr008_e19_a10_analysis.{json,md}, README isolation & intact prior e17 reports."""
+    json_path = STAND_REPORTS_DIR / E19_A10_ADR008_JSON_FILENAME
+    md_path = STAND_REPORTS_DIR / E19_A10_ADR008_MD_FILENAME
+    prior_e17_json = STAND_REPORTS_DIR / DEFAULT_ADR008_JSON_FILENAME
+    prior_e17_md = STAND_REPORTS_DIR / DEFAULT_ADR008_MD_FILENAME
+    readme_path = STAND_REPORTS_DIR / "README.md"
+
+    assert json_path.is_file(), f"Missing persisted E19-A10 I12 JSON: {json_path}"
+    assert md_path.is_file(), f"Missing persisted E19-A10 I12 Markdown: {md_path}"
+    assert prior_e17_json.is_file(), "Prior e17 adr008_baseline_analysis.json must remain intact"
+    assert prior_e17_md.is_file(), "Prior e17 adr008_baseline_analysis.md must remain intact"
+    for prior_name in (
+        "qwen38-27b.json",
+        "qwen36-35b-a3b.json",
+        "qwen36-35b-a3b-r38.json",
+        "stand_verification_report.json",
+        "i11_live_paths.json",
+    ):
+        assert (STAND_REPORTS_DIR / prior_name).is_file(), f"Earlier stand report missing: {prior_name}"
+
+    topo = load_topology_coordinates(REPO_ROOT)
+    forbidden_ips = tuple(
+        sorted(
+            set(topo["forbidden_public_ips"])
+            | {"69.19.140.228", "62.169.158.50", "64.23.177.230", "24.199.123.192"}
+        )
+    )
+
+    doc = json.loads(json_path.read_text(encoding="utf-8"))
+    md_text = md_path.read_text(encoding="utf-8")
+    readme_text = readme_path.read_text(encoding="utf-8")
+
+    # 1. Zero secrets, zero SSH keys, zero external public IPs (incl. 69.19.140.228 & 62.169.158.50), zero /Users/ paths
+    assert_adr008_artifact_clean(doc, forbidden_public_ips=forbidden_ips, context="persisted_e19_a10_json")
+    assert_adr008_artifact_clean(md_text, forbidden_public_ips=forbidden_ips, context="persisted_e19_a10_md")
+    assert_adr008_artifact_clean(readme_text, forbidden_public_ips=forbidden_ips, context="persisted_stand_readme")
+
+    # 2. Metadata, authorship & full cross-audit (summary.json + adr008-evidence.json + kt4-budgets.json)
+    meta = doc["metadata"]
+    assert meta["phase"] == "I-8"
+    assert meta["cycle_label"] == "E19-A10"
+    assert meta["task_id"] == "I12"
+    assert meta["author_interface"] == "группа I"
+    assert meta["coauthor_slot"] == "группа E"
+    assert meta["run_order_sets_accepted_model"] is False
+    assert meta["auto_rollback"] is False
+    assert meta["pricing"]["gpu_hourly_rate_usd"] == 0.50
+
+    audit = doc["reconciliation_audit"]
+    assert audit["audit_passed"] is True
+    assert audit["unexplained_discrepancy_count"] == 0
+    assert audit["unexplained_discrepancies"] == []
+    assert audit["total_checks"] >= 700
+    assert audit["matched_checks"] == audit["total_checks"]
+    assert audit["adr008_evidence_audit"]["provided"] is True
+    assert audit["adr008_evidence_audit"]["matched"] == audit["adr008_evidence_audit"]["checks"]
+    assert audit["kt4_budgets_audit"]["provided"] is True
+    assert audit["kt4_budgets_audit"]["matched"] == audit["kt4_budgets_audit"]["checks"]
+
+    # 3. Single-digest & series integrity, A-10 prompt hashes, 5-part codex-cli judge & 215/215 seed parity
+    prov = doc["series_integrity_and_provenance"]
+    assert prov["candidate_a"]["runtime_tag_digest"] == "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b"
+    assert prov["candidate_b"]["runtime_tag_digest"] == "80ca873daa26fa4f20c6d93dfe39a5211de5ae52c4f0038a4045aa52ffa7e516"
+    assert prov["candidate_a"]["integrity_violations_count"] == 0
+    assert prov["candidate_b"]["integrity_violations_count"] == 0
+
+    cc = prov["cross_cycle_checks"]
+    assert cc["both_series_valid"] is True
+    assert cc["ollama_version_match"] is True
+    assert cc["generation_parameters_match"] is True
+    assert cc["e17_role_prompt_hashes_match"] is True
+    assert cc["e17_role_prompt_hashes"] == {
+        "curator": "718e267def088d10d816f25eb5ee87b1d758b42e02793a19f92228a4f5d3a2ad",
+        "inspector": "4ee64686108b27e0de5bd9f2a82b3b56716a1dd3316779fd9928dcc7c6a838ac",
+        "local_agent": "78be1f2cbc850874953743f216aec583aac73981c33c707a4ad8964ffab61f53",
+        "orchestrator": "e47c4ff077899d83d612f64cdedbd07500a36e07c9d6dac4bbd69b7f9e12dd77",
+    }
+    assert cc["gpu_source_uniform"] is True
+    assert cc["gpu_measurement_source_e17_a"] == "nvidia_smi_l40_100ms"
+    assert cc["gpu_measurement_source_e17_b"] == "nvidia_smi_l40_100ms"
+    assert cc["judge_config_match"] is True
+    assert cc["judge_config"]["manifest_rubric_hashes_count"] == 12
+    assert cc["judge_config"]["manifest_rubric_hashes_match"] is True
+    assert cc["common_observation_pairs"] == 215
+    assert cc["seed_and_hash_exact_matches"] == 215
+    assert cc["seed_or_hash_mismatches"] == []
+
+    # 4. Live token parity & KT-4 role budgets reconciliation
+    tgc = doc["tokens_gpu_and_cost"]
+    tp = tgc["combined_e17_token_parity"]
+    assert tp["total_live_attempts"] == 2477
+    assert tp["ok_attempts_with_server_tokens"] == 2473
+    assert tp["exact_local_vs_server_matches"] == 2473
+    assert tp["total_mismatches"] == 0
+
+    assert tgc["e17_cycle_a_full"]["tokens"]["prompt_eval_count"] == 13_003_071
+    assert tgc["e17_cycle_a_full"]["tokens"]["local_input_tokens"] == 13_029_973
+    assert tgc["e17_cycle_a_full"]["tokens"]["eval_count"] == 590_167
+    assert tgc["e17_cycle_b_full"]["tokens"]["prompt_eval_count"] == 9_917_487
+    assert tgc["e17_cycle_b_full"]["tokens"]["eval_count"] == 539_947
+
+    kt4 = doc["kt4_role_budgets"]
+    assert kt4["total_measurements"] == 2477
+    assert kt4["by_role"]["orchestrator"]["total_calls"] == 449
+    assert kt4["by_role"]["local_agent"]["total_calls"] == 687
+    assert kt4["by_role"]["inspector"]["total_calls"] == 1161
+    assert kt4["by_role"]["curator"]["total_calls"] == 180
+
+    # 5. Invariant 6 GPU honesty (partial 1479/1481 on 27B -> total_*=None, known_* exact; complete 996/996 on 35B)
+    gpu_a_full = tgc["e17_cycle_a_full"]["gpu_occupancy"]
+    assert gpu_a_full["coverage_label"] == "1479/1481"
+    assert gpu_a_full["missing_count"] == 2
+    assert gpu_a_full["coverage_complete"] is False
+    assert gpu_a_full["total_gpu_seconds"] is None
+    assert gpu_a_full["total_cost_usd"] is None
+    assert gpu_a_full["known_gpu_seconds"] == pytest.approx(30095.832849, abs=1e-3)
+    assert gpu_a_full["known_gpu_hours"] == pytest.approx(8.359953569, abs=1e-6)
+    assert gpu_a_full["known_cost_usd"] == pytest.approx(4.179977, abs=1e-5)
+    assert tgc["e17_cycle_a_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
+
+    gpu_a_r1 = tgc["r1_paired_a"]["gpu_occupancy"]
+    assert gpu_a_r1["coverage_label"] == "986/988"
+    assert gpu_a_r1["coverage_complete"] is False
+    assert gpu_a_r1["total_cost_usd"] is None
+    assert gpu_a_r1["known_gpu_seconds"] == pytest.approx(20150.820252, abs=1e-3)
+    assert gpu_a_r1["known_cost_usd"] == pytest.approx(2.798725, abs=1e-5)
+
+    gpu_a_r2 = tgc["r2_leader_a"]["gpu_occupancy"]
+    assert gpu_a_r2["coverage_label"] == "493/493"
+    assert gpu_a_r2["coverage_complete"] is True
+    assert gpu_a_r2["total_gpu_seconds"] == pytest.approx(9945.012597, abs=1e-3)
+    assert gpu_a_r2["total_cost_usd"] == pytest.approx(1.381252, abs=1e-5)
+
+    gpu_b_r1 = tgc["e17_cycle_b_full"]["gpu_occupancy"]
+    assert gpu_b_r1["coverage_label"] == "996/996"
+    assert gpu_b_r1["coverage_complete"] is True
+    assert gpu_b_r1["total_gpu_seconds"] == pytest.approx(5173.803726, abs=1e-3)
+    assert gpu_b_r1["total_cost_usd"] == pytest.approx(0.718584, abs=1e-5)
+    assert tgc["e17_cycle_b_full"]["client_and_engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
+    assert tgc["r1_known_gpu_speedup_ratio_a_over_b"] == pytest.approx(3.89, abs=0.01)
+
+    # 6. Exact paired R1 (215/215) quality + R2 (186/215) leader stability & chains
+    r1 = doc["r1_paired_analysis"]
+    assert r1["is_full_r1_pair"] is True
+    assert r1["r1_observations_a"] == 215
+    assert r1["r1_observations_b"] == 215
+    assert r1["candidate_a"]["rollups"]["rb_primary_and_diagnostic"]["numerator"] == 86
+    assert r1["candidate_b"]["rollups"]["rb_primary_and_diagnostic"]["numerator"] == 84
+    assert r1["candidate_a"]["rollups"]["judge"]["numerator"] == 23
+    assert r1["candidate_b"]["rollups"]["judge"]["numerator"] == 14
+    assert r1["candidate_a"]["chains"]["passed"] == 3 and r1["candidate_a"]["chains"]["total"] == 8
+    assert r1["candidate_b"]["chains"]["passed"] == 0 and r1["candidate_b"]["chains"]["total"] == 8
+
+    im = doc["comparable_intersection_metrics"]["metrics"]
+    assert im["e2e"]["numerator_a"] == 6 and im["e2e"]["denominator_a"] == 36
+    assert im["e2e"]["numerator_b"] == 4 and im["e2e"]["denominator_b"] == 36
+    assert im["orch-agent-choice"]["numerator_a"] == 11 and im["orch-agent-choice"]["numerator_b"] == 13
+    assert im["judge-local-answer"]["numerator_a"] == 3 and im["judge-local-answer"]["numerator_b"] == 2
+
+    fw = doc["comparable_intersection_metrics"]["format_comparison"]["whole_leaf_exact_variant_set"]
+    assert fw["fmt_json"]["numerator_a"] == 924 and fw["fmt_json"]["denominator_a"] == 985
+    assert fw["fmt_json"]["numerator_b"] == 937 and fw["fmt_json"]["denominator_b"] == 996
+    assert fw["fmt_schema"]["numerator_a"] == 924 and fw["fmt_schema"]["denominator_a"] == 985
+    assert fw["fmt_schema"]["numerator_b"] == 930 and fw["fmt_schema"]["denominator_b"] == 996
+
+    r2 = doc["r2_leader_stability"]
+    assert r2["completed_r2_units"] == 186
+    assert r2["remaining_r2_units"] == 29
+    assert r2["rollups_r2"]["rb_primary_and_diagnostic"]["numerator"] == 85
+    assert r2["rollups_r2"]["judge"]["numerator"] == 15
+    assert r2["rollups_r2"]["e2e"]["numerator"] == 4 and r2["rollups_r2"]["e2e"]["denominator"] == 22
+    assert r2["chains_r2"]["passed"] == 1 and r2["chains_r2"]["total"] == 5
+
+    # 7. ADR 008 recommendation, rollback & README section isolation
+    rec = doc["adr008_recommendation"]
+    assert rec["preliminary_decision_status"] == "recommended_with_tradeoff"
+    assert rec["strict_5_repeat_decision_status"] == "deferred"
+    assert rec["recommended_model_tag"] == "stackhand-qwen38-27b:q8"
+    assert rec["alternative_model_tag"] == "stackhand-qwen36-35b-a3b:q8-r38"
+    assert rec["excluded_incompatible_model_tag"] == "stackhand-qwen36-35b-a3b:q8"
+    assert rec["auto_rollback"] is False
+    assert rec["run_order_sets_accepted_model"] is False
+    assert rec["rollback_configuration"]["previous_accepted_build"] is None
+
+    assert "E19-A10" in md_text
+    assert "stackhand-qwen38-27b:q8" in md_text
+    assert "stackhand-qwen36-35b-a3b:q8-r38" in md_text
+    assert "3.89×" in md_text
+    assert "1479/1481" in md_text
+    assert "--resume" in md_text
+    assert "runs/e19-a10-qwen38-27b/" in md_text
+    assert "runs/e19-a10-qwen36-35b-a3b-r38/" in md_text
+    assert "runs/e19-a10-release/adr008-evidence.json" in md_text
+    assert "runs/e19-a10-release/kt4-budgets.json" in md_text
+
+    assert readme_text.count("<!-- I5_STAND_CHECK_SECTION -->") == 1
+    assert readme_text.count(I11_README_MARKER) == 1
+    assert readme_text.count(I12_README_MARKER) == 1
+    assert readme_text.count(I12_E19_A10_README_MARKER) == 1
+    assert "adr008_e19_a10_analysis.json" in readme_text
+    assert "adr008_e19_a10_analysis.md" in readme_text
+    assert "adr008_baseline_analysis.json" in readme_text

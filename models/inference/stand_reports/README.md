@@ -215,3 +215,17 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **§8.2 trigger & remaining work:** Both compatible builds fall below the `>= 99%` tool-call validity target on baseline prompts (empirically triggering single-variable §8.2 follow-up cycles), and finalizing 5-repeat ADR 008 requires completing remaining Repeat-1 27B units, Repeats 2–5 on both builds, manual spot-check of Repeat-1 judge verdicts, E18 blocking system tests, and author sign-off (`auto_rollback=False`, `run_order_sets_accepted_model=False`).
 
 <!-- I12_ADR008_SECTION_END -->
+
+<!-- I12_E19_A10_ADR008_SECTION -->
+
+---
+
+# Phase I-8 (`I12`) Independent `E19-A10` Full Paired R1 + R2 Leader Reconciliation & Joint ADR 008
+
+- **Artifacts:** `models/inference/stand_reports/adr008_e19_a10_analysis.json` & `models/inference/stand_reports/adr008_e19_a10_analysis.md` (verified via `assert_no_secrets`, zero raw public IPs, zero personal filesystem paths).
+- **Reconciliation audit (Group I ↔ Group E):** `audit_passed=True` (`729/729` checks matched across both `summary.json`, `adr008-evidence.json`, and `kt4-budgets.json`, `0` unexplained discrepancies; `2473/2473` exact `ok`-send `input_tokens == prompt_eval_count` parity over `2477` sends, `0` mismatches).
+- **Scope & Invariant 6 GPU honesty:** Full paired R1 `215/215` on both canonical builds + R2 leader `186/215` (`--p4-first`, `29` remaining R2 units + `R3..R5` deferred via `--resume`). Hardware GPU (`nvidia_smi_l40_100ms` @ `$0.50/h` RD-003): `qwen38-27b` R1+R2 `1479/1481` (`coverage_complete=False`, `total_cost_usd=None`, known `30095.83 s` / `$4.179977`; R1 `986/988` known `20150.82 s` / `$2.798725`), `qwen36-35b-a3b-r38` R1 `996/996` complete (`5173.80 s` / `$0.718584`).
+- **Group I ADR 008 recommendation (`recommended_with_tradeoff`, strict 5-repeat status `deferred`):** **`stackhand-qwen38-27b:q8`** (`digest=fc2c2411d9ff…`) leads quality across RB (`86/111` vs `84/111`), Judge (`23/105` vs `14/105`), E2E (`6/36` vs `4/36` paired (`4/37` full)), and Chains (`3/8` vs `0/8`).
+- **Explicit trade-off (`RD-006`):** **`stackhand-qwen36-35b-a3b:q8-r38`** (`digest=80ca873daa26…`) is ~`3.89×` faster and cheaper on full R1 measured HW GPU (`#1 add_server_e2e`: `62.81 s` vs `323.89 s`), while stock `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) stays excluded (`previous_accepted_build=None`, `auto_rollback=False`, `run_order_sets_accepted_model=False`).
+
+<!-- I12_E19_A10_ADR008_SECTION_END -->
