@@ -1,11 +1,11 @@
 # Group E (Evaluation, Sandboxes & Release Verification) — Progress Log
 
 ## Current Status
-- **Active Phase:** `E-F11` (Baseline Chain Judge Verdict Reconciliation across `infer`, `judge`, and `recompute`) **COMPLETE & Ready for Merge into `main`**
-- **Latest `main` merged in `coder-E` & `senior-E`:** `bae122f` (includes merged `E-F10` & Senior S Wave 2 alignment)
-- **Latest `group-E-code` commit:** `1b7fef13b141be5a5abb160e272539b74a59dadb` (`1b7fef1`)
+- **Active Phase:** `E-F11` **Merged (`main@ace8841`)** + Read-only Group E Integrity Audit of rebuilt `e19-a10` (3/2/1) package **PASSED**
+- **Latest `main` merged in `coder-E` & `senior-E`:** `ace8841`
+- **Latest `group-E-code` commit:** `1b7fef1` (merged; `coder-E` clean at `ace8841`)
 - **Active Branch (`senior-E`):** `group-E-docs`
-- **Live Infrastructure State:** CPU-only wave (`0` L40/VPS/Codex/`runs/` touches); **0 active subagents**.
+- **Live Infrastructure State:** CPU-only verification (`0` L40/VPS/Codex/`runs/` touches); **0 active subagents**.
 
 ## Phase History
 | Phase | Tasks | Status | `group-E-code` Commit | `group-E-docs` Commit | Verified | Deferred / Notes |
@@ -21,4 +21,5 @@
 | `E-F08` | Stage 1 (`2f21900` -> `70f17d8`) + Stage 2 (`47b20bf` -> `17a1452`) | **Merged (`main@17a1452`)** | `47b20bf` | `6652d5f` | `E-BUG-6`/`E-BUG-5` + `--screening-slice` (20 leaves/24 vars) + live 5-run L40 shootout (`cand_3_compact_zeroshot` RB `20/21 = 95.2%` [`+23.8 pp`], `-13.9%` tok; `cand_2_grounded` Judge `4/17 = 23.5%`, `fmt-schema 97.4%`; promoted into `stackhand/agents/prompts/*.md` in `A-10`) | `canon-adr008-rd005` co-signed `APPROVED` by Group E & merged into `main@9f3280d` |
 | `E-F09` | Final audit hygiene wave | **Merged (`main@24ec9b3`)** | `98c548c` | `c0010bd` | 0 `/Users/ppers` paths, 0 raw `mkdtemp()` leaks (12/12 auto-reclaimed), `_as_text`, 3 dead symbols deleted, mtime/size-cached `load_forbidden_public_ip_map`, `159/159` eval, `ruff` clean | Frozen `tests/`, `runs/e17-*`, `runs/e18-*`, `runs/exp-*` untouched |
 | `E-F10` | External Audit Findings #2 & #3 | **Merged (`main@bae122f`)** | `5c85eb8` | `4b3c842` | Finding #2 (`chains_runner.py` + `admission.py` mandatory judge gating) + Finding #3 (`history_gen.py` `SOURCES_BY_NAME` & 168/168 real Telegraf 1.40 parity); `172/172` eval, `ruff` clean | Senior S Wave 2 aligned cleanly on `main@bae122f` |
-| `E-F11` | Baseline chain judge reconciliation (live `e19` follow-up) | **Ready for merge** | `1b7fef1` | current commit | Shared pure `reconcile_chain_report_with_judge` (`results.py`) wired into `build_chains_executor` (`--phase infer`), `baseline_cycle.py` (`--phase judge`), and `ingest_observations`/`recompute_reproducible_summary`; explicit `"turn"` & `"mandatory"` metadata + `chain/07` T3 confirm-card fix; backward-compatible fallback for already-recorded `observations.jsonl`; **`175/175` `pytests/eval`**, **`1,115/1,115` full repo `pytests/` (`5 skipped`)**, **`ruff` clean** | Zero touches to `runs/` or `tests/`; ready for Root to run `stackhand-eval recompute` on live `e19-a10-*` |
+| `E-F11` | Baseline chain judge reconciliation (live `e19` follow-up) | **Merged (`main@ace8841`)** | `1b7fef1` | `dfedc60` | Shared pure `reconcile_chain_report_with_judge` (`results.py`) wired into `build_chains_executor` (`--phase infer`), `baseline_cycle.py` (`--phase judge`), and `ingest_observations`/`recompute_reproducible_summary`; `175/175` `pytests/eval`, `1,115/1,115` full repo `pytests/`, `ruff` clean | Reconciled live `e19-a10` chains (`7/24` pass, `17/24` fail) |
+| `e19-a10` 3/2/1 Audit | Group E integrity check of rebuilt `runs/e19-a10-*` (`main@ace8841`) | **PASSED (read-only)** | — | current commit | Bit-for-bit `recompute` (`write=False`) **17/17** sections on 27B & 35B; single-digest valid; `490` unique obs (`489` 3/2/1 + `1` append-only R2 `02-confirm-record-probes`, `0` dups, `pending_judge=0`); **`19/19`** files `assert_no_public_ips_or_secrets` PASS; `2222/2224` HW GPU (`$6.2571` floor, `total=None`); `kt4-budgets` exact `3,220` calls; `32/32` `adr008-evidence` parity (`pending_authors`, `auto_rollback=False`); `next-experiment` 3×1-factor; `compare-27b-vs-e17` `single_factor_clean=True`; `5/5` stands + `clean-probe` OK | Group E confirmed integrity for Canon `ADR 008` update (flagged explicit `3/2/1` + `489+1` + `135/135` R1 human-review status disclosure for Canon prose) |
