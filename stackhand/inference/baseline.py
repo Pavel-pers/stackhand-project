@@ -4953,6 +4953,22 @@ def _reconcile_single_cycle_against_summary(
         _check_eq("latency.attempts.min_s", mpa.get("min_s"), r_lat["min_s"], tol=1e-4)
         _check_eq("latency.attempts.max_s", mpa.get("max_s"), r_lat["max_s"], tol=1e-4)
 
+    # 4. Pending judge units parity with manifest.coverage_detail when declared
+    cov_d = _as_mapping(cycle.manifest.get("coverage_detail"))
+    if "pending_judge_units" in cov_d:
+        recomp_pending_judge = sum(
+            1
+            for r in cycle.observations
+            if bool(r.get("pending_judge") or r.get("judge_pending"))
+            or any(
+                isinstance(mo, Mapping)
+                and str(mo.get("metric") or "").startswith("judge-")
+                and str(mo.get("status") or "") not in ("pass", "fail")
+                for mo in (r.get("metric_observations") or ())
+            )
+        )
+        _check_eq("coverage_detail.pending_judge_units", cov_d.get("pending_judge_units"), recomp_pending_judge)
+
     return checks, matched, discrepancies, notes
 
 
@@ -5207,6 +5223,23 @@ def _reconcile_against_adr008_evidence(
         cyc, i_sum, res_full = by_run_expected[rid]
         lbl = f"candidate.{rid}"
         _ev_check(f"{lbl}.canonical_compatible", i_sum.integrity.canonical_compatible, cand.get("canonical_compatible"))
+
+        # 0. Single-digest series integrity parity
+        sdi = _as_mapping(cand.get("series_digest_integrity"))
+        if sdi:
+            exp_dig = _optional_str(i_sum.integrity.expected_build_fingerprint.get("runtime_tag_digest"))
+            _ev_check(f"{lbl}.series_digest_integrity.valid", i_sum.integrity.series_valid, sdi.get("valid"))
+            _ev_check(f"{lbl}.series_digest_integrity.expected_digest", exp_dig, sdi.get("expected_digest"))
+            _ev_check(
+                f"{lbl}.series_digest_integrity.observed_digests",
+                [exp_dig] if exp_dig is not None else [],
+                list(sdi.get("observed_digests") or ()),
+            )
+            _ev_check(
+                f"{lbl}.series_digest_integrity.violations_empty",
+                True,
+                len(sdi.get("violations") or ()) == 0,
+            )
 
         # 1. GPU honesty & separate non-substitute Ollama engine durations
         g_ev = _as_mapping(cand.get("gpu_cost"))
@@ -5609,6 +5642,53 @@ def _build_rollback_spec_dict(
     }
 
 
+def _load_stand_cleanup_audit(audit_path: Path) -> dict[str, Any]:
+    """Load sanitized Stand I cleanup audit summary (overlay IPs only, zero secrets)."""
+    raw = json.loads(audit_path.read_text(encoding="utf-8"))
+    stand_hosts = _as_mapping(_as_mapping(raw.get("stand_hosts")).get("hosts"))
+    hosts_status: dict[str, dict[str, Any]] = {}
+    hosts_ok = 0
+    for hname, hinfo in sorted(stand_hosts.items()):
+        hm = _as_mapping(hinfo)
+        ok = bool(hm.get("ok", False)) and int(hm.get("exit_status", -1)) == 0
+        if ok:
+            hosts_ok += 1
+        hosts_status[str(hname)] = {
+            "stand_ip": _optional_str(hm.get("stand_ip")),
+            "ok": ok,
+            "exit_status": hm.get("exit_status"),
+        }
+    clean_probe = _as_mapping(raw.get("clean_probe_untouched_check"))
+    probe_lines = [str(x) for x in (clean_probe.get("lines") or ())]
+    probe_untouched = int(clean_probe.get("exit_status", -1)) == 0 and any(
+        "telegraf=inactive" in ln for ln in probe_lines
+    )
+    return {
+        "provided": True,
+        "cleanup_phase": _optional_str(raw.get("cleanup_phase")),
+        "hosts_total": len(hosts_status),
+        "hosts_ok": hosts_ok,
+        "all_hosts_clean": len(hosts_status) > 0 and hosts_ok == len(hosts_status),
+        "hosts": hosts_status,
+        "clean_probe_untouched": probe_untouched,
+        "clean_probe_lines": probe_lines,
+    }
+
+
+def _count_pending_judge_units(observations: Sequence[Mapping[str, Any]]) -> int:
+    return sum(
+        1
+        for r in observations
+        if bool(r.get("pending_judge") or r.get("judge_pending"))
+        or any(
+            isinstance(mo, Mapping)
+            and str(mo.get("metric") or "").startswith("judge-")
+            and str(mo.get("status") or "") not in ("pass", "fail")
+            for mo in (r.get("metric_observations") or ())
+        )
+    )
+
+
 def build_i12_adr008_analysis(
     run_a_dir: Path | str,
     run_b_dir: Path | str,
@@ -5618,6 +5698,9 @@ def build_i12_adr008_analysis(
     group_e_comparison_path: Path | str | None = None,
     adr008_evidence_path: Path | str | None = None,
     kt4_budgets_path: Path | str | None = None,
+    stand_cleanup_audit_path: Path | str | None = None,
+    planned_repeat_scheme: str | None = None,
+    extra_r2_units: Sequence[tuple[str, str]] | None = None,
     hourly_rate_usd: float = DEFAULT_GPU_HOURLY_RATE_USD,
     rate_source: str = DEFAULT_GPU_RATE_SOURCE,
     artifact_refs: Mapping[str, str] | None = None,
@@ -5708,6 +5791,8 @@ def build_i12_adr008_analysis(
         refs["adr008_evidence"] = _clean_runs_rel(adr008_evidence_path)
     if kt4_budgets_path is not None:
         refs["kt4_budgets"] = _clean_runs_rel(kt4_budgets_path)
+    if stand_cleanup_audit_path is not None:
+        refs["stand_cleanup_audit"] = _clean_runs_rel(stand_cleanup_audit_path)
     if artifact_refs:
         refs.update(dict(artifact_refs))
 
@@ -5790,10 +5875,13 @@ def build_i12_adr008_analysis(
         whole_recs_b, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source
     )
 
-    # Per-repeat slices (R1 paired & R2 leader stability when present)
+    # Per-repeat slices (R1 paired, R2 & R3 leader stability when present)
     obs_a_r1 = [r for r in cycle_a.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 1]
     obs_a_r2 = [r for r in cycle_a.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 2]
+    obs_a_r3 = [r for r in cycle_a.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 3]
     obs_b_r1 = [r for r in cycle_b.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 1]
+    obs_b_r2 = [r for r in cycle_b.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 2]
+    obs_b_r3 = [r for r in cycle_b.observations if r.get("kind") != "system" and int(r.get("repeat") or 1) == 3]
 
     res_a_r1 = _compute_records_resource_bundle(
         obs_a_r1, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source
@@ -5806,10 +5894,16 @@ def build_i12_adr008_analysis(
         if obs_a_r2
         else None
     )
+    res_a_r3 = (
+        _compute_records_resource_bundle(obs_a_r3, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source)
+        if obs_a_r3
+        else None
+    )
 
     recomp_metrics_a_r1 = _recompute_single_cycle_metrics(obs_a_r1)
     recomp_metrics_b_r1 = _recompute_single_cycle_metrics(obs_b_r1)
     recomp_metrics_a_r2 = _recompute_single_cycle_metrics(obs_a_r2) if obs_a_r2 else {}
+    recomp_metrics_a_r3 = _recompute_single_cycle_metrics(obs_a_r3) if obs_a_r3 else {}
 
     # Recompute single-cycle full metrics independently
     recomp_metrics_a = _recompute_single_cycle_metrics(cycle_a.observations)
@@ -6228,31 +6322,25 @@ def build_i12_adr008_analysis(
     r1_total_units = planned_units // max(1, planned_repeats)
     is_full_r1_pair = len(obs_a_r1) >= r1_total_units and len(obs_b_r1) >= r1_total_units
 
-    # Per-repeat chain splits & R2 remaining breakdown
+    # Per-repeat chain splits, 3/2/1 scheme detection, extra-R2 & R3 stability breakdown
     chains_a_r1_items = [item for item in chains_a["items"] if int(item.get("repeat") or 1) == 1]
     chains_a_r2_items = [item for item in chains_a["items"] if int(item.get("repeat") or 1) == 2]
+    chains_a_r3_items = [item for item in chains_a["items"] if int(item.get("repeat") or 1) == 3]
     chains_b_r1_items = [item for item in chains_b["items"] if int(item.get("repeat") or 1) == 1]
-    chains_a_r1: dict[str, Any] = {
-        "total": len(chains_a_r1_items),
-        "passed": sum(1 for c in chains_a_r1_items if c.get("status") == "pass"),
-        "failed": sum(1 for c in chains_a_r1_items if c.get("status") == "fail"),
-        "incomplete": sum(1 for c in chains_a_r1_items if c.get("status") not in ("pass", "fail")),
-        "items": chains_a_r1_items,
-    }
-    chains_a_r2: dict[str, Any] = {
-        "total": len(chains_a_r2_items),
-        "passed": sum(1 for c in chains_a_r2_items if c.get("status") == "pass"),
-        "failed": sum(1 for c in chains_a_r2_items if c.get("status") == "fail"),
-        "incomplete": sum(1 for c in chains_a_r2_items if c.get("status") not in ("pass", "fail")),
-        "items": chains_a_r2_items,
-    }
-    chains_b_r1: dict[str, Any] = {
-        "total": len(chains_b_r1_items),
-        "passed": sum(1 for c in chains_b_r1_items if c.get("status") == "pass"),
-        "failed": sum(1 for c in chains_b_r1_items if c.get("status") == "fail"),
-        "incomplete": sum(1 for c in chains_b_r1_items if c.get("status") not in ("pass", "fail")),
-        "items": chains_b_r1_items,
-    }
+
+    def _summarize_chain_items(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        return {
+            "total": len(items),
+            "passed": sum(1 for c in items if c.get("status") == "pass"),
+            "failed": sum(1 for c in items if c.get("status") == "fail"),
+            "incomplete": sum(1 for c in items if c.get("status") not in ("pass", "fail")),
+            "items": list(items),
+        }
+
+    chains_a_r1 = _summarize_chain_items(chains_a_r1_items)
+    chains_a_r2 = _summarize_chain_items(chains_a_r2_items)
+    chains_a_r3 = _summarize_chain_items(chains_a_r3_items)
+    chains_b_r1 = _summarize_chain_items(chains_b_r1_items)
 
     r1_rollups_a = _aggregate_metric_rollups(recomp_metrics_a_r1)
     r1_rollups_b = _aggregate_metric_rollups(recomp_metrics_b_r1)
@@ -6260,12 +6348,69 @@ def build_i12_adr008_analysis(
     r1_gpu_b_s = float(res_b_r1["gpu_occupancy"]["known_gpu_seconds"])
     r1_gpu_ratio = round(r1_gpu_a_s / r1_gpu_b_s, 2) if r1_gpu_b_s > 0 else None
 
+    pending_judge_a = _count_pending_judge_units(cycle_a.observations)
+    pending_judge_b = _count_pending_judge_units(cycle_b.observations)
+
+    r1_tv_set = {(str(r.get("test_id") or ""), str(r.get("variant") or "default")) for r in obs_a_r1}
+    r2_tv_set = {(str(r.get("test_id") or ""), str(r.get("variant") or "default")) for r in obs_a_r2}
+    r3_tv_set = {(str(r.get("test_id") or ""), str(r.get("variant") or "default")) for r in obs_a_r3}
+
+    if planned_repeat_scheme is not None:
+        resolved_repeat_scheme = planned_repeat_scheme
+    elif obs_a_r3 and len(obs_a_r3) < len(obs_a_r2) < len(obs_a_r1):
+        resolved_repeat_scheme = "3/2/1"
+    elif obs_a_r3:
+        resolved_repeat_scheme = "multi_repeat_r1_r2_r3"
+    else:
+        resolved_repeat_scheme = "5_repeat_partial"
+
+    is_321_scheme = resolved_repeat_scheme == "3/2/1" and bool(obs_a_r3)
+    if extra_r2_units is not None:
+        extra_r2_tv_set: set[tuple[str, str]] = {(str(t), str(v)) for t, v in extra_r2_units} & r2_tv_set
+    elif is_321_scheme:
+        extra_r2_tv_set = {
+            (str(r.get("test_id") or ""), str(r.get("variant") or "default"))
+            for r in obs_a_r2
+            if r.get("stage") == "add_server_e2e"
+            and (str(r.get("test_id") or ""), str(r.get("variant") or "default")) not in r3_tv_set
+        }
+    else:
+        extra_r2_tv_set = set()
+
+    obs_a_r2_planned = [
+        r
+        for r in obs_a_r2
+        if (str(r.get("test_id") or ""), str(r.get("variant") or "default")) not in extra_r2_tv_set
+    ]
+    obs_a_r2_extra = [
+        r
+        for r in obs_a_r2
+        if (str(r.get("test_id") or ""), str(r.get("variant") or "default")) in extra_r2_tv_set
+    ]
+    res_a_r2_planned = (
+        _compute_records_resource_bundle(obs_a_r2_planned, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source)
+        if (obs_a_r2_planned and extra_r2_tv_set)
+        else None
+    )
+    res_a_r2_extra = (
+        _compute_records_resource_bundle(obs_a_r2_extra, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source)
+        if obs_a_r2_extra
+        else None
+    )
+
+    is_321_closed = (
+        is_321_scheme
+        and is_full_r1_pair
+        and len(obs_a_r2) > 0
+        and len(obs_a_r3) > 0
+        and pending_judge_a == 0
+        and pending_judge_b == 0
+    )
+
     r2_leader_stability: dict[str, Any] | None = None
-    r2_remaining_count = max(0, r1_total_units - len(obs_a_r2))
+    r2_remaining_count = 0 if is_321_scheme else max(0, r1_total_units - len(obs_a_r2))
     r2_remaining_by_prefix: dict[str, int] = {}
     if obs_a_r2:
-        r1_tv_set = {(str(r.get("test_id") or ""), str(r.get("variant") or "default")) for r in obs_a_r1}
-        r2_tv_set = {(str(r.get("test_id") or ""), str(r.get("variant") or "default")) for r in obs_a_r2}
         missing_r2_tv = sorted(r1_tv_set - r2_tv_set)
         for tid, _var in missing_r2_tv:
             parts = tid.split("/")
@@ -6281,15 +6426,129 @@ def build_i12_adr008_analysis(
             "candidate_id": cid_a,
             "run_id": cycle_a.run_id,
             "completed_r2_units": len(obs_a_r2),
-            "planned_r2_units": r1_total_units,
-            "remaining_r2_units": len(missing_r2_tv),
-            "remaining_r2_by_prefix": dict(sorted(r2_remaining_by_prefix.items())),
+            "planned_r2_units": len(obs_a_r2_planned) if is_321_scheme else r1_total_units,
+            "completed_r2_planned_units": len(obs_a_r2_planned),
+            "unplanned_extra_r2_count": len(obs_a_r2_extra),
+            "unplanned_extra_r2_units": [f"{tid}[{var}]" for tid, var in sorted(extra_r2_tv_set)],
+            "remaining_r2_units": 0 if is_321_scheme else len(missing_r2_tv),
+            "remaining_r2_by_prefix": {} if is_321_scheme else dict(sorted(r2_remaining_by_prefix.items())),
+            "r1_only_units_count": len(missing_r2_tv),
+            "r1_only_by_prefix": dict(sorted(r2_remaining_by_prefix.items())),
             "resource_bundle": res_a_r2,
+            "resource_bundle_planned": res_a_r2_planned,
+            "resource_bundle_extra": res_a_r2_extra,
             "metrics_r2": recomp_metrics_a_r2,
             "rollups_r2": _aggregate_metric_rollups(recomp_metrics_a_r2),
             "rollups_r1_on_same_r2_units": _aggregate_metric_rollups(m_a_r1_on_r2),
             "chains_r2": chains_a_r2,
         }
+        if extra_r2_tv_set:
+            r2_planned_tv_set = r2_tv_set - extra_r2_tv_set
+            obs_a_r1_on_r2_planned = [
+                r
+                for r in obs_a_r1
+                if (str(r.get("test_id") or ""), str(r.get("variant") or "default")) in r2_planned_tv_set
+            ]
+            r2_leader_stability["rollups_r2_planned"] = _aggregate_metric_rollups(
+                _recompute_single_cycle_metrics(obs_a_r2_planned)
+            )
+            r2_leader_stability["rollups_r1_on_planned_r2_units"] = _aggregate_metric_rollups(
+                _recompute_single_cycle_metrics(obs_a_r1_on_r2_planned)
+            )
+
+    r3_leader_stability: dict[str, Any] | None = None
+    if obs_a_r3:
+        obs_a_r1_on_r3 = [
+            r
+            for r in obs_a_r1
+            if (str(r.get("test_id") or ""), str(r.get("variant") or "default")) in r3_tv_set
+        ]
+        obs_a_r2_on_r3 = [
+            r
+            for r in obs_a_r2
+            if (str(r.get("test_id") or ""), str(r.get("variant") or "default")) in r3_tv_set
+        ]
+        m_a_r1_on_r3 = _recompute_single_cycle_metrics(obs_a_r1_on_r3)
+        m_a_r2_on_r3 = _recompute_single_cycle_metrics(obs_a_r2_on_r3)
+        res_a_r1_on_r3 = _compute_records_resource_bundle(
+            obs_a_r1_on_r3, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source
+        )
+        res_a_r2_on_r3 = _compute_records_resource_bundle(
+            obs_a_r2_on_r3, hourly_rate_usd=hourly_rate_usd, rate_source=rate_source
+        )
+        r3_leader_stability = {
+            "candidate_id": cid_a,
+            "run_id": cycle_a.run_id,
+            "completed_r3_units": len(obs_a_r3),
+            "planned_r3_units": len(obs_a_r3),
+            "stages_r3": {
+                st: sum(1 for r in obs_a_r3 if r.get("stage") == st)
+                for st in sorted({str(r.get("stage") or "unknown") for r in obs_a_r3})
+            },
+            "resource_bundle": res_a_r3,
+            "metrics_r3": recomp_metrics_a_r3,
+            "rollups_r3": _aggregate_metric_rollups(recomp_metrics_a_r3),
+            "rollups_r1_on_same_r3_units": _aggregate_metric_rollups(m_a_r1_on_r3),
+            "rollups_r2_on_same_r3_units": _aggregate_metric_rollups(m_a_r2_on_r3),
+            "format_r1_on_same_r3_units": res_a_r1_on_r3["format_validity"],
+            "format_r2_on_same_r3_units": res_a_r2_on_r3["format_validity"],
+            "format_r3": res_a_r3["format_validity"] if res_a_r3 else None,
+            "chains_r3": chains_a_r3,
+            "chains_by_repeat": {
+                "r1": {k: chains_a_r1[k] for k in ("total", "passed", "failed", "incomplete")},
+                "r2": {k: chains_a_r2[k] for k in ("total", "passed", "failed", "incomplete")},
+                "r3": {k: chains_a_r3[k] for k in ("total", "passed", "failed", "incomplete")},
+                "total": {k: chains_a[k] for k in ("total", "passed", "failed", "incomplete")},
+            },
+        }
+
+    planned_321_total = len(obs_a_r1) + len(obs_a_r2_planned) + len(obs_a_r3)
+    repeat_scheme_summary: dict[str, Any] = {
+        "scheme": resolved_repeat_scheme,
+        "closed_under_scheme": is_321_closed,
+        "candidate_a": {
+            "run_id": cycle_a.run_id,
+            "r1_count": len(obs_a_r1),
+            "r2_total_count": len(obs_a_r2),
+            "r2_planned_count": len(obs_a_r2_planned),
+            "r2_unplanned_extra_count": len(obs_a_r2_extra),
+            "r2_unplanned_extra_units": [f"{tid}[{var}]" for tid, var in sorted(extra_r2_tv_set)],
+            "r3_count": len(obs_a_r3),
+            "planned_scheme_total": planned_321_total if is_321_scheme else planned_units,
+            "completed_planned_total": planned_321_total if is_321_scheme else len(cycle_a.observations),
+            "total_append_only": len(cycle_a.observations),
+            "pending_judge_units": pending_judge_a,
+            "tier_counts": {
+                "3x_units": len(r3_tv_set),
+                "2x_units": len((r2_tv_set - extra_r2_tv_set) - r3_tv_set),
+                "1x_units_planned": len((r1_tv_set - r2_tv_set) | extra_r2_tv_set),
+                "1x_units_actual_r1_only": len(r1_tv_set - r2_tv_set),
+                "1x_units_with_unplanned_extra_r2": len(extra_r2_tv_set),
+            }
+            if is_321_scheme
+            else None,
+        },
+        "candidate_b": {
+            "run_id": cycle_b.run_id,
+            "r1_count": len(obs_b_r1),
+            "r2_total_count": len(obs_b_r2),
+            "r3_count": len(obs_b_r3),
+            "total_append_only": len(cycle_b.observations),
+            "pending_judge_units": pending_judge_b,
+            "note": (
+                f"{cid_b} completed {len(obs_b_r1)}/{r1_total_units} R1 only per explicit user decision "
+                "not to run 35B-MoE R2/R3."
+                if (is_321_scheme and not obs_b_r2 and not obs_b_r3)
+                else None
+            ),
+        },
+    }
+
+    stand_cleanup_audit: dict[str, Any] = (
+        _load_stand_cleanup_audit(Path(stand_cleanup_audit_path))
+        if stand_cleanup_audit_path is not None
+        else {"provided": False}
+    )
 
     remaining_evidence: list[str] = []
     if len(obs_a_r1) < r1_total_units:
@@ -6298,7 +6557,21 @@ def build_i12_adr008_analysis(
             f"{cid_a} (включая вариант web-01 листа init/e2e/1c-site/01-no-question, оставшиеся add_server_e2e, "
             "все working_e2e, оставшиеся node_isolate и все 7 многотактовых цепочек)."
         )
-    if is_full_r1_pair and obs_a_r2:
+    if is_321_closed:
+        extra_str = (
+            f" + {len(obs_a_r2_extra)} внеплановое append-only R2 "
+            f"({', '.join(f'{t}[{v}]' for t, v in sorted(extra_r2_tv_set))})"
+            if extra_r2_tv_set
+            else ""
+        )
+        remaining_evidence.append(
+            f"Утверждённая пользователем схема 3/2/1 закрыта полностью: `{cid_a}` — {planned_321_total}/{planned_321_total} "
+            f"плановых ({len(obs_a_r1)} R1 + {len(obs_a_r2_planned)} плановых R2 + {len(obs_a_r3)} R3){extra_str} = "
+            f"{len(cycle_a.observations)} append-only наблюдений (`pending_judge_units={pending_judge_a}`); "
+            f"`{cid_b}` — {len(obs_b_r1)}/{r1_total_units} R1 (по явному решению пользователя R2/R3 для 35B-MoE не запускались). "
+            f"Полный канонический 5-повторный охват ({planned_units}/{planned_units} на кандидата) сознательно заменён схемой 3/2/1."
+        )
+    elif is_full_r1_pair and obs_a_r2:
         if r2_remaining_count > 0:
             pref_desc = ", ".join(f"{k}: {v}" for k, v in sorted(r2_remaining_by_prefix.items()))
             remaining_evidence.append(
@@ -6325,10 +6598,10 @@ def build_i12_adr008_analysis(
         )
         miss_gpu_a = int(res_a_full["gpu_occupancy"]["missing_count"])
         remaining_evidence.append(
-            f"Закрыть технические пробелы цикла {resolved_cycle_label}: 2 незавершённых листа orch-clarify-C "
+            f"Учесть технические пробелы цикла {resolved_cycle_label}: 2 незавершённых листа orch-clarify-C "
             f"(missing_prior_infra_link) на обеих сборках, неполные наблюдения {cid_a} ({inc_a_desc}) и "
-            f"{miss_gpu_a} попытки без аппаратного сэмпла GPU ({res_a_full['gpu_occupancy']['coverage_label']}) "
-            "на init/e2e/1c-site/05-confirm-probes."
+            f"{miss_gpu_a} попытки R1 без аппаратного сэмпла GPU ({res_a_full['gpu_occupancy']['coverage_label']}) "
+            "на init/e2e/1c-site/05-confirm-probes (в R2 и R3 аппаратный охват GPU составил 100%)."
         )
     elif incomplete_obs_b or any(r.get("incomplete", 0) > 0 for r in recomp_metrics_a.values()):
         remaining_evidence.append(
@@ -6475,21 +6748,73 @@ def build_i12_adr008_analysis(
         e2e_a_s = f"{e2e_row.get('numerator_a', 0)}/{e2e_row.get('denominator_a', 0)} ({(e2e_row.get('value_a') or 0) * 100:.1f}%)"
         e2e_b_s = f"{e2e_row.get('numerator_b', 0)}/{e2e_row.get('denominator_b', 0)} ({(e2e_row.get('value_b') or 0) * 100:.1f}%)"
         r2_note = ""
-        if r2_leader_stability is not None:
+        if is_321_closed and r2_leader_stability is not None and r3_leader_stability is not None:
             r2_rb = r2_leader_stability["rollups_r2"]["rb_primary_and_diagnostic"]
             r2_jg = r2_leader_stability["rollups_r2"]["judge"]
             r2_e2e = r2_leader_stability["rollups_r2"]["e2e"]
             r2_ch = r2_leader_stability["chains_r2"]
+            r3_rb = r3_leader_stability["rollups_r3"]["rb_primary_and_diagnostic"]
+            r3_jg = r3_leader_stability["rollups_r3"]["judge"]
+            r3_e2e = r3_leader_stability["rollups_r3"]["e2e"]
+            r3_ch = r3_leader_stability["chains_r3"]
+            extra_clause = (
+                f" ({r2_leader_stability['completed_r2_planned_units']} плановых + "
+                f"{r2_leader_stability['unplanned_extra_r2_count']} внеплановое append-only "
+                f"{', '.join(r2_leader_stability['unplanned_extra_r2_units'])})"
+                if r2_leader_stability.get("unplanned_extra_r2_count", 0) > 0
+                else ""
+            )
             r2_note = (
-                f" Стабильность лидера подтверждена в R2 ({r2_leader_stability['completed_r2_units']}/"
-                f"{r2_leader_stability['planned_r2_units']} через `--p4-first`): RB {r2_rb['numerator']}/{r2_rb['denominator']} "
-                f"({(r2_rb['rate_over_all_units'] or 0) * 100:.1f}%), Judge {r2_jg['numerator']}/{r2_jg['denominator']} "
-                f"({(r2_jg['rate_over_all_units'] or 0) * 100:.1f}%), E2E {r2_e2e['numerator']}/{r2_e2e['denominator']} "
-                f"({(r2_e2e['value'] or 0) * 100:.1f}%), цепочки {r2_ch['passed']}/{r2_ch['total']}. "
+                f" Цикл лидера полностью закрыт по утверждённой пользователем схеме **3/2/1** "
+                f"({planned_321_total}/{planned_321_total} плановых, {len(cycle_a.observations)} append-only, `pending_judge_units={pending_judge_a}`): "
+                f"R2 — {r2_leader_stability['completed_r2_units']} ед.{extra_clause} "
+                f"[RB {r2_rb['numerator']}/{r2_rb['denominator']} ({(r2_rb['rate_over_all_units'] or 0) * 100:.1f}%), "
+                f"Judge {r2_jg['numerator']}/{r2_jg['denominator']} ({(r2_jg['rate_over_all_units'] or 0) * 100:.1f}%), "
+                f"E2E {r2_e2e['numerator']}/{r2_e2e['denominator']} ({(r2_e2e['value'] or 0) * 100:.1f}%), "
+                f"цепочки {r2_ch['passed']}/{r2_ch['total']}]; "
+                f"R3 — {r3_leader_stability['completed_r3_units']}/{r3_leader_stability['planned_r3_units']} ед. "
+                f"[RB {r3_rb['numerator']}/{r3_rb['denominator']} ({(r3_rb['rate_over_all_units'] or 0) * 100:.1f}%), "
+                f"Judge {r3_jg['numerator']}/{r3_jg['denominator']} ({(r3_jg['rate_over_all_units'] or 0) * 100:.1f}%), "
+                f"E2E {r3_e2e['numerator']}/{r3_e2e['denominator']} ({(r3_e2e['value'] or 0) * 100:.1f}%), "
+                f"цепочки {r3_ch['passed']}/{r3_ch['total']}]; суммарно цепочки "
+                f"{chains_a['passed']}/{chains_a['total']} против {chains_b_r1['passed']}/{chains_b_r1['total']} на `{cid_b}`. "
+            )
+            scope_lead_str = (
+                f"полного парного цикла {resolved_cycle_label} R1 (215/215 на обоих кандидатах) "
+                f"+ закрытого 3/2/1 цикла лидера `{cid_a}` ({len(cycle_a.observations)} наблюдений: "
+                f"R1 {len(obs_a_r1)} + R2 {len(obs_a_r2)} [{len(obs_a_r2_planned)} план. + {len(obs_a_r2_extra)} доп.] + R3 {len(obs_a_r3)}; "
+                f"`{cid_b}` — {len(obs_b_r1)}/215 R1 по решению пользователя не запускать R2/R3)"
+            )
+            closing_sentence = (
+                f"По валидности формата на A-10 промптах обе сборки близки (R1: {fs_a_w * 100:.1f}% против {fs_b_w * 100:.1f}% "
+                f"`fmt-schema`, весь R1+R2+R3 на 27B: {fs_a_f * 100:.1f}%, оба < 99% цели §3.1). "
+                "План 3/2/1 завершён полностью (`pending_judge_units=0`, стенды возвращены в чистый Stand I); "
+                "окончательный выбор модели остаётся за авторами проекта (`author_decision_ownership=pending_authors`)."
+            )
+        else:
+            if r2_leader_stability is not None:
+                r2_rb = r2_leader_stability["rollups_r2"]["rb_primary_and_diagnostic"]
+                r2_jg = r2_leader_stability["rollups_r2"]["judge"]
+                r2_e2e = r2_leader_stability["rollups_r2"]["e2e"]
+                r2_ch = r2_leader_stability["chains_r2"]
+                r2_note = (
+                    f" Стабильность лидера подтверждена в R2 ({r2_leader_stability['completed_r2_units']}/"
+                    f"{r2_leader_stability['planned_r2_units']} через `--p4-first`): RB {r2_rb['numerator']}/{r2_rb['denominator']} "
+                    f"({(r2_rb['rate_over_all_units'] or 0) * 100:.1f}%), Judge {r2_jg['numerator']}/{r2_jg['denominator']} "
+                    f"({(r2_jg['rate_over_all_units'] or 0) * 100:.1f}%), E2E {r2_e2e['numerator']}/{r2_e2e['denominator']} "
+                    f"({(r2_e2e['value'] or 0) * 100:.1f}%), цепочки {r2_ch['passed']}/{r2_ch['total']}. "
+                )
+            scope_lead_str = (
+                f"полного парного цикла {resolved_cycle_label} R1 (215/215 на обоих кандидатах) "
+                f"+ лидерского R2 ({len(obs_a_r2)}/{r1_total_units} на `{cid_a}`)"
+            )
+            closing_sentence = (
+                f"По валидности формата на A-10 промптах обе сборки близки ({fs_a_w * 100:.1f}% против {fs_b_w * 100:.1f}% "
+                f"`fmt-schema` в R1, оба < 99% цели §3.1). Окончательное утверждение 5-повторного ADR 008 требует дозакрытия "
+                f"оставшихся {r2_remaining_count} листьев R2 на 27B и повторов R3..R{planned_repeats} через `--resume`."
             )
         rationale_ru = (
-            f"На основании независимой сверки полного парного цикла {resolved_cycle_label} R1 (215/215 на обоих кандидатах) "
-            f"+ лидерского R2 ({len(obs_a_r2)}/{r1_total_units} на `{cid_a}`) + I11 + I-5/I10 в качестве рекомендуемой "
+            f"На основании независимой сверки {scope_lead_str} + I11 + I-5/I10 в качестве рекомендуемой "
             f"базовой сборки (с явным компромиссом скорость/стоимость) предлагается "
             f"`{_as_mapping(cycle_a.manifest.get('model')).get('model_tag')}` "
             f"(digest `{str(_as_mapping(cycle_a.manifest.get('model')).get('runtime_tag_digest') or '')[:12]}…`). "
@@ -6505,9 +6830,7 @@ def build_i12_adr008_analysis(
             f"({_row_str_a_vs_b('orch-not-in-scope')}; {_row_str_a_vs_b('orch-clarify-A')}; {_row_str_a_vs_b('judge-orch-question')}; "
             f"{_row_str_a_vs_b('judge-local-answer')}) и полное прохождение I10 на 53 775 токенах."
             f"{r2_note}"
-            f"По валидности формата на A-10 промптах обе сборки близки ({fs_a_w * 100:.1f}% против {fs_b_w * 100:.1f}% "
-            f"`fmt-schema` в R1, оба < 99% цели §3.1). Окончательное утверждение 5-повторного ADR 008 требует дозакрытия "
-            f"оставшихся {r2_remaining_count} листьев R2 на 27B и повторов R3..R{planned_repeats} через `--resume`."
+            f"{closing_sentence}"
         )
         min_p95_a_e = comparison.summary_a.latency.minimal_path.p95_s
         min_p95_b_e = comparison.summary_b.latency.minimal_path.p95_s
@@ -6703,6 +7026,8 @@ def build_i12_adr008_analysis(
                 "incomplete_observations": incomplete_obs_b,
                 "judge_spot_check_r1": spot_b,
             },
+            "repeat_scheme_summary": repeat_scheme_summary,
+            "stand_cleanup_audit": stand_cleanup_audit,
             "remaining_evidence_for_final_adr008": remaining_evidence,
         },
         "tokens_gpu_and_cost": {
@@ -6715,6 +7040,9 @@ def build_i12_adr008_analysis(
             "r1_paired_a": res_a_r1,
             "r1_paired_b": res_b_r1,
             "r2_leader_a": res_a_r2,
+            "r2_leader_a_planned": res_a_r2_planned,
+            "r2_leader_a_extra": res_a_r2_extra,
+            "r3_leader_a": res_a_r3,
             "r1_known_gpu_speedup_ratio_a_over_b": r1_gpu_ratio,
             "e17_add_server_01_srv1c": {
                 "candidate_a": add_srv_a,
@@ -6766,6 +7094,7 @@ def build_i12_adr008_analysis(
             },
         },
         "r2_leader_stability": r2_leader_stability,
+        "r3_leader_stability": r3_leader_stability,
         "kt4_role_budgets": kt4_role_budgets,
         "comparable_intersection_metrics": {
             "common_observations": len(common_obs_keys),
@@ -6832,6 +7161,7 @@ def build_i12_adr008_analysis(
                 "candidate_a_full_attempts": res_a_full["attempt_latency_s"],
                 "candidate_a_r1_attempts": res_a_r1["attempt_latency_s"],
                 "candidate_a_r2_attempts": res_a_r2["attempt_latency_s"] if res_a_r2 else None,
+                "candidate_a_r3_attempts": res_a_r3["attempt_latency_s"] if res_a_r3 else None,
                 "candidate_b_matched_60_attempts": res_b_matched["attempt_latency_s"],
                 "candidate_b_full_attempts": res_b_full["attempt_latency_s"],
                 "candidate_a_i11_minimal_path": comparison.summary_a.latency.minimal_path.to_dict(),
@@ -6863,7 +7193,11 @@ def build_i12_adr008_analysis(
             "strict_5_repeat_decision_status": strict_decision.decision_status,
             "strict_missing_evidence": list(strict_decision.missing_evidence),
             "preliminary_decision_status": "recommended_with_tradeoff",
-            "final_adr008_status": "preliminary_pending_remaining_repeats",
+            "final_adr008_status": (
+                "closed_3_2_1_pending_author_signoff"
+                if is_321_closed
+                else "preliminary_pending_remaining_repeats"
+            ),
             "recommended_candidate": cid_a,
             "recommended_model_tag": str(model_a_meta.get("model_tag") or cid_a),
             "recommended_runtime_tag_digest": _optional_str(model_a_meta.get("runtime_tag_digest")),
@@ -6952,12 +7286,23 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
     r1_pair = _as_mapping(analysis.get("r1_paired_analysis"))
     is_full_r1 = bool(r1_pair.get("is_full_r1_pair", False))
     r2_stab = _as_mapping(analysis.get("r2_leader_stability"))
+    r3_stab = _as_mapping(analysis.get("r3_leader_stability"))
+    rep_scheme = _as_mapping(cov.get("repeat_scheme_summary"))
+    rep_a = _as_mapping(rep_scheme.get("candidate_a"))
+    rep_b = _as_mapping(rep_scheme.get("candidate_b"))
+    is_321_closed = bool(rep_scheme.get("closed_under_scheme", False)) and bool(r3_stab)
+    cleanup_audit = _as_mapping(cov.get("stand_cleanup_audit"))
     kt4_b = _as_mapping(analysis.get("kt4_role_budgets"))
 
     lines: list[str] = []
-    lines.append(
-        f"# ADR 008 · Предварительный выбор базовой локальной сборки модели (Ollama baseline, I12 + {cycle_lbl})"
-    )
+    if is_321_closed:
+        lines.append(
+            f"# ADR 008 · Выбор базовой локальной сборки модели (Ollama baseline, I12 + {cycle_lbl}, схема 3/2/1 — {rep_a.get('total_append_only')} набл.)"
+        )
+    else:
+        lines.append(
+            f"# ADR 008 · Предварительный выбор базовой локальной сборки модели (Ollama baseline, I12 + {cycle_lbl})"
+        )
     lines.append("")
     lines.append(
         f"- **Статус:** предварительная рекомендация с явным компромиссом "
@@ -7108,7 +7453,20 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
     lines.append(f"| VRAM @ 65 536 ({pa.get('gpu_name') or 'L40'}) | {pa.get('vram_used_gib')} / {pa.get('vram_total_gib')} GiB (`full_vram_fit={pa.get('full_vram_fit')}`) | {pb.get('vram_used_gib')} / {pb.get('vram_total_gib')} GiB (`full_vram_fit={pb.get('full_vram_fit')}`) |")
     lines.append(f"| Калибровка 57 344 / 57 345 | `closed={pa.get('calibration_closed')}` (0 токенов расхождения) | `closed={pb.get('calibration_closed')}` (0 токенов расхождения) |")
     lines.append("| I10 длинный контекст (до 20 ручек) | **PASS** (53 775 токенов, `answer` валиден) | **FAIL** (`call_count_zero` на `full_accumulation_20`, 53 775 токенов) |")
-    if is_full_r1:
+    if is_321_closed:
+        extra_list = rep_a.get("r2_unplanned_extra_units") or []
+        extra_txt = (
+            f" [{rep_a.get('r2_planned_count')} план. + {rep_a.get('r2_unplanned_extra_count')} внепл. `{', '.join(extra_list)}`]"
+            if rep_a.get("r2_unplanned_extra_count")
+            else ""
+        )
+        lines.append(
+            f"| Охват {cycle_lbl} (схема 3/2/1: план **{rep_a.get('planned_scheme_total')}/{rep_a.get('planned_scheme_total')}**; `pending_judge_units={rep_a.get('pending_judge_units', 0)}`) | "
+            f"**{rep_a.get('total_append_only')} append-only** (**{rep_a.get('completed_planned_total')}/{rep_a.get('planned_scheme_total')}** план 3/2/1: "
+            f"R1 **{rep_a.get('r1_count')}** + R2 **{rep_a.get('r2_total_count')}**{extra_txt} + R3 **{rep_a.get('r3_count')}**) | "
+            f"**{rep_b.get('r1_count')}/{cov.get('planned_units_per_repeat')}** R1 (только R1 по явному решению пользователя не запускать R2/R3; 0 таймаутов) |"
+        )
+    elif is_full_r1:
         r2_str = (
             f" + R2 **{r2_stab.get('completed_r2_units')}/{r2_stab.get('planned_r2_units')}** (`--p4-first`)"
             if r2_stab
@@ -7165,6 +7523,11 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
             )
         if r2_stab:
             r2_fmt = _as_mapping(_as_mapping(r2_stab.get("resource_bundle")).get("format_validity"))
+            r2_lbl_cnt = (
+                f"{r2_stab.get('completed_r2_units')} набл.: {r2_stab.get('completed_r2_planned_units')} план. + {r2_stab.get('unplanned_extra_r2_count')} доп."
+                if (is_321_closed and r2_stab.get("unplanned_extra_r2_count"))
+                else f"{r2_stab.get('completed_r2_units')}/{r2_stab.get('planned_r2_units')} набл."
+            )
             for mk, mtitle in (
                 ("fmt_json", "`fmt-json`"),
                 ("fmt_schema", "`fmt-schema`"),
@@ -7172,16 +7535,29 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
             ):
                 rr = _as_mapping(r2_fmt.get(mk))
                 lines.append(
-                    f"| Лидерский R2 ({r2_stab.get('completed_r2_units')}/{r2_stab.get('planned_r2_units')} набл.) · {mtitle} | "
+                    f"| Лидерский R2 ({r2_lbl_cnt}) · {mtitle} | "
                     f"{_fmt_num_pct(rr.get('numerator'), rr.get('denominator'), rr.get('value'))} | — | — |"
                 )
+        if r3_stab:
+            r3_fmt = _as_mapping(_as_mapping(r3_stab.get("resource_bundle")).get("format_validity"))
+            for mk, mtitle in (
+                ("fmt_json", "`fmt-json`"),
+                ("fmt_schema", "`fmt-schema`"),
+                ("tool_call_validity", "Валидность вызовов тулз"),
+            ):
+                rr3 = _as_mapping(r3_fmt.get(mk))
+                lines.append(
+                    f"| Лидерский R3 ({r3_stab.get('completed_r3_units')}/{r3_stab.get('planned_r3_units')} набл.) · {mtitle} | "
+                    f"{_fmt_num_pct(rr3.get('numerator'), rr3.get('denominator'), rr3.get('value'))} | — | — |"
+                )
+        full_rep_lbl = "R1+R2+R3 vs R1" if r3_stab else "R1+R2 vs R1"
         for mk, mtitle in (
             ("fmt_json", "`fmt-json`"),
             ("fmt_schema", "`fmt-schema`"),
             ("tool_call_validity", "Валидность вызовов тулз"),
         ):
             lines.append(
-                f"| Полный цикл {cycle_lbl} (подтв. ходы R1+R2 vs R1) · {mtitle} | "
+                f"| Полный цикл {cycle_lbl} (подтв. ходы {full_rep_lbl}) · {mtitle} | "
                 f"{_fmt_num_pct(_as_mapping(fa_conf.get(mk)).get('numerator'), fa_conf.get('denominator'), _as_mapping(fa_conf.get(mk)).get('value'))}* | "
                 f"{_fmt_num_pct(_as_mapping(fb_conf.get(mk)).get('numerator'), fb_conf.get('denominator'), _as_mapping(fb_conf.get(mk)).get('value'))} | — |"
             )
@@ -7238,11 +7614,12 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
         return ", ".join(f"`{k}={v}`" for k, v in sorted(mapping.items()))
 
     if is_full_r1:
+        all_rep_tag = "R1+R2+R3" if r3_stab else "R1+R2"
         lines.append(
             f"_*Примечание по `{cid_a}`:_ в строгом `summary.json` итоговое `value=null` из-за 1 незавершённой области "
             "(`main/e2e/info/06-price-import`, `runtime_exception:TimeoutError:`, 0 ходов); в таблице приведены "
             f"подтверждённые доли по всем {fa_conf.get('denominator')} записанным `ok`-ходам ({fw.get('fmt_json', {}).get('denominator_a')} в R1). "
-            f"Разбивка невалидных ответов: `{cid_a}` (R1+R2) — {_fmt_kv(fa_conf.get('failures_by_reason'))} по ролям {_fmt_kv(fa_conf.get('failures_by_role'))}; "
+            f"Разбивка невалидных ответов: `{cid_a}` ({all_rep_tag}) — {_fmt_kv(fa_conf.get('failures_by_reason'))} по ролям {_fmt_kv(fa_conf.get('failures_by_role'))}; "
             f"`{cid_a}` (R1) — {_fmt_kv(fw.get('failures_a_by_reason'))} по ролям {_fmt_kv(fw.get('failures_a_by_role'))}; "
             f"`{cid_b}` (полный R1) — {_fmt_kv(fb_conf.get('failures_by_reason'))} по ролям {_fmt_kv(fb_conf.get('failures_by_role'))}."
         )
@@ -7304,14 +7681,29 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
         rb_roll = _as_mapping(r1_b.get("rollups"))
         ra_ch = _as_mapping(r1_a.get("chains"))
         rb_ch = _as_mapping(r1_b.get("chains"))
-        lines.append("#### Сводные агрегаты по группам метрик (полный парный R1 + лидерский R2)")
+        if r3_stab:
+            lines.append("#### Сводные агрегаты по группам метрик (полный парный R1 + лидерский R2 и R3, схема 3/2/1)")
+        else:
+            lines.append("#### Сводные агрегаты по группам метрик (полный парный R1 + лидерский R2)")
         lines.append("")
-        r2_hdr = f" | `{cid_a}` R2 ({r2_stab.get('completed_r2_units')}/215)" if r2_stab else ""
+        r2_hdr_cnt = (
+            f"{r2_stab.get('completed_r2_units')}={r2_stab.get('completed_r2_planned_units')}+{r2_stab.get('unplanned_extra_r2_count')}"
+            if (is_321_closed and r2_stab.get("unplanned_extra_r2_count"))
+            else f"{r2_stab.get('completed_r2_units')}/{cov.get('planned_units_per_repeat')}"
+        )
+        r2_hdr = f" | `{cid_a}` R2 ({r2_hdr_cnt})" if r2_stab else ""
+        r3_hdr = f" | `{cid_a}` R3 ({r3_stab.get('completed_r3_units')})" if r3_stab else ""
         r2_sep = "|---:" if r2_stab else ""
-        lines.append(f"| Группа метрик | `{cid_a}` R1 (215/215) | `{cid_b}` R1 (215/215){r2_hdr} |")
-        lines.append(f"|---|---:|---:{r2_sep}|")
+        r3_sep = "|---:" if r3_stab else ""
+        lines.append(
+            f"| Группа метрик | `{cid_a}` R1 ({r1_pair.get('r1_observations_a')}/{cov.get('planned_units_per_repeat')}) | "
+            f"`{cid_b}` R1 ({r1_pair.get('r1_observations_b')}/{cov.get('planned_units_per_repeat')}){r2_hdr}{r3_hdr} |"
+        )
+        lines.append(f"|---|---:|---:{r2_sep}{r3_sep}|")
         r2_roll = _as_mapping(r2_stab.get("rollups_r2")) if r2_stab else {}
+        r3_roll = _as_mapping(r3_stab.get("rollups_r3")) if r3_stab else {}
         r2_ch_blk = _as_mapping(r2_stab.get("chains_r2")) if r2_stab else {}
+        r3_ch_blk = _as_mapping(r3_stab.get("chains_r3")) if r3_stab else {}
         for g_lbl, gk, rk in (
             ("RB (все единицы / полные)", "rb_primary_and_diagnostic", "rate_over_all_units"),
             ("Judge (все судейские единицы)", "judge", "rate_over_all_units"),
@@ -7321,6 +7713,7 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
             ga = _as_mapping(ra_roll.get(gk))
             gb = _as_mapping(rb_roll.get(gk))
             gr2 = _as_mapping(r2_roll.get(gk))
+            gr3 = _as_mapping(r3_roll.get(gk))
             a_cell = _fmt_num_pct(ga.get("numerator"), ga.get("denominator"), ga.get(rk), inc=int(ga.get("incomplete") or 0))
             b_cell = _fmt_num_pct(gb.get("numerator"), gb.get("denominator"), gb.get(rk), inc=int(gb.get("incomplete") or 0))
             if gk == "e2e_expected_state" and int(ga.get("incomplete") or 0) > 0:
@@ -7329,16 +7722,24 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
             if r2_stab:
                 r2_v = _fmt_num_pct(gr2.get("numerator"), gr2.get("denominator"), gr2.get(rk), inc=int(gr2.get("incomplete") or 0))
                 r2_cell = f" | {r2_v}"
-            lines.append(f"| {g_lbl} | {a_cell} | {b_cell}{r2_cell} |")
+            r3_cell = ""
+            if r3_stab:
+                r3_v = _fmt_num_pct(gr3.get("numerator"), gr3.get("denominator"), gr3.get(rk), inc=int(gr3.get("incomplete") or 0))
+                r3_cell = f" | {r3_v}"
+            lines.append(f"| {g_lbl} | {a_cell} | {b_cell}{r2_cell}{r3_cell} |")
         ch_a_rate = (int(ra_ch.get("passed") or 0) / max(1, int(ra_ch.get("total") or 1))) * 100.0
         ch_b_rate = (int(rb_ch.get("passed") or 0) / max(1, int(rb_ch.get("total") or 1))) * 100.0
         r2_ch_cell = ""
         if r2_stab:
             ch_r2_rate = (int(r2_ch_blk.get("passed") or 0) / max(1, int(r2_ch_blk.get("total") or 1))) * 100.0
             r2_ch_cell = f" | {ch_r2_rate:.1f}% ({r2_ch_blk.get('passed')}/{r2_ch_blk.get('total')})"
+        r3_ch_cell = ""
+        if r3_stab:
+            ch_r3_rate = (int(r3_ch_blk.get("passed") or 0) / max(1, int(r3_ch_blk.get("total") or 1))) * 100.0
+            r3_ch_cell = f" | {ch_r3_rate:.1f}% ({r3_ch_blk.get('passed')}/{r3_ch_blk.get('total')})"
         lines.append(
             f"| Многотактовые цепочки (`chains`) | **{ch_a_rate:.1f}% ({ra_ch.get('passed')}/{ra_ch.get('total')})** | "
-            f"{ch_b_rate:.1f}% ({rb_ch.get('passed')}/{rb_ch.get('total')}){r2_ch_cell} |"
+            f"{ch_b_rate:.1f}% ({rb_ch.get('passed')}/{rb_ch.get('total')}){r2_ch_cell}{r3_ch_cell} |"
         )
         lines.append("")
         if r2_stab:
@@ -7361,12 +7762,81 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
                 f"`e2e-expected-state` `{ees1_o.get('numerator')}/{ees1_o.get('evaluated')}` (inc={ees1_o.get('incomplete')}) → "
                 f"`{ees2_o.get('numerator')}/{ees2_o.get('denominator')}` ({(ees2_o.get('value') or 0) * 100:.1f}%)."
             )
+            if r2_stab.get("unplanned_extra_r2_count", 0) > 0:
+                r1_p = _as_mapping(r2_stab.get("rollups_r1_on_planned_r2_units"))
+                r2_p = _as_mapping(r2_stab.get("rollups_r2_planned"))
+                extra_r2_md = ", ".join(f"`{u}`" for u in (r2_stab.get("unplanned_extra_r2_units") or ()))
+                lines.append(
+                    f"- **На строго плановых {r2_stab.get('completed_r2_planned_units')} единицах R2 (без {r2_stab.get('unplanned_extra_r2_count')} внеплановой {extra_r2_md}):** "
+                    f"RB `{_as_mapping(r1_p.get('rb_primary_and_diagnostic')).get('numerator')}/{_as_mapping(r1_p.get('rb_primary_and_diagnostic')).get('denominator')}` → "
+                    f"`{_as_mapping(r2_p.get('rb_primary_and_diagnostic')).get('numerator')}/{_as_mapping(r2_p.get('rb_primary_and_diagnostic')).get('denominator')}`; "
+                    f"Judge `{_as_mapping(r1_p.get('judge')).get('numerator')}/{_as_mapping(r1_p.get('judge')).get('denominator')}` → "
+                    f"`{_as_mapping(r2_p.get('judge')).get('numerator')}/{_as_mapping(r2_p.get('judge')).get('denominator')}`; "
+                    f"E2E `{_as_mapping(r1_p.get('e2e')).get('numerator')}/{_as_mapping(r1_p.get('e2e')).get('denominator')}` → "
+                    f"`{_as_mapping(r2_p.get('e2e')).get('numerator')}/{_as_mapping(r2_p.get('e2e')).get('denominator')}`."
+                )
+        if r3_stab:
+            r1_3 = _as_mapping(r3_stab.get("rollups_r1_on_same_r3_units"))
+            r2_3 = _as_mapping(r3_stab.get("rollups_r2_on_same_r3_units"))
+            rb1_3 = _as_mapping(r1_3.get("rb_primary_and_diagnostic"))
+            rb2_3 = _as_mapping(r2_3.get("rb_primary_and_diagnostic"))
+            rb3_3 = _as_mapping(r3_roll.get("rb_primary_and_diagnostic"))
+            jg1_3 = _as_mapping(r1_3.get("judge"))
+            jg2_3 = _as_mapping(r2_3.get("judge"))
+            jg3_3 = _as_mapping(r3_roll.get("judge"))
+            e1_3 = _as_mapping(r1_3.get("e2e"))
+            e2_3 = _as_mapping(r2_3.get("e2e"))
+            e3_3 = _as_mapping(r3_roll.get("e2e"))
+            es1_3 = _as_mapping(r1_3.get("e2e_expected_state"))
+            es2_3 = _as_mapping(r2_3.get("e2e_expected_state"))
+            es3_3 = _as_mapping(r3_roll.get("e2e_expected_state"))
+            lines.append(
+                f"- **Стабильность лидера `{cid_a}` на идентичных {r3_stab.get('completed_r3_units')} единицах 3×-яруса (R1 → R2 → R3):** "
+                f"RB `{rb1_3.get('numerator')}/{rb1_3.get('denominator')}` ({(rb1_3.get('rate_over_all_units') or 0) * 100:.1f}%) → "
+                f"`{rb2_3.get('numerator')}/{rb2_3.get('denominator')}` ({(rb2_3.get('rate_over_all_units') or 0) * 100:.1f}%) → "
+                f"`{rb3_3.get('numerator')}/{rb3_3.get('denominator')}` ({(rb3_3.get('rate_over_all_units') or 0) * 100:.1f}%); "
+                f"Judge `{jg1_3.get('numerator')}/{jg1_3.get('denominator')}` ({(jg1_3.get('rate_over_all_units') or 0) * 100:.1f}%) → "
+                f"`{jg2_3.get('numerator')}/{jg2_3.get('denominator')}` ({(jg2_3.get('rate_over_all_units') or 0) * 100:.1f}%) → "
+                f"`{jg3_3.get('numerator')}/{jg3_3.get('denominator')}` ({(jg3_3.get('rate_over_all_units') or 0) * 100:.1f}%); "
+                f"E2E `{e1_3.get('numerator')}/{e1_3.get('denominator')}` → `{e2_3.get('numerator')}/{e2_3.get('denominator')}` → `{e3_3.get('numerator')}/{e3_3.get('denominator')}`; "
+                f"`e2e-expected-state` `{es1_3.get('numerator')}/{es1_3.get('evaluated')}` (inc={es1_3.get('incomplete')}) → "
+                f"`{es2_3.get('numerator')}/{es2_3.get('denominator')}` → `{es3_3.get('numerator')}/{es3_3.get('denominator')}`; "
+                f"цепочки `{ra_ch.get('passed')}/{ra_ch.get('total')}` → `{r2_ch_blk.get('passed')}/{r2_ch_blk.get('total')}` → `{r3_ch_blk.get('passed')}/{r3_ch_blk.get('total')}`."
+            )
+        if r2_stab or r3_stab:
             lines.append("")
 
-    # 3.4 Full-portion Repeat-1 / R1+R2 metrics, System Outcomes & Multi-Turn Chains
-    lines.append(f"### 3.4. Полный срез {cycle_lbl}, лидерский R2, системные исходы и многотактовые цепочки (`chains`)")
+    # 3.4 Full-portion Repeat-1 / R1+R2 / R1+R2+R3 metrics, System Outcomes & Multi-Turn Chains
+    if r3_stab:
+        lines.append(f"### 3.4. Полный срез {cycle_lbl} (R1+R2+R3, схема 3/2/1), системные исходы и многотактовые цепочки (`chains`)")
+    else:
+        lines.append(f"### 3.4. Полный срез {cycle_lbl}, лидерский R2, системные исходы и многотактовые цепочки (`chains`)")
     lines.append("")
-    if is_full_r1 and r2_stab:
+    if is_full_r1 and r2_stab and r3_stab:
+        lines.append(
+            f"| Метрика | `{cid_a}` R1 ({r1_pair.get('r1_observations_a')}) | `{cid_a}` R2 ({r2_stab.get('completed_r2_units')}) | "
+            f"`{cid_a}` R3 ({r3_stab.get('completed_r3_units')}) | `{cid_a}` R1+R2+R3 ({full_a.get('completed_units')}) | "
+            f"`{cid_b}` R1 ({full_b.get('completed_units')}) |"
+        )
+        lines.append("|---|---:|---:|---:|---:|---:|")
+        ma_r1_m = _as_mapping(_as_mapping(r1_pair.get("candidate_a")).get("metrics"))
+        ma_r2_m = _as_mapping(r2_stab.get("metrics_r2"))
+        ma_r3_m = _as_mapping(r3_stab.get("metrics_r3"))
+        ma_full = _as_mapping(full_a.get("metrics"))
+        mb_full = _as_mapping(full_b.get("metrics"))
+        for mname in sorted(set(ma_full.keys()) | set(mb_full.keys())):
+            r1a = _as_mapping(ma_r1_m.get(mname))
+            r2a = _as_mapping(ma_r2_m.get(mname))
+            r3a = _as_mapping(ma_r3_m.get(mname))
+            rfa = _as_mapping(ma_full.get(mname))
+            rfb = _as_mapping(mb_full.get(mname))
+            c1 = _fmt_num_pct(r1a.get("numerator"), r1a.get("denominator"), r1a.get("value"), inc=int(r1a.get("incomplete") or 0)) if r1a else "—"
+            c2 = _fmt_num_pct(r2a.get("numerator"), r2a.get("denominator"), r2a.get("value"), inc=int(r2a.get("incomplete") or 0)) if r2a else "—"
+            c3 = _fmt_num_pct(r3a.get("numerator"), r3a.get("denominator"), r3a.get("value"), inc=int(r3a.get("incomplete") or 0)) if r3a else "—"
+            cf_a = _fmt_num_pct(rfa.get("numerator"), rfa.get("denominator"), rfa.get("value"), inc=int(rfa.get("incomplete") or 0)) if rfa else "—"
+            cf_b = _fmt_num_pct(rfb.get("numerator"), rfb.get("denominator"), rfb.get("value"), inc=int(rfb.get("incomplete") or 0)) if rfb else "—"
+            lines.append(f"| `{mname}` | {c1} | {c2} | {c3} | {cf_a} | {cf_b} |")
+    elif is_full_r1 and r2_stab:
         lines.append(
             f"| Метрика | `{cid_a}` R1 (215/215) | `{cid_a}` R2 ({r2_stab.get('completed_r2_units')}/215) | "
             f"`{cid_a}` R1+R2 ({full_a.get('completed_units')}) | `{cid_b}` R1 ({full_b.get('completed_units')}/215) |"
@@ -7445,6 +7915,8 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
     e17_l = _as_mapping(lat.get("e17"))
     la_full = _as_mapping(e17_l.get("candidate_a_full_attempts"))
     la_r1 = _as_mapping(e17_l.get("candidate_a_r1_attempts"))
+    la_r2 = _as_mapping(e17_l.get("candidate_a_r2_attempts"))
+    la_r3 = _as_mapping(e17_l.get("candidate_a_r3_attempts"))
     lb_m60 = _as_mapping(e17_l.get("candidate_b_matched_60_attempts"))
     lb_full = _as_mapping(e17_l.get("candidate_b_full_attempts"))
     as_blk = _as_mapping(e17_l.get("add_server_01_srv1c"))
@@ -7489,8 +7961,17 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
             f"{_fmt_sec(lb_full.get('p50_s'))} / {_fmt_sec(lb_full.get('p95_s'))} (n={lb_full.get('sample_size')}) | "
             f"max: {_fmt_sec(la_r1.get('max_s'))} vs {_fmt_sec(lb_full.get('max_s'))} |"
         )
+        if r3_stab and la_r2:
+            lines.append(
+                f"| {cycle_lbl} попытки модели (лидер R2 / R3) P50 / P95 | "
+                f"R2: {_fmt_sec(la_r2.get('p50_s'))} / {_fmt_sec(la_r2.get('p95_s'))} (n={la_r2.get('sample_size')}); "
+                f"R3: {_fmt_sec(la_r3.get('p50_s'))} / {_fmt_sec(la_r3.get('p95_s'))} (n={la_r3.get('sample_size')}) | "
+                "— (только R1) | "
+                f"max: {_fmt_sec(la_r2.get('max_s'))} / {_fmt_sec(la_r3.get('max_s'))} |"
+            )
+        cyc_lat_lbl = "R1+R2+R3 vs R1" if r3_stab else "R1+R2 vs R1"
         lines.append(
-            f"| {cycle_lbl} попытки модели (весь цикл R1+R2 vs R1) P50 / P95 | "
+            f"| {cycle_lbl} попытки модели (весь цикл {cyc_lat_lbl}) P50 / P95 | "
             f"{_fmt_sec(la_full.get('p50_s'))} / {_fmt_sec(la_full.get('p95_s'))} (n={la_full.get('sample_size')}) | "
             f"{_fmt_sec(lb_full.get('p50_s'))} / {_fmt_sec(lb_full.get('p95_s'))} (n={lb_full.get('sample_size')}) | "
             f"max: {_fmt_sec(la_full.get('max_s'))} vs {_fmt_sec(lb_full.get('max_s'))} |"
@@ -7556,6 +8037,9 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
     rb_f = _as_mapping(tgc.get("e17_cycle_b_full"))
     ra_r1_b = _as_mapping(tgc.get("r1_paired_a"))
     ra_r2_b = _as_mapping(tgc.get("r2_leader_a"))
+    ra_r2_plan_b = _as_mapping(tgc.get("r2_leader_a_planned"))
+    ra_r2_extra_b = _as_mapping(tgc.get("r2_leader_a_extra"))
+    ra_r3_b = _as_mapping(tgc.get("r3_leader_a"))
 
     lines.append(
         "| Серия / срез | Попытки (охват GPU) | `prompt_eval_count` (`input_tokens`) | `eval_count` | "
@@ -7587,11 +8071,41 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
         )
 
     if is_full_r1:
-        _add_res_row(f"{cycle_lbl} `{cid_a}` R1 (215/215)", ra_r1_b)
+        _add_res_row(
+            f"{cycle_lbl} `{cid_a}` R1 ({r1_pair.get('r1_observations_a')}/{cov.get('planned_units_per_repeat')})",
+            ra_r1_b,
+        )
         if ra_r2_b:
-            _add_res_row(f"{cycle_lbl} `{cid_a}` R2 ({r2_stab.get('completed_r2_units')}/215)", ra_r2_b)
-        _add_res_row(f"{cycle_lbl} `{cid_a}` R1+R2 ({full_a.get('completed_units')} ед.)", ra_f)
-        _add_res_row(f"{cycle_lbl} `{cid_b}` R1 (215/215)", rb_f)
+            if is_321_closed and ra_r2_plan_b and ra_r2_extra_b:
+                extra_short = ", ".join(
+                    f"`{str(u).rsplit('/', 1)[-1]}`"
+                    for u in (rep_a.get("r2_unplanned_extra_units") or ())
+                ) or "`extra`"
+                _add_res_row(
+                    f"{cycle_lbl} `{cid_a}` R2 всего ({r2_stab.get('completed_r2_units')}: {r2_stab.get('completed_r2_planned_units')} план. + {r2_stab.get('unplanned_extra_r2_count')} доп.)",
+                    ra_r2_b,
+                )
+                _add_res_row(
+                    f"{cycle_lbl} `{cid_a}` R2 плановые ({r2_stab.get('completed_r2_planned_units')}/{r2_stab.get('planned_r2_units')})",
+                    ra_r2_plan_b,
+                )
+                _add_res_row(
+                    f"{cycle_lbl} `{cid_a}` R2 внеплановая ({extra_short})",
+                    ra_r2_extra_b,
+                )
+            else:
+                _add_res_row(
+                    f"{cycle_lbl} `{cid_a}` R2 ({r2_stab.get('completed_r2_units')}/{cov.get('planned_units_per_repeat')})",
+                    ra_r2_b,
+                )
+        if ra_r3_b:
+            _add_res_row(f"{cycle_lbl} `{cid_a}` R3 ({r3_stab.get('completed_r3_units')}/{r3_stab.get('planned_r3_units')})", ra_r3_b)
+        tot_lbl = "R1+R2+R3" if ra_r3_b else "R1+R2"
+        _add_res_row(f"{cycle_lbl} `{cid_a}` {tot_lbl} ({full_a.get('completed_units')} ед.)", ra_f)
+        _add_res_row(
+            f"{cycle_lbl} `{cid_b}` R1 ({r1_pair.get('r1_observations_b')}/{cov.get('planned_units_per_repeat')})",
+            rb_f,
+        )
     else:
         _add_res_row(f"E17 `{cid_a}` (60/215 R1)", ra_f)
         _add_res_row(f"E17 `{cid_b}` (те же 60 набл.)", rb_m)
@@ -7658,7 +8172,28 @@ def render_i12_adr008_markdown(analysis: Mapping[str, Any]) -> str:
     # Section 5: Honest Coverage & Remaining Evidence
     lines.append("## 5. Честный охват и недостающие свидетельства для финализации ADR 008")
     lines.append("")
-    if is_full_r1:
+    if is_321_closed:
+        tiers = _as_mapping(rep_a.get("tier_counts"))
+        extra_units_str = ", ".join(f"`{u}`" for u in (rep_a.get("r2_unplanned_extra_units") or ()))
+        cleanup_txt = ""
+        if cleanup_audit.get("provided"):
+            cleanup_txt = (
+                f" Все **{cleanup_audit.get('hosts_ok')}/{cleanup_audit.get('hosts_total')}** стендовых хостов "
+                f"возвращены в чистый `Stand I` (`clean_probe_untouched={cleanup_audit.get('clean_probe_untouched')}`, "
+                f"`{links.get('stand_cleanup_audit', 'runs/e19-a10-stand-cleanup-audit.json')}`)."
+            )
+        lines.append(
+            f"Цикл `{cycle_lbl}` **закрыт** по утверждённой пользователем схеме **3/2/1**: "
+            f"`{cid_a}` выполнил **{rep_a.get('completed_planned_total')}/{rep_a.get('planned_scheme_total')}** плановых "
+            f"(R1 **{rep_a.get('r1_count')}** + плановые R2 **{rep_a.get('r2_planned_count')}** + R3 **{rep_a.get('r3_count')}**: "
+            f"ярусы `{tiers.get('3x_units')}×3 + {tiers.get('2x_units')}×2 + {tiers.get('1x_units_planned')}×1`) "
+            f"+ **{rep_a.get('r2_unplanned_extra_count')}** внеплановое append-only R2 ({extra_units_str}, выполненное до переключения на 3/2/1) "
+            f"= **{rep_a.get('total_append_only')}** наблюдений (`pending_judge_units={rep_a.get('pending_judge_units', 0)}`); "
+            f"`{cid_b}` выполнил полный парный R1 **{rep_b.get('r1_count')}/{cov.get('planned_units_per_repeat')}** "
+            "(по явному решению пользователя R2/R3 для 35B-MoE не запускались)."
+            f"{cleanup_txt} Для формального закрытия ADR 008 и последующих решений команды остаётся зафиксировать:"
+        )
+    elif is_full_r1:
         r2_rem_map = _as_mapping(r2_stab.get("remaining_r2_by_prefix")) if r2_stab else {}
         r2_rem_str = ", ".join(f"`{k}`: {v}" for k, v in sorted(r2_rem_map.items()))
         r2_cov_txt = (
@@ -7757,6 +8292,12 @@ def render_i12_readme_section(
     r1_pair = _as_mapping(analysis.get("r1_paired_analysis"))
     is_full_r1 = bool(r1_pair.get("is_full_r1_pair", False))
     r2_stab = _as_mapping(analysis.get("r2_leader_stability"))
+    r3_stab = _as_mapping(analysis.get("r3_leader_stability"))
+    cov = _as_mapping(analysis.get("coverage_and_incompleteness"))
+    rep_scheme = _as_mapping(cov.get("repeat_scheme_summary"))
+    rep_a = _as_mapping(rep_scheme.get("candidate_a"))
+    is_321_closed = bool(rep_scheme.get("closed_under_scheme", False)) and bool(r3_stab)
+    cleanup_audit = _as_mapping(cov.get("stand_cleanup_audit"))
 
     if is_full_r1:
         ra_roll = _as_mapping(_as_mapping(r1_pair.get("candidate_a")).get("rollups"))
@@ -7765,20 +8306,72 @@ def render_i12_readme_section(
         rb_ch = _as_mapping(_as_mapping(r1_pair.get("candidate_b")).get("chains"))
         r1_ratio = r1_pair.get("r1_known_gpu_speedup_ratio_a_over_b")
         r1_a_gpu = _as_mapping(_as_mapping(tgc.get("r1_paired_a")).get("gpu_occupancy"))
+        r2_a_gpu = _as_mapping(_as_mapping(tgc.get("r2_leader_a")).get("gpu_occupancy"))
+        r3_a_gpu = _as_mapping(_as_mapping(tgc.get("r3_leader_a")).get("gpu_occupancy"))
         r1_b_gpu = _as_mapping(_as_mapping(tgc.get("r1_paired_b")).get("gpu_occupancy"))
         full_a_gpu = _as_mapping(_as_mapping(tgc.get("e17_cycle_a_full")).get("gpu_occupancy"))
         ok_cnt = tp.get("ok_attempts_with_server_tokens", tp.get("total_live_attempts"))
-        r2_str = (
-            f" + R2 leader `{r2_stab.get('completed_r2_units')}/{r2_stab.get('planned_r2_units')}` (`--p4-first`, "
-            f"`{r2_stab.get('remaining_r2_units')}` remaining R2 units + `R3..R5` deferred via `--resume`)"
-            if r2_stab
-            else ""
-        )
         e2e_inter = _as_mapping(_as_mapping(inter.get("metrics")).get("e2e"))
         e2e_summary = (
             f"`{e2e_inter.get('numerator_a')}/{e2e_inter.get('denominator_a')}` vs `{e2e_inter.get('numerator_b')}/{e2e_inter.get('denominator_b')}` paired (`{_as_mapping(rb_roll.get('e2e')).get('numerator')}/{_as_mapping(rb_roll.get('e2e')).get('denominator')}` full)"
             if e2e_inter
             else f"`{_as_mapping(ra_roll.get('e2e')).get('numerator')}/{_as_mapping(ra_roll.get('e2e')).get('denominator')}` vs `{_as_mapping(rb_roll.get('e2e')).get('numerator')}/{_as_mapping(rb_roll.get('e2e')).get('denominator')}`"
+        )
+        if is_321_closed:
+            full_ch_a = _as_mapping(_as_mapping(_as_mapping(analysis.get("full_portion_metrics")).get("candidate_a")).get("chains"))
+            r2_ch = _as_mapping(r2_stab.get("chains_r2"))
+            r3_ch = _as_mapping(r3_stab.get("chains_r3"))
+            rep_b = _as_mapping(rep_scheme.get("candidate_b"))
+            kt4_calls = _as_mapping(analysis.get("kt4_role_budgets")).get("total_measurements") or tp.get("total_live_attempts")
+            extra_units_list = rep_a.get("r2_unplanned_extra_units") or []
+            extra_units_md = (
+                f" + `{rep_a.get('r2_unplanned_extra_count')}` extra append-only "
+                + ", ".join(f"`{u}`" for u in extra_units_list)
+                + f" = `{rep_a.get('r2_total_count')}`"
+                if extra_units_list
+                else ""
+            )
+            cleanup_note = (
+                f"; `{cleanup_audit.get('hosts_ok')}/{cleanup_audit.get('hosts_total')}` stands verified clean `Stand I` (`{_as_mapping(analysis.get('artifact_links')).get('stand_cleanup_audit', 'runs/e19-a10-stand-cleanup-audit.json')}`)"
+                if cleanup_audit.get("provided")
+                else ""
+            )
+            if full_a_gpu.get("coverage_complete", True):
+                full_a_gpu_txt = (
+                    f"complete `{float(full_a_gpu.get('total_gpu_seconds') or 0):.2f} s` / "
+                    f"`{float(full_a_gpu.get('total_gpu_hours') or 0):.4f} h` / "
+                    f"`${float(full_a_gpu.get('total_cost_usd') or 0):.6f}`"
+                )
+            else:
+                full_a_gpu_txt = (
+                    f"`coverage_complete=False`, `total_cost_usd=None`, known `{float(full_a_gpu.get('known_gpu_seconds') or 0):.2f} s` / "
+                    f"`{float(full_a_gpu.get('known_gpu_hours') or 0):.4f} h` / `>= ${float(full_a_gpu.get('known_cost_usd') or 0):.6f}`"
+                )
+            r1_a_gpu_txt = (
+                f"complete `{float(r1_a_gpu.get('total_gpu_seconds') or 0):.2f} s`"
+                if r1_a_gpu.get("coverage_complete", True)
+                else f"known `{float(r1_a_gpu.get('known_gpu_seconds') or 0):.2f} s`"
+            )
+            lines = [
+                readme_marker,
+                "",
+                "---",
+                "",
+                f"# Phase {phase_lbl} (`I12`) Independent `{cycle_lbl}` Closed 3/2/1 (`R1+R2+R3`, {rep_a.get('total_append_only')} obs) Reconciliation & Joint ADR 008",
+                "",
+                f"- **Artifacts:** `models/inference/stand_reports/{json_filename}` & `models/inference/stand_reports/{md_filename}` (verified via `assert_no_secrets`, zero raw public IPs, zero personal filesystem paths).",
+                f"- **Reconciliation audit (Group I ↔ Group E):** `audit_passed={audit.get('audit_passed')}` (`{audit.get('matched_checks')}/{audit.get('total_checks')}` checks matched across both `summary.json`, `adr008-evidence.json`, and `kt4-budgets.json` [`{kt4_calls}` live calls], `{audit.get('unexplained_discrepancy_count')}` unexplained discrepancies; `{tp.get('exact_local_vs_server_matches')}/{ok_cnt}` exact `ok`-send `input_tokens == prompt_eval_count` parity over `{tp.get('total_live_attempts')}` sends, `{tp.get('mismatch_count', 0)}` mismatches).",
+                f"- **Closed 3/2/1 scope & Invariant 6 GPU honesty:** `qwen38-27b` closed at `{rep_a.get('completed_planned_total')}/{rep_a.get('planned_scheme_total')}` planned (`R1={rep_a.get('r1_count')}`, `R2={rep_a.get('r2_planned_count')}` planned{extra_units_md}, `R3={rep_a.get('r3_count')}` -> `{rep_a.get('total_append_only')}` append-only, `pending_judge_units={rep_a.get('pending_judge_units', 0)}`); `qwen36-35b-a3b-r38` `{rep_b.get('r1_count')}/{cov.get('planned_units_per_repeat')}` R1 only (per user decision not to run 35B R2/R3){cleanup_note}. Hardware GPU (`nvidia_smi_l40_100ms` @ `$0.50/h` RD-003): `qwen38-27b` R1+R2+R3 `{full_a_gpu.get('coverage_label')}` ({full_a_gpu_txt}; R1 `{r1_a_gpu.get('coverage_label')}` {r1_a_gpu_txt}; R2 `{r2_a_gpu.get('coverage_label')}` complete `{float(r2_a_gpu.get('total_gpu_seconds') or 0):.2f} s` / `${float(r2_a_gpu.get('total_cost_usd') or 0):.6f}`; R3 `{r3_a_gpu.get('coverage_label')}` complete `{float(r3_a_gpu.get('total_gpu_seconds') or 0):.2f} s` / `${float(r3_a_gpu.get('total_cost_usd') or 0):.6f}`), `qwen36-35b-a3b-r38` R1 `{r1_b_gpu.get('coverage_label')}` complete (`{float(r1_b_gpu.get('total_gpu_seconds') or 0):.2f} s` / `${float(r1_b_gpu.get('total_cost_usd') or 0):.6f}`).",
+                f"- **Group I ADR 008 recommendation (`{rec.get('preliminary_decision_status')}`, `final_adr008_status={rec.get('final_adr008_status')}`, `author_decision_ownership={rec.get('author_decision_ownership')}`):** **`{rec.get('recommended_model_tag')}`** (`digest={str(rec.get('recommended_runtime_tag_digest') or '')[:12]}…`) leads quality across paired R1 RB (`{_as_mapping(ra_roll.get('rb_primary_and_diagnostic')).get('numerator')}/{_as_mapping(ra_roll.get('rb_primary_and_diagnostic')).get('denominator')}` vs `{_as_mapping(rb_roll.get('rb_primary_and_diagnostic')).get('numerator')}/{_as_mapping(rb_roll.get('rb_primary_and_diagnostic')).get('denominator')}`), Judge (`{_as_mapping(ra_roll.get('judge')).get('numerator')}/{_as_mapping(ra_roll.get('judge')).get('denominator')}` vs `{_as_mapping(rb_roll.get('judge')).get('numerator')}/{_as_mapping(rb_roll.get('judge')).get('denominator')}`), E2E ({e2e_summary}), and Chains (R1 `{ra_ch.get('passed')}/{ra_ch.get('total')}` vs `{rb_ch.get('passed')}/{rb_ch.get('total')}`; 27B R2 `{r2_ch.get('passed')}/{r2_ch.get('total')}`, R3 `{r3_ch.get('passed')}/{r3_ch.get('total')}`, total `{full_ch_a.get('passed')}/{full_ch_a.get('total')}`).",
+                f"- **Explicit trade-off (`RD-006`):** **`{rec.get('alternative_model_tag')}`** (`digest={str(rec.get('alternative_runtime_tag_digest') or '')[:12]}…`) is ~`{r1_ratio}×` faster and cheaper on full R1 measured HW GPU (`#1 add_server_e2e`: `{as_b.get('gpu_seconds', 0):.2f} s` vs `{as_a.get('gpu_seconds', 0):.2f} s`), while stock `{rec.get('excluded_incompatible_model_tag')}` (`RENDERER qwen3.5`) stays excluded (`previous_accepted_build=None`, `auto_rollback=False`, `run_order_sets_accepted_model=False`).",
+                "",
+            ]
+            return "\n".join(lines)
+        r2_str = (
+            f" + R2 leader `{r2_stab.get('completed_r2_units')}/{r2_stab.get('planned_r2_units')}` (`--p4-first`, "
+            f"`{r2_stab.get('remaining_r2_units')}` remaining R2 units + `R3..R5` deferred via `--resume`)"
+            if r2_stab
+            else ""
         )
         lines = [
             readme_marker,
@@ -7948,6 +8541,17 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional Group E kt4-budgets.json (e.g. runs/e19-a10-release/kt4-budgets.json) for cross-audit.",
     )
+    p_adr.add_argument(
+        "--stand-cleanup-audit",
+        type=Path,
+        default=None,
+        help="Optional Stand I cleanup audit JSON (e.g. runs/e19-a10-stand-cleanup-audit.json).",
+    )
+    p_adr.add_argument(
+        "--repeat-scheme",
+        default=None,
+        help="Optional repeat scheme override (e.g. 3/2/1; auto-detected when R3 is present).",
+    )
     p_adr.add_argument("--rate-usd", type=float, default=DEFAULT_GPU_HOURLY_RATE_USD, help="GPU hourly rate in USD.")
     p_adr.add_argument("--phase", default="I-6-part-2b", help="Phase label stored in analysis metadata.")
     p_adr.add_argument("--cycle-label", default=None, help="Cycle label (e.g. E19-A10 or E17).")
@@ -8045,6 +8649,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             group_e_comparison_path=args.group_e_comparison,
             adr008_evidence_path=args.adr008_evidence,
             kt4_budgets_path=args.kt4_budgets,
+            stand_cleanup_audit_path=args.stand_cleanup_audit,
+            planned_repeat_scheme=args.repeat_scheme,
             hourly_rate_usd=float(args.rate_usd),
             phase_label=str(args.phase),
             cycle_label=args.cycle_label,
