@@ -193,6 +193,26 @@ Each checkpoint records high-level, user-vision-grounded verification (not merel
   - `frontend` Vitest: **48/48 passed**; `frontend-sandbox` Vitest: **23/23 passed** (**1,183 automated tests** passing, 0 failed).
   - Verified new GPU L40 host `ubuntu@69.19.140.228` (`NVIDIA L40 46 GiB`, Ollama models present).
 
+---
+
+## Eval Catch-Up Checkpoint (`e19-a10` — Variant 1, 15h GPU Window: `01:40–16:40 MSK`, Completed `16:25 MSK`)
+- **Hardware & Environment:** New GPU host `NVIDIA L40 (46 GiB VRAM)` (`Ollama 0.40.21`, Phoenix HTTP 200), 6 DO stand VPSes (`clean-probe` strictly untouched), `codex-cli 0.172.0` (`gpt-6.2-astra`, `low`), production `main` (`A-10` prompts + `H-P8..P12` + `E-F08..F11` + `S-P5`), preserving archived `runs/e17-*` / `runs/e18-*` untouched.
+- **Bonus Live Bug Caught & Fixed Mid-Run (`E-F11`, `1b7fef1` + `dfedc60`):**
+  - Caught while inspecting live `e19-a10-qwen36-35b-a3b-r38` R1: `baseline_executors.py` / `results.py` did not reconcile `chain_report` with judge verdicts after `--phase judge` / `recompute` (and `chain/07` T3 confirm-only card turn had been dropped). Senior E delivered `E-F11` on CPU in parallel (0 GPU loss), adding shared `reconcile_chain_report_with_judge`, explicit `turn`/`mandatory` flags, and `chain/07` T3 confirm-card judging (`1,115/1,115` pytest green).
+- **Completed Live Eval Artifacts (`ZERO_SECRET_IP_PATH_LEAKS_OK`):**
+  1. **`runs/e19-a10-admission/`** (`admitted=True`, `release_blocked=False`, `release_incomplete=False`): `40/40` system PASS, `8/8` chains PASS, live `live_chain_01` under strict `E-F10` judge gate **`2/2 PASS`** (both `chain/01-t1-question` and `chain/01-t2-report` `pass`).
+  2. **`runs/e19-a10-qwen36-35b-a3b-r38/`** (**full R1 `215/215`**, `996/996` HW GPU coverage, `series_digest_integrity=True`, `129/129` judge ledger): Primary RB `84/111 (75.7%)`, Primary Judge `14/105 (13.3%)`, `e2e` `4/37 (10.8%; 4/36 paired)`, `e2e-expected-state` `25/37 (67.6%)`, `chains` `0/8` (strict `E-F11`), `fmt-json` `937/996 (94.08%)`, `fmt-schema` `930/996 (93.37%)`, minimal path `P50/P95 = 61.60 / 71.77 s <= 120 s`, GPU `1.437 h ($0.72)`.
+  3. **`runs/e19-a10-qwen38-27b/`** (**R1 Leader — `401` live units**: **full R1 `215/215`** + **R2 `186/215`** via `--p4-first`, `1,479/1,481` HW GPU coverage, `series_digest_integrity=True`, `135/135` R1 judge ledger):
+     - **Paired R1 (`215/215`):** Primary RB **`86/111 (77.5%)`**, Primary Judge **`23/105 (21.9%, +8.6 pp / 1.64×)`**, `e2e` **`6/36 (16.7%)`**, `e2e-expected-state` **`28/36` (`77.8%` confirmed, 1 timeout)**, `chains` **`3/8 (37.5%)`** (`06[A,B]`, `07` 3/3), `fmt-json`/`fmt-schema` `924/985 (93.81%)`, known GPU `≥ 5.597 h (≥ $2.80)`.
+     - **Leader R2 (`186/215`: all `155/155` `node_isolate` + all `26/26` `working_e2e` + `5/8` `chains`, 0 timeouts):** Primary RB **`85/111 (76.6%)`**, Primary Judge `15/90 (16.7%)`, `e2e` **`4/22 (18.2%)`**, `e2e-expected-state` **`18/22 (81.8%)`**, `chains` `1/5 (20.0%)`, GPU `2.763 h ($1.38, 493/493)`.
+     - **Combined R1+R2 (`401` units):** RB `171/222 (77.0%)`, Judge `38/195 (19.5%)`, `e2e` `10/58 (17.2%)`, `chains` `4/13 (30.8%)`, minimal path `P50/P95 = 106.56 / 203.64 s (n=13)`, known GPU `8.360 h ($4.18)`.
+  4. **`runs/e19-a10-release/`** & **`runs/e19-a10-canary/`**: `adr008-evidence.{json,md}`, `kt4-budgets.{json,md}` (`2,477` live calls across 4 roles), `next-experiment.{json,md}`, `compare-{27b,35b}-vs-e17.json`.
+  5. **Independent Group I `I12` Reconciliation (`I-8`, `c0cce5b` + `d6c2370`):** `models/inference/stand_reports/adr008_e19_a10_analysis.{json,md}` — **`729/729` checks matched (`0` unexplained discrepancies)**, **`2,473/2,473` exact live token parity**, `3.89×` full-R1 speed/cost ratio (`35B-MoE` vs `27B`), `1,117 passed, 5 skipped, 0 failed` full repo pytest, `ruff` + `mypy` (87 files) clean, explicit Group I ADR 008 sign-off!
+  6. **Canon Publication (`APPROVED` by independent `Canon Reviewer` + signed off by Group I & Group E):** Updated `docs/canon/decisions.md` (ADR 008 `e19-a10` section) and `docs/canon/traceability.md`.
+  7. **Infrastructure Hygiene (`runs/e19-a10-stand-cleanup-audit.json`):** `5/5` live stand VPSes restored to clean `Stand I` (`ok: true`, `exit_status: 0`); `clean-probe` verified 100% untouched (`telegraf=inactive`, `/var/log/stackhand=absent`, `/etc/stackhand=absent`).
+  8. **Honest Remaining Debt (ready for `--resume` in next GPU window):** `29` remaining R2 leaves (`3 chains + 26 add_server_e2e`) + `R3..R5` for `27B`, `R2..R5` for `35B-MoE`, and human review of R1 spot-check ledgers (`135` + `129` verdicts).
+
+
 
 
 
