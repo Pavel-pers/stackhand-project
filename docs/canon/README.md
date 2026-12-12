@@ -95,7 +95,7 @@
 | [design/runner.md](design/runner.md) | Один CLI, генератор, скриптовый пользователь, 7 цепочек, replay и выпуск | E04, E05, E11, E12, E13, E14, E15, E16, E17, E18 |
 | [prompts/judge.md](prompts/judge.md) | Версионируемые инструкции стендового судьи и примеры бинарного вердикта | E06 |
 
-[Каталог проверок](../evaluation/README.md) · [Порядок запуска фаз E](../plans/E/README.md)
+[Каталог проверок](../evaluation/README.md) · [Реестр повторов 3/2/1](../evaluation/repeat-schedule-3-2-1.md) · [Порядок запуска фаз E](../plans/E/README.md)
 
 ## Общие решения и проверки
 
