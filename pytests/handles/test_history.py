@@ -2460,7 +2460,14 @@ async def test_load_source_observations_bounded_concurrent_reads_and_determinist
             # Return deliberately shuffled directory listing to prove _select_files_for_src + gather ordering
             return list(reversed(entries))
 
-        async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+        async def read_file(
+            self,
+            path: str,
+            *,
+            max_bytes: int | None = None,
+            known_size: int | None = None,
+        ) -> bytes:
+            _ = (max_bytes, known_size)
             idx = index_by_path[path]
             self.in_flight += 1
             self.max_in_flight = max(self.max_in_flight, self.in_flight)
@@ -2527,7 +2534,14 @@ async def test_load_source_observations_fatal_transport_error_preserves_selected
             assert path == "/var/log/stackhand"
             return list(entries)
 
-        async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+        async def read_file(
+            self,
+            path: str,
+            *,
+            max_bytes: int | None = None,
+            known_size: int | None = None,
+        ) -> bytes:
+            _ = (max_bytes, known_size)
             idx = index_by_path[path]
             try:
                 if idx == 0:
@@ -2560,4 +2574,1144 @@ async def test_load_source_observations_fatal_transport_error_preserves_selected
     assert exc_info.value.error.comment == "fatal-earlier-idx-1"
     assert len(session.completion_order) == 4
     assert session.completion_order.index(3) < session.completion_order.index(1)
+
+
+# ---------------------------------------------------------------------------
+# H-P13: Parallel multi-source loading & provably-equivalent windowed reading
+# ---------------------------------------------------------------------------
+
+
+def _make_8_file_day_windows(end_ts: int) -> list[tuple[str, int, int]]:
+    """Return 8 realistic rotated file spans ``(suffix, start_ts, stop_ts)`` oldest -> newest -> active.
+
+    Covers 7 full days:
+    - ``.7`` .. ``.2``: 24h archives going backwards from ``end_ts - 28h``
+    - ``.1``: 24h archive ``[end_ts - 28h, end_ts - 4h)``
+    - ``""`` (active): latest 4h ``[end_ts - 4h, end_ts)``
+    """
+    active_start = end_ts - 4 * 3600
+    spans: list[tuple[str, int, int]] = []
+    for rot_idx in range(7, 0, -1):
+        stop = active_start - (rot_idx - 1) * 86_400
+        start = stop - 86_400
+        spans.append((f".{rot_idx}", start, stop))
+    spans.append(("", active_start, end_ts))
+    return spans
+
+
+def _wrap_full_read_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Force ``load_source_observations`` inside ``stackhand.handles.history`` into full-read mode."""
+    from stackhand.handles import history as hist_mod
+
+    real_loader = hist_mod.load_source_observations
+
+    async def _full_only(
+        session: HostSession,
+        src: str,
+        context: HostRuntimeContext,
+        *,
+        required: bool = True,
+        supported_versions: Any = None,
+        dir_cache: Any = None,
+        window_start_ts: float | None = None,
+        window_end_ts: float | None = None,
+        safety_margin_s: float = 0.0,
+        _dir_lock: Any = None,
+        _dir_errors: Any = None,
+    ) -> Any:
+        _ = (window_start_ts, window_end_ts, safety_margin_s)
+        kwargs: dict[str, Any] = {
+            "required": required,
+            "dir_cache": dir_cache,
+            "window_start_ts": None,
+            "window_end_ts": None,
+            "safety_margin_s": 0.0,
+            "_dir_lock": _dir_lock,
+            "_dir_errors": _dir_errors,
+        }
+        if supported_versions is not None:
+            kwargs["supported_versions"] = supported_versions
+        return await real_loader(session, src, context, **kwargs)
+
+    monkeypatch.setattr(hist_mod, "load_source_observations", _full_only)
+
+
+async def test_h_p13_load_peaks_parallel_aux_loading_and_deterministic_warnings() -> None:
+    """H-P13: host.load_peaks loads aux sources concurrently over narrow peak span with deterministic warning order."""
+    from contextlib import asynccontextmanager
+
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start_dt = datetime.fromtimestamp(end_ts - 28 * 3600, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    peak_t1 = end_ts - 2 * 3600
+    peak_t2 = peak_t1 + 300
+    spans = _make_8_file_day_windows(end_ts)
+
+    files: dict[str, bytes] = {}
+    entries: list[DirEntry] = []
+
+    def _add_file(name: str, payload: bytes, mtime_ts: int) -> None:
+        path = f"/var/log/stackhand/{name}"
+        files[path] = payload
+        entries.append(
+            DirEntry(
+                name=name,
+                path=path,
+                kind="file",
+                size_bytes=len(payload),
+                mtime=datetime.fromtimestamp(mtime_ts, tz=UTC),
+                mode=0o100644,
+            )
+        )
+
+    for suffix, f_start, f_stop in spans:
+        # CPU: peak strictly inside active file [peak_t1, peak_t2]
+        cpu_recs: list[dict[str, Any]] = []
+        ts = f_start
+        while ts < f_stop:
+            idle = 5.0 if peak_t1 <= ts <= peak_t2 else 75.0
+            cpu_recs.append(
+                {
+                    "name": "cpu",
+                    "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+                    "fields": {"usage_idle": idle},
+                    "timestamp": ts,
+                }
+            )
+            ts += 300
+        _add_file(f"cpu.jsonl{suffix}", _jsonl(*cpu_recs).encode("utf-8"), f_stop)
+
+        # MEM: valid in active and .2; .1 will raise non-fatal permission-denied to test deterministic warnings
+        mem_recs = [
+            {
+                "name": "mem",
+                "tags": {"kind": "metric", "src": "mem", "v": "1"},
+                "fields": {"used_percent": 68.5},
+                "timestamp": t,
+            }
+            for t in range(f_start, f_stop, 300)
+        ]
+        _add_file(f"mem.jsonl{suffix}", _jsonl(*mem_recs).encode("utf-8"), f_stop)
+
+        # PROCESS: valid across all 8 files
+        proc_recs = [
+            {
+                "name": "procstat",
+                "tags": {"kind": "metric", "src": "process", "v": "1", "process_name": "python3"},
+                "fields": {"pid": 4242, "created_at": 1000, "cpu_usage": 88.0, "memory_rss": 512_000_000},
+                "timestamp": t,
+            }
+            for t in range(f_start, f_stop, 300)
+        ]
+        _add_file(f"process.jsonl{suffix}", _jsonl(*proc_recs).encode("utf-8"), f_stop)
+
+    # Deliberately omit diskio & gpu files so diskio produces a missing-aux warning (ordered AFTER mem's warning!)
+    aux_both_in_flight = asyncio.Event()
+    proc_completed = asyncio.Event()
+
+    class _ParallelAuxSession(HostSession):
+        def __init__(self) -> None:
+            self.list_dir_calls = 0
+            self.read_paths: list[str] = []
+            self.active_aux_counts: dict[str, int] = {}
+            self.max_aux_sources_in_flight = 0
+            self.known_sizes_by_path: dict[str, int | None] = {}
+
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            self.list_dir_calls += 1
+            return list(entries)
+
+        async def read_file(
+            self,
+            path: str,
+            *,
+            max_bytes: int | None = None,
+            known_size: int | None = None,
+        ) -> bytes:
+            _ = max_bytes
+            self.read_paths.append(path)
+            self.known_sizes_by_path[path] = known_size
+            fname = Path(path).name
+            src = fname.split(".jsonl", 1)[0]
+            if src in {"mem", "process"}:
+                self.active_aux_counts[src] = self.active_aux_counts.get(src, 0) + 1
+                in_flight_srcs = {k for k, v in self.active_aux_counts.items() if v > 0}
+                self.max_aux_sources_in_flight = max(
+                    self.max_aux_sources_in_flight,
+                    len(in_flight_srcs),
+                )
+                if {"mem", "process"} <= in_flight_srcs:
+                    aux_both_in_flight.set()
+            try:
+                if fname == "mem.jsonl":
+                    await asyncio.wait_for(aux_both_in_flight.wait(), timeout=2.0)
+                    # Force mem to finish strictly AFTER process completes to prove deterministic warning order
+                    await asyncio.wait_for(proc_completed.wait(), timeout=2.0)
+                elif fname == "process.jsonl":
+                    await asyncio.wait_for(aux_both_in_flight.wait(), timeout=2.0)
+                if fname == "mem.jsonl.1":
+                    raise TransportFailure("permission-denied", "mem-archive-denied", "ex")
+                return files[path]
+            finally:
+                if fname == "process.jsonl":
+                    proc_completed.set()
+                if src in {"mem", "process"}:
+                    self.active_aux_counts[src] = max(0, self.active_aux_counts.get(src, 1) - 1)
+
+    session = _ParallelAuxSession()
+
+    class _FakeReader:
+        @asynccontextmanager
+        async def open_session(self, timeout_s: float = 30.0) -> Any:
+            _ = timeout_s
+            yield session
+
+    executor = HandleExecutor()
+    res = await executor.execute(
+        "host.load_peaks",
+        {
+            "resource": "cpu",
+            "threshold_pct": 80.0,
+            "window": {
+                "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        },
+        _FakeReader(),  # type: ignore[arg-type]
+        HostRuntimeContext(),
+    )
+
+    assert isinstance(res, Observation)
+    assert session.list_dir_calls == 1
+    assert session.max_aux_sources_in_flight >= 2
+
+    # Windowed reading skipped .3..7 for primary cpu AND for aux mem/process!
+    read_names = {Path(p).name for p in session.read_paths}
+    for old_idx in range(3, 8):
+        assert f"cpu.jsonl.{old_idx}" not in read_names
+        assert f"mem.jsonl.{old_idx}" not in read_names
+        assert f"process.jsonl.{old_idx}" not in read_names
+
+    # Active files received known_size=None while immutable rotated archives received positive known_size
+    assert session.known_sizes_by_path["/var/log/stackhand/cpu.jsonl"] is None
+    assert session.known_sizes_by_path["/var/log/stackhand/cpu.jsonl.1"] == len(files["/var/log/stackhand/cpu.jsonl.1"])
+    assert session.known_sizes_by_path["/var/log/stackhand/process.jsonl"] is None
+    assert session.known_sizes_by_path["/var/log/stackhand/process.jsonl.1"] == len(
+        files["/var/log/stackhand/process.jsonl.1"]
+    )
+
+    # Exact peak payload & deterministic warnings order: mem (permission_denied) strictly before diskio (missing)
+    assert len(res.data) == 1
+    row = _as_dict(res.data[0])
+    other = _as_dict(row["other_resources"])
+    assert _as_dict(other["mem"])["avg_pct"] == 68.5
+    top_procs = _as_dict_list(row["top_processes"])
+    assert top_procs[0]["process_name"] == "python3"
+    mem_warn_idx = next(i for i, w in enumerate(res.warnings) if "mem.jsonl.1" in w)
+    diskio_warn_idx = next(i for i, w in enumerate(res.warnings) if "diskio" in w)
+    assert mem_warn_idx < diskio_warn_idx
+
+
+async def test_h_p13_load_peaks_parallel_aux_fatal_error_deterministic_order() -> None:
+    """H-P13: fatal TransportFailure from earlier aux source deterministically wins even when later aux fails faster."""
+    from contextlib import asynccontextmanager
+
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start_dt = datetime.fromtimestamp(end_ts - 3600, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+
+    cpu_payload = _jsonl(
+        {
+            "name": "cpu",
+            "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+            "fields": {"usage_idle": 5.0},
+            "timestamp": end_ts - 1800,
+        }
+    ).encode("utf-8")
+    entries = [
+        DirEntry(name="cpu.jsonl", path="/var/log/stackhand/cpu.jsonl", kind="file", size_bytes=len(cpu_payload), mtime=w_end_dt, mode=0o100644),
+        DirEntry(name="mem.jsonl", path="/var/log/stackhand/mem.jsonl", kind="file", size_bytes=64, mtime=w_end_dt, mode=0o100644),
+        DirEntry(name="process.jsonl", path="/var/log/stackhand/process.jsonl", kind="file", size_bytes=64, mtime=w_end_dt, mode=0o100644),
+    ]
+    proc_failed = asyncio.Event()
+
+    class _FatalAuxSession(HostSession):
+        def __init__(self) -> None:
+            pass
+
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            return list(entries)
+
+        async def read_file(
+            self,
+            path: str,
+            *,
+            max_bytes: int | None = None,
+            known_size: int | None = None,
+        ) -> bytes:
+            _ = (max_bytes, known_size)
+            if path.endswith("/cpu.jsonl"):
+                return cpu_payload
+            if path.endswith("/process.jsonl"):
+                proc_failed.set()
+                raise TransportFailure("timeout", "later-process-timeout", "ex")
+            if path.endswith("/mem.jsonl"):
+                await asyncio.wait_for(proc_failed.wait(), timeout=2.0)
+                raise TransportFailure("unreachable", "earlier-mem-unreachable", "ex")
+            raise AssertionError(f"unexpected path: {path}")
+
+    class _FakeReader:
+        @asynccontextmanager
+        async def open_session(self, timeout_s: float = 30.0) -> Any:
+            _ = timeout_s
+            yield _FatalAuxSession()
+
+    from stackhand.handles.catalog import LoadPeaksArgs, Window
+    from stackhand.handles.history import host_load_peaks
+
+    with pytest.raises(TransportFailure) as exc_info:
+        await host_load_peaks(
+            LoadPeaksArgs(
+                resource="cpu",
+                threshold_pct=80.0,
+                window=Window.from_datetimes(w_start_dt, w_end_dt),
+            ),
+            _FakeReader(),  # type: ignore[arg-type]
+            HostRuntimeContext(),
+        )
+    assert exc_info.value.error.subcode == "unreachable"
+    assert exc_info.value.error.comment == "earlier-mem-unreachable"
+
+
+async def test_h_p13_sched_jobs_parallel_jobs_and_runs_loading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """H-P13: host.sched_jobs loads jobs (full) + job_runs (windowed) concurrently with 1 list_dir and exact parity."""
+    from contextlib import asynccontextmanager
+
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start = end_ts - 28 * 3600
+    w_start_dt = datetime.fromtimestamp(w_start, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    spans = _make_8_file_day_windows(end_ts)
+
+    files: dict[str, bytes] = {}
+    entries: list[DirEntry] = []
+
+    def _add_file(name: str, payload: bytes, mtime_ts: int) -> None:
+        path = f"/var/log/stackhand/{name}"
+        files[path] = payload
+        entries.append(
+            DirEntry(
+                name=name,
+                path=path,
+                kind="file",
+                size_bytes=len(payload),
+                mtime=datetime.fromtimestamp(mtime_ts, tz=UTC),
+                mode=0o100644,
+            )
+        )
+
+    # jobs: schedule snapshot lives in jobs.jsonl.1 while jobs.jsonl is empty -> proves jobs stays full-read!
+    jobs_snap = _jsonl(
+        {
+            "name": "jobs",
+            "tags": {"kind": "snapshot", "src": "jobs", "v": "1"},
+            "fields": {
+                "jobs_json": json.dumps(
+                    [{"name": "nightly-backup", "schedule": "0 3 * * *", "target": "/usr/local/bin/backup.sh", "source": "cron"}]
+                )
+            },
+            "timestamp": end_ts - 90_000,
+        }
+    ).encode("utf-8")
+    _add_file("jobs.jsonl.1", jobs_snap, end_ts - 90_000)
+    _add_file("jobs.jsonl", b"", end_ts)
+
+    # job_runs: 8 rotated files with continuous coverage & 1 run per day
+    for idx, (suffix, f_start, f_stop) in enumerate(spans):
+        recs: list[dict[str, Any]] = []
+        if idx == 0:
+            recs.append(_cov("job_runs", "open", f_start, f_start, timestamp=f_start))
+        ts = f_start
+        while ts < f_stop:
+            nxt = min(ts + 3600, f_stop)
+            recs.append(_cov("job_runs", "advance", ts, nxt, timestamp=nxt))
+            ts = nxt
+        run_ts = f_start + 1800
+        recs.append(
+            {
+                "name": "job_runs",
+                "tags": {"kind": "event", "src": "job_runs", "v": "1"},
+                "fields": {
+                    "job": "nightly-backup",
+                    "started_at": run_ts,
+                    "finished_at": run_ts + 45,
+                    "duration_s": 45.0,
+                    "exit_code": 0,
+                    "source_pos": f"run-{idx}",
+                },
+                "timestamp": run_ts + 45,
+            }
+        )
+        _add_file(f"job_runs.jsonl{suffix}", _jsonl(*recs).encode("utf-8"), f_stop)
+
+    both_sources_in_flight = asyncio.Event()
+
+    class _SchedConcurrentSession(HostSession):
+        def __init__(self, *, use_barrier: bool) -> None:
+            self.use_barrier = use_barrier
+            self.list_dir_calls = 0
+            self.read_paths: list[str] = []
+            self.in_flight_counts: dict[str, int] = {}
+            self.max_sources_in_flight = 0
+
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            self.list_dir_calls += 1
+            return list(entries)
+
+        async def read_file(
+            self,
+            path: str,
+            *,
+            max_bytes: int | None = None,
+            known_size: int | None = None,
+        ) -> bytes:
+            _ = (max_bytes, known_size)
+            self.read_paths.append(path)
+            src = Path(path).name.split(".jsonl", 1)[0]
+            self.in_flight_counts[src] = self.in_flight_counts.get(src, 0) + 1
+            in_flight_srcs = {k for k, v in self.in_flight_counts.items() if v > 0}
+            self.max_sources_in_flight = max(self.max_sources_in_flight, len(in_flight_srcs))
+            if self.use_barrier and {"jobs", "job_runs"} <= in_flight_srcs:
+                both_sources_in_flight.set()
+            try:
+                if self.use_barrier and Path(path).name in {"jobs.jsonl", "job_runs.jsonl"}:
+                    await asyncio.wait_for(both_sources_in_flight.wait(), timeout=2.0)
+                return files[path]
+            finally:
+                self.in_flight_counts[src] = max(0, self.in_flight_counts.get(src, 1) - 1)
+
+    def _make_reader(sess: _SchedConcurrentSession) -> Any:
+        class _R:
+            @asynccontextmanager
+            async def open_session(self, timeout_s: float = 30.0) -> Any:
+                _ = timeout_s
+                yield sess
+
+        return _R()
+
+    args = {
+        "window": {
+            "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+    }
+    executor = HandleExecutor()
+
+    sess_win = _SchedConcurrentSession(use_barrier=True)
+    res_win = await executor.execute("host.sched_jobs", args, _make_reader(sess_win), HostRuntimeContext())
+    assert isinstance(res_win, Observation)
+    assert sess_win.list_dir_calls == 1
+    assert sess_win.max_sources_in_flight == 2
+
+    read_names = {Path(p).name for p in sess_win.read_paths}
+    assert {"jobs.jsonl", "jobs.jsonl.1"} <= read_names
+    for old_idx in range(3, 8):
+        assert f"job_runs.jsonl.{old_idx}" not in read_names
+
+    # Compare bit-for-bit against forced full-archive reading
+    _wrap_full_read_loader(monkeypatch)
+    sess_full = _SchedConcurrentSession(use_barrier=False)
+    res_full = await executor.execute("host.sched_jobs", args, _make_reader(sess_full), HostRuntimeContext())
+    assert isinstance(res_full, Observation)
+    assert len({Path(p).name for p in sess_full.read_paths}) == 10  # 2 jobs + 8 job_runs
+    assert res_win.wire() == res_full.wire()
+
+
+async def test_h_p13_windowed_equivalence_docker_container_resources_8_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P13: 8-file docker.container_resources windowed reading skips .3..7 and matches full read bit-for-bit."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start = end_ts - 28 * 3600
+    w_start_dt = datetime.fromtimestamp(w_start, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    spans = _make_8_file_day_windows(end_ts)
+
+    async with FixtureHost() as host:
+        rx_c1 = 1_000_000
+        tx_c1 = 500_000
+        rd_c1 = 2_000_000
+        wr_c1 = 1_500_000
+        rx_c2 = 300_000
+        tx_c2 = 150_000
+        reset_at = end_ts - 10 * 3600
+
+        for suffix, f_start, f_stop in spans:
+            lines: list[str] = []
+            if suffix == ".5":
+                # Malformed line outside window -> must NOT affect warnings in either mode
+                lines.append("{corrupt-old-archive-line")
+            ts = f_start
+            while ts < f_stop:
+                if ts == reset_at:
+                    # Mid-window counter reset for container 1
+                    rx_c1 = 10_000
+                    tx_c1 = 5_000
+                else:
+                    rx_c1 += 30_000
+                    tx_c1 += 15_000
+                rd_c1 += 60_000
+                wr_c1 += 45_000
+                rx_c2 += 12_000
+                tx_c2 += 9_000
+                recs = [
+                    {
+                        "name": "docker_container_cpu",
+                        "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-web", "container_name": "web"},
+                        "fields": {"usage_percent": 15.0 + (ts % 900) / 100.0},
+                        "timestamp": ts,
+                    },
+                    {
+                        "name": "docker_container_mem",
+                        "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-web", "container_name": "web"},
+                        "fields": {"usage": 200_000_000 + (ts % 3600) * 100},
+                        "timestamp": ts,
+                    },
+                    {
+                        "name": "docker_container_blkio",
+                        "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-web", "container_name": "web", "device": "total"},
+                        "fields": {"io_service_bytes_recursive_read": rd_c1, "io_service_bytes_recursive_write": wr_c1},
+                        "timestamp": ts,
+                    },
+                    {
+                        "name": "docker_container_net",
+                        "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-web", "container_name": "web", "network": "total"},
+                        "fields": {"rx_bytes": rx_c1, "tx_bytes": tx_c1},
+                        "timestamp": ts,
+                    },
+                    {
+                        "name": "docker_container_net",
+                        "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-api", "container_name": "api", "network": "total"},
+                        "fields": {"rx_bytes": rx_c2, "tx_bytes": tx_c2},
+                        "timestamp": ts,
+                    },
+                ]
+                for rec in recs:
+                    lines.append(json.dumps(rec, separators=(",", ":")))
+                if suffix == ".1" and ts == w_start + 3600:
+                    # Malformed line INSIDE window -> must produce identical warning in both modes
+                    lines.append("{corrupt-in-window-line")
+                ts += 300
+            host.write_fixture_file(
+                f"/var/log/stackhand/container_resources.jsonl{suffix}",
+                "\n".join(lines) + "\n",
+                mtime=datetime.fromtimestamp(f_stop, tz=UTC),
+            )
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        executor = HandleExecutor()
+        args = {
+            "window": {
+                "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        }
+
+        host.reset_audit()
+        res_win = await executor.execute("docker.container_resources", args, reader, HostRuntimeContext())
+        assert isinstance(res_win, Observation)
+        opened_win = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+        assert opened_win == {
+            "container_resources.jsonl",
+            "container_resources.jsonl.1",
+            "container_resources.jsonl.2",
+        }
+        # Confirm 0 fstat() on rotated archives .1 and .2!
+        fstat_win = {Path(p).name for op, p in host.sftp_ops if op == "fstat"}
+        assert fstat_win == {"container_resources.jsonl"}
+
+        _wrap_full_read_loader(monkeypatch)
+        host.reset_audit()
+        res_full = await executor.execute("docker.container_resources", args, reader, HostRuntimeContext())
+        assert isinstance(res_full, Observation)
+        opened_full = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+        assert len(opened_full) == 8
+        assert res_win.wire() == res_full.wire()
+
+
+async def test_h_p13_windowed_equivalence_load_peaks_and_profile_diskio_8_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P13: 8-file disk_io cumulative counters in load_peaks & load_profile skip .3..7 and match full read bit-for-bit."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start = end_ts - 28 * 3600
+    w_start_dt = datetime.fromtimestamp(w_start, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    peak_start = end_ts - 6 * 3600
+    peak_end = peak_start + 1500
+    spans = _make_8_file_day_windows(end_ts)
+
+    async with FixtureHost() as host:
+        io_ms = 1_000_000.0
+        proc_r = 10_000.0
+        proc_w = 5_000.0
+
+        for suffix, f_start, f_stop in spans:
+            dio_recs: list[dict[str, Any]] = []
+            cpu_recs: list[dict[str, Any]] = []
+            mem_recs: list[dict[str, Any]] = []
+            proc_recs: list[dict[str, Any]] = []
+            ts = f_start
+            while ts < f_stop:
+                # 90% disk busy during peak_start..peak_end (270_000 ms per 300 s), 20% otherwise (60_000 ms)
+                delta_io = 270_000.0 if peak_start < ts <= peak_end else 60_000.0
+                io_ms += delta_io
+                proc_r += 600_000.0 if peak_start <= ts <= peak_end else 30_000.0
+                proc_w += 300_000.0 if peak_start <= ts <= peak_end else 15_000.0
+                dio_recs.append(
+                    {
+                        "name": "diskio",
+                        "tags": {"kind": "metric", "src": "diskio", "v": "1", "name": "sda"},
+                        "fields": {"io_time": io_ms},
+                        "timestamp": ts,
+                    }
+                )
+                cpu_recs.append(
+                    {
+                        "name": "cpu",
+                        "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+                        "fields": {"usage_idle": 30.0 if peak_start <= ts <= peak_end else 80.0},
+                        "timestamp": ts,
+                    }
+                )
+                mem_recs.append(
+                    {
+                        "name": "mem",
+                        "tags": {"kind": "metric", "src": "mem", "v": "1"},
+                        "fields": {"used_percent": 55.0},
+                        "timestamp": ts,
+                    }
+                )
+                proc_recs.append(
+                    {
+                        "name": "procstat",
+                        "tags": {"kind": "metric", "src": "process", "v": "1", "process_name": "postgres"},
+                        "fields": {
+                            "pid": 9001,
+                            "created_at": 100,
+                            "cpu_usage": 40.0,
+                            "memory_rss": 400_000_000,
+                            "disk_read_bytes": proc_r,
+                            "disk_write_bytes": proc_w,
+                        },
+                        "timestamp": ts,
+                    }
+                )
+                ts += 300
+
+            mtime = datetime.fromtimestamp(f_stop, tz=UTC)
+            host.write_fixture_file(f"/var/log/stackhand/diskio.jsonl{suffix}", _jsonl(*dio_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/cpu.jsonl{suffix}", _jsonl(*cpu_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/mem.jsonl{suffix}", _jsonl(*mem_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/process.jsonl{suffix}", _jsonl(*proc_recs), mtime=mtime)
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        executor = HandleExecutor()
+        win_arg = {
+            "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+
+        # 1. host.load_peaks(resource="disk_io")
+        host.reset_audit()
+        peaks_win = await executor.execute(
+            "host.load_peaks",
+            {"resource": "disk_io", "threshold_pct": 80.0, "window": win_arg},
+            reader,
+            HostRuntimeContext(),
+        )
+        assert isinstance(peaks_win, Observation)
+        assert len(peaks_win.data) == 1
+        opened_peaks_win = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+        for src in ("diskio", "cpu", "mem", "process"):
+            for old_idx in range(3, 8):
+                assert f"{src}.jsonl.{old_idx}" not in opened_peaks_win
+
+        # 2. host.load_profile(resource="disk_io")
+        host.reset_audit()
+        prof_win = await executor.execute(
+            "host.load_profile",
+            {"resource": "disk_io", "step": "hour", "window": win_arg},
+            reader,
+            HostRuntimeContext(),
+        )
+        assert isinstance(prof_win, Observation)
+        opened_prof_win = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+        assert opened_prof_win == {"diskio.jsonl", "diskio.jsonl.1", "diskio.jsonl.2"}
+
+        # Compare both handles bit-for-bit against forced full 8-file reading
+        _wrap_full_read_loader(monkeypatch)
+        peaks_full = await executor.execute(
+            "host.load_peaks",
+            {"resource": "disk_io", "threshold_pct": 80.0, "window": win_arg},
+            reader,
+            HostRuntimeContext(),
+        )
+        prof_full = await executor.execute(
+            "host.load_profile",
+            {"resource": "disk_io", "step": "hour", "window": win_arg},
+            reader,
+            HostRuntimeContext(),
+        )
+        assert isinstance(peaks_full, Observation)
+        assert isinstance(prof_full, Observation)
+        assert peaks_win.wire() == peaks_full.wire()
+        assert prof_win.wire() == prof_full.wire()
+
+
+async def test_h_p13_windowed_equivalence_event_handles_8_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P13: 8-file event handles (web.errors, host.log_errors, docker.container_events) skip .3..7 and match bit-for-bit."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start = end_ts - 28 * 3600
+    w_start_dt = datetime.fromtimestamp(w_start, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    spans = _make_8_file_day_windows(end_ts)
+
+    async with FixtureHost() as host:
+        dup_ev_ts = end_ts - 4 * 3600  # right at .1 / active rotation seam
+        for idx, (suffix, f_start, f_stop) in enumerate(spans):
+            web_recs: list[dict[str, Any]] = []
+            log_recs: list[dict[str, Any]] = []
+            ctr_recs: list[dict[str, Any]] = []
+
+            if idx == 0:
+                web_recs.append(_cov("web_errors", "open", f_start, f_start, site="shop.local", timestamp=f_start))
+                web_recs.append(_cov("web_errors", "open", f_start, f_start, site="api.local", timestamp=f_start))
+                log_recs.append(_cov("log_errors", "open", f_start, f_start, timestamp=f_start))
+                ctr_recs.append(_cov("container_events", "open", f_start, f_start, timestamp=f_start))
+            if suffix == ".5":
+                # Old retired site present ONLY in .5 (outside window)
+                web_recs.append(
+                    {
+                        "name": "web_errors",
+                        "tags": {"kind": "event", "src": "web_errors", "v": "1", "site": "legacy.local"},
+                        "fields": {"status_code": 502, "url": "/old", "source_pos": "leg-1"},
+                        "timestamp": f_start + 120,
+                    }
+                )
+
+            ts = f_start
+            while ts < f_stop:
+                nxt = min(ts + 3600, f_stop)
+                web_recs.append(_cov("web_errors", "advance", ts, nxt, site="shop.local", timestamp=nxt))
+                web_recs.append(_cov("web_errors", "advance", ts, nxt, site="api.local", timestamp=nxt))
+                log_recs.append(_cov("log_errors", "advance", ts, nxt, timestamp=nxt))
+                ctr_recs.append(_cov("container_events", "advance", ts, nxt, timestamp=nxt))
+                ts = nxt
+
+            ev_ts = f_start + 1800
+            web_recs.append(
+                {
+                    "name": "web_errors",
+                    "tags": {"kind": "event", "src": "web_errors", "v": "1", "site": "shop.local"},
+                    "fields": {"status_code": 502, "url": "/checkout", "source_pos": f"shop-{idx}"},
+                    "timestamp": ev_ts,
+                }
+            )
+            web_recs.append(
+                {
+                    "name": "web_errors",
+                    "tags": {"kind": "event", "src": "web_errors", "v": "1", "site": "api.local"},
+                    "fields": {"status_code": 500, "url": "/v1/orders", "source_pos": f"api-{idx}"},
+                    "timestamp": ev_ts + 60,
+                }
+            )
+            # Duplicate source_pos across .1 and active to prove cross-file dedup parity
+            if suffix in {".1", ""}:
+                web_recs.append(
+                    {
+                        "name": "web_errors",
+                        "tags": {"kind": "event", "src": "web_errors", "v": "1", "site": "shop.local"},
+                        "fields": {"status_code": 503, "url": "/seam", "source_pos": "seam-pos-99"},
+                        "timestamp": dup_ev_ts,
+                    }
+                )
+            log_recs.append(
+                {
+                    "name": "log_errors",
+                    "tags": {"kind": "event", "src": "log_errors", "v": "1"},
+                    "fields": {"unit": "nginx.service", "priority": 3, "message": "upstream timeout", "source_pos": f"log-{idx}"},
+                    "timestamp": ev_ts,
+                }
+            )
+            ctr_recs.append(
+                {
+                    "name": "container_events",
+                    "tags": {"kind": "event", "src": "container_events", "v": "1"},
+                    "fields": {
+                        "container_id": "cid-app",
+                        "container_name": "app",
+                        "action": "die",
+                        "source_pos": f"ctr-die-{idx}",
+                    },
+                    "timestamp": ev_ts,
+                }
+            )
+            ctr_recs.append(
+                {
+                    "name": "container_events",
+                    "tags": {"kind": "event", "src": "container_events", "v": "1"},
+                    "fields": {
+                        "container_id": "cid-app",
+                        "container_name": "app",
+                        "action": "start",
+                        "source_pos": f"ctr-start-{idx}",
+                    },
+                    "timestamp": ev_ts + 10,
+                }
+            )
+
+            mtime = datetime.fromtimestamp(f_stop, tz=UTC)
+            host.write_fixture_file(f"/var/log/stackhand/web_errors.jsonl{suffix}", _jsonl(*web_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/log_errors.jsonl{suffix}", _jsonl(*log_recs), mtime=mtime)
+            host.write_fixture_file(
+                f"/var/log/stackhand/container_events.jsonl{suffix}",
+                _jsonl(*ctr_recs),
+                mtime=mtime,
+            )
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        executor = HandleExecutor()
+        win_arg = {
+            "window": {
+                "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+        }
+
+        win_results: dict[str, Observation] = {}
+        for handle_name, src in (
+            ("web.errors", "web_errors"),
+            ("host.log_errors", "log_errors"),
+            ("docker.container_events", "container_events"),
+        ):
+            host.reset_audit()
+            res = await executor.execute(handle_name, win_arg, reader, HostRuntimeContext())
+            assert isinstance(res, Observation)
+            opened = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+            assert opened == {f"{src}.jsonl", f"{src}.jsonl.1", f"{src}.jsonl.2"}
+            win_results[handle_name] = res
+
+        _wrap_full_read_loader(monkeypatch)
+        for handle_name in ("web.errors", "host.log_errors", "docker.container_events"):
+            res_full = await executor.execute(handle_name, win_arg, reader, HostRuntimeContext())
+            assert isinstance(res_full, Observation)
+            assert win_results[handle_name].wire() == res_full.wire()
+
+
+async def test_h_p13_windowed_no_data_reads_all_archives_for_exact_earliest_ts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P13: 0 domain observations in window (no_data) MUST read all older archives for exact earliest_available_ts."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    # Request window [end_ts - 28h, end_ts], while archive history ends 48h ago (data only in [end_ts - 9d, end_ts - 48h])!
+    w_start_dt = datetime.fromtimestamp(end_ts - 28 * 3600, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    old_end = end_ts - 48 * 3600
+    spans = _make_8_file_day_windows(old_end)
+
+    async with FixtureHost() as host:
+        for idx, (suffix, f_start, f_stop) in enumerate(spans):
+            cr_rec = {
+                "name": "docker_container_cpu",
+                "tags": {"kind": "metric", "src": "container_resources", "v": "1", "container_id": "cid-1", "container_name": "app"},
+                "fields": {"usage_percent": 12.0},
+                "timestamp": f_start + 60,
+            }
+            we_rec = {
+                "name": "web_errors",
+                "tags": {"kind": "event", "src": "web_errors", "v": "1", "site": "shop.local"},
+                "fields": {"status_code": 500, "url": "/old", "source_pos": f"old-{idx}"},
+                "timestamp": f_start + 120,
+            }
+            dio_recs = [
+                {
+                    "name": "diskio",
+                    "tags": {"kind": "metric", "src": "diskio", "v": "1", "name": "sda"},
+                    "fields": {"io_time": 1000.0 + idx * 100.0},
+                    "timestamp": f_start + 180,
+                }
+            ]
+            # Degenerate case: put ONLY 1 solitary diskio sample inside the window in active (cannot form delta pair!)
+            if suffix == "":
+                dio_recs.append(
+                    {
+                        "name": "diskio",
+                        "tags": {"kind": "metric", "src": "diskio", "v": "1", "name": "sda"},
+                        "fields": {"io_time": 9000.0},
+                        "timestamp": end_ts - 600,
+                    }
+                )
+            mtime = datetime.fromtimestamp(f_stop, tz=UTC)
+            host.write_fixture_file(f"/var/log/stackhand/container_resources.jsonl{suffix}", _jsonl(cr_rec), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/web_errors.jsonl{suffix}", _jsonl(we_rec), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/diskio.jsonl{suffix}", _jsonl(*dio_recs), mtime=mtime)
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        executor = HandleExecutor()
+        win_dict = {
+            "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+
+        cases: list[tuple[str, dict[str, Any], str]] = [
+            ("docker.container_resources", {"window": win_dict}, "container_resources"),
+            ("web.errors", {"window": win_dict}, "web_errors"),
+            ("host.load_peaks", {"resource": "disk_io", "threshold_pct": 80.0, "window": win_dict}, "diskio"),
+        ]
+
+        win_errors: dict[str, HandleError] = {}
+        for handle_name, args, src in cases:
+            host.reset_audit()
+            res = await executor.execute(handle_name, args, reader, HostRuntimeContext())
+            assert isinstance(res, HandleError)
+            assert res.code == "no-data-for-period"
+            opened = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+            # ALL 8 files MUST have been read so earliest_available_ts from .7 is exact!
+            assert f"{src}.jsonl.7" in opened
+            assert len(opened) == 8
+            win_errors[handle_name] = res
+
+        _wrap_full_read_loader(monkeypatch)
+        for handle_name, args, _src in cases:
+            res_full = await executor.execute(handle_name, args, reader, HostRuntimeContext())
+            assert isinstance(res_full, HandleError)
+            assert win_errors[handle_name].wire() == res_full.wire()
+
+
+async def test_h_p13_windowed_unordered_class0_and_empty_wave_boundary_fall_back_safely() -> None:
+    """H-P13: class-0 unordered archives, empty/errored wave boundary, and legacy mock read_file without known_size."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    w_start = end_ts - 6 * 3600
+
+    # --- Case A: unordered class-0 archive filename falls back to full reading ---
+    async with FixtureHost() as host:
+        for name, ts in (
+            ("cpu.jsonl", end_ts - 600),
+            ("cpu.jsonl.1", end_ts - 4 * 3600),
+            ("cpu.jsonl.2", end_ts - 12 * 3600),
+            ("cpu.jsonl.3", end_ts - 24 * 3600),
+            ("cpu.2026-10-20.jsonl", end_ts - 2 * 3600),  # class 0 (no epoch timestamp), holds in-window data!
+        ):
+            rec = {
+                "name": "cpu",
+                "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total", "srcfile": name},
+                "fields": {"usage_idle": 50.0},
+                "timestamp": ts,
+            }
+            host.write_fixture_file(f"/var/log/stackhand/{name}", _jsonl(rec), mtime=datetime.fromtimestamp(ts, tz=UTC))
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        async with reader.open_session(10.0) as session:
+            host.reset_audit()
+            loaded = await load_source_observations(
+                session,
+                "cpu",
+                HostRuntimeContext(),
+                window_start_ts=w_start,
+                window_end_ts=end_ts,
+                safety_margin_s=3600.0,
+            )
+            assert loaded.all_files_read is True
+            assert len(loaded.files_read) == 5
+            assert "cpu.2026-10-20.jsonl" in loaded.files_read
+            assert "cpu.jsonl.3" in loaded.files_read
+
+    # --- Case B: empty OR unreadable oldest file in Wave 1 (.2) must NOT prematurely stop before .3 ---
+    for fail_mode in ("empty", "permission-denied"):
+        async with FixtureHost() as host:
+            specs = [
+                ("cpu.jsonl", end_ts - 600, True),
+                ("cpu.jsonl.1", end_ts - 10 * 3600, True),  # already <= cutoff_ts, yet .2 is oldest in Wave 1!
+                ("cpu.jsonl.2", end_ts - 14 * 3600, False),
+                ("cpu.jsonl.3", end_ts - 20 * 3600, True),
+                ("cpu.jsonl.4", end_ts - 36 * 3600, True),
+            ]
+            for name, ts, write_rec in specs:
+                payload = (
+                    _jsonl(
+                        {
+                            "name": "cpu",
+                            "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+                            "fields": {"usage_idle": 40.0},
+                            "timestamp": ts,
+                        }
+                    )
+                    if write_rec
+                    else ""
+                )
+                host.write_fixture_file(f"/var/log/stackhand/{name}", payload, mtime=datetime.fromtimestamp(ts, tz=UTC))
+            if fail_mode == "permission-denied":
+                host.denied_open_paths.add("/var/log/stackhand/cpu.jsonl.2")
+
+            reader = host.make_reader(retry_delay_s=0.02)
+            async with reader.open_session(10.0) as session:
+                loaded = await load_source_observations(
+                    session,
+                    "cpu",
+                    HostRuntimeContext(),
+                    window_start_ts=w_start,
+                    window_end_ts=end_ts,
+                    safety_margin_s=3600.0,
+                )
+                # Wave 2 MUST have been read so cpu.jsonl.3 is included!
+                assert "cpu.jsonl.3" in loaded.files_read
+                assert "cpu.jsonl.4" in loaded.files_read
+
+    # --- Case C: external mock session whose read_file does NOT accept known_size works seamlessly ---
+    legacy_payload = _jsonl(
+        {
+            "name": "cpu",
+            "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+            "fields": {"usage_idle": 33.0},
+            "timestamp": end_ts - 300,
+        }
+    ).encode("utf-8")
+
+    class _LegacyMockSession:
+        async def list_dir(self, path: str) -> list[DirEntry]:
+            assert path == "/var/log/stackhand"
+            return [
+                DirEntry(
+                    name="cpu.jsonl.1",
+                    path="/var/log/stackhand/cpu.jsonl.1",
+                    kind="file",
+                    size_bytes=len(legacy_payload),
+                    mtime=datetime.fromtimestamp(end_ts - 300, tz=UTC),
+                    mode=0o100644,
+                )
+            ]
+
+        async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+            _ = (path, max_bytes)
+            return legacy_payload
+
+    legacy_loaded = await load_source_observations(
+        _LegacyMockSession(),  # type: ignore[arg-type]
+        "cpu",
+        HostRuntimeContext(),
+    )
+    assert legacy_loaded.files_read == ("cpu.jsonl.1",)
+    assert len(legacy_loaded.observations) == 1
+
+
+async def test_h_p13_windowed_telegraf_class2_multiwave_and_narrow_peak_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-P13: Telegraf timestamped class-2 archives, Wave-2 stop (skipping .7), and narrow aux peak span on 5-day window."""
+    end_ts = _unix(2026, 10, 27, 12, 0, 0)
+    # 5-day primary window -> primary cpu MUST read Wave 1 + Wave 2 (skipping only oldest 7th archive),
+    # while peak sits strictly in last 2 hours -> aux mem/process read ONLY Wave 1 (active + 2 newest archives)!
+    w_start = end_ts - 5 * 86_400
+    w_start_dt = datetime.fromtimestamp(w_start, tz=UTC)
+    w_end_dt = datetime.fromtimestamp(end_ts, tz=UTC)
+    peak_t1 = end_ts - 2 * 3600
+    peak_t2 = peak_t1 + 600
+    spans = _make_8_file_day_windows(end_ts)
+
+    async with FixtureHost() as host:
+        oldest_cpu_arch = ""
+        oldest_mem_arch = ""
+        mid_mem_arch = ""
+        for rot_pos, (suffix, f_start, f_stop) in enumerate(spans):
+            # Use Telegraf native class-2 timestamped filenames for rotated archives: <src>.YYYY-MM-DD-<epoch>.jsonl
+            if suffix:
+                date_str = datetime.fromtimestamp(f_stop, tz=UTC).strftime("%Y-%m-%d")
+                cpu_name = f"cpu.{date_str}-{f_stop}.jsonl"
+                mem_name = f"mem.{date_str}-{f_stop}.jsonl"
+                proc_name = f"process.{date_str}-{f_stop}.jsonl"
+            else:
+                cpu_name = "cpu.jsonl"
+                mem_name = "mem.jsonl"
+                proc_name = "process.jsonl"
+            if rot_pos == 0:
+                oldest_cpu_arch = cpu_name
+                oldest_mem_arch = mem_name
+            if rot_pos == 3:
+                mid_mem_arch = mem_name
+
+            cpu_recs = [
+                {
+                    "name": "cpu",
+                    "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total"},
+                    "fields": {"usage_idle": 6.0 if peak_t1 <= t <= peak_t2 else 78.0},
+                    "timestamp": t,
+                }
+                for t in range(f_start, f_stop, 300)
+            ]
+            mem_recs = [
+                {
+                    "name": "mem",
+                    "tags": {"kind": "metric", "src": "mem", "v": "1"},
+                    "fields": {"used_percent": 61.25},
+                    "timestamp": t,
+                }
+                for t in range(f_start, f_stop, 300)
+            ]
+            proc_recs = [
+                {
+                    "name": "procstat",
+                    "tags": {"kind": "metric", "src": "process", "v": "1", "process_name": "worker"},
+                    "fields": {"pid": 700, "created_at": 1, "cpu_usage": 82.0, "memory_rss": 128_000_000},
+                    "timestamp": t,
+                }
+                for t in range(f_start, f_stop, 300)
+            ]
+            mtime = datetime.fromtimestamp(f_stop, tz=UTC)
+            host.write_fixture_file(f"/var/log/stackhand/{cpu_name}", _jsonl(*cpu_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/{mem_name}", _jsonl(*mem_recs), mtime=mtime)
+            host.write_fixture_file(f"/var/log/stackhand/{proc_name}", _jsonl(*proc_recs), mtime=mtime)
+
+        reader = host.make_reader(retry_delay_s=0.02)
+        executor = HandleExecutor()
+        args = {
+            "resource": "cpu",
+            "threshold_pct": 80.0,
+            "window": {
+                "start": w_start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end": w_end_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            },
+        }
+
+        host.reset_audit()
+        res_win = await executor.execute("host.load_peaks", args, reader, HostRuntimeContext())
+        assert isinstance(res_win, Observation)
+        opened_names = {Path(p).name for op, p in host.sftp_ops if op == "open"}
+        cpu_opened = {n for n in opened_names if n.startswith("cpu.")}
+        mem_opened = {n for n in opened_names if n.startswith("mem.")}
+        proc_opened = {n for n in opened_names if n.startswith("process.")}
+
+        # Primary 5-day window needed Wave 1 (3) + Wave 2 (4) = 7 files, skipping ONLY oldest 7th archive!
+        assert len(cpu_opened) == 7
+        assert oldest_cpu_arch not in cpu_opened
+        # Aux mem & process used narrower peak span [peak_t1, peak_t2 + 1s) -> ONLY Wave 1 (3 files)!
+        assert len(mem_opened) == 3
+        assert len(proc_opened) == 3
+        assert oldest_mem_arch not in mem_opened
+        assert mid_mem_arch not in mem_opened
+
+        # Bit-for-bit identical to forced full 24-file read!
+        _wrap_full_read_loader(monkeypatch)
+        res_full = await executor.execute("host.load_peaks", args, reader, HostRuntimeContext())
+        assert isinstance(res_full, Observation)
+        assert res_win.wire() == res_full.wire()
+
+
 

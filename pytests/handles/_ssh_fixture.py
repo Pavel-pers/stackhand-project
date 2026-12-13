@@ -153,13 +153,34 @@ class _AuditSFTPServer(asyncssh.SFTPServer):
             local_file = self._host.root / norm.lstrip("/")
             local_file.parent.mkdir(parents=True, exist_ok=True)
             local_file.write_bytes(payload)
+        if norm in self._host.append_before_open_bytes:
+            tail = self._host.append_before_open_bytes.pop(norm)
+            local_file = self._host.root / norm.lstrip("/")
+            with local_file.open("ab") as fh:
+                fh.write(tail)
         fobj = super().open(path, pflags, attrs)
         self._open_file_paths[id(fobj)] = norm
         return fobj
 
+    def read(self, file_obj: object, offset: int, size: int) -> Any:
+        norm = self._open_file_paths.get(id(file_obj), "")
+        cap = self._host.max_sftp_read_len
+        effective_size = min(size, cap) if cap is not None and cap > 0 else size
+        data = super().read(file_obj, offset, effective_size)
+        if isinstance(data, bytes):
+            self._host.sftp_read_sizes.append((norm, offset, size, len(data)))
+        return data
+
     def fstat(self, file_obj: object) -> Any:
-        st = super().fstat(file_obj)
         norm = self._open_file_paths.get(id(file_obj))
+        if norm is not None:
+            self._host.sftp_ops.append(("fstat", norm))
+        st = super().fstat(file_obj)
+        if norm is not None and norm in self._host.append_after_fstat_bytes:
+            tail = self._host.append_after_fstat_bytes.pop(norm)
+            local_file = self._host.root / norm.lstrip("/")
+            with local_file.open("ab") as fh:
+                fh.write(tail)
         if norm in self._host.zero_size_stat_paths:
             attrs = asyncssh.SFTPAttrs.from_local(st) if isinstance(st, os.stat_result) else st
             assert isinstance(attrs, asyncssh.SFTPAttrs)
@@ -220,6 +241,7 @@ class FixtureHost:
         self.auth_attempts: list[tuple[str, float]] = []
         self.commands: list[str] = []
         self.sftp_ops: list[tuple[str, str]] = []
+        self.sftp_read_sizes: list[tuple[str, int, int, int]] = []
         self.write_operations: list[tuple[str, str]] = []
 
         self.allowed_sudo_steps: set[str] = set()
@@ -236,6 +258,9 @@ class FixtureHost:
         self.delay_on_open_paths: dict[str, float] = {}
         self.delay_on_commands: dict[str, float] = {}
         self.sequential_file_bytes: dict[str, list[bytes]] = {}
+        self.append_before_open_bytes: dict[str, bytes] = {}
+        self.append_after_fstat_bytes: dict[str, bytes] = {}
+        self.max_sftp_read_len: int | None = None
         self._seq_cursors: dict[str, int] = {}
 
         self.exact_commands: dict[str, tuple[int, str, str]] = {}
@@ -335,6 +360,7 @@ class FixtureHost:
         self.auth_attempts.clear()
         self.commands.clear()
         self.sftp_ops.clear()
+        self.sftp_read_sizes.clear()
         self.write_operations.clear()
 
     async def _handle_process(self, process: asyncssh.SSHServerProcess[Any]) -> None:
