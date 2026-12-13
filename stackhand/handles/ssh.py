@@ -380,14 +380,22 @@ class HostSession:
                 await self._sftp.wait_closed()
             self._sftp = None
 
-    async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
+    async def read_file(
+        self,
+        path: str,
+        *,
+        max_bytes: int | None = None,
+        known_size: int | None = None,
+    ) -> bytes:
         if not isinstance(path, str) or not path or "\x00" in path:
             raise ValueError("Путь для чтения файла должен быть непустой строкой без U+0000.")
         if max_bytes is not None and max_bytes < 0:
             raise ValueError("Ограничение max_bytes не может быть отрицательным.")
+        if known_size is not None and (isinstance(known_size, bool) or not isinstance(known_size, int) or known_size < 0):
+            raise ValueError("Ограничение known_size должно быть неотрицательным целым числом.")
         try:
             sftp = await self._ensure_sftp()
-            async with sftp.open(path, "rb", block_size=32768, max_requests=64) as remote_file:
+            async with sftp.open(path, "rb", block_size=131072, max_requests=64) as remote_file:
                 if max_bytes is not None:
                     if max_bytes == 0:
                         return b""
@@ -396,10 +404,16 @@ class HostSession:
                     data = await remote_file.read(max_bytes)
                     return data.encode("utf-8") if isinstance(data, str) else bytes(data)
 
-                # Unbounded read: use asyncssh's pipelined reader when fstat() reports a positive
-                # size (fast on multi-MB logs over WAN), and fall back to explicit chunked reads
-                # when st_size == 0 (Linux procfs/sysfs virtual files where unargumented read()
-                # short-circuits to b"").
+                if known_size is not None and known_size > 0:
+                    # Immutable rotated archive fast path: skip redundant fstat() RTT and issue
+                    # pipelined read directly using the size already reported by sftp.readdir().
+                    data = await remote_file.read(known_size)
+                    return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+
+                # Unbounded read (active files & direct callers): use asyncssh's pipelined reader
+                # when fstat() reports a positive size, then drain any newly appended tail bytes
+                # until EOF so active files growing after fstat() are never truncated. Falls back
+                # to the same chunked EOF loop when st_size == 0 (Linux procfs/sysfs virtual files).
                 fstat_size = 0
                 try:
                     attrs = await remote_file.stat()
@@ -408,12 +422,14 @@ class HostSession:
                 except asyncssh.SFTPError:
                     fstat_size = 0
 
+                chunks: list[bytes] = []
                 if fstat_size > 0:
                     data = await remote_file.read(fstat_size)
-                    return data.encode("utf-8") if isinstance(data, str) else bytes(data)
+                    first_chunk = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+                    if first_chunk:
+                        chunks.append(first_chunk)
 
                 chunk_size = 65536
-                chunks: list[bytes] = []
                 while True:
                     chunk = await remote_file.read(chunk_size)
                     if not chunk:
@@ -879,10 +895,11 @@ class HostReader:
         path: str,
         *,
         max_bytes: int | None = None,
+        known_size: int | None = None,
         timeout_s: float = 30.0,
     ) -> bytes:
         async with self.open_session(timeout_s) as session:
-            return await session.read_file(path, max_bytes=max_bytes)
+            return await session.read_file(path, max_bytes=max_bytes, known_size=known_size)
 
     async def stat_path(
         self,

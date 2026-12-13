@@ -423,3 +423,140 @@ async def test_procfs_zero_st_size_chunked_sftp_read_and_handles() -> None:
         assert isinstance(hw["cpu_cores"], int) and hw["cpu_cores"] == 2
         assert hw["cpu_model"] == "Intel(R) Xeon(R) Virtual CPU"
         assert isinstance(hw["mem_total_bytes"], int) and hw["mem_total_bytes"] == 4_096_000 * 1024
+
+
+# ---------------------------------------------------------------------------
+# H-P13: SFTP known_size (0 fstat on rotated archives), 128 KiB pipelining
+#        short-read reassembly, and growing active file zero-truncation
+# ---------------------------------------------------------------------------
+
+
+async def test_h_p13_read_file_known_size_skips_fstat_and_reassembles_capped_reads() -> None:
+    """H-P13: rotated archives with known_size skip fstat() completely and reassemble 128 KiB reads under 32 KiB server cap."""
+    import json
+
+    from stackhand.handles import HostRuntimeContext
+    from stackhand.handles.history import load_source_observations
+
+    # >300 KiB unique JSONL archive so any misaligned slice or zero-padding corruption fails immediately
+    base_ts = 1_761_550_000
+    archive_lines = [
+        json.dumps(
+            {
+                "name": "cpu",
+                "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total", "seq": f"arch-{idx:05d}"},
+                "fields": {"usage_idle": round(10.0 + (idx % 70) * 0.5, 2)},
+                "timestamp": base_ts + idx * 10,
+            }
+        )
+        for idx in range(2600)
+    ]
+    archive_bytes = ("\n".join(archive_lines) + "\n").encode("utf-8")
+    assert len(archive_bytes) > 300_000
+
+    active_line = (
+        json.dumps(
+            {
+                "name": "cpu",
+                "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total", "seq": "active-0"},
+                "fields": {"usage_idle": 42.0},
+                "timestamp": base_ts + 30_000,
+            }
+        )
+        + "\n"
+    ).encode("utf-8")
+
+    async with FixtureHost() as host:
+        host.write_fixture_file("/var/log/stackhand/cpu.jsonl.1", archive_bytes)
+        host.write_fixture_file("/var/log/stackhand/cpu.jsonl", active_line)
+        # Simulate OpenSSH server capping individual SFTP READ responses at 32 KiB while client requests 128 KiB blocks
+        host.max_sftp_read_len = 32768
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        async with reader.open_session(10.0) as session:
+            # 1. Validation rejects negative or bool known_size
+            with pytest.raises(ValueError):
+                await session.read_file("/var/log/stackhand/cpu.jsonl.1", known_size=-1)
+            with pytest.raises(ValueError):
+                await session.read_file("/var/log/stackhand/cpu.jsonl.1", known_size=True)
+
+            # 2. Direct read_file(known_size=...) issues 0 fstat() calls and reassembles >300 KiB cleanly under 32 KiB cap
+            host.reset_audit()
+            raw = await session.read_file("/var/log/stackhand/cpu.jsonl.1", known_size=len(archive_bytes))
+            assert raw == archive_bytes
+            fstat_paths = [p for op, p in host.sftp_ops if op == "fstat"]
+            assert fstat_paths == []
+            assert any(
+                p == "/var/log/stackhand/cpu.jsonl.1" and req == 131072 and got == 32768
+                for p, _off, req, got in host.sftp_read_sizes
+            )
+
+            # 3. load_source_observations passes known_size ONLY for immutable rotated archive, NOT active file
+            host.reset_audit()
+            loaded = await load_source_observations(session, "cpu", HostRuntimeContext())
+            assert loaded.files_read == ("cpu.jsonl.1", "cpu.jsonl")
+            assert len(loaded.observations) == len(archive_lines) + 1
+            fstat_paths = [p for op, p in host.sftp_ops if op == "fstat"]
+            assert "/var/log/stackhand/cpu.jsonl.1" not in fstat_paths
+            assert fstat_paths == ["/var/log/stackhand/cpu.jsonl"]
+
+
+async def test_h_p13_read_file_growing_active_file_zero_truncation_and_procfs() -> None:
+    """H-P13: active files growing after readdir AND after fstat() suffer 0 truncated bytes; procfs st_size==0 intact."""
+    import json
+
+    from stackhand.handles import HostRuntimeContext
+    from stackhand.handles.history import load_source_observations
+
+    base_ts = 1_761_600_000
+
+    def _cpu_row(idx: int) -> str:
+        return json.dumps(
+            {
+                "name": "cpu",
+                "tags": {"kind": "metric", "src": "cpu", "v": "1", "cpu": "cpu-total", "seq": f"row-{idx:05d}"},
+                "fields": {"usage_idle": 25.0},
+                "timestamp": base_ts + idx * 10,
+            }
+        )
+
+    initial_bytes = ("\n".join(_cpu_row(i) for i in range(10)) + "\n").encode("utf-8")
+    grown_before_open = ("\n".join(_cpu_row(i) for i in range(10, 20)) + "\n").encode("utf-8")
+    # >70 KiB appended AFTER fstat() to prove multi-chunk EOF tail drain (chunk_size=65536)!
+    grown_after_fstat = ("\n".join(_cpu_row(i) for i in range(20, 720)) + "\n").encode("utf-8")
+    assert len(grown_after_fstat) > 70_000
+    full_expected = initial_bytes + grown_before_open + grown_after_fstat
+
+    proc_virtual_payload = b"proc-metric-line=42\n" * 7000  # ~140 KiB, st_size == 0
+
+    async with FixtureHost() as host:
+        host.write_fixture_file("/var/log/stackhand/cpu.jsonl", initial_bytes)
+        host.append_before_open_bytes["/var/log/stackhand/cpu.jsonl"] = grown_before_open
+        host.append_after_fstat_bytes["/var/log/stackhand/cpu.jsonl"] = grown_after_fstat
+
+        host.write_fixture_file("/proc/h_p13_virtual", proc_virtual_payload)
+        host.zero_size_stat_paths.add("/proc/h_p13_virtual")
+
+        reader = host.make_reader(retry_delay_s=0.02)
+
+        async with reader.open_session(10.0) as session:
+            # 1. load_source_observations reads active file with known_size=None -> 0 truncated bytes across both growths!
+            loaded = await load_source_observations(session, "cpu", HostRuntimeContext())
+            assert loaded.files_read == ("cpu.jsonl",)
+            assert len(loaded.observations) == 720
+            assert loaded.observations[0].tags["seq"] == "row-00000"
+            assert loaded.observations[-1].tags["seq"] == "row-00719"
+
+            # 2. Direct HostSession.read_file also drains tail bytes appended after fstat()
+            direct_init = b"HEAD-" * 100
+            direct_tail = b"TAIL-" * 20000  # 100 KiB appended after fstat()
+            host.write_fixture_file("/var/log/stackhand/direct_active.jsonl", direct_init)
+            host.append_after_fstat_bytes["/var/log/stackhand/direct_active.jsonl"] = direct_tail
+            assert await session.read_file("/var/log/stackhand/direct_active.jsonl") == direct_init + direct_tail
+
+            # 3. Direct read_file(known_size=0) safely falls back to fstat()+EOF drain (never skips data)
+            assert await session.read_file("/var/log/stackhand/cpu.jsonl", known_size=0) == full_expected
+
+            # 4. /proc/* virtual file (st_size == 0) reads 100% of bytes with block_size=131072
+            assert await session.read_file("/proc/h_p13_virtual") == proc_virtual_payload
+

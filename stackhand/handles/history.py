@@ -12,6 +12,7 @@ Implements the complete historical observation & summary layer from:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import itertools
 import json
 import math
@@ -71,6 +72,12 @@ from .validation import ValidationContext, validate_handle_arguments
 
 _SECONDS_PER_DAY = 86_400.0
 _MAX_CONCURRENT_SOURCE_READS = 8
+_WINDOWED_NEXT_WAVE_SIZE = 4
+_DEFAULT_EVENT_SAFETY_MARGIN_S = 3600.0
+_MIN_PERIODIC_SAFETY_MARGIN_S = 3600.0
+_PERIODIC_AND_COUNTER_SOURCES: frozenset[str] = frozenset(
+    {"cpu", "mem", "diskio", "gpu", "process", "web_probe", "container_resources", "volumes"}
+)
 _TELEGRAF_ARCHIVE_TS_RE = re.compile(r"\.(\d{4}-\d{2}-\d{2})-(\d+)\.jsonl\Z")
 _SUFFIX_DIGITS_RE = re.compile(r"\.jsonl\.(\d+)\Z")
 
@@ -261,6 +268,7 @@ class LoadedSource:
     earliest_available_ts: float | None
     permission_denied: bool = False
     source_missing: bool = False
+    all_files_read: bool = True
 
     @property
     def raw_parse_issues(self) -> tuple[ParseIssue, ...]:
@@ -553,13 +561,213 @@ def _detect_uncertain_cross_file_repeats(
     return warnings
 
 
+@dataclass(frozen=True)
+class _ProcessedFile:
+    """Parsed & installation-filtered outcome of reading a single source file."""
+
+    entry: DirEntry
+    read_error: TransportFailure | None
+    filtered_obs: tuple[ParsedObservation, ...]
+    filtered_files: tuple[str, ...]
+    parse_issues: tuple[SourceParseIssue, ...]
+    min_boundary_ts: float | None
+    has_domain_in_window: bool
+
+
+def _session_accepts_known_size(session: HostSession) -> bool:
+    """Return True if ``session.read_file`` accepts keyword argument ``known_size``."""
+    if type(session).read_file is HostSession.read_file:
+        return True
+    try:
+        params = inspect.signature(session.read_file).parameters
+    except (TypeError, ValueError):
+        return False
+    if "known_size" in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+async def _read_entry_bytes(
+    session: HostSession,
+    entry: DirEntry,
+    *,
+    is_archive: bool,
+    supports_known_size: bool,
+) -> bytes | TransportFailure:
+    """Read one source file via SFTP, passing ``known_size`` ONLY for immutable regular archives."""
+    known_size = (
+        entry.size_bytes
+        if is_archive and entry.kind == "file" and entry.size_bytes is not None and entry.size_bytes > 0
+        else None
+    )
+    try:
+        if known_size is not None and supports_known_size:
+            return await session.read_file(entry.path, known_size=known_size)
+        return await session.read_file(entry.path)
+    except TransportFailure as exc:
+        return exc
+
+
+def _has_ordered_archives(selected: Sequence[tuple[DirEntry, bool]], src: str) -> bool:
+    """Return True iff every retained archive has a uniform deterministic recency class (1 or 2)."""
+    classes: set[int] = set()
+    for entry, is_archive in selected:
+        if not is_archive:
+            continue
+        rec_class = _archive_recency_key(entry, src)[0]
+        if rec_class not in (1, 2):
+            return False
+        classes.add(rec_class)
+    return len(classes) <= 1
+
+
+def _obs_domain_ts(obs: ParsedObservation) -> float:
+    """Return domain timestamp consistent with handle filtering (``started_at`` for ``job_runs``)."""
+    if obs.src == "job_runs" and obs.event_ts is None:
+        raw_started = obs.fields.get("started_at")
+        if _is_finite_number(raw_started) and float(raw_started) > 0:
+            return float(raw_started)
+    return obs.effective_ts
+
+
+def _obs_boundary_ts(obs: ParsedObservation) -> float:
+    """Conservative observation/write timestamp used to prove left-boundary archive coverage."""
+    if obs.is_domain:
+        return max(_obs_domain_ts(obs), obs.timestamp)
+    return obs.timestamp
+
+
+def _build_windowed_waves(selected: Sequence[tuple[DirEntry, bool]]) -> list[list[int]]:
+    """Partition canonical indices ``0..len(selected)-1`` into newest-to-oldest read waves.
+
+    Wave 1 reads ``active`` (if present) + the 2 newest archives concurrently.
+    Subsequent waves read older archives in parallel batches of ``_WINDOWED_NEXT_WAVE_SIZE``.
+    """
+    n = len(selected)
+    if n == 0:
+        return []
+    has_active = not selected[-1][1]
+    wave1_count = min(n, 3 if has_active else 2)
+    newest_to_oldest = list(range(n - 1, -1, -1))
+    waves: list[list[int]] = [newest_to_oldest[:wave1_count]]
+    cursor = wave1_count
+    while cursor < n:
+        waves.append(newest_to_oldest[cursor : cursor + _WINDOWED_NEXT_WAVE_SIZE])
+        cursor += _WINDOWED_NEXT_WAVE_SIZE
+    return waves
+
+
+def _process_file_outcome(
+    entry: DirEntry,
+    *,
+    is_archive: bool,
+    read_result: bytes | TransportFailure,
+    src: str,
+    pre_boundary: SourceFileBoundaries | None,
+    supported_versions: Sequence[str],
+    context: HostRuntimeContext,
+    window_start_ts: float | None,
+    window_end_ts: float | None,
+) -> _ProcessedFile:
+    if isinstance(read_result, TransportFailure):
+        return _ProcessedFile(
+            entry=entry,
+            read_error=read_result,
+            filtered_obs=(),
+            filtered_files=(),
+            parse_issues=(),
+            min_boundary_ts=None,
+            has_domain_in_window=False,
+        )
+
+    effective_raw = read_result
+    if pre_boundary is not None:
+        obs_file = ObservedSourceFile(
+            boundary=FileBoundary(
+                path=entry.path,
+                exists=True,
+                size_bytes=len(read_result),
+                mtime_epoch=entry.mtime.timestamp() if entry.mtime is not None else None,
+                is_archive=is_archive,
+            ),
+            content=read_result,
+        )
+        effective_raw, _offset = extract_new_bytes_beyond_boundary(obs_file, pre_boundary)
+        if not effective_raw:
+            return _ProcessedFile(
+                entry=entry,
+                read_error=None,
+                filtered_obs=(),
+                filtered_files=(),
+                parse_issues=(),
+                min_boundary_ts=None,
+                has_domain_in_window=False,
+            )
+
+    file_obs, file_issues = _parse_file_with_context(
+        effective_raw,
+        src=src,
+        filename=entry.name,
+        supported_versions=supported_versions,
+    )
+    filtered_obs, filtered_files = _apply_installation_filters(
+        file_obs,
+        [entry.name] * len(file_obs),
+        context,
+    )
+    min_boundary_ts = min((_obs_boundary_ts(obs) for obs in filtered_obs), default=None)
+    has_domain_in_win = False
+    if window_start_ts is not None:
+        for obs in filtered_obs:
+            if not obs.is_domain:
+                continue
+            ts = _obs_domain_ts(obs)
+            if ts >= window_start_ts and (window_end_ts is None or ts < window_end_ts):
+                has_domain_in_win = True
+                break
+
+    return _ProcessedFile(
+        entry=entry,
+        read_error=None,
+        filtered_obs=tuple(filtered_obs),
+        filtered_files=tuple(filtered_files),
+        parse_issues=tuple(file_issues),
+        min_boundary_ts=min_boundary_ts,
+        has_domain_in_window=has_domain_in_win,
+    )
+
+
 async def _list_log_dir_cached(
     session: HostSession,
     log_dir: str,
     cache: dict[str, list[DirEntry]],
+    *,
+    lock: asyncio.Lock | None = None,
+    error_cache: dict[str, TransportFailure] | None = None,
 ) -> list[DirEntry]:
-    if log_dir not in cache:
+    if log_dir in cache:
+        return cache[log_dir]
+    if error_cache is not None and log_dir in error_cache:
+        raise error_cache[log_dir]
+    if lock is not None:
+        async with lock:
+            if log_dir in cache:
+                return cache[log_dir]
+            if error_cache is not None and log_dir in error_cache:
+                raise error_cache[log_dir]
+            try:
+                cache[log_dir] = await session.list_dir(log_dir)
+            except TransportFailure as exc:
+                if error_cache is not None:
+                    error_cache[log_dir] = exc
+                raise
+            return cache[log_dir]
+    try:
         cache[log_dir] = await session.list_dir(log_dir)
+    except TransportFailure as exc:
+        if error_cache is not None:
+            error_cache[log_dir] = exc
+        raise
     return cache[log_dir]
 
 
@@ -571,14 +779,33 @@ async def load_source_observations(
     required: bool = True,
     supported_versions: Sequence[str] = (TOOLKIT_VERSION,),
     dir_cache: dict[str, list[DirEntry]] | None = None,
+    window_start_ts: float | None = None,
+    window_end_ts: float | None = None,
+    safety_margin_s: float = 0.0,
+    _dir_lock: asyncio.Lock | None = None,
+    _dir_errors: dict[str, TransportFailure] | None = None,
 ) -> LoadedSource:
-    """Fetch active ``<src>.jsonl`` + retained rotated archives in full via SFTP and parse in Python."""
+    """Fetch active ``<src>.jsonl`` + retained rotated archives via SFTP and parse in Python.
+
+    When ``window_start_ts`` is provided and all retained archives have uniform ordered rotation
+    keys (class 1 numeric or class 2 timestamped), reads newest-to-oldest in bounded concurrent
+    waves and stops early ONLY when provably equivalent to full reading.
+    """
+    if not _is_finite_number(safety_margin_s) or float(safety_margin_s) < 0:
+        raise ValueError("safety_margin_s не может быть отрицательным.")
+
     log_dir = context.log_dir.rstrip("/") or "/"
     active_path = f"/{src}.jsonl" if log_dir == "/" else f"{log_dir}/{src}.jsonl"
     cache = dir_cache if dir_cache is not None else {}
 
     try:
-        dir_entries = await _list_log_dir_cached(session, log_dir, cache)
+        dir_entries = await _list_log_dir_cached(
+            session,
+            log_dir,
+            cache,
+            lock=_dir_lock,
+            error_cache=_dir_errors,
+        )
     except TransportFailure as exc:
         if _is_fatal_transport(exc):
             raise
@@ -648,30 +875,91 @@ async def load_source_observations(
         )
 
     pre_boundary = _build_pre_source_boundary(src, active_path, context)
-    all_obs: list[ParsedObservation] = []
-    all_record_files: list[str] = []
+    if src in _PERIODIC_AND_COUNTER_SOURCES:
+        step_s = float(context.expected_step_for(src, 300))
+        effective_margin_s = max(float(safety_margin_s), step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S)
+    else:
+        effective_margin_s = float(safety_margin_s)
+
+    use_windowed = window_start_ts is not None and _has_ordered_archives(selected, src)
+    waves = _build_windowed_waves(selected) if use_windowed else [list(range(len(selected)))]
+
+    semaphore = asyncio.Semaphore(_MAX_CONCURRENT_SOURCE_READS)
+    supports_known_size = _session_accepts_known_size(session)
+
+    async def _read_idx(idx: int) -> bytes | TransportFailure:
+        entry, is_archive = selected[idx]
+        async with semaphore:
+            return await _read_entry_bytes(
+                session,
+                entry,
+                is_archive=is_archive,
+                supports_known_size=supports_known_size,
+            )
+
+    processed_by_idx: dict[int, _ProcessedFile] = {}
+    any_domain_in_window = False
+    stopped_early = False
+    cutoff_ts = (window_start_ts - effective_margin_s) if window_start_ts is not None else None
+
+    for wave_pos, wave_indices in enumerate(waves):
+        wave_results = await asyncio.gather(*(_read_idx(idx) for idx in wave_indices))
+        wave_map = dict(zip(wave_indices, wave_results, strict=True))
+
+        # Re-raise fatal TransportFailure deterministically in canonical ascending `selected` order.
+        for idx in sorted(wave_indices):
+            res = wave_map[idx]
+            if isinstance(res, TransportFailure) and _is_fatal_transport(res):
+                raise res
+
+        for idx in wave_indices:
+            entry, is_archive = selected[idx]
+            outcome = _process_file_outcome(
+                entry,
+                is_archive=is_archive,
+                read_result=wave_map[idx],
+                src=src,
+                pre_boundary=pre_boundary,
+                supported_versions=supported_versions,
+                context=context,
+                window_start_ts=window_start_ts,
+                window_end_ts=window_end_ts,
+            )
+            processed_by_idx[idx] = outcome
+            if outcome.has_domain_in_window:
+                any_domain_in_window = True
+
+        has_more_waves = wave_pos + 1 < len(waves)
+        if use_windowed and has_more_waves and cutoff_ts is not None:
+            oldest_idx = min(processed_by_idx)
+            oldest = processed_by_idx[oldest_idx]
+            # Stop early ONLY when all 3 provable conditions hold:
+            # 1. Uniform ordered archive keys (already enforced by `use_windowed`).
+            # 2. Oldest file read so far succeeded with >=1 valid observation and covers <= cutoff_ts.
+            # 3. >=1 domain observation falls inside [window_start_ts, window_end_ts) (never skip on potential no_data).
+            if (
+                oldest.read_error is None
+                and oldest.min_boundary_ts is not None
+                and oldest.min_boundary_ts <= cutoff_ts
+                and any_domain_in_window
+            ):
+                stopped_early = True
+                break
+
+    filtered_obs: list[ParsedObservation] = []
+    filtered_files: list[str] = []
     all_issues: list[SourceParseIssue] = []
     read_warnings: list[str] = []
     files_read: list[str] = []
     first_perm_err: TransportFailure | None = None
     first_missing_err: TransportFailure | None = None
 
-    semaphore = asyncio.Semaphore(_MAX_CONCURRENT_SOURCE_READS)
-
-    async def _read_entry(entry: DirEntry) -> bytes | TransportFailure:
-        async with semaphore:
-            try:
-                return await session.read_file(entry.path)
-            except TransportFailure as exc:
-                return exc
-
-    read_results = await asyncio.gather(*(_read_entry(entry) for entry, _is_archive in selected))
-
-    for (entry, is_archive), read_result in zip(selected, read_results, strict=True):
-        if isinstance(read_result, TransportFailure):
-            read_err = read_result
-            if _is_fatal_transport(read_err):
-                raise read_err
+    # Assemble in exact canonical oldest -> newest -> active order.
+    for idx in sorted(processed_by_idx):
+        outcome = processed_by_idx[idx]
+        entry = outcome.entry
+        if outcome.read_error is not None:
+            read_err = outcome.read_error
             if read_err.error.subcode == "permission-denied":
                 first_perm_err = first_perm_err or read_err
                 read_warnings.append(
@@ -686,33 +974,10 @@ async def load_source_observations(
                 read_warnings.append(f"Источник {src}: ошибка чтения {entry.name}: {read_err.error.comment}")
             continue
 
-        raw = read_result
         files_read.append(entry.name)
-        effective_raw = raw
-        if pre_boundary is not None:
-            obs_file = ObservedSourceFile(
-                boundary=FileBoundary(
-                    path=entry.path,
-                    exists=True,
-                    size_bytes=len(raw),
-                    mtime_epoch=entry.mtime.timestamp() if entry.mtime is not None else None,
-                    is_archive=is_archive,
-                ),
-                content=raw,
-            )
-            effective_raw, _offset = extract_new_bytes_beyond_boundary(obs_file, pre_boundary)
-            if not effective_raw:
-                continue
-
-        file_obs, file_issues = _parse_file_with_context(
-            effective_raw,
-            src=src,
-            filename=entry.name,
-            supported_versions=supported_versions,
-        )
-        all_obs.extend(file_obs)
-        all_record_files.extend([entry.name] * len(file_obs))
-        all_issues.extend(file_issues)
+        filtered_obs.extend(outcome.filtered_obs)
+        filtered_files.extend(outcome.filtered_files)
+        all_issues.extend(outcome.parse_issues)
 
     if not files_read:
         if first_perm_err is not None:
@@ -728,6 +993,7 @@ async def load_source_observations(
                 read_warnings=tuple(read_warnings),
                 earliest_available_ts=None,
                 permission_denied=True,
+                all_files_read=not stopped_early,
             )
         if first_missing_err is not None:
             if required:
@@ -742,11 +1008,10 @@ async def load_source_observations(
                 read_warnings=tuple(read_warnings),
                 earliest_available_ts=None,
                 source_missing=True,
+                all_files_read=not stopped_early,
             )
 
-    filtered_obs, filtered_files = _apply_installation_filters(all_obs, all_record_files, context)
-
-    # Track earliest available valid record across the entire retained history of current installation
+    # Track earliest available valid record across all loaded files of current installation
     domain_timestamps = [obs.effective_ts for obs in filtered_obs if obs.is_domain]
     if domain_timestamps:
         earliest_ts: float | None = min(domain_timestamps)
@@ -769,6 +1034,7 @@ async def load_source_observations(
         earliest_available_ts=earliest_ts,
         permission_denied=first_perm_err is not None,
         source_missing=False,
+        all_files_read=not stopped_early,
     )
 
 
@@ -1032,6 +1298,9 @@ async def host_load_peaks(
             ctx,
             required=(resource != "gpu"),
             dir_cache=dir_cache,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=max(step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
         )
         warnings.extend(primary_loaded.read_warnings)
         warnings.extend(primary_loaded.issue_warnings_for_window(w_start, w_end))
@@ -1066,6 +1335,14 @@ async def host_load_peaks(
             )
             warnings.extend(dio_warns)
             if not dev_series:
+                if not primary_loaded.all_files_read:
+                    primary_loaded = await load_source_observations(
+                        session,
+                        primary_src,
+                        ctx,
+                        required=(resource != "gpu"),
+                        dir_cache=dir_cache,
+                    )
                 return no_data(window, earliest=primary_loaded.earliest_dt())
             for dev, pairs in sorted(dev_series.items()):
                 cur_start: float | None = None
@@ -1090,6 +1367,14 @@ async def host_load_peaks(
         else:
             scalar_pts = _extract_scalar_series(resource, primary_loaded.observations, w_start, w_end)
             if not scalar_pts:
+                if not primary_loaded.all_files_read:
+                    primary_loaded = await load_source_observations(
+                        session,
+                        primary_src,
+                        ctx,
+                        required=(resource != "gpu"),
+                        dir_cache=dir_cache,
+                    )
                 return no_data(window, earliest=primary_loaded.earliest_dt())
             cur_start = None
             cur_end = None
@@ -1119,15 +1404,56 @@ async def host_load_peaks(
                 truncated=False,
             )
 
-        # Load auxiliary resources and process metrics (optional — missing/unreadable yields warnings only)
-        aux_loaded: dict[str, LoadedSource] = {}
-        for aux_res in ("cpu", "mem", "disk_io", "gpu"):
-            if aux_res == resource:
-                continue
+        # Load auxiliary resources and process metrics concurrently over the narrow peak span
+        # (optional — missing/unreadable yields warnings only; preserve exact warning & fatal-error order).
+        min_peak_start = min(item[0] for item in peak_specs)
+        max_peak_end = max(item[1] for item in peak_specs)
+        aux_resources = tuple(aux_res for aux_res in ("cpu", "mem", "disk_io", "gpu") if aux_res != resource)
+        dir_lock = asyncio.Lock()
+        dir_errors: dict[str, TransportFailure] = {}
+
+        async def _load_aux_resource(aux_res: str) -> LoadedSource:
             aux_src = _resource_to_src(aux_res)
-            loaded_aux = await load_source_observations(
-                session, aux_src, ctx, required=False, dir_cache=dir_cache
+            aux_step_s = float(ctx.expected_step_for(aux_src, 300))
+            aux_w_start = (min_peak_start - aux_step_s * 1.5) if aux_res == "disk_io" else min_peak_start
+            return await load_source_observations(
+                session,
+                aux_src,
+                ctx,
+                required=False,
+                dir_cache=dir_cache,
+                window_start_ts=aux_w_start,
+                window_end_ts=max_peak_end + 1.0,
+                safety_margin_s=max(aux_step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
+                _dir_lock=dir_lock,
+                _dir_errors=dir_errors,
             )
+
+        proc_step_s = float(ctx.expected_step_for("process", 300))
+        aux_results = await asyncio.gather(
+            *(_load_aux_resource(aux_res) for aux_res in aux_resources),
+            load_source_observations(
+                session,
+                "process",
+                ctx,
+                required=False,
+                dir_cache=dir_cache,
+                window_start_ts=min_peak_start,
+                window_end_ts=max_peak_end + 1.0,
+                safety_margin_s=max(proc_step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
+                _dir_lock=dir_lock,
+                _dir_errors=dir_errors,
+            ),
+            return_exceptions=True,
+        )
+        for item in aux_results:
+            if isinstance(item, BaseException):
+                raise item
+
+        aux_loaded: dict[str, LoadedSource] = {}
+        for aux_res, loaded_aux in zip(aux_resources, aux_results[:-1], strict=True):
+            assert isinstance(loaded_aux, LoadedSource)
+            aux_src = _resource_to_src(aux_res)
             aux_loaded[aux_res] = loaded_aux
             if loaded_aux.permission_denied:
                 warnings.extend(loaded_aux.read_warnings)
@@ -1136,9 +1462,8 @@ async def host_load_peaks(
                     f"Дополнительный ряд {aux_src} отсутствует; сопоставление по {aux_res} на пиках недоступно."
                 )
 
-        proc_loaded = await load_source_observations(
-            session, "process", ctx, required=False, dir_cache=dir_cache
-        )
+        proc_loaded = aux_results[-1]
+        assert isinstance(proc_loaded, LoadedSource)
         if not proc_loaded.exists or proc_loaded.permission_denied:
             warnings.extend(proc_loaded.read_warnings)
             warnings.append(
@@ -1314,84 +1639,105 @@ async def host_load_profile(
     step_s = float(ctx.expected_step_for(primary_src, 300))
     max_step_s = step_s * 1.5
 
+    dir_cache: dict[str, list[DirEntry]] = {}
     async with reader.open_session(timeout_s) as session:
         loaded = await load_source_observations(
             session,
             primary_src,
             ctx,
             required=(resource != "gpu"),
+            dir_cache=dir_cache,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=max(step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
         )
 
-    if not loaded.exists:
-        if loaded.permission_denied:
-            return infra_error(
-                subcode="permission-denied",
-                comment=f"Нет прав на чтение источника {primary_src}.",
-                example="Проверьте права учётки на чтение каталога и файлов логов.",
-            )
-        return no_data(window, earliest=None)
+        if not loaded.exists:
+            if loaded.permission_denied:
+                return infra_error(
+                    subcode="permission-denied",
+                    comment=f"Нет прав на чтение источника {primary_src}.",
+                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                )
+            return no_data(window, earliest=None)
 
-    warnings: list[str] = list(loaded.read_warnings)
-    warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
+        warnings: list[str] = list(loaded.read_warnings)
+        warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
 
-    cov = evaluate_periodic_coverage(
-        loaded.observations,
-        w_start,
-        w_end,
-        expected_step_s=step_s,
-        src=primary_src,
-    )
-    if not cov.full_coverage:
-        warnings.extend(cov.warnings)
-
-    group_tz, grouping_tz_label = _resolve_grouping_tz(window)
-    expected_buckets = _expected_profile_buckets(window, step, group_tz)
-    rows: list[dict[str, JsonValue]] = []
-
-    if resource == "disk_io":
-        dev_series, dio_warns = _extract_diskio_device_series(
+        cov = evaluate_periodic_coverage(
             loaded.observations,
             w_start,
             w_end,
-            max_step_s=max_step_s,
+            expected_step_s=step_s,
+            src=primary_src,
         )
-        warnings.extend(dio_warns)
-        if not dev_series:
-            return no_data(window, earliest=loaded.earliest_dt())
-        for dev, pairs in sorted(dev_series.items()):
-            buckets: dict[str, list[float]] = defaultdict(list)
-            for t_start, _t_end, pct in pairs:
-                local_dt = datetime.fromtimestamp(t_start, tz=UTC).astimezone(group_tz)
+        if not cov.full_coverage:
+            warnings.extend(cov.warnings)
+
+        group_tz, grouping_tz_label = _resolve_grouping_tz(window)
+        expected_buckets = _expected_profile_buckets(window, step, group_tz)
+        rows: list[dict[str, JsonValue]] = []
+
+        if resource == "disk_io":
+            dev_series, dio_warns = _extract_diskio_device_series(
+                loaded.observations,
+                w_start,
+                w_end,
+                max_step_s=max_step_s,
+            )
+            warnings.extend(dio_warns)
+            if not dev_series:
+                if not loaded.all_files_read:
+                    loaded = await load_source_observations(
+                        session,
+                        primary_src,
+                        ctx,
+                        required=(resource != "gpu"),
+                        dir_cache=dir_cache,
+                    )
+                return no_data(window, earliest=loaded.earliest_dt())
+            for dev, pairs in sorted(dev_series.items()):
+                buckets: dict[str, list[float]] = defaultdict(list)
+                for t_start, _t_end, pct in pairs:
+                    local_dt = datetime.fromtimestamp(t_start, tz=UTC).astimezone(group_tz)
+                    bkey = f"{local_dt.hour:02d}" if step == "hour" else local_dt.date().isoformat()
+                    buckets[bkey].append(pct)
+                rows.append(
+                    _build_profile_summary_row(
+                        resource="disk_io",
+                        step=step,
+                        grouping_tz=grouping_tz_label,
+                        expected_buckets=expected_buckets,
+                        values_by_bucket=buckets,
+                        device=dev,
+                    )
+                )
+        else:
+            pts = _extract_scalar_series(resource, loaded.observations, w_start, w_end)
+            if not pts:
+                if not loaded.all_files_read:
+                    loaded = await load_source_observations(
+                        session,
+                        primary_src,
+                        ctx,
+                        required=(resource != "gpu"),
+                        dir_cache=dir_cache,
+                    )
+                return no_data(window, earliest=loaded.earliest_dt())
+            buckets = defaultdict(list)
+            for ts, pct in pts:
+                local_dt = datetime.fromtimestamp(ts, tz=UTC).astimezone(group_tz)
                 bkey = f"{local_dt.hour:02d}" if step == "hour" else local_dt.date().isoformat()
                 buckets[bkey].append(pct)
             rows.append(
                 _build_profile_summary_row(
-                    resource="disk_io",
+                    resource=resource,
                     step=step,
                     grouping_tz=grouping_tz_label,
                     expected_buckets=expected_buckets,
                     values_by_bucket=buckets,
-                    device=dev,
                 )
             )
-    else:
-        pts = _extract_scalar_series(resource, loaded.observations, w_start, w_end)
-        if not pts:
-            return no_data(window, earliest=loaded.earliest_dt())
-        buckets = defaultdict(list)
-        for ts, pct in pts:
-            local_dt = datetime.fromtimestamp(ts, tz=UTC).astimezone(group_tz)
-            bkey = f"{local_dt.hour:02d}" if step == "hour" else local_dt.date().isoformat()
-            buckets[bkey].append(pct)
-        rows.append(
-            _build_profile_summary_row(
-                resource=resource,
-                step=step,
-                grouping_tz=grouping_tz_label,
-                expected_buckets=expected_buckets,
-                values_by_bucket=buckets,
-            )
-        )
 
     if not cov.full_coverage or loaded.issues_in_window(w_start, w_end):
         warnings.append(
@@ -1696,214 +2042,253 @@ async def host_process_top(
     step_s = float(ctx.expected_step_for("process", 300))
     max_step_s = step_s * 1.5
 
+    dir_cache: dict[str, list[DirEntry]] = {}
     async with reader.open_session(timeout_s) as session:
         loaded = await load_source_observations(
             session,
             "process",
             ctx,
             required=(resource != "gpu"),
+            dir_cache=dir_cache,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=max(step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
         )
 
-    if not loaded.exists:
-        if loaded.permission_denied:
-            return infra_error(
-                subcode="permission-denied",
-                comment="Нет прав на чтение источника процессов (process).",
-                example="Проверьте права учётки на чтение каталога и файлов логов.",
-            )
-        return no_data(window, earliest=None)
+        if not loaded.exists:
+            if loaded.permission_denied:
+                return infra_error(
+                    subcode="permission-denied",
+                    comment="Нет прав на чтение источника процессов (process).",
+                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                )
+            return no_data(window, earliest=None)
 
-    warnings: list[str] = list(loaded.read_warnings)
-    warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
+        warnings: list[str] = list(loaded.read_warnings)
+        warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
 
-    cov = evaluate_periodic_coverage(
-        loaded.observations,
-        w_start,
-        w_end,
-        expected_step_s=step_s,
-        src="process",
-    )
-    if not cov.full_coverage:
-        warnings.extend(cov.warnings)
-
-    # Group strictly by process instance identity (pid, created_at)
-    instances: dict[tuple[int, int | str | None], list[ParsedObservation]] = defaultdict(list)
-    earliest_gpu_proc_ts: float | None = None
-
-    for obs in loaded.observations:
-        if not obs.is_domain:
-            continue
-        if (
-            resource == "gpu"
-            and _extract_proc_gpu_pct(obs) is not None
-            and (earliest_gpu_proc_ts is None or obs.effective_ts < earliest_gpu_proc_ts)
-        ):
-            earliest_gpu_proc_ts = obs.effective_ts
-        if not (w_start <= obs.effective_ts < w_end):
-            continue
-        raw_pid = obs.fields.get("pid")
-        if _is_strict_int(raw_pid):
-            pid = raw_pid
-        elif _is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
-            pid = int(obs.tags["pid"])
-        else:
-            continue
-        raw_created = obs.fields.get("created_at")
-        created_key: int | str | None = (
-            int(raw_created)
-            if _is_strict_int(raw_created)
-            else (str(raw_created) if _is_non_empty_str(raw_created) else None)
+        cov = evaluate_periodic_coverage(
+            loaded.observations,
+            w_start,
+            w_end,
+            expected_step_s=step_s,
+            src="process",
         )
-        instances[(pid, created_key)].append(obs)
+        if not cov.full_coverage:
+            warnings.extend(cov.warnings)
 
-    if not instances:
-        earliest = _ts_to_dt(earliest_gpu_proc_ts) if resource == "gpu" and earliest_gpu_proc_ts else (
-            None if resource == "gpu" else loaded.earliest_dt()
-        )
-        return no_data(window, earliest=earliest)
+        # Group strictly by process instance identity (pid, created_at)
+        instances: dict[tuple[int, int | str | None], list[ParsedObservation]] = defaultdict(list)
+        earliest_gpu_proc_ts: float | None = None
 
-    rows: list[tuple[bool, float, dict[str, JsonValue]]] = []
-    unknown_io_instances: list[str] = []
-
-    for (pid, created_key), items in instances.items():
-        items.sort(key=lambda o: o.effective_ts)
-        # Deduplicate identical timestamps within same instance keeping last
-        dedup_items: dict[float, ParsedObservation] = {o.effective_ts: o for o in items}
-        ordered = [dedup_items[t] for t in sorted(dedup_items)]
-        pname = (
-            ordered[-1].tags.get("process_name")
-            or str(ordered[-1].fields.get("process_name") or ordered[-1].fields.get("comm") or f"pid-{pid}")
-        )
-        obs_from = _fmt_utc(ordered[0].effective_ts)
-        obs_to = _fmt_utc(ordered[-1].effective_ts)
-
-        if resource == "cpu":
-            vals = [float(o.fields["cpu_usage"]) for o in ordered if _is_finite_number(o.fields.get("cpu_usage"))]
-            if not vals:
+        for obs in loaded.observations:
+            if not obs.is_domain:
                 continue
-            avg_v = _round_stat(_mean(vals), 2)
-            max_v = _round_stat(max(vals), 2)
-            row: dict[str, JsonValue] = {
-                "pid": pid,
-                "created_at": created_key,
-                "process_name": pname,
-                "resource": "cpu",
-                "unit": "%",
-                "value": avg_v,
-                "avg_cpu_pct": avg_v,
-                "max_cpu_pct": max_v,
-                "observed_from": obs_from,
-                "observed_to": obs_to,
-                "sample_count": len(vals),
-            }
-            rows.append((True, avg_v, row))
-
-        elif resource == "mem":
-            vals = [float(o.fields["memory_rss"]) for o in ordered if _is_finite_number(o.fields.get("memory_rss"))]
-            if not vals:
+            if (
+                resource == "gpu"
+                and _extract_proc_gpu_pct(obs) is not None
+                and (earliest_gpu_proc_ts is None or obs.effective_ts < earliest_gpu_proc_ts)
+            ):
+                earliest_gpu_proc_ts = obs.effective_ts
+            if not (w_start <= obs.effective_ts < w_end):
                 continue
-            avg_rss = round(_mean(vals))
-            max_rss = round(max(vals))
-            row = {
-                "pid": pid,
-                "created_at": created_key,
-                "process_name": pname,
-                "resource": "mem",
-                "unit": "bytes",
-                "value": avg_rss,
-                "avg_rss_bytes": avg_rss,
-                "max_rss_bytes": max_rss,
-                "observed_from": obs_from,
-                "observed_to": obs_to,
-                "sample_count": len(vals),
-            }
-            rows.append((True, float(avg_rss), row))
-
-        elif resource == "gpu":
-            vals = [v for o in ordered if (v := _extract_proc_gpu_pct(o)) is not None]
-            if not vals:
-                continue
-            avg_gpu = _round_stat(_mean(vals), 2)
-            max_gpu = _round_stat(max(vals), 2)
-            row = {
-                "pid": pid,
-                "created_at": created_key,
-                "process_name": pname,
-                "resource": "gpu",
-                "unit": "%",
-                "value": avg_gpu,
-                "avg_gpu_pct": avg_gpu,
-                "max_gpu_pct": max_gpu,
-                "observed_from": obs_from,
-                "observed_to": obs_to,
-                "sample_count": len(vals),
-            }
-            rows.append((True, avg_gpu, row))
-
-        elif resource == "disk_io":
-            pts = [
-                (o.effective_ts, float(o.fields["disk_read_bytes"]), float(o.fields["disk_write_bytes"]))
-                for o in ordered
-                if _is_finite_number(o.fields.get("disk_read_bytes"))
-                and _is_finite_number(o.fields.get("disk_write_bytes"))
-            ]
-            if not pts:
-                continue
-            total_delta = 0.0
-            total_dt = 0.0
-            segments: list[tuple[float, float]] = []
-            for (t1, r1, w1), (t2, r2, w2) in itertools.pairwise(pts):
-                dt = t2 - t1
-                if dt <= 0 or dt > max_step_s:
-                    continue
-                if r2 < r1 or w2 < w1:
-                    continue
-                total_delta += (r2 - r1) + (w2 - w1)
-                total_dt += dt
-                if segments and segments[-1][1] == t1:
-                    segments[-1] = (segments[-1][0], t2)
-                else:
-                    segments.append((t1, t2))
-
-            cov_ivs = [CoverageInterval(s, e) for s, e in segments]
-            if total_dt > 0:
-                bps = _round_stat(total_delta / total_dt, 2)
-                row = {
-                    "pid": pid,
-                    "created_at": created_key,
-                    "process_name": pname,
-                    "resource": "disk_io",
-                    "unit": "bytes/s",
-                    "value": bps,
-                    "bytes_per_sec": bps,
-                    "observed_from": obs_from,
-                    "observed_to": obs_to,
-                    "covered_intervals": _format_interval_list(cov_ivs),
-                    "sample_count": len(pts),
-                }
-                rows.append((True, bps, row))
+            raw_pid = obs.fields.get("pid")
+            if _is_strict_int(raw_pid):
+                pid = raw_pid
+            elif _is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
+                pid = int(obs.tags["pid"])
             else:
-                unknown_io_instances.append(f"{pname}(pid={pid})")
+                continue
+            raw_created = obs.fields.get("created_at")
+            created_key: int | str | None = (
+                int(raw_created)
+                if _is_strict_int(raw_created)
+                else (str(raw_created) if _is_non_empty_str(raw_created) else None)
+            )
+            instances[(pid, created_key)].append(obs)
+
+        if not instances:
+            if not loaded.all_files_read:
+                full_loaded = await load_source_observations(
+                    session,
+                    "process",
+                    ctx,
+                    required=(resource != "gpu"),
+                    dir_cache=dir_cache,
+                )
+                if resource == "gpu":
+                    gpu_ts = [
+                        o.effective_ts
+                        for o in full_loaded.observations
+                        if o.is_domain and _extract_proc_gpu_pct(o) is not None
+                    ]
+                    earliest_gpu_proc_ts = min(gpu_ts) if gpu_ts else None
+                else:
+                    loaded = full_loaded
+            earliest = _ts_to_dt(earliest_gpu_proc_ts) if resource == "gpu" and earliest_gpu_proc_ts else (
+                None if resource == "gpu" else loaded.earliest_dt()
+            )
+            return no_data(window, earliest=earliest)
+
+        rows: list[tuple[bool, float, dict[str, JsonValue]]] = []
+        unknown_io_instances: list[str] = []
+
+        for (pid, created_key), items in instances.items():
+            items.sort(key=lambda o: o.effective_ts)
+            # Deduplicate identical timestamps within same instance keeping last
+            dedup_items: dict[float, ParsedObservation] = {o.effective_ts: o for o in items}
+            ordered = [dedup_items[t] for t in sorted(dedup_items)]
+            pname = (
+                ordered[-1].tags.get("process_name")
+                or str(ordered[-1].fields.get("process_name") or ordered[-1].fields.get("comm") or f"pid-{pid}")
+            )
+            obs_from = _fmt_utc(ordered[0].effective_ts)
+            obs_to = _fmt_utc(ordered[-1].effective_ts)
+
+            if resource == "cpu":
+                vals = [float(o.fields["cpu_usage"]) for o in ordered if _is_finite_number(o.fields.get("cpu_usage"))]
+                if not vals:
+                    continue
+                avg_v = _round_stat(_mean(vals), 2)
+                max_v = _round_stat(max(vals), 2)
+                row: dict[str, JsonValue] = {
+                    "pid": pid,
+                    "created_at": created_key,
+                    "process_name": pname,
+                    "resource": "cpu",
+                    "unit": "%",
+                    "value": avg_v,
+                    "avg_cpu_pct": avg_v,
+                    "max_cpu_pct": max_v,
+                    "observed_from": obs_from,
+                    "observed_to": obs_to,
+                    "sample_count": len(vals),
+                }
+                rows.append((True, avg_v, row))
+
+            elif resource == "mem":
+                vals = [float(o.fields["memory_rss"]) for o in ordered if _is_finite_number(o.fields.get("memory_rss"))]
+                if not vals:
+                    continue
+                avg_rss = round(_mean(vals))
+                max_rss = round(max(vals))
                 row = {
                     "pid": pid,
                     "created_at": created_key,
                     "process_name": pname,
-                    "resource": "disk_io",
-                    "unit": "bytes/s",
-                    "value": None,
-                    "bytes_per_sec": None,
+                    "resource": "mem",
+                    "unit": "bytes",
+                    "value": avg_rss,
+                    "avg_rss_bytes": avg_rss,
+                    "max_rss_bytes": max_rss,
                     "observed_from": obs_from,
                     "observed_to": obs_to,
-                    "covered_intervals": [],
-                    "sample_count": len(pts),
+                    "sample_count": len(vals),
                 }
-                rows.append((False, -1.0, row))
+                rows.append((True, float(avg_rss), row))
 
-    if not rows:
-        if resource == "gpu":
-            earliest_gpu = _ts_to_dt(earliest_gpu_proc_ts) if earliest_gpu_proc_ts is not None else None
-            return no_data(window, earliest=earliest_gpu)
-        return no_data(window, earliest=loaded.earliest_dt())
+            elif resource == "gpu":
+                vals = [v for o in ordered if (v := _extract_proc_gpu_pct(o)) is not None]
+                if not vals:
+                    continue
+                avg_gpu = _round_stat(_mean(vals), 2)
+                max_gpu = _round_stat(max(vals), 2)
+                row = {
+                    "pid": pid,
+                    "created_at": created_key,
+                    "process_name": pname,
+                    "resource": "gpu",
+                    "unit": "%",
+                    "value": avg_gpu,
+                    "avg_gpu_pct": avg_gpu,
+                    "max_gpu_pct": max_gpu,
+                    "observed_from": obs_from,
+                    "observed_to": obs_to,
+                    "sample_count": len(vals),
+                }
+                rows.append((True, avg_gpu, row))
+
+            elif resource == "disk_io":
+                pts = [
+                    (o.effective_ts, float(o.fields["disk_read_bytes"]), float(o.fields["disk_write_bytes"]))
+                    for o in ordered
+                    if _is_finite_number(o.fields.get("disk_read_bytes"))
+                    and _is_finite_number(o.fields.get("disk_write_bytes"))
+                ]
+                if not pts:
+                    continue
+                total_delta = 0.0
+                total_dt = 0.0
+                segments: list[tuple[float, float]] = []
+                for (t1, r1, w1), (t2, r2, w2) in itertools.pairwise(pts):
+                    dt = t2 - t1
+                    if dt <= 0 or dt > max_step_s:
+                        continue
+                    if r2 < r1 or w2 < w1:
+                        continue
+                    total_delta += (r2 - r1) + (w2 - w1)
+                    total_dt += dt
+                    if segments and segments[-1][1] == t1:
+                        segments[-1] = (segments[-1][0], t2)
+                    else:
+                        segments.append((t1, t2))
+
+                cov_ivs = [CoverageInterval(s, e) for s, e in segments]
+                if total_dt > 0:
+                    bps = _round_stat(total_delta / total_dt, 2)
+                    row = {
+                        "pid": pid,
+                        "created_at": created_key,
+                        "process_name": pname,
+                        "resource": "disk_io",
+                        "unit": "bytes/s",
+                        "value": bps,
+                        "bytes_per_sec": bps,
+                        "observed_from": obs_from,
+                        "observed_to": obs_to,
+                        "covered_intervals": _format_interval_list(cov_ivs),
+                        "sample_count": len(pts),
+                    }
+                    rows.append((True, bps, row))
+                else:
+                    unknown_io_instances.append(f"{pname}(pid={pid})")
+                    row = {
+                        "pid": pid,
+                        "created_at": created_key,
+                        "process_name": pname,
+                        "resource": "disk_io",
+                        "unit": "bytes/s",
+                        "value": None,
+                        "bytes_per_sec": None,
+                        "observed_from": obs_from,
+                        "observed_to": obs_to,
+                        "covered_intervals": [],
+                        "sample_count": len(pts),
+                    }
+                    rows.append((False, -1.0, row))
+
+        if not rows:
+            if not loaded.all_files_read:
+                full_loaded = await load_source_observations(
+                    session,
+                    "process",
+                    ctx,
+                    required=(resource != "gpu"),
+                    dir_cache=dir_cache,
+                )
+                if resource == "gpu":
+                    gpu_ts = [
+                        o.effective_ts
+                        for o in full_loaded.observations
+                        if o.is_domain and _extract_proc_gpu_pct(o) is not None
+                    ]
+                    earliest_gpu_proc_ts = min(gpu_ts) if gpu_ts else None
+                else:
+                    loaded = full_loaded
+            if resource == "gpu":
+                earliest_gpu = _ts_to_dt(earliest_gpu_proc_ts) if earliest_gpu_proc_ts is not None else None
+                return no_data(window, earliest=earliest_gpu)
+            return no_data(window, earliest=loaded.earliest_dt())
 
     if unknown_io_instances:
         sample_names = ", ".join(unknown_io_instances[:5])
@@ -1956,7 +2341,15 @@ async def host_service_events(
     w_end = window.end_utc.timestamp()
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "services", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "services",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+        )
 
     window_issues = loaded.issues_in_window(w_start, w_end)
     cov = evaluate_event_coverage(
@@ -2066,7 +2459,15 @@ async def host_auth_events(
     result_filter = arguments.result
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "auth", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "auth",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+        )
 
     window_issues = loaded.issues_in_window(w_start, w_end)
     cov = evaluate_event_coverage(
@@ -2252,13 +2653,39 @@ async def host_sched_jobs(
     job_filter = arguments.job
 
     dir_cache: dict[str, list[DirEntry]] = {}
+    dir_lock = asyncio.Lock()
+    dir_errors: dict[str, TransportFailure] = {}
     async with reader.open_session(timeout_s) as session:
-        jobs_loaded = await load_source_observations(
-            session, "jobs", ctx, required=False, dir_cache=dir_cache
+        jobs_res, runs_res = await asyncio.gather(
+            load_source_observations(
+                session,
+                "jobs",
+                ctx,
+                required=False,
+                dir_cache=dir_cache,
+                _dir_lock=dir_lock,
+                _dir_errors=dir_errors,
+            ),
+            load_source_observations(
+                session,
+                "job_runs",
+                ctx,
+                required=False,
+                dir_cache=dir_cache,
+                window_start_ts=w_start,
+                window_end_ts=w_end,
+                safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+                _dir_lock=dir_lock,
+                _dir_errors=dir_errors,
+            ),
+            return_exceptions=True,
         )
-        runs_loaded = await load_source_observations(
-            session, "job_runs", ctx, required=False, dir_cache=dir_cache
-        )
+    if isinstance(jobs_res, BaseException):
+        raise jobs_res
+    if isinstance(runs_res, BaseException):
+        raise runs_res
+    jobs_loaded = jobs_res
+    runs_loaded = runs_res
 
     # Both sources inaccessible/missing -> infra error (permission-denied has priority)
     if (not jobs_loaded.exists or jobs_loaded.permission_denied) and (
@@ -2649,7 +3076,15 @@ async def host_log_errors(
     unit_filter = arguments.unit
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "log_errors", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "log_errors",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+        )
 
     window_issues = loaded.issues_in_window(w_start, w_end)
     cov = evaluate_event_coverage(
@@ -2738,7 +3173,15 @@ async def web_errors(
     status_filter = arguments.status
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "web_errors", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "web_errors",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+        )
 
     window_issues = loaded.issues_in_window(w_start, w_end)
     warnings: list[str] = list(loaded.read_warnings)
@@ -2891,7 +3334,15 @@ async def web_probes(
     max_step_s = step_s * 1.5
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "web_probe", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "web_probe",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=max(step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
+        )
 
     warnings: list[str] = list(loaded.read_warnings)
     warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
@@ -3041,7 +3492,15 @@ async def docker_container_events(
     w_end = window.end_utc.timestamp()
 
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "container_events", ctx, required=True)
+        loaded = await load_source_observations(
+            session,
+            "container_events",
+            ctx,
+            required=True,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=_DEFAULT_EVENT_SAFETY_MARGIN_S,
+        )
 
     window_issues = loaded.issues_in_window(w_start, w_end)
     cov = evaluate_event_coverage(
@@ -3197,65 +3656,93 @@ async def docker_container_resources(
     step_s = float(ctx.expected_step_for("container_resources", 300))
     max_step_s = step_s * 1.5
 
+    dir_cache: dict[str, list[DirEntry]] = {}
     async with reader.open_session(timeout_s) as session:
-        loaded = await load_source_observations(session, "container_resources", ctx, required=True)
-
-    warnings: list[str] = list(loaded.read_warnings)
-    warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
-
-    window_domain = [
-        obs
-        for obs in loaded.observations
-        if obs.is_domain and w_start <= obs.effective_ts < w_end
-    ]
-    if not window_domain:
-        return no_data(window, earliest=loaded.earliest_dt())
-
-    cov = evaluate_periodic_coverage(
-        loaded.observations,
-        w_start,
-        w_end,
-        expected_step_s=step_s,
-        src="container_resources",
-    )
-    if not cov.full_coverage:
-        warnings.extend(cov.warnings)
-
-    # Separate Engine-level summary (`docker` with `n_containers`) vs per-container observations
-    empty_engine_confirmed = False
-    by_cid: dict[str, list[ParsedObservation]] = defaultdict(list)
-
-    for obs in window_domain:
-        if obs.name == "docker" and "n_containers" in obs.fields:
-            nc = obs.fields.get("n_containers")
-            if _is_finite_number(nc) and int(nc) == 0:
-                empty_engine_confirmed = True
-            continue
-        if obs.name == "docker" and not (obs.tags.get("container_id") or obs.fields.get("container_id") or obs.tags.get("container_name")):
-            continue
-
-        cid = str(
-            obs.tags.get("container_id")
-            or obs.fields.get("container_id")
-            or obs.fields.get("id")
-            or ""
+        loaded = await load_source_observations(
+            session,
+            "container_resources",
+            ctx,
+            required=True,
+            dir_cache=dir_cache,
+            window_start_ts=w_start,
+            window_end_ts=w_end,
+            safety_margin_s=max(step_s * 2.0, _MIN_PERIODIC_SAFETY_MARGIN_S),
         )
-        cname = str(obs.tags.get("container_name") or obs.fields.get("name") or "")
-        if not cid:
-            if not cname:
-                continue
-            cid = f"name:{cname}"
-        by_cid[cid].append(obs)
 
-    if not by_cid:
-        if empty_engine_confirmed:
-            return Observation(
-                data=[],
-                period=window,
-                warnings=_dedup_warnings(warnings),
-                truncated=False,
+        warnings: list[str] = list(loaded.read_warnings)
+        warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
+
+        window_domain = [
+            obs
+            for obs in loaded.observations
+            if obs.is_domain and w_start <= obs.effective_ts < w_end
+        ]
+        if not window_domain:
+            if not loaded.all_files_read:
+                loaded = await load_source_observations(
+                    session,
+                    "container_resources",
+                    ctx,
+                    required=True,
+                    dir_cache=dir_cache,
+                )
+            return no_data(window, earliest=loaded.earliest_dt())
+
+        cov = evaluate_periodic_coverage(
+            loaded.observations,
+            w_start,
+            w_end,
+            expected_step_s=step_s,
+            src="container_resources",
+        )
+        if not cov.full_coverage:
+            warnings.extend(cov.warnings)
+
+        # Separate Engine-level summary (`docker` with `n_containers`) vs per-container observations
+        empty_engine_confirmed = False
+        by_cid: dict[str, list[ParsedObservation]] = defaultdict(list)
+
+        for obs in window_domain:
+            if obs.name == "docker" and "n_containers" in obs.fields:
+                nc = obs.fields.get("n_containers")
+                if _is_finite_number(nc) and int(nc) == 0:
+                    empty_engine_confirmed = True
+                continue
+            if obs.name == "docker" and not (
+                obs.tags.get("container_id") or obs.fields.get("container_id") or obs.tags.get("container_name")
+            ):
+                continue
+
+            cid = str(
+                obs.tags.get("container_id")
+                or obs.fields.get("container_id")
+                or obs.fields.get("id")
+                or ""
             )
-        return no_data(window, earliest=loaded.earliest_dt())
+            cname = str(obs.tags.get("container_name") or obs.fields.get("name") or "")
+            if not cid:
+                if not cname:
+                    continue
+                cid = f"name:{cname}"
+            by_cid[cid].append(obs)
+
+        if not by_cid:
+            if empty_engine_confirmed:
+                return Observation(
+                    data=[],
+                    period=window,
+                    warnings=_dedup_warnings(warnings),
+                    truncated=False,
+                )
+            if not loaded.all_files_read:
+                loaded = await load_source_observations(
+                    session,
+                    "container_resources",
+                    ctx,
+                    required=True,
+                    dir_cache=dir_cache,
+                )
+            return no_data(window, earliest=loaded.earliest_dt())
 
     rows: list[dict[str, JsonValue]] = []
     for cid, obs_list in by_cid.items():
