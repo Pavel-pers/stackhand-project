@@ -1,0 +1,70 @@
+{% import "_macros.md.j2" as m -%}
+# Failure Analysis Index — {{ cycle_id | md_cell }}
+
+- **Dataset:** `{{ dataset | md_cell }}`
+- **Cycle ID:** `{{ cycle_id | md_cell }}`
+- **Build version:** {{ m.format_optional(build_version) }}
+- **Documented cases:** {{ documented_count }} / {{ required_count }}
+- **Confirmed cases:** {{ confirmed_count }}
+- **Open gaps:** {{ open_gaps | length }}
+- **Historical example policy:** {{ historical_example_note | md_cell }}
+
+## Main Dataset Failures
+
+{% if main_cases -%}
+| case_id | dataset | split | test_id | test_hash | variant | repeat | seed | status | overall_outcome | fact_count | details |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for c in main_cases -%}
+| `{{ c.case_id | md_cell }}` | {{ c.dataset | md_cell }} | {{ c.split | md_cell }} | {{ c.test_id | md_cell }} | {{ m.format_optional(c.test_hash) }} | {{ c.variant | md_cell }} | {{ c.repeat }} | {{ m.format_optional(c.seed) }} | {{ c.status | md_cell }} | {{ c.overall_task_outcome | md_cell }} | {{ c.fact_count }} | {{ m.case_link(c.case_id, c.href) }} |
+{% endfor -%}
+{% else -%}
+_No open main-dataset failure documents in this cycle._
+{% endif %}
+
+## Closed Holdout Outcomes (Public Allowlisted Summary)
+
+{% if closed_holdout_rows -%}
+| public_id | outcome |
+| --- | --- |
+{% for row in closed_holdout_rows -%}
+| `{{ row.public_id | md_cell }}` | {{ row.outcome | md_cell }} |
+{% endfor -%}
+{% else -%}
+_No closed holdout public rows published in this cycle._
+{% endif %}
+
+## System Failures
+
+{% if system_cases -%}
+| case_id | dataset | split | test_id | test_hash | variant | repeat | seed | status | overall_outcome | fact_count | details |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for c in system_cases -%}
+| `{{ c.case_id | md_cell }}` | {{ c.dataset | md_cell }} | {{ c.split | md_cell }} | {{ c.test_id | md_cell }} | {{ m.format_optional(c.test_hash) }} | {{ c.variant | md_cell }} | {{ c.repeat }} | {{ m.format_optional(c.seed) }} | {{ c.status | md_cell }} | {{ c.overall_task_outcome | md_cell }} | {{ c.fact_count }} | {{ m.case_link(c.case_id, c.href) }} |
+{% endfor -%}
+{% else -%}
+_No system failure documents in this cycle._
+{% endif %}
+
+## Extra Observations (Excluded from 3/2/1 Denominators)
+
+{% if extra_cases -%}
+| case_id | dataset | split | test_id | test_hash | variant | repeat | seed | status | overall_outcome | fact_count | details |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for c in extra_cases -%}
+| `{{ c.case_id | md_cell }}` | {{ c.dataset | md_cell }} | {{ c.split | md_cell }} | {{ c.test_id | md_cell }} | {{ m.format_optional(c.test_hash) }} | {{ c.variant | md_cell }} | {{ c.repeat }} | {{ m.format_optional(c.seed) }} | {{ c.status | md_cell }} | {{ c.overall_task_outcome | md_cell }} | {{ c.fact_count }} | {{ m.case_link(c.case_id, c.href) }} |
+{% endfor -%}
+{% else -%}
+_No extra-observation failure documents in this cycle._
+{% endif %}
+
+## Open Gaps and Unresolved Evaluations
+
+{% if open_gaps -%}
+| gap_id | kind | reason | owner | remediation |
+| --- | --- | --- | --- | --- |
+{% for g in open_gaps -%}
+| `{{ g.gap_id | md_cell }}` | {{ g.kind | md_cell }} | {{ g.reason | md_cell }} | {{ g.owner | md_cell }} | {{ g.remediation | md_cell }} |
+{% endfor -%}
+{% else -%}
+_No open gaps recorded._
+{% endif %}
