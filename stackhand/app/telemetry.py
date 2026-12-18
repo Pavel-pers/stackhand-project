@@ -971,6 +971,7 @@ class TelemetryRecorder:
         call_id: str,
         tool_name: str,
         request_id: str | None = None,
+        turn_id: str | None = None,
         run_id: str | None = None,
         parent_call_id: str | None = None,
         model_call_id: str | None = None,
@@ -1007,6 +1008,8 @@ class TelemetryRecorder:
                 base["tool.name"] = tool_name
         if request_id is not None:
             base["stackhand.request_id"] = request_id
+        if turn_id is not None:
+            base["stackhand.turn_id"] = turn_id
         if run_id is not None:
             base["stackhand.run_id"] = run_id
         if parent_call_id is not None:

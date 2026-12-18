@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from weakref import WeakKeyDictionary
 
@@ -132,6 +134,70 @@ def create_sqlite_engine(
         is_memory=is_memory,
         enable_wal=True,
     )
+    return engine
+
+
+def open_readonly_sqlite_engine(
+    db_path: Path | str,
+    *,
+    busy_timeout_ms: int = 5000,
+    echo: bool = False,
+) -> Engine:
+    """Open an existing file-backed SQLite database strictly in read-only URI mode (05.1).
+
+    Guarantees:
+    - Uses SQLite URI ``mode=ro&uri=true`` so the OS/SQLite layer forbids writes and sidecar creation.
+    - Enforces ``PRAGMA query_only = ON`` and ``PRAGMA busy_timeout`` on every connection.
+    - NEVER executes ``PRAGMA journal_mode = WAL`` and NEVER runs ``ensure_schema``.
+    - Sets ``hide_parameters=True`` and ``NullPool`` so archived/external files are never mutated or held open.
+    """
+    raw_str = str(db_path).strip()
+    if not raw_str:
+        raise ValueError("db_path must be a non-empty filesystem path.")
+    resolved = Path(raw_str).expanduser().resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"SQLite database file not found: {resolved}")
+
+    timeout_int = max(0, int(busy_timeout_ms))
+    timeout_s = max(0.1, timeout_int / 1000.0)
+    sqlite_uri = f"{resolved.as_uri()}?mode=ro"
+    url = URL.create(
+        "sqlite",
+        database=str(resolved),
+        query={"mode": "ro", "uri": "true"},
+    )
+
+    def _connect_readonly() -> sqlite3.Connection:
+        return sqlite3.connect(
+            sqlite_uri,
+            uri=True,
+            check_same_thread=False,
+            timeout=timeout_s,
+        )
+
+    engine = create_engine(
+        url,
+        creator=_connect_readonly,
+        poolclass=NullPool,
+        hide_parameters=True,
+        echo=echo,
+    )
+    _ENGINE_BUSY_TIMEOUT_MS[engine] = timeout_int
+
+    @event.listens_for(engine, "connect")
+    def _on_ro_connect(dbapi_connection: Any, _connection_record: Any) -> None:
+        dbapi_connection.isolation_level = None
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA query_only = ON")
+            cursor.execute(f"PRAGMA busy_timeout = {timeout_int}")
+        finally:
+            cursor.close()
+
+    @event.listens_for(engine, "begin")
+    def _on_ro_begin(conn: Connection) -> None:
+        conn.exec_driver_sql("BEGIN")
+
     return engine
 
 

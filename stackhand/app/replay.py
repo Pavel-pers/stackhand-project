@@ -11,13 +11,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from stackhand.app.db import utc_now_iso
 from stackhand.app.journal import (
     JournalError,
     JournalStore,
+    ModelDispatchValidationRow,
     ReplayMismatchError,
     ReplayNotFoundError,
+    RequestRecordRow,
+    RequestWaitRow,
     StoredJournalEvent,
     _strict_json_equal,
     assert_no_secrets,
@@ -298,6 +303,9 @@ class ObservationsBundle:
     scopes: dict[tuple[str, str], ScopeCompleteness]
     events: tuple[StoredJournalEvent, ...]
     malformed_line_count: int = 0
+    dispatch_validations: tuple[dict[str, Any], ...] = ()
+    request_records: tuple[dict[str, Any], ...] = ()
+    request_waits: tuple[dict[str, Any], ...] = ()
 
     @property
     def is_complete(self) -> bool:
@@ -603,6 +611,27 @@ def save_observations_bundle(bundle: ObservationsBundle, output_dir: str | Path)
         json.dumps(completeness_doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
+    if bundle.dispatch_validations:
+        for dv in bundle.dispatch_validations:
+            assert_no_secrets(dv)
+        (target_dir / "model_dispatch_validations.json").write_text(
+            json.dumps(list(bundle.dispatch_validations), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    if bundle.request_records:
+        for rr in bundle.request_records:
+            assert_no_secrets(rr)
+        (target_dir / "request_records.json").write_text(
+            json.dumps(list(bundle.request_records), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    if bundle.request_waits:
+        for rw in bundle.request_waits:
+            assert_no_secrets(rw)
+        (target_dir / "request_waits.json").write_text(
+            json.dumps(list(bundle.request_waits), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
     return target_dir
 
 
@@ -662,6 +691,99 @@ def export_observations_bundle(
         all_events.extend(ev_list)
 
     all_events.sort(key=lambda e: (e.scope_kind, e.scope_id, e.seq, e.event_id))
+    scope_set = set(seen_scope_keys)
+    dispatch_validations: list[dict[str, Any]] = []
+    request_records: list[dict[str, Any]] = []
+    request_waits: list[dict[str, Any]] = []
+
+    with Session(store.engine, expire_on_commit=False) as db_session:
+        mdv_rows = db_session.scalars(
+            select(ModelDispatchValidationRow).order_by(
+                ModelDispatchValidationRow.scope_kind.asc(),
+                ModelDispatchValidationRow.scope_id.asc(),
+                ModelDispatchValidationRow.model_call_id.asc(),
+            )
+        ).all()
+        for mrow in mdv_rows:
+            if (mrow.scope_kind, mrow.scope_id) not in scope_set:
+                continue
+            first_prob = json.loads(mrow.first_problem) if mrow.first_problem else None
+            dv_entry = {
+                "scope_kind": mrow.scope_kind,
+                "scope_id": mrow.scope_id,
+                "model_call_id": mrow.model_call_id,
+                "format_valid": mrow.format_valid,
+                "fmt_json": mrow.fmt_json,
+                "fmt_schema": mrow.fmt_schema,
+                "executed": mrow.executed,
+                "first_problem": first_prob,
+                "linked_event_id": mrow.linked_event_id,
+                "ts": mrow.ts,
+            }
+            assert_no_secrets(dv_entry)
+            dispatch_validations.append(dv_entry)
+
+        req_rows = db_session.scalars(
+            select(RequestRecordRow).order_by(RequestRecordRow.request_id.asc())
+        ).all()
+        exported_req_ids: set[str] = set()
+        for rrow in req_rows:
+            if (rrow.scope_kind, rrow.scope_id) not in scope_set:
+                continue
+            exported_req_ids.add(rrow.request_id)
+            rr_entry = {
+                "request_id": rrow.request_id,
+                "env": rrow.env,
+                "scope_kind": rrow.scope_kind,
+                "scope_id": rrow.scope_id,
+                "session_id": rrow.session_id,
+                "operation_id": rrow.operation_id,
+                "preflight_operation_id": rrow.preflight_operation_id,
+                "request_kind": rrow.request_kind,
+                "trace_id": rrow.trace_id,
+                "root_span_id": rrow.root_span_id,
+                "trace_mode": rrow.trace_mode,
+                "process_instance_id": rrow.process_instance_id,
+                "started_at_utc": rrow.started_at_utc,
+                "started_mono_ns": rrow.started_mono_ns,
+                "ended_at_utc": rrow.ended_at_utc,
+                "ended_mono_ns": rrow.ended_mono_ns,
+                "outcome": rrow.outcome,
+                "close_reason": rrow.close_reason,
+                "response_message_id": rrow.response_message_id,
+                "duration_ns": rrow.duration_ns,
+                "duration_reason": rrow.duration_reason,
+                "wait_ns": rrow.wait_ns,
+                "wait_reason": rrow.wait_reason,
+                "minimal_e2e_ns": rrow.minimal_e2e_ns,
+                "minimal_e2e_reason": rrow.minimal_e2e_reason,
+                "minimal_e2e_method": rrow.minimal_e2e_method,
+                "eval_unit_ref": rrow.eval_unit_ref,
+                "repeat_no": rrow.repeat_no,
+                "sli_excluded": bool(rrow.sli_excluded),
+            }
+            assert_no_secrets(rr_entry)
+            request_records.append(rr_entry)
+
+        if exported_req_ids:
+            wait_rows = db_session.scalars(
+                select(RequestWaitRow)
+                .where(RequestWaitRow.request_id.in_(sorted(exported_req_ids)))
+                .order_by(RequestWaitRow.request_id.asc(), RequestWaitRow.wait_id.asc())
+            ).all()
+            for wrow in wait_rows:
+                rw_entry = {
+                    "request_id": wrow.request_id,
+                    "wait_id": wrow.wait_id,
+                    "wait_kind": wrow.wait_kind,
+                    "presented_mono_ns": wrow.presented_mono_ns,
+                    "resolved_mono_ns": wrow.resolved_mono_ns,
+                    "close_kind": wrow.close_kind,
+                    "process_instance_id": wrow.process_instance_id,
+                }
+                assert_no_secrets(rw_entry)
+                request_waits.append(rw_entry)
+
     bundle = ObservationsBundle(
         manifest=manifest,
         env="eval",
@@ -669,6 +791,9 @@ def export_observations_bundle(
         scopes=scopes,
         events=tuple(all_events),
         malformed_line_count=0,
+        dispatch_validations=tuple(dispatch_validations),
+        request_records=tuple(request_records),
+        request_waits=tuple(request_waits),
     )
     if output_dir is not None:
         save_observations_bundle(bundle, output_dir)
@@ -751,6 +876,48 @@ def load_observations_bundle(bundle_dir: str | Path) -> ObservationsBundle:
             malformed_lines_present=malformed_lines > 0,
         )
 
+    dispatch_validations_loaded: list[dict[str, Any]] = []
+    mdv_path = root / "model_dispatch_validations.json"
+    if mdv_path.is_file():
+        try:
+            mdv_raw = json.loads(mdv_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ObservationsBundleError(f"Invalid model_dispatch_validations.json in {root}: {exc}") from exc
+        if not isinstance(mdv_raw, list):
+            raise ObservationsBundleError("model_dispatch_validations.json must be a JSON array.")
+        for entry in mdv_raw:
+            if isinstance(entry, dict):
+                assert_no_secrets(entry)
+                dispatch_validations_loaded.append(dict(entry))
+
+    request_records_loaded: list[dict[str, Any]] = []
+    rr_path = root / "request_records.json"
+    if rr_path.is_file():
+        try:
+            rr_raw = json.loads(rr_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ObservationsBundleError(f"Invalid request_records.json in {root}: {exc}") from exc
+        if not isinstance(rr_raw, list):
+            raise ObservationsBundleError("request_records.json must be a JSON array.")
+        for entry in rr_raw:
+            if isinstance(entry, dict):
+                assert_no_secrets(entry)
+                request_records_loaded.append(dict(entry))
+
+    request_waits_loaded: list[dict[str, Any]] = []
+    rw_path = root / "request_waits.json"
+    if rw_path.is_file():
+        try:
+            rw_raw = json.loads(rw_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ObservationsBundleError(f"Invalid request_waits.json in {root}: {exc}") from exc
+        if not isinstance(rw_raw, list):
+            raise ObservationsBundleError("request_waits.json must be a JSON array.")
+        for entry in rw_raw:
+            if isinstance(entry, dict):
+                assert_no_secrets(entry)
+                request_waits_loaded.append(dict(entry))
+
     events.sort(key=lambda e: (e.scope_kind, e.scope_id, e.seq, e.event_id))
     return ObservationsBundle(
         manifest=manifest,
@@ -759,6 +926,9 @@ def load_observations_bundle(bundle_dir: str | Path) -> ObservationsBundle:
         scopes=scopes,
         events=tuple(events),
         malformed_line_count=malformed_lines,
+        dispatch_validations=tuple(dispatch_validations_loaded),
+        request_records=tuple(request_records_loaded),
+        request_waits=tuple(request_waits_loaded),
     )
 
 

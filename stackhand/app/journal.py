@@ -2640,6 +2640,8 @@ class JournalStore:
         if root_span is not None:
             is_err = outcome in ("internal_error", "failed", "install_failed", "error") or close_reason == "internal_error"
             end_attrs: dict[str, Any] = {"stackhand.request.outcome": outcome}
+            if pos is not None:
+                end_attrs["stackhand.event_id"] = pos.event_id
             if close_reason is not None:
                 end_attrs["stackhand.close_reason"] = close_reason
             if verified is not None and verified.duration_ns is not None:
@@ -3081,6 +3083,7 @@ class JournalStore:
                     call_id=norm.call_id,
                     tool_name=str(norm.payload["name"]),
                     request_id=eff_request_id,
+                    turn_id=norm.turn_id,
                     run_id=norm.run_id,
                     parent_call_id=norm.parent_call_id,
                     model_call_id=norm.model_call_id,
@@ -3262,7 +3265,10 @@ class JournalStore:
                     )
                     status = str(norm.payload.get("status") or "")
                     err_code = status if status and status != "ok" else None
-                    end_attrs: dict[str, Any] = {"stackhand.model.status": status}
+                    end_attrs: dict[str, Any] = {
+                        "stackhand.model.status": status,
+                        "stackhand.event_id": event_id,
+                    }
                     if norm.duration_ns is not None:
                         end_attrs["stackhand.duration_ns"] = norm.duration_ns
                     for payload_key, attr_key in (
@@ -3327,6 +3333,7 @@ class JournalStore:
                         "stackhand.tool.outcome": outcome,
                         "stackhand.is_fixture": bool(norm.is_fixture),
                         "stackhand.executed": bool(norm.payload.get("executed", True)),
+                        "stackhand.event_id": event_id,
                     }
                     if norm.duration_ns is not None:
                         end_attrs["stackhand.duration_ns"] = norm.duration_ns
@@ -3379,7 +3386,10 @@ class JournalStore:
                         if outcome in ("error", "internal_error", "failed")
                         else None
                     )
-                    end_attrs = {"stackhand.turn.outcome": outcome}
+                    end_attrs = {
+                        "stackhand.turn.outcome": outcome,
+                        "stackhand.event_id": event_id,
+                    }
                     if norm.duration_ns is not None:
                         end_attrs["stackhand.duration_ns"] = norm.duration_ns
                     closing_span.end(error_code=err_code, attributes=end_attrs)
@@ -3396,7 +3406,10 @@ class JournalStore:
                         if close_reason == "internal_error"
                         else None
                     )
-                    end_attrs = {"stackhand.agent.outcome": outcome}
+                    end_attrs = {
+                        "stackhand.agent.outcome": outcome,
+                        "stackhand.event_id": event_id,
+                    }
                     if isinstance(close_reason, str) and close_reason:
                         end_attrs["stackhand.close_reason"] = close_reason
                     if norm.duration_ns is not None:
