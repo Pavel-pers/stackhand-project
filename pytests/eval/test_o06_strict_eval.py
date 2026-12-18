@@ -2645,3 +2645,291 @@ def test_o01_safe_log_fallback_reason_code_forward_compat(tmp_path: Path) -> Non
     assert o04_sum["cost_and_latency"]["latency"]["human_wait"]["p50_s"] == pytest.approx(1.0)
     assert o04_sum["cost_and_latency"]["latency"]["observed_window_utc"]["start_utc"] == "2026-06-15T08:00:00+00:00"
 
+
+# ---------------------------------------------------------------------------
+# E-F16 (CP-O2 Peer Bug #2): 3-Way GPU Parity (Group E == Group U == Group I)
+# ---------------------------------------------------------------------------
+
+
+def test_e_f16_gpu_3way_parity_and_recompute_honesty() -> None:
+    """E-F16: 100% 3-way parity across Group E, Group U, and Group I GPU extractors & recompute."""
+    from stackhand.app.metrics import _extract_measured_gpu_seconds as app_extract_gpu_s
+    from stackhand.eval.baseline_cycle import GpuCallMeasurement, GpuSamplerHook
+    from stackhand.eval.results import _extract_measured_gpu_seconds as eval_extract_gpu_s
+    from stackhand.inference.baseline import build_gpu_observations_from_model_events
+
+    cases: list[tuple[str, dict[str, Any], float | None]] = [
+        ("active_gpu_time_ns_complete", {"active_gpu_time_ns": 1_800_000_000, "gpu_complete": True}, 1.8),
+        (
+            "incomplete_zero_gpu_ns",
+            {"gpu_ns": 0, "gpu_complete": False, "gpu_missing_reason": "insufficient_samples"},
+            None,
+        ),
+        ("measured_idle_zero", {"active_gpu_time_ns": 0, "gpu_complete": True}, 0.0),
+        (
+            "incomplete_positive_active_ns",
+            {"active_gpu_time_ns": 1_800_000_000, "gpu_complete": False, "gpu_missing_reason": "sampler_gap"},
+            None,
+        ),
+        ("incomplete_gpu_seconds", {"gpu_seconds": 3.6, "gpu_complete": False}, None),
+        ("legacy_gpu_ns_no_flag", {"gpu_ns": 1_800_000_000}, 1.8),
+        ("legacy_gpu_time_ns_no_flag", {"gpu_time_ns": 2_500_000_000}, 2.5),
+        ("gpu_ms", {"gpu_ms": 1500, "gpu_complete": True}, 1.5),
+        ("gpu_time_s", {"gpu_time_s": 2.25, "gpu_complete": True}, 2.25),
+        ("gpu_seconds", {"gpu_seconds": 3.6, "gpu_complete": True}, 3.6),
+        (
+            "active_priority_over_gpu_ns",
+            {"active_gpu_time_ns": 1_800_000_000, "gpu_ns": 9_000_000_000, "gpu_complete": True},
+            1.8,
+        ),
+        (
+            "none_active_falls_through_to_gpu_ns",
+            {"active_gpu_time_ns": None, "gpu_ns": 900_000_000, "gpu_complete": True},
+            0.9,
+        ),
+        (
+            "never_substitute_util_weighted_or_elapsed_or_ollama",
+            {
+                "util_weighted_gpu_time_ns": 1_800_000_000,
+                "elapsed_ns": 5_000_000_000,
+                "total_duration": 4_000_000_000,
+                "prompt_eval_duration": 1_000_000_000,
+                "eval_duration": 2_000_000_000,
+                "load_duration": 500_000_000,
+                "gpu_complete": True,
+            },
+            None,
+        ),
+        ("bool_rejected", {"active_gpu_time_ns": True, "gpu_ns": False, "gpu_complete": True}, None),
+        ("negative_rejected", {"active_gpu_time_ns": -100, "gpu_complete": True}, None),
+        ("nan_rejected", {"gpu_seconds": float("nan"), "gpu_complete": True}, None),
+        ("inf_rejected", {"gpu_seconds": float("inf"), "gpu_complete": True}, None),
+        ("empty_missing", {}, None),
+    ]
+
+    for idx, (label, payload, expected_s) in enumerate(cases, start=1):
+        e_val = eval_extract_gpu_s(payload)
+        u_val = app_extract_gpu_s(payload)
+        i_events = [
+            {
+                "event_id": f"ev-p-{idx}-s",
+                "seq": 1,
+                "scope_kind": "session",
+                "scope_id": f"sess-p-{idx}",
+                "kind": "model.started",
+                "role": "orchestrator",
+                "model_call_id": f"mc-p-{idx}",
+                "attempt_no": 1,
+                "ts": "2026-06-01T10:00:00Z",
+                "payload": {},
+            },
+            {
+                "event_id": f"ev-p-{idx}-f",
+                "seq": 2,
+                "scope_kind": "session",
+                "scope_id": f"sess-p-{idx}",
+                "kind": "model.finished",
+                "role": "orchestrator",
+                "model_call_id": f"mc-p-{idx}",
+                "attempt_no": 1,
+                "ts": "2026-06-01T10:00:02Z",
+                "payload": {"status": "ok", **payload},
+            },
+        ]
+        i_obs = build_gpu_observations_from_model_events(i_events)
+        assert len(i_obs) == 1, label
+        i_val = i_obs[0].gpu_seconds
+
+        if expected_s is None:
+            assert e_val is None, f"{label}: Group E returned {e_val!r}, expected None"
+            assert u_val is None, f"{label}: Group U returned {u_val!r}, expected None"
+            assert i_val is None, f"{label}: Group I returned {i_val!r}, expected None"
+            assert i_obs[0].complete is False, label
+        else:
+            assert e_val == pytest.approx(expected_s), f"{label}: Group E={e_val!r} != {expected_s!r}"
+            assert u_val == pytest.approx(expected_s), f"{label}: Group U={u_val!r} != {expected_s!r}"
+            assert i_val == pytest.approx(expected_s), f"{label}: Group I={i_val!r} != {expected_s!r}"
+            assert i_obs[0].complete is True, label
+
+    # End-to-end recompute_reproducible_summary checks on the 3 core CP-O2 scenarios
+    tid = "init/e2e/1c-site/02-confirm-record-probes"
+    spec = resolve_repeat_schedule("3-2-1", applicable_test_variants={tid: 1})
+    man = _make_manifest(
+        run_id="e-f16-gpu-parity",
+        selected_leaves=[{"test_id": tid, "test_hash": HEX_A, "kind": "e2e", "applicable_variants": ["default"]}],
+        seeds={tid: {"1": deterministic_seed(tid, 1)}},
+        repeat_schedule_spec=spec,
+        repeats=1,
+    )
+
+    def _run_recompute(gpu_payload: dict[str, Any], sid: str) -> dict[str, Any]:
+        obs = [
+            {
+                "test_id": tid,
+                "test_hash": HEX_A,
+                "variant": "default",
+                "repeat": 1,
+                "seed": deterministic_seed(tid, 1),
+                "kind": "e2e",
+                "session_id": sid,
+                "new_events": [
+                    {
+                        "event_id": f"{sid}-e1",
+                        "seq": 1,
+                        "scope_kind": "session",
+                        "scope_id": sid,
+                        "kind": "model.started",
+                        "role": "orchestrator",
+                        "model_call_id": "mc-1",
+                        "attempt_no": 1,
+                        "observed_at_utc": "2026-06-01T10:00:00Z",
+                        "payload": {},
+                    },
+                    {
+                        "event_id": f"{sid}-e2",
+                        "seq": 2,
+                        "scope_kind": "session",
+                        "scope_id": sid,
+                        "kind": "model.finished",
+                        "role": "orchestrator",
+                        "model_call_id": "mc-1",
+                        "attempt_no": 1,
+                        "observed_at_utc": "2026-06-01T10:00:02Z",
+                        "payload": {
+                            "status": "ok",
+                            "input_tokens": 100,
+                            "output_tokens": 30,
+                            "duration_ns": 2_000_000_000,
+                            **gpu_payload,
+                        },
+                    },
+                    {
+                        "event_id": f"{sid}-e3",
+                        "seq": 3,
+                        "scope_kind": "session",
+                        "scope_id": sid,
+                        "kind": "session.closed",
+                        "observed_at_utc": "2026-06-01T10:00:03Z",
+                        "payload": {"status": "closed"},
+                    },
+                ],
+                "judge_results": {"judge-orch-report": _make_valid_judge_verdict()},
+                "metric_observations": [
+                    {"metric": "e2e-expected-state", "status": "pass"},
+                    {"metric": "judge-orch-report", "status": "pass"},
+                    {"metric": "e2e", "status": "pass"},
+                ],
+            }
+        ]
+        return recompute_reproducible_summary(man, obs, gpu_hourly_rate_usd=0.50, write=False)
+
+    # 1. active_gpu_time_ns=1.8s + gpu_complete=True -> 1.8s, $0.00025 at $0.50/h, 1/1 (100%) coverage
+    sum_active = _run_recompute({"active_gpu_time_ns": 1_800_000_000, "gpu_complete": True}, "s-active")
+    gpu_active = sum_active["cost_and_latency"]["planned_cycle"]["gpu"]
+    assert gpu_active["measured_gpu_seconds"] == pytest.approx(1.8)
+    assert gpu_active["total_gpu_hours"] == pytest.approx(1.8 / 3600.0)
+    assert gpu_active["total_cost_usd"] == pytest.approx(0.00025)
+    assert gpu_active["gpu_coverage"]["measured_sends"] == 1
+    assert gpu_active["gpu_coverage"]["total_sends"] == 1
+    assert gpu_active["gpu_coverage"]["ratio"] == pytest.approx(1.0)
+    assert gpu_active["gpu_coverage"]["label"] == "1/1"
+    assert gpu_active["incomplete_reasons"] == []
+
+    # 2. gpu_ns=0 + gpu_complete=False -> None, 0/1 coverage, total_cost_usd=None
+    sum_inc = _run_recompute(
+        {"gpu_ns": 0, "gpu_complete": False, "gpu_missing_reason": "insufficient_samples"},
+        "s-inc",
+    )
+    gpu_inc = sum_inc["cost_and_latency"]["planned_cycle"]["gpu"]
+    assert gpu_inc["measured_gpu_seconds"] is None
+    assert gpu_inc["measured_gpu_hours"] is None
+    assert gpu_inc["measured_cost_usd"] is None
+    assert gpu_inc["total_gpu_hours"] is None
+    assert gpu_inc["total_cost_usd"] is None
+    assert gpu_inc["gpu_coverage"]["measured_sends"] == 0
+    assert gpu_inc["gpu_coverage"]["total_sends"] == 1
+    assert gpu_inc["gpu_coverage"]["ratio"] == pytest.approx(0.0)
+    assert gpu_inc["gpu_coverage"]["label"] == "0/1"
+    assert "missing_gpu_measurement:0/1" in gpu_inc["incomplete_reasons"]
+    assert sum_inc["evidence_completeness"] == "incomplete"
+
+    # 3. active_gpu_time_ns=0 + gpu_complete=True -> measured idle zero 0.0s & $0.0, distinct from missing!
+    sum_idle = _run_recompute({"active_gpu_time_ns": 0, "gpu_complete": True}, "s-idle")
+    gpu_idle = sum_idle["cost_and_latency"]["planned_cycle"]["gpu"]
+    assert gpu_idle["measured_gpu_seconds"] == pytest.approx(0.0)
+    assert gpu_idle["measured_gpu_seconds"] is not None
+    assert gpu_idle["total_gpu_hours"] == pytest.approx(0.0)
+    assert gpu_idle["total_cost_usd"] == pytest.approx(0.0)
+    assert gpu_idle["total_cost_usd"] is not None
+    assert gpu_idle["gpu_coverage"]["measured_sends"] == 1
+    assert gpu_idle["gpu_coverage"]["ratio"] == pytest.approx(1.0)
+    assert gpu_idle["gpu_coverage"]["label"] == "1/1"
+    assert gpu_idle["incomplete_reasons"] == []
+
+    # 4. GpuSamplerHook.enrich_model_events honors the exact same rules!
+    hook = GpuSamplerHook(None, hourly_rate_usd=0.50)
+    _, gm_active = hook.enrich_model_events(
+        [
+            {
+                "kind": "model.finished",
+                "is_fixture": False,
+                "payload": {
+                    "active_gpu_time_ns": 1_800_000_000,
+                    "gpu_complete": True,
+                    "gpu_source": "nvidia_smi_ssh",
+                },
+            }
+        ],
+        None,
+    )
+    assert gm_active.gpu_time_status == "measured"
+    assert gm_active.gpu_complete is True
+    assert gm_active.gpu_seconds == pytest.approx(1.8)
+    assert gm_active.gpu_cost_usd == pytest.approx(0.00025)
+    assert gm_active.gpu_source == "nvidia_smi_ssh"
+
+    fallback_interval = GpuCallMeasurement(
+        gpu_time_ns=5_000_000_000,
+        gpu_seconds=5.0,
+        gpu_cost_usd=5.0 / 3600.0 * 0.50,
+        gpu_measurement_source="nvidia_smi_ssh",
+        gpu_time_status="measured",
+        hourly_rate_usd=0.50,
+        gpu_complete=True,
+    )
+    _, gm_inc = hook.enrich_model_events(
+        [
+            {
+                "kind": "model.finished",
+                "is_fixture": False,
+                "payload": {
+                    "gpu_ns": 0,
+                    "gpu_complete": False,
+                    "gpu_missing_reason": "insufficient_samples",
+                },
+            }
+        ],
+        fallback_interval,
+    )
+    assert gm_inc.gpu_time_status == "unknown"
+    assert gm_inc.gpu_complete is False
+    assert gm_inc.gpu_seconds is None
+    assert gm_inc.gpu_cost_usd is None
+    assert gm_inc.gpu_missing_reason == "insufficient_samples"
+
+    _, gm_idle = hook.enrich_model_events(
+        [
+            {
+                "kind": "model.finished",
+                "is_fixture": False,
+                "payload": {"active_gpu_time_ns": 0, "gpu_complete": True, "gpu_source": "nvidia_smi_ssh"},
+            }
+        ],
+        None,
+    )
+    assert gm_idle.gpu_time_status == "measured"
+    assert gm_idle.gpu_complete is True
+    assert gm_idle.gpu_seconds == pytest.approx(0.0)
+    assert gm_idle.gpu_cost_usd == pytest.approx(0.0)
+
+

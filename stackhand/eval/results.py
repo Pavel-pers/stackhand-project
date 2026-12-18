@@ -191,10 +191,15 @@ def _normalize_role_prompt_hashes(raw: Mapping[str, str]) -> dict[str, str]:
 def _extract_measured_gpu_seconds(payload: Mapping[str, Any]) -> float | None:
     """Extract strictly measured GPU execution duration in seconds.
 
-    Matches ``stackhand.app.metrics._extract_measured_gpu_seconds``:
-    NEVER fabricates GPU time from client ``elapsed_ns`` or unmeasured engine durations
-    (``total_duration``, ``load_duration``, ``prompt_eval_duration``, ``eval_duration``).
+    Matches ``stackhand.app.metrics._extract_measured_gpu_seconds`` and Group I ``I-13``:
+    NEVER fabricates GPU time from client ``elapsed_ns``, ``util_weighted_gpu_time_ns``, or
+    unmeasured engine durations (``total_duration``, ``load_duration``, ``prompt_eval_duration``,
+    ``eval_duration``). Returns ``None`` immediately when ``gpu_complete is False``.
     """
+    if payload.get("gpu_complete") is False:
+        return None
+    if _is_non_neg_number(payload.get("active_gpu_time_ns")):
+        return float(payload["active_gpu_time_ns"]) / 1e9
     if _is_non_neg_number(payload.get("gpu_time_ns")):
         return float(payload["gpu_time_ns"]) / 1e9
     if _is_non_neg_number(payload.get("gpu_ns")):

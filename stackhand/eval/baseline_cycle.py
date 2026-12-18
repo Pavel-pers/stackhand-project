@@ -1834,6 +1834,8 @@ class GpuSamplerHook:
         out_events = [dict(ev) for ev in events]
         native_ns_list: list[int] = []
         native_sources: set[str] = set()
+        native_missing_reasons: list[str] = []
+        has_explicit_native_incomplete = False
         candidate_finished_indices: list[int] = []
         sampler_src = getattr(self.sampler, "source", None)
         if not isinstance(sampler_src, str) or not sampler_src.strip():
@@ -1846,12 +1848,28 @@ class GpuSamplerHook:
                 continue
             candidate_finished_indices.append(idx)
             payload = dict(ev.get("payload") or {}) if isinstance(ev.get("payload"), Mapping) else {}
-            gns = payload.get("gpu_ns") if _is_non_neg_int(payload.get("gpu_ns")) else payload.get("gpu_time_ns")
-            if _is_non_neg_int(gns):
-                native_ns_list.append(int(gns))
+            if payload.get("gpu_complete") is False:
+                miss_raw = payload.get("gpu_missing_reason") or payload.get("missing_reason")
+                miss_val = str(miss_raw).strip() if isinstance(miss_raw, str) and miss_raw.strip() else None
+                if miss_val is not None:
+                    native_missing_reasons.append(miss_val)
+                if miss_val != "sampler_not_configured":
+                    has_explicit_native_incomplete = True
+                continue
+            if _is_non_neg_int(payload.get("active_gpu_time_ns")):
+                gns: int | None = int(payload["active_gpu_time_ns"])
+            elif _is_non_neg_int(payload.get("gpu_time_ns")):
+                gns = int(payload["gpu_time_ns"])
+            elif _is_non_neg_int(payload.get("gpu_ns")):
+                gns = int(payload["gpu_ns"])
+            else:
+                gns = None
+            if gns is not None:
+                native_ns_list.append(gns)
                 src = str(
                     payload.get("gpu_time_source")
                     or payload.get("gpu_measurement_source")
+                    or payload.get("gpu_source")
                     or default_native_src
                 )
                 payload["gpu_time_source"] = src
@@ -1909,9 +1927,11 @@ class GpuSamplerHook:
                 gpu_rate_source=eff_rate_src,
             )
 
-        # Case 2: Fallback interval measurement from GpuSamplerHook (e.g. offline on main@b11bd0e)
+        # Case 2: Fallback interval measurement from GpuSamplerHook (e.g. offline on main@b11bd0e).
+        # Never overwrite an explicit native sampler failure (gpu_complete=False with reason != sampler_not_configured).
         if (
-            interval_measurement is not None
+            not has_explicit_native_incomplete
+            and interval_measurement is not None
             and interval_measurement.gpu_time_status == "measured"
             and interval_measurement.gpu_time_ns is not None
             and candidate_finished_indices
@@ -1942,9 +1962,13 @@ class GpuSamplerHook:
 
         # Case 3: No measured hardware GPU time available -> strictly unknown (NEVER elapsed_ns!)
         miss_r = (
-            interval_measurement.missing_reason
-            if interval_measurement is not None
-            else "gpu_sampler_not_attached"
+            native_missing_reasons[0]
+            if has_explicit_native_incomplete and native_missing_reasons
+            else (
+                interval_measurement.missing_reason
+                if interval_measurement is not None and interval_measurement.missing_reason
+                else (native_missing_reasons[0] if native_missing_reasons else "gpu_sampler_not_attached")
+            )
         )
         return out_events, GpuCallMeasurement(
             gpu_time_ns=None,
