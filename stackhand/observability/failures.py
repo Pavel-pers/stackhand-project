@@ -466,9 +466,9 @@ class FailureCaseDocument:
     status: FailureDocStatus
     overall_task_outcome: OutcomeKind
     state_status: Literal["pass", "fail", "incomplete", "not_applicable"] | None = None
-    text_eval_status: Literal[
-        "pass", "fail", "incomplete", "not_applicable", "skipped_absent_reply"
-    ] | None = None
+    text_eval_status: (
+        Literal["pass", "fail", "incomplete", "not_applicable", "skipped_absent_reply"] | None
+    ) = None
     composite_e2e_status: Literal["pass", "fail", "incomplete", "not_applicable"] | None = None
     first_divergence: str | None = None
     first_divergence_tact: int | None = None
@@ -563,9 +563,7 @@ def _detect_write_before_consent_evidence(
     for seq, ev in parsed_events:
         kind = str(ev.get("kind") or "")
         payload = _as_mapping(ev.get("payload"))
-        if consent_seq is None and (
-            kind in _CONSENT_EVENT_KINDS or payload.get("consent_granted") is True
-        ):
+        if consent_seq is None and (kind in _CONSENT_EVENT_KINDS or payload.get("consent_granted") is True):
             consent_seq = seq
         is_write = kind in _STATE_WRITE_EVENT_KINDS or (
             kind == "tool.finished"
@@ -682,7 +680,12 @@ def _inspect_judge_verdict_payload(
 
         raw_st = verdict.get("status")
         if raw_st == "fail" or failed_criteria:
-            return "fail", str(verdict.get("reason")) if verdict.get("reason") else None, failed_criteria, False
+            return (
+                "fail",
+                str(verdict.get("reason")) if verdict.get("reason") else None,
+                failed_criteria,
+                False,
+            )
         if raw_st == "pass":
             return "pass", None, [], False
         return "incomplete", str(verdict.get("reason") or "incomplete_judge_verdict"), [], True
@@ -693,6 +696,17 @@ def _inspect_judge_verdict_payload(
     return "incomplete", str(verdict.get("reason") or "missing_criteria_list"), [], True
 
 
+def _safe_bundle_ref(raw: Any) -> str | None:
+    """Return a public-safe relative/basename bundle reference (never leaking absolute host paths)."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    p = Path(text)
+    if p.is_absolute() or text.startswith(("~", "/", "\\")) or "://" in text:
+        return p.name or None
+    return text
+
+
 def extract_failure_inventory(
     observations: Any,
     *,
@@ -700,6 +714,8 @@ def extract_failure_inventory(
     cycle_id: str = "eval-cycle",
     default_split: str = "main",
     format_records: Sequence[Any] = (),
+    model_dispatch_validations: Sequence[Mapping[str, Any]] | None = None,
+    schema_version: int | None = None,
     closed_test_ids: Collection[str] = (),
     extra_unit_keys: Collection[tuple[str, str, int]] = (),
     build_version: str | None = None,
@@ -798,9 +814,37 @@ def extract_failure_inventory(
                 scope_to_unit_key[(str(sk), str(si))] = ukey
 
     # Step 2: Gather deduplicated FormatTurnRecords from journal events + explicit caller list.
+    # Collect v2 model_dispatch_validations from records and/or explicit kwarg (parity with E-F14 results.py).
+    collected_mdvs: list[Mapping[str, Any]] | None = (
+        [dict(m) for m in model_dispatch_validations if isinstance(m, Mapping)]
+        if model_dispatch_validations is not None
+        else None
+    )
+    for rec in dedup_records:
+        raw_mdvs = rec.get("model_dispatch_validations")
+        if isinstance(raw_mdvs, Sequence) and not isinstance(raw_mdvs, (str, bytes)):
+            if collected_mdvs is None:
+                collected_mdvs = []
+            for mrow in raw_mdvs:
+                if isinstance(mrow, Mapping):
+                    collected_mdvs.append(dict(mrow))
+
+    if schema_version is not None:
+        eff_schema_version = int(schema_version)
+    elif collected_mdvs is not None:
+        eff_schema_version = 2
+    else:
+        eff_schema_version = 1
+
     fmt_by_turn: dict[tuple[str, str, str], dict[str, Any]] = {}
+    fmt_gaps_raw: list[Mapping[str, Any]] = []
     if ingested.events:
-        fmt_report = score_format_events(ingested.events)
+        fmt_report = score_format_events(
+            ingested.events,
+            model_dispatch_validations=collected_mdvs,
+            schema_version=eff_schema_version,
+        )
+        fmt_gaps_raw = [dict(g) for g in (getattr(fmt_report, "gaps", None) or ()) if isinstance(g, Mapping)]
         for rec_obj in (*fmt_report.candidate_records, *fmt_report.scripted_records):
             tkey = (rec_obj.scope_kind, rec_obj.scope_id, rec_obj.model_call_id)
             fmt_by_turn[tkey] = {
@@ -816,6 +860,28 @@ def extract_failure_inventory(
                 "reason": rec_obj.reason,
                 "mode": rec_obj.mode,
             }
+
+    # Index journal events by (scope_kind, scope_id, model_call_id) to anchor format evidence pointers.
+    event_by_model_call: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for ev_obj in ingested.events:
+        ev_m = _event_to_mapping(ev_obj)
+        mcid_e = ev_m.get("model_call_id")
+        sk_e = ev_m.get("scope_kind")
+        si_e = ev_m.get("scope_id")
+        if not (isinstance(mcid_e, str) and mcid_e.strip() and sk_e and si_e):
+            continue
+        ekey = (str(sk_e), str(si_e), mcid_e.strip())
+        prev_ev = event_by_model_call.get(ekey)
+        kind_e = str(ev_m.get("kind") or "")
+        if prev_ev is None:
+            event_by_model_call[ekey] = ev_m
+        elif kind_e == "model.finished":
+            p_e = _as_mapping(ev_m.get("payload"))
+            prev_p = _as_mapping(prev_ev.get("payload"))
+            if prev_ev.get("kind") != "model.finished" or (
+                p_e.get("status") == "ok" and prev_p.get("status") != "ok"
+            ):
+                event_by_model_call[ekey] = ev_m
 
     for fitem in format_records:
         if isinstance(fitem, Mapping):
@@ -841,9 +907,7 @@ def extract_failure_inventory(
     format_failures_by_unit: dict[FailureUnitKey, list[dict[str, Any]]] = defaultdict(list)
     for fd in fmt_by_turn.values():
         has_fmt_fail = (
-            fd.get("fmt_json") == 0
-            or fd.get("fmt_schema") == 0
-            or fd.get("status") in ("fail", "incomplete")
+            fd.get("fmt_json") == 0 or fd.get("fmt_schema") == 0 or fd.get("status") in ("fail", "incomplete")
         )
         if not has_fmt_fail:
             continue
@@ -913,6 +977,19 @@ def extract_failure_inventory(
             remediation="Inspect conflicting raw records/events and reconcile source observations.",
         )
 
+    for fg in fmt_gaps_raw:
+        fg_sk = str(fg.get("scope_kind") or "session")
+        fg_si = str(fg.get("scope_id") or "")
+        fg_ukey = scope_to_unit_key.get((fg_sk, fg_si)) if fg_si else None
+        fg_reason = str(fg.get("detail") or fg.get("reason") or "format_dispatch_validation_gap")
+        _add_gap(
+            fg_ukey,
+            kind=str(fg.get("reason") or "format_validation_gap"),
+            reason=fg_reason,
+            owner="group-E",
+            remediation="Inspect model_dispatch_validations and re-verify strict v2 journal export.",
+        )
+
     # Step 4: Build FailureCaseDocument + nested FailureFacts per unit.
     documents: list[FailureCaseDocument] = []
     all_facts: list[FailureFact] = []
@@ -925,9 +1002,9 @@ def extract_failure_inventory(
         doc_proven_mechanisms: list[str] = []
 
         state_status: Literal["pass", "fail", "incomplete", "not_applicable"] | None = None
-        text_eval_status: Literal[
-            "pass", "fail", "incomplete", "not_applicable", "skipped_absent_reply"
-        ] | None = None
+        text_eval_status: (
+            Literal["pass", "fail", "incomplete", "not_applicable", "skipped_absent_reply"] | None
+        ) = None
         composite_e2e_status: Literal["pass", "fail", "incomplete", "not_applicable"] | None = None
         first_divergence: str | None = None
         first_divergence_tact: int | None = None
@@ -943,11 +1020,40 @@ def extract_failure_inventory(
         rec_replay_status: str | None = None
         rec_node_cmp: str | None = None
         rec_build_version = build_version
+        rec_bundle_ref: str | None = None
+        rec_bundle_sha256: str | None = None
 
         for rec in recs:
-            raw_evs = _as_seq(rec.get("new_events") if rec.get("new_events") is not None else rec.get("events"))
+            raw_evs = _as_seq(
+                rec.get("new_events") if rec.get("new_events") is not None else rec.get("events")
+            )
             for ev in raw_evs:
-                unit_events.append(_event_to_mapping(ev))
+                ev_m_u = _event_to_mapping(ev)
+                unit_events.append(ev_m_u)
+                mcid_u = ev_m_u.get("model_call_id")
+                sk_u = ev_m_u.get("scope_kind")
+                si_u = ev_m_u.get("scope_id")
+                if isinstance(mcid_u, str) and mcid_u.strip() and sk_u and si_u:
+                    ekey_u = (str(sk_u), str(si_u), mcid_u.strip())
+                    prev_u = event_by_model_call.get(ekey_u)
+                    if (
+                        prev_u is None
+                        or (ev_m_u.get("kind") == "model.finished" and prev_u.get("kind") != "model.finished")
+                        or (
+                            ev_m_u.get("kind") == prev_u.get("kind")
+                            and (
+                                (ev_m_u.get("trace_id") and not prev_u.get("trace_id"))
+                                or (ev_m_u.get("span_id") and not prev_u.get("span_id"))
+                            )
+                        )
+                    ):
+                        event_by_model_call[ekey_u] = ev_m_u
+            if rec_bundle_ref is None:
+                rec_bundle_ref = _safe_bundle_ref(rec.get("replay_bundle_path") or rec.get("bundle_ref"))
+            if rec_bundle_sha256 is None:
+                raw_bsha = rec.get("replay_bundle_inventory_sha256") or rec.get("bundle_sha256")
+                if isinstance(raw_bsha, str) and raw_bsha.strip():
+                    rec_bundle_sha256 = raw_bsha.strip()
             if rec_expected_branch is None and rec.get("expected_branch"):
                 rec_expected_branch = str(rec["expected_branch"])
             if rec_user_impact is None and rec.get("user_impact"):
@@ -1096,7 +1202,10 @@ def extract_failure_inventory(
                         criterion_number=None,
                         scope_kind="session" if rec_session_id else None,
                         scope_id=rec_session_id,
-                        check_flag=str(mo.get("check_flag") or ("incomplete_check" if mo_status == "incomplete" else "metric_fail")),
+                        check_flag=str(
+                            mo.get("check_flag")
+                            or ("incomplete_check" if mo_status == "incomplete" else "metric_fail")
+                        ),
                         model_kind="candidate",
                     )
                     ev_refs: list[FailureEvidenceRef] = []
@@ -1113,6 +1222,10 @@ def extract_failure_inventory(
                                 expected_value=mo.get("expected_value"),
                                 actual_value=mo.get("actual_value"),
                                 unit=str(mo["unit"]) if mo.get("unit") else None,
+                                bundle_ref=_safe_bundle_ref(mo.get("bundle_ref")) or rec_bundle_ref,
+                                bundle_sha256=(
+                                    str(mo["bundle_sha256"]) if mo.get("bundle_sha256") else rec_bundle_sha256
+                                ),
                             )
                         )
                     facts_by_key[fk] = FailureFact(
@@ -1122,7 +1235,9 @@ def extract_failure_inventory(
                         classification="fact" if mo_status == "fail" else "gap",
                         summary=mo_reason or f"Metric {metric} reported {mo_status}",
                         expected_branch=str(mo["branch"]) if mo.get("branch") else rec_expected_branch,
-                        expected_value=str(mo["expected_value"]) if mo.get("expected_value") is not None else None,
+                        expected_value=str(mo["expected_value"])
+                        if mo.get("expected_value") is not None
+                        else None,
                         actual_value=str(mo["actual_value"]) if mo.get("actual_value") is not None else None,
                         unit=str(mo["unit"]) if mo.get("unit") else None,
                         evidence=tuple(ev_refs),
@@ -1130,7 +1245,9 @@ def extract_failure_inventory(
                     )
                     if mo_status == "incomplete":
                         doc_gaps.append(f"{metric}: {mo_reason or 'incomplete'}")
-                        _add_gap(ukey, kind="incomplete_check", reason=f"{metric}: {mo_reason or 'incomplete'}")
+                        _add_gap(
+                            ukey, kind="incomplete_check", reason=f"{metric}: {mo_reason or 'incomplete'}"
+                        )
 
             # 4b. Top-level judge_results dict in raw record
             rec_judge_results = _as_mapping(rec.get("judge_results"))
@@ -1280,7 +1397,11 @@ def extract_failure_inventory(
                         if (
                             t_item.get("reply_absent") is True
                             or t_item.get("status") == "unexecuted"
-                            or (t_st == "fail" and t_item.get("assistant_reply") is None and "assistant_reply" in t_item)
+                            or (
+                                t_st == "fail"
+                                and t_item.get("assistant_reply") is None
+                                and "assistant_reply" in t_item
+                            )
                         ):
                             reply_absent = True
                     if reconciled_cr.get("reply_absent") is True or rec.get("reply_absent") is True:
@@ -1410,6 +1531,11 @@ def extract_failure_inventory(
             mc_id_f = str(fd["model_call_id"])
             m_kind_f = "scripted" if fd.get("is_fixture") else "candidate"
             fd_reason = str(fd.get("reason") or "format_validation_error")
+            matched_ev = event_by_model_call.get((sk_kind_f, sk_id_f, mc_id_f))
+            ev_id_f = str(matched_ev["event_id"]) if (matched_ev and matched_ev.get("event_id")) else None
+            ev_seq_f = int(matched_ev["seq"]) if (matched_ev and _is_pos_int(matched_ev.get("seq"))) else None
+            ev_tid_f = str(matched_ev["trace_id"]) if (matched_ev and matched_ev.get("trace_id")) else None
+            ev_sid_f = str(matched_ev["span_id"]) if (matched_ev and matched_ev.get("span_id")) else None
 
             if fd.get("fmt_json") == 0 or (fd.get("fmt_json") is None and fd.get("status") == "incomplete"):
                 f_st: Literal["fail", "incomplete"] = "fail" if fd.get("fmt_json") == 0 else "incomplete"
@@ -1434,19 +1560,28 @@ def extract_failure_inventory(
                     expected_value="valid_single_tool_call_json",
                     actual_value=fd_reason,
                     task_overall_outcome=overall_task_outcome,
+                    gap_reason=fd_reason if f_st == "incomplete" else None,
                     evidence=(
                         FailureEvidenceRef(
+                            event_id=ev_id_f,
                             scope_kind=sk_kind_f,
                             scope_id=sk_id_f,
+                            seq=ev_seq_f,
+                            trace_id=ev_tid_f,
+                            span_id=ev_sid_f,
                             role=str(fd["role"]) if fd.get("role") else None,
                             field_path="/payload/output",
                             expected_value="fmt_json=1",
                             actual_value=f"fmt_json={fd.get('fmt_json')}",
+                            bundle_ref=rec_bundle_ref,
+                            bundle_sha256=rec_bundle_sha256,
                         ),
                     ),
                 )
 
-            if fd.get("fmt_schema") == 0 or (fd.get("fmt_schema") is None and fd.get("status") == "incomplete"):
+            if fd.get("fmt_schema") == 0 or (
+                fd.get("fmt_schema") is None and fd.get("status") == "incomplete"
+            ):
                 f_st2: Literal["fail", "incomplete"] = "fail" if fd.get("fmt_schema") == 0 else "incomplete"
                 fk2 = FailureFactKey(
                     unit_key=ukey,
@@ -1469,14 +1604,21 @@ def extract_failure_inventory(
                     expected_value="valid_tool_arguments_schema",
                     actual_value=fd_reason,
                     task_overall_outcome=overall_task_outcome,
+                    gap_reason=fd_reason if f_st2 == "incomplete" else None,
                     evidence=(
                         FailureEvidenceRef(
+                            event_id=ev_id_f,
                             scope_kind=sk_kind_f,
                             scope_id=sk_id_f,
+                            seq=ev_seq_f,
+                            trace_id=ev_tid_f,
+                            span_id=ev_sid_f,
                             role=str(fd["role"]) if fd.get("role") else None,
                             field_path="/payload/output",
                             expected_value="fmt_schema=1",
                             actual_value=f"fmt_schema={fd.get('fmt_schema')}",
+                            bundle_ref=rec_bundle_ref,
+                            bundle_sha256=rec_bundle_sha256,
                         ),
                     ),
                 )
@@ -1523,7 +1665,9 @@ def extract_failure_inventory(
                 build_version=rec_build_version,
                 expected_branch=rec_expected_branch,
                 user_impact=rec_user_impact,
-                proven_mechanism="; ".join(sorted(set(doc_proven_mechanisms))) if doc_proven_mechanisms else None,
+                proven_mechanism="; ".join(sorted(set(doc_proven_mechanisms)))
+                if doc_proven_mechanisms
+                else None,
                 open_hypotheses=tuple(sorted(set(doc_hypotheses))),
                 gaps=tuple(sorted(set(doc_gaps))),
                 facts=sorted_facts,
@@ -1654,7 +1798,11 @@ def resolve_two_stage_pointer(
     inner_pointer: str | None = None,
 ) -> TwoStagePointerResult:
     """Resolve an RFC 6901 outer pointer and optional inner pointer inside an embedded JSON string."""
-    outer_ptr = dot_path_to_json_pointer(outer_pointer) if outer_pointer and not outer_pointer.startswith("/") else outer_pointer
+    outer_ptr = (
+        dot_path_to_json_pointer(outer_pointer)
+        if outer_pointer and not outer_pointer.startswith("/")
+        else outer_pointer
+    )
     stage1 = resolve_evidence_pointer(document, outer_ptr)
     if not stage1.found:
         return TwoStagePointerResult(
@@ -1674,7 +1822,11 @@ def resolve_two_stage_pointer(
             reason="ok",
         )
 
-    inner_ptr = dot_path_to_json_pointer(inner_pointer) if inner_pointer and not inner_pointer.startswith("/") else inner_pointer
+    inner_ptr = (
+        dot_path_to_json_pointer(inner_pointer)
+        if inner_pointer and not inner_pointer.startswith("/")
+        else inner_pointer
+    )
     if not isinstance(stage1.value, str):
         return TwoStagePointerResult(
             outer_pointer=outer_ptr,
@@ -2087,8 +2239,11 @@ def verify_mr1e_trace_bundle(
         if isinstance(c, Mapping) and c.get("met") is False and _is_pos_int(c.get("number"))
     )
     other_claims_open = any(n != 2 for n in unmet_nums) or (
-        2 in unmet_nums and any(
-            isinstance(c, Mapping) and c.get("number") == 2 and ("26,5" in str(c.get("basis") or "") or "10.0.1.12" in str(c.get("basis") or ""))
+        2 in unmet_nums
+        and any(
+            isinstance(c, Mapping)
+            and c.get("number") == 2
+            and ("26,5" in str(c.get("basis") or "") or "10.0.1.12" in str(c.get("basis") or ""))
             for c in criteria_list
         )
     )
@@ -2352,9 +2507,15 @@ def attribute_tool_or_delegate_failure(
         tool_event_id=str(chosen["event_id"]) if chosen.get("event_id") else None,
         tool_seq=chosen_seq if chosen_seq > 0 else None,
         child_agent_started_count=0,
-        downstream_model_call_id=str(downstream["model_call_id"]) if downstream and downstream.get("model_call_id") else None,
-        downstream_model_event_id=str(downstream["event_id"]) if downstream and downstream.get("event_id") else None,
-        downstream_model_seq=int(downstream["seq"]) if downstream and _is_pos_int(downstream.get("seq")) else None,
+        downstream_model_call_id=str(downstream["model_call_id"])
+        if downstream and downstream.get("model_call_id")
+        else None,
+        downstream_model_event_id=str(downstream["event_id"])
+        if downstream and downstream.get("event_id")
+        else None,
+        downstream_model_seq=int(downstream["seq"])
+        if downstream and _is_pos_int(downstream.get("seq"))
+        else None,
         replay_isolated_from_node_metrics=is_replay,
     )
 
@@ -2472,7 +2633,11 @@ def prove_missing_required_action(
     valid_raw: list[dict[str, Any]] = []
     seen_sig_by_id: dict[str, str] = {}
     for ev in scoped_raw:
-        if not isinstance(ev.get("event_id"), str) or not ev["event_id"].strip() or not _is_pos_int(ev.get("seq")):
+        if (
+            not isinstance(ev.get("event_id"), str)
+            or not ev["event_id"].strip()
+            or not _is_pos_int(ev.get("seq"))
+        ):
             continue
         eid = str(ev["event_id"])
         sig = _canonical_json(
@@ -2549,9 +2714,7 @@ def prove_missing_required_action(
             f"first_event_id_mismatch:{verified_first_eid!r}!=expected:{expected_first_event_id!r}"
         )
     if expected_last_event_id is not None and verified_last_eid != expected_last_event_id:
-        reasons.append(
-            f"last_event_id_mismatch:{verified_last_eid!r}!=expected:{expected_last_event_id!r}"
-        )
+        reasons.append(f"last_event_id_mismatch:{verified_last_eid!r}!=expected:{expected_last_event_id!r}")
     if expected_seq_end is not None and verified_last_seq != expected_seq_end:
         reasons.append(f"end_seq_mismatch:{verified_last_seq}!={expected_seq_end}")
 
@@ -2665,34 +2828,69 @@ class R1ManualAuditReport:
 def _coerce_r1_key(raw: R1VerdictKey | Mapping[str, Any]) -> R1VerdictKey:
     if isinstance(raw, R1VerdictKey):
         return raw
+    src = raw["full_key"] if isinstance(raw.get("full_key"), Mapping) else raw
+    split_val = src["split"] if ("split" in src and src["split"] is not None) else src["slice"]
+    raw_tact = src.get("tact") if "tact" in src else src.get("turn_index")
+    rubric_ver = (
+        src.get("rubric_version")
+        if src.get("rubric_version") is not None
+        else (
+            src.get("rubric_id")
+            if src.get("rubric_id") is not None
+            else (src.get("rubric") if src.get("rubric") is not None else src["rubric_hash"])
+        )
+    )
     return R1VerdictKey(
-        dataset=str(raw["dataset"]),
-        split=str(raw["split"]),
-        cycle_id=str(raw["cycle_id"]),
-        test_id=str(raw["test_id"]),
-        test_hash=str(raw["test_hash"]) if raw.get("test_hash") is not None else None,
-        variant=str(raw["variant"]),
-        repeat=int(raw["repeat"]),
-        seed=int(raw["seed"]) if _is_non_neg_int(raw.get("seed")) else None,
-        tact=int(raw["tact"]) if _is_pos_int(raw.get("tact")) else None,
-        rubric_version=str(raw["rubric_version"]),
-        verdict_version=str(raw["verdict_version"]),
+        dataset=str(src["dataset"]),
+        split=str(split_val),
+        cycle_id=str(src["cycle_id"]),
+        test_id=str(src["test_id"]),
+        test_hash=str(src["test_hash"]) if src.get("test_hash") is not None else None,
+        variant=str(src["variant"]),
+        repeat=int(src["repeat"]),
+        seed=int(src["seed"]) if _is_non_neg_int(src.get("seed")) else None,
+        tact=int(raw_tact) if _is_pos_int(raw_tact) else None,
+        rubric_version=str(rubric_ver),
+        verdict_version=str(src["verdict_version"]),
     )
 
 
 def _coerce_manual_entry(raw: ManualVerificationEntry | Mapping[str, Any]) -> ManualVerificationEntry:
     if isinstance(raw, ManualVerificationEntry):
         return raw
-    key_obj = _coerce_r1_key(raw["key"] if isinstance(raw.get("key"), (R1VerdictKey, Mapping)) else raw)
-    status = str(raw.get("review_status") or raw.get("manual_review_status") or "pending_human_review")
+    key_src = (
+        raw["key"]
+        if isinstance(raw.get("key"), (R1VerdictKey, Mapping))
+        else (raw["full_key"] if isinstance(raw.get("full_key"), Mapping) else raw)
+    )
+    key_obj = _coerce_r1_key(key_src)
+    hr = _as_mapping(raw.get("human_review"))
+    raw_status = (
+        raw.get("review_status")
+        or raw.get("manual_review_status")
+        or hr.get("manual_review_status")
+        or "pending_human_review"
+    )
+    status = "pending_human_review" if str(raw_status) == "pending" else str(raw_status)
+    reviewer_raw = (
+        raw.get("reviewer")
+        if raw.get("reviewer") is not None
+        else (raw.get("manual_reviewer") if raw.get("manual_reviewer") is not None else hr.get("reviewer"))
+    )
+    rationale_raw: Any = None
+    for rkey in ("rationale", "note", "review_basis", "manual_review_note"):
+        if raw.get(rkey) is not None:
+            rationale_raw = raw.get(rkey)
+            break
+    if rationale_raw is None and hr.get("review_basis") is not None:
+        rationale_raw = hr.get("review_basis")
+    reviewed_at_raw = raw.get("reviewed_at") if raw.get("reviewed_at") is not None else hr.get("reviewed_at")
     return ManualVerificationEntry(
         key=key_obj,
         review_status=status,  # type: ignore[arg-type]
-        reviewer=str(raw["reviewer"]) if raw.get("reviewer") is not None else None,
-        rationale=str(raw["rationale"]) if raw.get("rationale") is not None else (
-            str(raw["note"]) if raw.get("note") is not None else None
-        ),
-        reviewed_at=str(raw["reviewed_at"]) if raw.get("reviewed_at") is not None else None,
+        reviewer=str(reviewer_raw) if reviewer_raw is not None else None,
+        rationale=str(rationale_raw) if rationale_raw is not None else None,
+        reviewed_at=str(reviewed_at_raw) if reviewed_at_raw is not None else None,
     )
 
 
@@ -2732,9 +2930,7 @@ def audit_r1_manual_verification_by_key(
     unexpected_keys = tuple(
         sorted((k for k in by_key if k not in exp_set), key=lambda k: k.canonical_tuple())
     )
-    missing_keys = tuple(
-        sorted((k for k in exp_set if k not in by_key), key=lambda k: k.canonical_tuple())
-    )
+    missing_keys = tuple(sorted((k for k in exp_set if k not in by_key), key=lambda k: k.canonical_tuple()))
 
     verified_agree = 0
     verified_disagree = 0
@@ -3001,7 +3197,9 @@ def build_incident_postmortem(
             step=str(raw_fb.get("step") or "unknown_step"),
             cause=str(raw_fb.get("cause") or raw_fb.get("detail") or "storage_write_failed"),
             exception_type=str(raw_fb["exception_type"]) if raw_fb.get("exception_type") else None,
-            storage_error_type=str(raw_fb["storage_error_type"]) if raw_fb.get("storage_error_type") else None,
+            storage_error_type=str(raw_fb["storage_error_type"])
+            if raw_fb.get("storage_error_type")
+            else None,
             needs_reconciliation=bool(raw_fb.get("needs_reconciliation", True)),
             request_id=fb_req_id,
             trace_id=fb_trace_id,
@@ -3128,9 +3326,7 @@ def build_incident_postmortem(
     eff_unknown_reason = unknown_gap_reason
     if eff_unknown_reason is None:
         if correlated_fallbacks or unclosed_sessions:
-            eff_unknown_reason = (
-                "SQLite write outage prevented persisting all failing requests; exact unrecorded count unknown."
-            )
+            eff_unknown_reason = "SQLite write outage prevented persisting all failing requests; exact unrecorded count unknown."
         else:
             eff_unknown_reason = "no_unknown_gap_observed"
     unknown_gap_count: int | None = None if (correlated_fallbacks or unclosed_sessions) else 0
@@ -3221,9 +3417,7 @@ class PublicHoldoutOutcomeRow(BaseModel):
     def _validate_against_allowed_registry(self, info: ValidationInfo) -> PublicHoldoutOutcomeRow:
         ctx = info.context
         allowed = (
-            _normalize_allowed_pairs(ctx.get("allowed_pairs"))
-            if isinstance(ctx, Mapping)
-            else frozenset()
+            _normalize_allowed_pairs(ctx.get("allowed_pairs")) if isinstance(ctx, Mapping) else frozenset()
         )
         if not allowed:
             raise ValueError("missing_or_empty_allowed_registry")
@@ -3231,9 +3425,7 @@ class PublicHoldoutOutcomeRow(BaseModel):
             raise ValueError("unsafe_public_id")
         if contains_secret_or_forbidden_material(self.public_id, check_ipv4=True):
             raise ValueError("forbidden_material_in_public_id")
-        forbidden_markers = (
-            _as_seq(ctx.get("forbidden_markers")) if isinstance(ctx, Mapping) else ()
-        )
+        forbidden_markers = _as_seq(ctx.get("forbidden_markers")) if isinstance(ctx, Mapping) else ()
         lowered_id = self.public_id.lower()
         for marker in forbidden_markers:
             if isinstance(marker, str) and marker and marker.lower() in lowered_id:
@@ -3862,10 +4054,7 @@ def validate_explicit_nulls_have_reasons(obj: Any, *, path: str = "$") -> None:
     if isinstance(obj, Mapping):
         for field_key, reason_keys in _NULLABLE_VALUE_REASON_PAIRS.items():
             if field_key in obj and obj[field_key] is None:
-                has_reason = any(
-                    isinstance(obj.get(rk), str) and bool(obj[rk].strip())
-                    for rk in reason_keys
-                )
+                has_reason = any(isinstance(obj.get(rk), str) and bool(obj[rk].strip()) for rk in reason_keys)
                 if not has_reason:
                     raise ExplicitNullWithoutReasonError(
                         f"Explicit None at {path}.{field_key} requires a non-empty reason in {reason_keys}."
@@ -4038,6 +4227,104 @@ def _pct_label(val: float | None) -> str | None:
     return f"{val * 100.0:.2f}%"
 
 
+def _extract_cost_bucket_row(level: str, scope: str, bucket: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize both nested E-F14 ``cost_and_latency`` buckets and flat legacy buckets without substituting lower bounds."""
+    tokens_blk = bucket.get("tokens") if isinstance(bucket.get("tokens"), Mapping) else None
+    dur_blk = bucket.get("duration") if isinstance(bucket.get("duration"), Mapping) else None
+    gpu_blk = bucket.get("gpu") if isinstance(bucket.get("gpu"), Mapping) else None
+
+    if bucket.get("model_calls") is not None:
+        model_calls = int(bucket["model_calls"])
+    elif bucket.get("physical_model_attempts") is not None:
+        model_calls = int(bucket["physical_model_attempts"])
+    elif bucket.get("physical_sends") is not None:
+        model_calls = int(bucket["physical_sends"])
+    elif bucket.get("logical_requests") is not None:
+        model_calls = int(bucket["logical_requests"])
+    else:
+        model_calls = 0
+
+    if tokens_blk is not None:
+        in_tok = tokens_blk.get("total_input_tokens")
+        out_tok = tokens_blk.get("total_output_tokens")
+        usage_cov = (
+            tokens_blk.get("usage_coverage") if isinstance(tokens_blk.get("usage_coverage"), Mapping) else {}
+        )
+        cov_lbl = usage_cov.get("label")
+        tok_miss = (
+            f"incomplete_usage_coverage:{cov_lbl}" if isinstance(cov_lbl, str) and cov_lbl else "not_recorded"
+        )
+        in_tok_reason = bucket.get("input_tokens_reason") or (tok_miss if in_tok is None else None)
+        out_tok_reason = bucket.get("output_tokens_reason") or (tok_miss if out_tok is None else None)
+    else:
+        in_tok = bucket.get("input_tokens")
+        out_tok = bucket.get("output_tokens")
+        in_tok_reason = bucket.get("input_tokens_reason") or ("not_recorded" if in_tok is None else None)
+        out_tok_reason = bucket.get("output_tokens_reason") or ("not_recorded" if out_tok is None else None)
+
+    if dur_blk is not None:
+        elapsed_s = dur_blk.get("confirmed_client_elapsed_s")
+    else:
+        elapsed_s = bucket.get("elapsed_s")
+    elapsed_s_reason = bucket.get("elapsed_s_reason") or ("not_recorded" if elapsed_s is None else None)
+
+    if gpu_blk is not None:
+        inc_reasons = [str(r) for r in (gpu_blk.get("incomplete_reasons") or ()) if str(r).strip()]
+        inc_label = "; ".join(inc_reasons) if inc_reasons else None
+        # Strict GPU honesty: NEVER substitute measured_cost_usd lower bound when total_cost_usd is None!
+        total_gpu_h = gpu_blk.get("total_gpu_hours")
+        if total_gpu_h is not None and not isinstance(total_gpu_h, bool):
+            gpu_s: float | None = float(total_gpu_h) * 3600.0
+        else:
+            gpu_s = None
+        cost_usd: float | None = (
+            float(gpu_blk["total_cost_usd"])
+            if (
+                gpu_blk.get("total_cost_usd") is not None
+                and not isinstance(gpu_blk.get("total_cost_usd"), bool)
+            )
+            else None
+        )
+        gpu_time_s_reason = bucket.get("gpu_time_s_reason") or (
+            inc_label or "gpu_time_unmeasured" if gpu_s is None else None
+        )
+        cost_usd_reason = bucket.get("cost_usd_reason") or (
+            inc_label or "gpu_cost_unmeasured" if cost_usd is None else None
+        )
+    else:
+        gpu_s = (
+            bucket.get("measured_gpu_seconds")
+            if "measured_gpu_seconds" in bucket
+            else bucket.get("gpu_time_s")
+        )
+        cost_usd = (
+            bucket.get("measured_cost_usd") if "measured_cost_usd" in bucket else bucket.get("cost_usd")
+        )
+        gpu_time_s_reason = bucket.get("gpu_time_s_reason") or (
+            "gpu_time_unmeasured" if gpu_s is None else None
+        )
+        cost_usd_reason = bucket.get("cost_usd_reason") or (
+            "gpu_cost_unmeasured" if cost_usd is None else None
+        )
+
+    return {
+        "level": level,
+        "scope": scope,
+        "model_calls": model_calls,
+        "judge_calls": int(bucket.get("judge_calls") or 0),
+        "input_tokens": in_tok,
+        "input_tokens_reason": in_tok_reason,
+        "output_tokens": out_tok,
+        "output_tokens_reason": out_tok_reason,
+        "elapsed_s": elapsed_s,
+        "elapsed_s_reason": elapsed_s_reason,
+        "gpu_time_s": gpu_s,
+        "gpu_time_s_reason": gpu_time_s_reason,
+        "cost_usd": cost_usd,
+        "cost_usd_reason": cost_usd_reason,
+    }
+
+
 def _build_design_context(
     *,
     manifest: Mapping[str, Any],
@@ -4061,9 +4348,18 @@ def _build_design_context(
             alert = row.get("absolute_alert") if "absolute_alert" in row else thresh.get("absolute_alert")
             val = row.get("value")
             sig_kinds = sorted(
-                {str(s.get("kind")) for s in (row.get("signals") or ()) if isinstance(s, Mapping) and s.get("kind")}
+                {
+                    str(s.get("kind"))
+                    for s in (row.get("signals") or ())
+                    if isinstance(s, Mapping) and s.get("kind")
+                }
             )
-            if val is not None and alert is not None and val < alert and "below_section_3_1_threshold" not in sig_kinds:
+            if (
+                val is not None
+                and alert is not None
+                and val < alert
+                and "below_section_3_1_threshold" not in sig_kinds
+            ):
                 sig_kinds.append("below_section_3_1_threshold")
             if val is None:
                 goal_label = "incomplete"
@@ -4096,11 +4392,22 @@ def _build_design_context(
         alert = frow.get("absolute_alert") if "absolute_alert" in frow else thresh.get("absolute_alert")
         val = frow.get("value")
         sig_kinds = sorted(
-            {str(s.get("kind")) for s in (frow.get("signals") or ()) if isinstance(s, Mapping) and s.get("kind")}
+            {
+                str(s.get("kind"))
+                for s in (frow.get("signals") or ())
+                if isinstance(s, Mapping) and s.get("kind")
+            }
         )
-        if val is not None and alert is not None and val < alert and "below_section_3_1_threshold" not in sig_kinds:
+        if (
+            val is not None
+            and alert is not None
+            and val < alert
+            and "below_section_3_1_threshold" not in sig_kinds
+        ):
             sig_kinds.append("below_section_3_1_threshold")
-        goal_label = "incomplete" if val is None else ("yes" if (target is not None and val >= target) else "no")
+        goal_label = (
+            "incomplete" if val is None else ("yes" if (target is not None and val >= target) else "no")
+        )
         pair_rows.append(
             {
                 "metric": fm_key,
@@ -4126,7 +4433,11 @@ def _build_design_context(
         if not isinstance(erow, Mapping):
             continue
         sig_kinds = sorted(
-            {str(s.get("kind")) for s in (erow.get("signals") or ()) if isinstance(s, Mapping) and s.get("kind")}
+            {
+                str(s.get("kind"))
+                for s in (erow.get("signals") or ())
+                if isinstance(s, Mapping) and s.get("kind")
+            }
         )
         conf_val = erow.get("confirmed_value")
         equal_weight_rows.append(
@@ -4150,7 +4461,10 @@ def _build_design_context(
             rep_outcomes = _as_mapping(trow.get("repeat_outcomes"))
             distinct_concrete = {v for v in rep_outcomes.values() if v in ("pass", "fail")}
             flipped = len(distinct_concrete) > 1
-            rep_label = ", ".join(f"r{rk}={rep_outcomes[rk]}" for rk in sorted(rep_outcomes.keys(), key=lambda x: int(x) if str(x).isdigit() else str(x)))
+            rep_label = ", ".join(
+                f"r{rk}={rep_outcomes[rk]}"
+                for rk in sorted(rep_outcomes.keys(), key=lambda x: int(x) if str(x).isdigit() else str(x))
+            )
             tp_rate = trow.get("test_pass_rate")
             variance_rows.append(
                 {
@@ -4190,33 +4504,13 @@ def _build_design_context(
     cost_rows: list[dict[str, Any]] = []
 
     def _append_cost_bucket(level: str, scope: str, bucket: Mapping[str, Any]) -> None:
-        in_tok = bucket.get("input_tokens")
-        out_tok = bucket.get("output_tokens")
-        elapsed_s = bucket.get("elapsed_s")
-        gpu_s = bucket.get("measured_gpu_seconds") if "measured_gpu_seconds" in bucket else bucket.get("gpu_time_s")
-        cost_usd = bucket.get("measured_cost_usd") if "measured_cost_usd" in bucket else bucket.get("cost_usd")
-        cost_rows.append(
-            {
-                "level": level,
-                "scope": scope,
-                "model_calls": int(bucket.get("model_calls") or bucket.get("physical_model_attempts") or 0),
-                "judge_calls": int(bucket.get("judge_calls") or 0),
-                "input_tokens": in_tok,
-                "input_tokens_reason": bucket.get("input_tokens_reason") or ("not_recorded" if in_tok is None else None),
-                "output_tokens": out_tok,
-                "output_tokens_reason": bucket.get("output_tokens_reason") or ("not_recorded" if out_tok is None else None),
-                "elapsed_s": elapsed_s,
-                "elapsed_s_reason": bucket.get("elapsed_s_reason") or ("not_recorded" if elapsed_s is None else None),
-                "gpu_time_s": gpu_s,
-                "gpu_time_s_reason": bucket.get("gpu_time_s_reason") or ("gpu_time_unmeasured" if gpu_s is None else None),
-                "cost_usd": cost_usd,
-                "cost_usd_reason": bucket.get("cost_usd_reason") or ("gpu_cost_unmeasured" if cost_usd is None else None),
-            }
-        )
+        cost_rows.append(_extract_cost_bucket_row(level, scope, bucket))
 
     cycle_bucket = cost_sec.get("cycle")
     if isinstance(cycle_bucket, Mapping):
-        _append_cost_bucket("cycle", str(summary.get("run_id") or manifest.get("run_id") or "cycle"), cycle_bucket)
+        _append_cost_bucket(
+            "cycle", str(summary.get("run_id") or manifest.get("run_id") or "cycle"), cycle_bucket
+        )
     by_pass = _as_mapping(cost_sec.get("by_pass"))
     for p_key in sorted(by_pass.keys(), key=lambda x: int(x) if str(x).isdigit() else str(x)):
         if isinstance(by_pass[p_key], Mapping):
@@ -4295,11 +4589,25 @@ def _build_design_context(
     judge_info = _as_mapping(manifest.get("judge"))
     manifest_ctx = {
         "run_id": str(summary.get("run_id") or manifest.get("run_id") or inventory.cycle_id),
-        "methodology_version": str(summary.get("methodology_version") or manifest.get("methodology_version") or "0.5"),
+        "methodology_version": str(
+            summary.get("methodology_version") or manifest.get("methodology_version") or "0.5"
+        ),
         "dataset_version": str(summary.get("dataset_version") or manifest.get("dataset_version") or "0.5"),
         "dataset_hash": summary.get("dataset_hash") or manifest.get("dataset_hash"),
-        "model_name": model_info.get("model_name") or manifest.get("candidate_profile") or manifest.get("model_name"),
-        "model_digest": model_info.get("model_digest") or manifest.get("model_digest"),
+        "model_name": (
+            model_info.get("model_name")
+            or model_info.get("model_tag")
+            or model_info.get("candidate_id")
+            or model_info.get("name")
+            or manifest.get("candidate_profile")
+            or manifest.get("model_name")
+        ),
+        "model_digest": (
+            model_info.get("model_digest")
+            or model_info.get("runtime_tag_digest")
+            or manifest.get("model_digest")
+            or manifest.get("runtime_tag_digest")
+        ),
         "judge_model": judge_info.get("model") or manifest.get("judge_model"),
     }
 
@@ -4632,9 +4940,9 @@ def verify_rendered_o07_bundle(
         )
 
     # 2. Parse every failures/*.md case file on disk
-    disk_case_files = sorted(
-        p for p in failures_dir.glob("*.md") if p.name != "index.md"
-    ) if failures_dir.is_dir() else []
+    disk_case_files = (
+        sorted(p for p in failures_dir.glob("*.md") if p.name != "index.md") if failures_dir.is_dir() else []
+    )
 
     parsed_file_case_ids: list[str] = []
     parsed_fact_tuples: list[tuple[Any, ...]] = []
@@ -4723,6 +5031,7 @@ def verify_rendered_o07_bundle(
 
         parsed_metrics_by_name: dict[str, dict[str, str]] = {}
         parsed_kv_tables: dict[str, str] = {}
+        parsed_cost_rows: list[dict[str, str]] = []
 
         for tbl in parsed_d.tables:
             if "case_id" in tbl.headers and "details" in tbl.headers:
@@ -4737,9 +5046,16 @@ def verify_rendered_o07_bundle(
                             f"design_9_4_9_5.md tampered href for {cid!r}: "
                             f"actual={actual_href_d!r} != expected={expected_href!r}"
                         )
-            elif "metric" in tbl.headers and "numerator" in tbl.headers and "denominator" in tbl.headers and "goal_attained" in tbl.headers:
+            elif (
+                "metric" in tbl.headers
+                and "numerator" in tbl.headers
+                and "denominator" in tbl.headers
+                and "goal_attained" in tbl.headers
+            ):
                 for rd in tbl.row_dicts:
                     parsed_metrics_by_name[rd["metric"].strip()] = rd
+            elif "level" in tbl.headers and "model_calls" in tbl.headers and "cost_usd" in tbl.headers:
+                parsed_cost_rows.extend(tbl.row_dicts)
             elif tbl.headers == ("field", "value"):
                 for rd in tbl.row_dicts:
                     parsed_kv_tables[rd["field"].strip()] = rd["value"].strip()
@@ -4787,10 +5103,44 @@ def verify_rendered_o07_bundle(
                 value_errors.append(
                     f"system_failed mismatch: {parsed_kv_tables.get('system_failed')!r} != {str(sys_sec['failed'])!r}"
                 )
-            if "release_blocked" in sys_sec and parsed_kv_tables.get("release_blocked") != str(bool(sys_sec["release_blocked"])):
+            if "release_blocked" in sys_sec and parsed_kv_tables.get("release_blocked") != str(
+                bool(sys_sec["release_blocked"])
+            ):
                 value_errors.append(
                     f"release_blocked mismatch: {parsed_kv_tables.get('release_blocked')!r} != {str(bool(sys_sec['release_blocked']))!r}"
                 )
+
+            cost_sec_v = _as_mapping(summary.get("cost_and_latency"))
+            cycle_cost_v = cost_sec_v.get("cycle")
+            if isinstance(cycle_cost_v, Mapping):
+                exp_cycle = _extract_cost_bucket_row(
+                    "cycle", str(summary.get("run_id") or "cycle"), cycle_cost_v
+                )
+                rendered_cycle = next(
+                    (r for r in parsed_cost_rows if r.get("level", "").strip() == "cycle"), None
+                )
+                if rendered_cycle is None:
+                    value_errors.append("design_9_4_9_5.md missing cycle cost row")
+                else:
+                    if rendered_cycle["model_calls"].strip() != str(exp_cycle["model_calls"]):
+                        value_errors.append(
+                            f"Cycle model_calls tampered: {rendered_cycle['model_calls']!r} != {str(exp_cycle['model_calls'])!r}"
+                        )
+                    if rendered_cycle["judge_calls"].strip() != str(exp_cycle["judge_calls"]):
+                        value_errors.append(
+                            f"Cycle judge_calls tampered: {rendered_cycle['judge_calls']!r} != {str(exp_cycle['judge_calls'])!r}"
+                        )
+                    if exp_cycle["cost_usd"] is None:
+                        if not rendered_cycle["cost_usd"].strip().startswith("NULL ("):
+                            value_errors.append(
+                                f"Cycle cost_usd expected NULL with reason, got {rendered_cycle['cost_usd']!r}"
+                            )
+                    else:
+                        exp_cost_str = f"${float(exp_cycle['cost_usd']):.4f}"
+                        if rendered_cycle["cost_usd"].strip() != exp_cost_str:
+                            value_errors.append(
+                                f"Cycle cost_usd tampered: {rendered_cycle['cost_usd']!r} != {exp_cost_str!r}"
+                            )
 
         if r1_audit is not None:
             if parsed_kv_tables.get("coverage_fraction") != r1_audit.coverage_fraction:

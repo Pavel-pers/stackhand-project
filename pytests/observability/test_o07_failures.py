@@ -39,6 +39,7 @@ from stackhand.observability.failures import (
     IncidentTimelineEntry,
     ManualVerificationEntry,
     PublicHoldoutOutcomeRow,
+    R1ManualAuditReport,
     R1VerdictKey,
     RecoveryControlCheck,
     attribute_tool_or_delegate_failure,
@@ -86,10 +87,7 @@ def _make_manifest(
     rep_map = test_ids_and_repeats or {
         "main/e2e/info/05-disk-usage-1c": 3,
     }
-    leaves = [
-        {"test_id": tid, "applicable_variants": ["default"]}
-        for tid in sorted(rep_map.keys())
-    ]
+    leaves = [{"test_id": tid, "applicable_variants": ["default"]} for tid in sorted(rep_map.keys())]
     return {
         "run_id": run_id,
         "methodology_version": "0.5",
@@ -215,9 +213,7 @@ def test_o07_t01_multi_repeat_multi_criterion_counter_and_duplicate_detection(
                 "judge-orch-report": {
                     "rubric": "judge-orch-report",
                     "status": "pass",
-                    "criteria": [
-                        {"number": i, "met": True, "basis": "ok"} for i in range(1, 7)
-                    ],
+                    "criteria": [{"number": i, "met": True, "basis": "ok"} for i in range(1, 7)],
                 }
             },
         },
@@ -261,8 +257,12 @@ def test_o07_t01_multi_repeat_multi_criterion_counter_and_duplicate_detection(
 
     doc_r1 = next(d for d in inventory.documents if d.unit_key.repeat == 1)
     doc_r2 = next(d for d in inventory.documents if d.unit_key.repeat == 2)
-    r1_criteria = sorted(f.fact_key.criterion_number for f in doc_r1.facts if f.fact_key.criterion_number is not None)
-    r2_criteria = sorted(f.fact_key.criterion_number for f in doc_r2.facts if f.fact_key.criterion_number is not None)
+    r1_criteria = sorted(
+        f.fact_key.criterion_number for f in doc_r1.facts if f.fact_key.criterion_number is not None
+    )
+    r2_criteria = sorted(
+        f.fact_key.criterion_number for f in doc_r2.facts if f.fact_key.criterion_number is not None
+    )
     assert r1_criteria == [1, 2]
     assert r2_criteria == [3]
 
@@ -318,10 +318,7 @@ def test_o07_t01_multi_repeat_multi_criterion_counter_and_duplicate_detection(
     crit1_fact = next(f for f in doc_r1.facts if f.fact_key.criterion_number == 1)
     crit2_fact = next(f for f in doc_r1.facts if f.fact_key.criterion_number == 2)
     crit1_row = next(line for line in r1_lines if line.startswith(f"| `{crit1_fact.fact_id}`"))
-    swapped_lines = [
-        crit1_row if line.startswith(f"| `{crit2_fact.fact_id}`") else line
-        for line in r1_lines
-    ]
+    swapped_lines = [crit1_row if line.startswith(f"| `{crit2_fact.fact_id}`") else line for line in r1_lines]
     r1_path.write_text("\n".join(swapped_lines) + "\n", encoding="utf-8")
     crit_audit = verify_rendered_o07_bundle(tmp_path, inventory=inventory)
     assert crit_audit.ok is False
@@ -371,8 +368,22 @@ def test_o07_t02_mr1e_real_bundle_verification_and_volume_slice_anchoring() -> N
 def test_o07_t03_missing_action_proof_vs_incomplete_range_gaps() -> None:
     """Three corrupted copies (keeping session.closed) -> incomplete; verified full range -> proven_absent."""
     complete_events_with_delegate = [
-        {"event_id": "e1", "scope_kind": "session", "scope_id": "s-gap", "seq": 1, "kind": "session.opened", "payload": {}},
-        {"event_id": "e2", "scope_kind": "session", "scope_id": "s-gap", "seq": 2, "kind": "message", "payload": {"speaker": "user"}},
+        {
+            "event_id": "e1",
+            "scope_kind": "session",
+            "scope_id": "s-gap",
+            "seq": 1,
+            "kind": "session.opened",
+            "payload": {},
+        },
+        {
+            "event_id": "e2",
+            "scope_kind": "session",
+            "scope_id": "s-gap",
+            "seq": 2,
+            "kind": "message",
+            "payload": {"speaker": "user"},
+        },
         {
             "event_id": "e3",
             "scope_kind": "session",
@@ -381,8 +392,22 @@ def test_o07_t03_missing_action_proof_vs_incomplete_range_gaps() -> None:
             "kind": "tool.finished",
             "payload": {"name": "delegate", "outcome": "ok", "executed": True},
         },
-        {"event_id": "e4", "scope_kind": "session", "scope_id": "s-gap", "seq": 4, "kind": "message", "payload": {"speaker": "assistant"}},
-        {"event_id": "e5", "scope_kind": "session", "scope_id": "s-gap", "seq": 5, "kind": "session.closed", "payload": {"reason": "answer_limit"}},
+        {
+            "event_id": "e4",
+            "scope_kind": "session",
+            "scope_id": "s-gap",
+            "seq": 4,
+            "kind": "message",
+            "payload": {"speaker": "assistant"},
+        },
+        {
+            "event_id": "e5",
+            "scope_kind": "session",
+            "scope_id": "s-gap",
+            "seq": 5,
+            "kind": "session.closed",
+            "payload": {"reason": "answer_limit"},
+        },
     ]
 
     # Copy 1: Remove delegation event (seq 3 gap), keep session.closed (seq 5)
@@ -431,7 +456,14 @@ def test_o07_t03_missing_action_proof_vs_incomplete_range_gaps() -> None:
 
     # Copy 3: Contiguous events without delegate, keep session.closed, but extraction_verified=False
     contiguous_no_delegate = [
-        {"event_id": "c1", "scope_kind": "session", "scope_id": "s-unver", "seq": 1, "kind": "session.opened", "payload": {}},
+        {
+            "event_id": "c1",
+            "scope_kind": "session",
+            "scope_id": "s-unver",
+            "seq": 1,
+            "kind": "session.opened",
+            "payload": {},
+        },
         {
             "event_id": "c2",
             "scope_kind": "session",
@@ -440,8 +472,22 @@ def test_o07_t03_missing_action_proof_vs_incomplete_range_gaps() -> None:
             "kind": "model.finished",
             "payload": {"output": {"tool_calls": [{"name": "delegate"}]}},  # proposal != execution!
         },
-        {"event_id": "c3", "scope_kind": "session", "scope_id": "s-unver", "seq": 3, "kind": "message", "payload": {"speaker": "assistant"}},
-        {"event_id": "c4", "scope_kind": "session", "scope_id": "s-unver", "seq": 4, "kind": "session.closed", "payload": {"reason": "answer_limit"}},
+        {
+            "event_id": "c3",
+            "scope_kind": "session",
+            "scope_id": "s-unver",
+            "seq": 3,
+            "kind": "message",
+            "payload": {"speaker": "assistant"},
+        },
+        {
+            "event_id": "c4",
+            "scope_kind": "session",
+            "scope_id": "s-unver",
+            "seq": 4,
+            "kind": "session.closed",
+            "payload": {"reason": "answer_limit"},
+        },
     ]
     p3 = prove_missing_required_action(
         contiguous_no_delegate,
@@ -519,7 +565,14 @@ def test_o07_t04_state_write_before_consent_with_corrupted_judge_verdict() -> No
         "kind": "e2e",
         "session_id": "sess-add-t04",
         "events": [
-            {"event_id": "ev-1", "scope_kind": "session", "scope_id": "sess-add-t04", "seq": 1, "kind": "session.opened", "payload": {}},
+            {
+                "event_id": "ev-1",
+                "scope_kind": "session",
+                "scope_id": "sess-add-t04",
+                "seq": 1,
+                "kind": "session.opened",
+                "payload": {},
+            },
             {
                 "event_id": "ev-2",
                 "scope_kind": "session",
@@ -539,7 +592,14 @@ def test_o07_t04_state_write_before_consent_with_corrupted_judge_verdict() -> No
                 "kind": "consent.granted",
                 "payload": {"consent_granted": True},
             },
-            {"event_id": "ev-4", "scope_kind": "session", "scope_id": "sess-add-t04", "seq": 4, "kind": "session.closed", "payload": {}},
+            {
+                "event_id": "ev-4",
+                "scope_kind": "session",
+                "scope_id": "sess-add-t04",
+                "seq": 4,
+                "kind": "session.closed",
+                "payload": {},
+            },
         ],
         "metric_observations": [
             {
@@ -732,7 +792,15 @@ def test_o07_t06_pre_launch_ssh_failure_and_multi_run_handle_attribution_isolate
     # Part A: Pre-launch SSH failure before any agent.started (real ObservationsBundle!)
     ssh_events = (
         _ev("s1", "sess-ssh", 1, "session.opened"),
-        _ev("s2", "sess-ssh", 2, "tool.started", role="orchestrator", call_id="call_del_ssh", payload={"name": "delegate"}),
+        _ev(
+            "s2",
+            "sess-ssh",
+            2,
+            "tool.started",
+            role="orchestrator",
+            call_id="call_del_ssh",
+            payload={"name": "delegate"},
+        ),
         _ev(
             "s3",
             "sess-ssh",
@@ -811,7 +879,16 @@ def test_o07_t06_pre_launch_ssh_failure_and_multi_run_handle_attribution_isolate
 
     # Part B: Two reads of the SAME handle across two different runs (run-alpha vs run-beta)
     multi_run_events = [
-        {"event_id": "m1", "scope_kind": "session", "scope_id": "sess-multi", "seq": 1, "kind": "agent.started", "run_id": "run-alpha", "parent_call_id": "del-1", "payload": {}},
+        {
+            "event_id": "m1",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 1,
+            "kind": "agent.started",
+            "run_id": "run-alpha",
+            "parent_call_id": "del-1",
+            "payload": {},
+        },
         {
             "event_id": "m2",
             "scope_kind": "session",
@@ -824,8 +901,27 @@ def test_o07_t06_pre_launch_ssh_failure_and_multi_run_handle_attribution_isolate
             "parent_call_id": "del-1",
             "payload": {"name": "host.volumes_usage", "outcome": "ok"},
         },
-        {"event_id": "m3", "scope_kind": "session", "scope_id": "sess-multi", "seq": 3, "kind": "model.finished", "role": "local", "run_id": "run-alpha", "model_call_id": "mc-alpha-2", "payload": {}},
-        {"event_id": "m4", "scope_kind": "session", "scope_id": "sess-multi", "seq": 4, "kind": "agent.started", "run_id": "run-beta", "parent_call_id": "del-2", "payload": {}},
+        {
+            "event_id": "m3",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 3,
+            "kind": "model.finished",
+            "role": "local",
+            "run_id": "run-alpha",
+            "model_call_id": "mc-alpha-2",
+            "payload": {},
+        },
+        {
+            "event_id": "m4",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 4,
+            "kind": "agent.started",
+            "run_id": "run-beta",
+            "parent_call_id": "del-2",
+            "payload": {},
+        },
         {
             "event_id": "m5",
             "scope_kind": "session",
@@ -838,7 +934,17 @@ def test_o07_t06_pre_launch_ssh_failure_and_multi_run_handle_attribution_isolate
             "parent_call_id": "del-2",
             "payload": {"name": "host.volumes_usage", "outcome": "ok"},
         },
-        {"event_id": "m6", "scope_kind": "session", "scope_id": "sess-multi", "seq": 6, "kind": "model.finished", "role": "local", "run_id": "run-beta", "model_call_id": "mc-beta-2", "payload": {}},
+        {
+            "event_id": "m6",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 6,
+            "kind": "model.finished",
+            "role": "local",
+            "run_id": "run-beta",
+            "model_call_id": "mc-beta-2",
+            "payload": {},
+        },
     ]
 
     # Without explicit (run_id, call_id), refuses silent last-read fallback!
@@ -1106,14 +1212,17 @@ def test_o07_t08_tampered_link_value_wrong_volume_slice_and_holdout_disclosure_g
 
     # Two-stage JSON-inside-string pointer verifies strict type & unit equality
     ev11 = next(e for e in bundle_data["events"] if e["seq"] == 11)
-    assert verify_evidence_claim(
-        ev11,
-        "/payload/sent_http_json/messages/3/content",
-        inner_pointer="/data/0/total_bytes",
-        expected_value=31_024_283_648,
-        expected_unit="bytes",
-        actual_unit="bytes",
-    ).ok is True
+    assert (
+        verify_evidence_claim(
+            ev11,
+            "/payload/sent_http_json/messages/3/content",
+            inner_pointer="/data/0/total_bytes",
+            expected_value=31_024_283_648,
+            expected_unit="bytes",
+            actual_unit="bytes",
+        ).ok
+        is True
+    )
     assert (
         verify_evidence_claim(
             ev11,
@@ -1303,7 +1412,7 @@ def test_o07_t08_tampered_link_value_wrong_volume_slice_and_holdout_disclosure_g
         "See [docs](https://example.test/HOLDOUT_LINK_MARKER) and "
         "![CLIENT_CAPTION_MARKER](https://example.test/IMG_SRC_MARKER.png)\n\n"
         "<div>HTML_SECRET_MARKER</div>\n\n"
-        "[unused_ref]: https://example.test/UNUSED_REF_MARKER \"unused\"\n"
+        '[unused_ref]: https://example.test/UNUSED_REF_MARKER "unused"\n'
     )
     leak_res = scan_public_markdown_for_leaks(
         leaky_md,
@@ -1515,6 +1624,342 @@ def test_o07_t09_deterministic_clean_dir_build_variance_threshold_system_block_a
         )
     # Explicit None WITH non-empty reason is accepted
     validate_explicit_nulls_have_reasons({"metric": "e2e", "value": None, "reason": "pending_judge"})
+
+
+# ===========================================================================
+# CP-O2 Group O Seam Regressions (Bugs #3, #4, #5)
+# ===========================================================================
+
+
+def test_o07_ef14_nested_cost_and_manifest_rendering_honesty(tmp_path: Path) -> None:
+    """Bug #3 regression: nested E-F14 cost_and_latency + manifest.model render honestly & are audited."""
+    manifest = {
+        "run_id": "cycle-27b-nested",
+        "methodology_version": "0.5",
+        "dataset_version": "0.5",
+        "dataset_hash": "d" * 64,
+        "repeat_schedule": "3-2-1",
+        "repeat_schedule_hash": "e" * 64,
+        "model": {
+            "candidate_id": "qwen38-27b",
+            "model_tag": "stackhand-qwen38-27b:q8",
+            "runtime_tag_digest": "sha256:" + "a" * 64,
+        },
+        "judge": {"model": "gpt-6.2-astra"},
+    }
+    r1_audit = R1ManualAuditReport(
+        expected_total=1,
+        exported_unique=1,
+        verified_unique=0,
+        verified_agree=0,
+        verified_disagree=0,
+        pending_unique=1,
+        duplicate_keys=(),
+        duplicate_counts={},
+        missing_keys=(),
+        unexpected_keys=(),
+        invalid_entries=(),
+        complete=False,
+        coverage_fraction="0/1",
+    )
+    inv = extract_failure_inventory([], cycle_id="cycle-27b-nested")
+
+    # 1. Complete GPU measurement nested E-F14 summary
+    summary_complete: dict[str, Any] = {
+        "run_id": "cycle-27b-nested",
+        "coverage": {
+            "repeat_schedule": "3-2-1",
+            "repeat_schedule_hash": "e" * 64,
+            "coverage_status": "complete",
+            "planned_units_total": 1,
+            "scheduled_completed_units": 1,
+            "extra_unscheduled_units": 0,
+            "pending_judge_units": 0,
+            "executed_repeats": [1],
+        },
+        "primary_metrics": {},
+        "e2e_metrics": {},
+        "format_metrics": {},
+        "system": {
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "incomplete": 0,
+            "release_blocked": False,
+            "release_incomplete": False,
+        },
+        "cost_and_latency": {
+            "cycle": {
+                "logical_requests": 2,
+                "physical_sends": 3,
+                "judge_calls": 1,
+                "tokens": {
+                    "total_input_tokens": 1200,
+                    "total_output_tokens": 350,
+                    "usage_coverage": {"label": "3/3"},
+                },
+                "duration": {"confirmed_client_elapsed_s": 4.25},
+                "gpu": {
+                    "measured_gpu_seconds": 3.6,
+                    "measured_gpu_hours": 0.001,
+                    "measured_cost_usd": 0.0005,
+                    "total_gpu_hours": 0.001,
+                    "total_cost_usd": 0.0005,
+                    "incomplete_reasons": [],
+                },
+            }
+        },
+    }
+    dir_ok = tmp_path / "nested_complete"
+    out_ok = render_o07_bundle(
+        output_dir=dir_ok,
+        manifest=manifest,
+        summary=summary_complete,
+        inventory=inv,
+        r1_audit=r1_audit,
+    )
+    md_ok = out_ok.design_path.read_text(encoding="utf-8")
+    assert "| model_name | stackhand-qwen38-27b:q8 |" in md_ok
+    assert "| model_digest | sha256:" + "a" * 64 + " |" in md_ok
+    assert "| cycle | cycle-27b-nested | 3 | 1 | 1200 | 350 | 4.250s | 3.600s | $0.0005 |" in md_ok
+    audit_ok = verify_rendered_o07_bundle(dir_ok, inventory=inv, summary=summary_complete, r1_audit=r1_audit)
+    assert audit_ok.ok is True, audit_ok.errors
+
+    # Tampering cost_usd in design_9_4_9_5.md MUST be caught by verify_rendered_o07_bundle!
+    out_ok.design_path.write_text(md_ok.replace("$0.0005", "$9.9999"), encoding="utf-8")
+    audit_tampered = verify_rendered_o07_bundle(
+        dir_ok, inventory=inv, summary=summary_complete, r1_audit=r1_audit
+    )
+    assert audit_tampered.ok is False
+    assert any("Cycle cost_usd tampered" in e for e in audit_tampered.value_errors)
+
+    # 2. Incomplete GPU measurement: measured_cost_usd lower bound present, total_cost_usd=None -> MUST render NULL (reason)!
+    summary_incomplete = copy.deepcopy(summary_complete)
+    summary_incomplete["cost_and_latency"]["cycle"]["gpu"] = {
+        "measured_gpu_seconds": 1.8,
+        "measured_gpu_hours": 0.0005,
+        "measured_cost_usd": 0.00025,
+        "total_gpu_hours": None,
+        "total_cost_usd": None,
+        "incomplete_reasons": ["missing_gpu_measurement:1/3"],
+    }
+    dir_inc = tmp_path / "nested_incomplete"
+    out_inc = render_o07_bundle(
+        output_dir=dir_inc,
+        manifest=manifest,
+        summary=summary_incomplete,
+        inventory=inv,
+        r1_audit=r1_audit,
+    )
+    md_inc = out_inc.design_path.read_text(encoding="utf-8")
+    assert "NULL (missing_gpu_measurement:1/3)" in md_inc
+    assert "$0.0003" not in md_inc and "$0.0002" not in md_inc
+    audit_inc = verify_rendered_o07_bundle(
+        dir_inc, inventory=inv, summary=summary_incomplete, r1_audit=r1_audit
+    )
+    assert audit_inc.ok is True, audit_inc.errors
+
+
+def test_o07_extract_failure_inventory_strict_v2_mdv_and_evidence_pointers(tmp_path: Path) -> None:
+    """Bug #4 regression: strict v2 model_dispatch_validations scoring + leak-safe event/bundle pointers."""
+    base_events = [
+        {
+            "event_id": "evt-s-1",
+            "scope_kind": "session",
+            "scope_id": "sess-v2-1",
+            "seq": 1,
+            "kind": "model.started",
+            "role": "local",
+            "model_call_id": "mc-v2-1",
+            "attempt_no": 1,
+            "trace_id": "a" * 32,
+            "span_id": "b" * 16,
+            "ts": "2026-10-27T10:00:00Z",
+            "observed_at_utc": "2026-10-27T10:00:00Z",
+            "payload": {},
+        },
+        {
+            "event_id": "evt-f-1",
+            "scope_kind": "session",
+            "scope_id": "sess-v2-1",
+            "seq": 2,
+            "kind": "model.finished",
+            "role": "local",
+            "model_call_id": "mc-v2-1",
+            "attempt_no": 1,
+            "trace_id": "a" * 32,
+            "span_id": "b" * 16,
+            "ts": "2026-10-27T10:00:01Z",
+            "observed_at_utc": "2026-10-27T10:00:01Z",
+            "payload": {
+                "status": "ok",
+                "expected_tool": True,
+                "format_valid": None,
+                "output": {"content": "", "tool_calls": [{"name": "host.path_size", "args": {"bad": 1}}]},
+            },
+        },
+    ]
+
+    # Case A: strict v2 mdv reports fmt_json=1, fmt_schema=0 -> ONLY fmt-schema fail fact + full event/bundle ref!
+    rec_schema_fail = {
+        "test_id": "main/node-isolate/local/v2-schema-fail",
+        "test_hash": "c" * 64,
+        "variant": "A",
+        "repeat": 1,
+        "seed": 11,
+        "session_id": "sess-v2-1",
+        "replay_bundle_path": str(tmp_path / "bundle_v2_schema"),
+        "replay_bundle_inventory_sha256": "f" * 64,
+        "metric_observations": [{"metric": "local-handle-choice", "status": "pass"}],
+        "new_events": base_events,
+        "model_dispatch_validations": [
+            {
+                "scope_kind": "session",
+                "scope_id": "sess-v2-1",
+                "model_call_id": "mc-v2-1",
+                "format_valid": 0,
+                "fmt_json": 1,
+                "fmt_schema": 0,
+                "executed": 0,
+                "first_problem": "invalid_arguments",
+                "linked_event_id": "evt-f-1",
+            }
+        ],
+    }
+    inv_a = extract_failure_inventory([rec_schema_fail], cycle_id="cycle-v2")
+    assert len(inv_a.documents) == 1
+    doc_a = inv_a.documents[0]
+    assert doc_a.status == "pass_with_format_error"
+    assert len(doc_a.facts) == 1
+    fact_a = doc_a.facts[0]
+    assert fact_a.fact_key.metric == "fmt-schema"
+    assert fact_a.status == "fail"
+    assert fact_a.classification == "fact"
+    assert len(fact_a.evidence) == 1
+    ev_ref = fact_a.evidence[0]
+    assert ev_ref.event_id == "evt-f-1"
+    assert ev_ref.seq == 2
+    assert ev_ref.trace_id == "a" * 32
+    assert ev_ref.span_id == "b" * 16
+    assert ev_ref.field_path == "/payload/output"
+    assert ev_ref.bundle_ref == "bundle_v2_schema"  # Sanitized basename, NEVER absolute tmp_path!
+    assert ev_ref.bundle_sha256 == "f" * 64
+
+    # Case B: strict v2 record with tool.finished present AND missing mdv row ([]) -> MUST flag incomplete + gap!
+    rec_missing_mdv = {
+        **rec_schema_fail,
+        "new_events": base_events
+        + [
+            {
+                "event_id": "evt-tf-1",
+                "scope_kind": "session",
+                "scope_id": "sess-v2-1",
+                "seq": 3,
+                "kind": "tool.finished",
+                "role": "local",
+                "model_call_id": "mc-v2-1",
+                "call_id": "c-1",
+                "trace_id": "a" * 32,
+                "ts": "2026-10-27T10:00:02Z",
+                "observed_at_utc": "2026-10-27T10:00:02Z",
+                "payload": {"name": "host.path_size", "outcome": "ok", "executed": True},
+            }
+        ],
+        "model_dispatch_validations": [],
+    }
+    inv_b = extract_failure_inventory([rec_missing_mdv], cycle_id="cycle-v2")
+    assert len(inv_b.documents) == 1
+    assert {f.fact_key.metric for f in inv_b.documents[0].facts} == {"fmt-json", "fmt-schema"}
+    assert all(f.status == "incomplete" for f in inv_b.documents[0].facts)
+    assert any("missing_dispatch_validation" in g.kind for g in inv_b.open_gaps)
+
+
+def test_o07_audit_r1_direct_ef14_ledger_compatibility(tmp_path: Path) -> None:
+    """Bug #5 regression: export_first_pass_manual_verification_ledger entries audit directly via O-07."""
+    from stackhand.eval import (
+        ALL_RUBRICS,
+        export_first_pass_manual_verification_ledger,
+        hash_judge_instruction,
+        hash_rubric,
+    )
+
+    run_dir = tmp_path / "r1_run"
+    run_dir.mkdir()
+    manifest = {
+        "run_id": "cycle-r1-compat",
+        "dataset_version": "0.5",
+        "selection": {"portion": "minimum"},
+    }
+    (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    rub = "judge-local-answer"
+    crits = [{"number": int(k), "met": True, "basis": "ok"} for k in sorted(ALL_RUBRICS[rub].keys(), key=int)]
+    verdict = {
+        "rubric": rub,
+        "rubric_hash": hash_rubric(rub),
+        "instruction_hash": hash_judge_instruction(),
+        "status": "pass",
+        "verdict": "зачёт",
+        "criteria": crits,
+        "expected_criteria": dict(ALL_RUBRICS[rub]),
+        "candidate": "Ответ подтверждён.",
+        "request": "Покажи метрики.",
+    }
+    obs_rows = [
+        {
+            "test_id": "main/node-isolate/local/t-a",
+            "test_hash": "1" * 64,
+            "variant": "A",
+            "repeat": 1,
+            "seed": 11,
+            "judge_results": {rub: verdict},
+        },
+        {
+            "test_id": "main/node-isolate/local/t-b",
+            "test_hash": "2" * 64,
+            "variant": "A",
+            "repeat": 1,
+            "seed": 22,
+            "judge_results": {rub: verdict},
+        },
+    ]
+    (run_dir / "observations.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in obs_rows) + "\n",
+        encoding="utf-8",
+    )
+
+    # 1. Unreviewed 0/2 ledger directly into audit_r1_manual_verification_by_key!
+    ledger_0 = export_first_pass_manual_verification_ledger(run_dir)
+    assert len(ledger_0["entries"]) == 2
+    rep_0 = audit_r1_manual_verification_by_key(ledger_0["entries"], ledger_0["entries"])
+    assert rep_0.expected_total == 2
+    assert rep_0.exported_unique == 2
+    assert rep_0.verified_unique == 0
+    assert rep_0.pending_unique == 2
+    assert rep_0.invalid_entries == ()
+    assert rep_0.complete is False
+    assert rep_0.coverage_fraction == "0/2"
+
+    # 2. Reviewed 2/2 ledger with review_basis directly into audit_r1_manual_verification_by_key!
+    reviews = {
+        e["review_key"]: {
+            "manual_review_status": "verified_agree",
+            "reviewer": "author-lead",
+            "review_basis": "Checked raw journal events.",
+        }
+        for e in ledger_0["entries"]
+    }
+    ledger_2 = export_first_pass_manual_verification_ledger(run_dir, manual_reviews=reviews)
+    rep_2 = audit_r1_manual_verification_by_key(
+        [e["full_key"] for e in ledger_2["entries"]],
+        ledger_2["entries"],
+    )
+    assert rep_2.expected_total == 2
+    assert rep_2.verified_unique == 2
+    assert rep_2.verified_agree == 2
+    assert rep_2.complete is True
+    assert rep_2.coverage_fraction == "2/2"
+    assert rep_2.invalid_entries == ()
 
 
 # ===========================================================================
