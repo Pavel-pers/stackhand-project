@@ -1,15 +1,14 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
-## Completed Group E Roadmap (`E-F01` .. `E-F15`)
+## Completed Group E Roadmap (`E-F01` .. `E-F16`)
 - **E-F01..E-F06:** Merged onto `main` (`E01`–`E16` complete, `canon-E-codex-judge` merged `main@3a059d0`).
 - **E-F07..E-F09:** Merged onto `main` (`CP4-baseline` `E17`/`E18`, `E-F08` L40 prompt/catalog shootout leading to `A-10`, `canon-adr008-rd005` co-signed `APPROVED`, `E-F09` hygiene cleanup).
 - **E-F10..E-F11:** Merged onto `main` (External Audit Findings #2 & #3 closed, `reconcile_chain_report_with_judge` across `infer`/`judge`/`recompute`, `e19-a10` `3/2/1` rebuilt package audited read-only `PASS` with `739/739` Group I `I-9` parity).
 - **E-F12 (`RD-007` Official `3/2/1` Repeat Strategy):** Merged onto `main@e516c85` (`76dcd93` code + `2ac3c82` canon; `docs/evaluation/repeat-schedule-3-2-1.md`, `repeat_schedule.py`, equal-weight scoring, `r1_only_slice`, `extra_observations`, synced with Group I `I-10`).
 - **E-F13 (`RD-008` Wave 1 — Ubuntu 24.04 Stand Compatibility + `RD-008` Canon Sync):** Merged onto `main@d22438f` (`ce49e90` code + `c490e80` canon; `22.04`+`24.04` OS gates, dynamic VPC `/20` NFS, dynamic `php-fpm` 8.1/8.3, per-topology `clean-probe` IP guard; 7 Group E canon docs first-pass `APPROVED`).
 - **E-F14 (Group E Core Deliverables for `O-06` & `O-07` R1 Ledger + `OD-002`/`O-04` Alignment):** Merged onto `main@f13ebfd` (`95c93e7` code + `3b481c5` docs; all `O-06-T01..T10` & `O-07-T03/T04/T05/T09` strict gates + `OD-002` `SafeLogRecord` forward-compat).
-- **E-F15 (`OD-002` Direct-Entry Runtime Wiring + Strict v2 `O-04` Pre-Reset Bundle Export & Full Offline Replay Runner — `e7477d8`, Ready for merge):**
-  - Implemented `O-01-T09` technical root + `baseline_seq`/SLI separation, `O-02-T13` shared `begin_role_turn`, `O-03-T05` `EvalJournalDispatchSink` early `invalid-param` provenance & `OD-002` kwargs, strict v2 `O-04` pre-reset bundle export (`export_strict_v2_replay_bundle_from_journal`, `bundle_anchors.json`, full `I-11` TTFT/GPU + `model_dispatch_validations` in observations across all 4 stages), and full-task offline replay runner `replay_trace_strict` / `stackhand-eval replay-trace` adopting `A-13` seams & `OD-005` guards (`O-04-T01..T11`).
-  - Verified offline against `main@a15d3c6`: **`15/15`** `test_o04_strict_replay.py`, **`328 passed, 1 skipped`** (`pytests/eval` + `pytests/observability`), **`1,414`** Python repo tests 0 failures, **`ruff` clean**, `HYGIENE_SCAN=PASS`.
+- **E-F15 (`OD-002` Direct-Entry Runtime Wiring + Strict v2 `O-04` Pre-Reset Bundle Export & Full Offline Replay Runner):** Merged onto `main@da3d26a` (`e7477d8` code + `93d1073` docs; `15/15` `test_o04_strict_replay.py` + 0-diff CP-O2 pre-flight parity with `U-P12`).
+- **E-F16 (`CP-O2 Peer Bug #2` — 3-Way GPU Parity Hotfix — `e97aa55`, Ready for merge):** Synced `results.py::_extract_measured_gpu_seconds` & `baseline_cycle.py::GpuSamplerHook.enrich_model_events` 1-to-1 with `U-P12` & `I-13` (`gpu_complete is False -> None`, `active_gpu_time_ns` priority, 18-case 3-way parity test; `329 passed, 1 skipped` `eval+observability`, `40/40` `O-05`+`I-13`, `ruff` clean).
 
 ## Post-Release Future Work & Active Watchpoints (Updated for `RD-008`)
 - **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.

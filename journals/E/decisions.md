@@ -217,6 +217,15 @@
     - Adopted Group A's `A-13` replay seams (`seed_work_graph_at_wait_prompt`, `HandleReplayCallContext`, `replay_handle_handler`, `ReplaySentinelCredentials`, `mark_replay_propagating_exception`) and Group O's `OD-005` guards (`load_and_verify_replay_bundle`, `BundleRegistryAnchor`, 12-axis `check_manifest_compatibility`, `ReplayIsolationGuard`, `StrictSequenceClock`, `StrictReplayIdQueue`, `compare_json_and_raw_bytes`, `verify_bundle_immutability`) across all 5 replay modes (`work_graph_wait_prompt`, `work_graph_fresh`, `add_graph`, `eval_node_isolate`, `eval_system`).
 - **Rationale:** Completes Group E's `OD-002` observability wiring, guarantees every live `O-06` stand unit preserves a cryptographically anchored strict v2 replay bundle before stand reset, and delivers a provably network-isolated (`ReplayIsolationGuard` + `pytest-httpx` + `pytest-socket`), byte-immutable full-task offline replay runner passing all 15 acceptance checks (`O-01-T09`, `O-02-T13`, `O-03-T05`, `O-06` pre-reset export, `O-04-T01..T11`).
 
+## ED-020 · Wave `E-F16` (`CP-O2 Peer Bug #2`): 3-Way GPU Extractor Parity (`results.py` & `baseline_cycle.py`)
+- **Date:** 2026-12-18
+- **Phase:** `E-F16` (`e97aa55` code, synced with `main@da3d26a`)
+- **Decision:**
+  - Synced `stackhand/eval/results.py::_extract_measured_gpu_seconds` 1-to-1 with `stackhand/app/metrics.py::_extract_measured_gpu_seconds` and Group I `I-13` (`build_gpu_observations_from_model_events`): immediately return `None` when `payload.get("gpu_complete") is False` (preventing incomplete `gpu_ns: 0` from being counted as `0.0s` measured), and read canonical nanosecond/second keys in priority order starting with `active_gpu_time_ns` -> `gpu_time_ns` -> `gpu_ns` -> `gpu_ms` -> `gpu_time_s` -> `gpu_seconds` (strict non-negative numeric check excluding `bool`, NaN/Inf; never substituting `util_weighted_gpu_time_ns`, `elapsed_ns`, or Ollama engine durations).
+  - Audited all of `stackhand/eval/` and aligned the secondary native GPU reader in `stackhand/eval/baseline_cycle.py::GpuSamplerHook.enrich_model_events` identically (supporting `active_gpu_time_ns` & `gpu_source`, never counting `gpu_complete is False` as measured, and never overwriting an explicit native sampler failure where `gpu_missing_reason != "sampler_not_configured"` via Case 2 interval fallback).
+  - Added 18-case 3-way parity + recompute + `GpuSamplerHook` regression test (`pytests/eval/test_o06_strict_eval.py::test_e_f16_gpu_3way_parity_and_recompute_honesty`) verifying 100% agreement across Group E, Group U, and Group I (`329 passed, 1 skipped` in `pytests/eval pytests/observability`, `40/40` in `test_o05_metrics_dashboard.py` + `test_o06_schedule_strict.py`, `ruff` clean).
+- **Rationale:** Closes CP-O2 Peer Bug #2 surfaced by Senior O's 3-way pre-flight and guarantees bit-for-bit GPU time/cost parity across Group E, Group U, and Group I before launching the live 489-run `O-06` leader evaluation.
+
 
 
 
