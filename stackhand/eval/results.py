@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -47,6 +48,7 @@ from stackhand.eval.judge import (
     JudgeManifestConfig,
     all_rubric_hashes,
     hash_judge_instruction,
+    hash_rubric,
     normalize_execution_flags,
     validate_judge_verdict,
 )
@@ -215,6 +217,76 @@ def _extract_engine_total_duration_s(payload: Mapping[str, Any]) -> float | None
     if _is_non_neg_number(raw_ns):
         return float(raw_ns) / 1e9
     return None
+
+
+def _extract_ttft_seconds(payload: Mapping[str, Any]) -> float | None:
+    """Extract measured server TTFT in seconds (strictly non-negative; never fabricated)."""
+    if _is_non_neg_number(payload.get("ttft_ns")):
+        return float(payload["ttft_ns"]) / 1e9
+    if _is_non_neg_number(payload.get("ttft_ms")):
+        return float(payload["ttft_ms"]) / 1e3
+    if _is_non_neg_number(payload.get("ttft_s")):
+        return float(payload["ttft_s"])
+    return None
+
+
+def _extract_monotonic_duration_s(payload: Mapping[str, Any]) -> float | None:
+    """Extract monotonic duration in seconds from ``duration_ns`` / ``session_duration_ns`` / ``elapsed_ns``."""
+    for key in ("duration_ns", "session_duration_ns", "elapsed_ns"):
+        if _is_non_neg_number(payload.get(key)):
+            return float(payload[key]) / 1e9
+    return None
+
+
+def _extract_monotonic_wait_s(payload: Mapping[str, Any]) -> float | None:
+    """Extract monotonic human-wait duration in seconds from ``wait_ns`` / ``human_wait_ns``."""
+    for key in ("wait_ns", "human_wait_ns"):
+        if _is_non_neg_number(payload.get(key)):
+            return float(payload[key]) / 1e9
+    return None
+
+
+def _extract_minimal_e2e_s(payload: Mapping[str, Any]) -> float | None:
+    """Extract sender monotonic ``minimal_e2e_ns`` in seconds for §3.2 minimal working path."""
+    if _is_non_neg_number(payload.get("minimal_e2e_ns")):
+        return float(payload["minimal_e2e_ns"]) / 1e9
+    return None
+
+
+def filter_events_by_observed_window(
+    events: Sequence[NormalizedEvent | StoredJournalEvent | Mapping[str, Any]],
+    *,
+    from_utc: str,
+    to_utc: str,
+) -> tuple[list[NormalizedEvent], list[dict[str, Any]]]:
+    """Filter events strictly by wall-clock ``observed_at_utc`` (never scenario ``ts`` when ``observed_at_utc`` exists).
+
+    Returns ``(matched_events, missing_timestamp_gaps)``.
+    """
+    start_dt = _parse_utc_iso(from_utc)
+    end_dt = _parse_utc_iso(to_utc)
+    if start_dt is None or end_dt is None:
+        raise ValueError(f"Invalid UTC window bounds: from_utc={from_utc!r}, to_utc={to_utc!r}")
+
+    matched: list[NormalizedEvent] = []
+    gaps: list[dict[str, Any]] = []
+    for idx, raw in enumerate(events):
+        ev = _normalize_raw_event(raw, idx)
+        obs_str = ev.observed_at_utc
+        obs_dt = _parse_utc_iso(obs_str) if obs_str else None
+        if obs_dt is None:
+            gaps.append(
+                {
+                    "event_id": ev.event_id,
+                    "scope_kind": ev.scope_kind,
+                    "scope_id": ev.scope_id,
+                    "reason": "missing_observed_at_utc",
+                }
+            )
+            continue
+        if start_dt <= obs_dt <= end_dt:
+            matched.append(ev)
+    return matched, gaps
 
 
 def _extract_usage_tokens(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
@@ -808,65 +880,153 @@ def verify_scope_completeness(
     expected_end_seq: int | None = None,
     expected_event_count: int | None = None,
     expected_terminal_kind: str | None = None,
-    range_extraction_confirmed: bool = True,
+    range_extraction_confirmed: bool | None = None,
+    extraction_complete: bool | None = None,
     declared_complete: bool | None = None,
     declared_reason: str | None = None,
 ) -> ScopeCompletenessProof:
-    """Verify start, terminal event, and contiguous ``seq`` range completeness for a scope.
+    """Verify start, terminal event, raw ``event_id``/``seq``, and contiguous ``seq`` range completeness.
 
-    Crucially, the mere presence of ``session.closed`` does NOT prove completeness when
-    ``seq`` numbers have gaps, ``first_seq != expected_start_seq``, or range extraction
-    is unconfirmed!
+    Hardened per ``O-07`` 07.3 / ``O-07-T03``:
+    - Inspects original raw ``event_id`` and ``seq`` BEFORE any normalization (never fabricates
+      missing IDs or sequence positions).
+    - Requires explicit extraction confirmation (``extraction_complete=True`` or
+      ``range_extraction_confirmed=True``); absence of confirmation marks ``complete=False`` even
+      when ``session.closed`` is present.
+    - The mere presence of ``session.closed`` NEVER proves completeness when raw IDs/``seq`` are
+      missing, ``seq`` has gaps, ``first_seq != expected_start_seq``, count mismatches, or
+      extraction confirmation is absent.
     """
+    # Resolve explicit extraction confirmation before examining events.
+    extraction_reasons: list[str] = []
+    if extraction_complete is False:
+        extraction_reasons.append("extraction_complete_unconfirmed")
+    if range_extraction_confirmed is False:
+        extraction_reasons.append("range_extraction_unconfirmed")
+    if extraction_complete is None and range_extraction_confirmed is None:
+        extraction_reasons.append("missing_extraction_complete_confirmation")
+    eff_range_confirmed = (
+        (extraction_complete is True and range_extraction_confirmed is not False)
+        or (extraction_complete is None and range_extraction_confirmed is True)
+    )
+
+    # Check original raw event_id & seq BEFORE any normalization!
+    missing_raw_event_id_count = 0
+    missing_raw_seq_count = 0
     norm_events: list[NormalizedEvent] = []
-    for idx, raw in enumerate(events):
+    has_raw_terminal = False
+    raw_terminal_kind: str | None = None
+
+    for raw in events:
         if isinstance(raw, NormalizedEvent):
-            ev = raw
+            if raw.scope_kind != scope_kind or raw.scope_id != scope_id:
+                continue
+            if not isinstance(raw.event_id, str) or not raw.event_id.strip():
+                missing_raw_event_id_count += 1
+                if expected_terminal_kind is not None and raw.kind == expected_terminal_kind:
+                    has_raw_terminal = True
+                    raw_terminal_kind = raw.kind
+                continue
+            if type(raw.seq) is not int or raw.seq < 1:
+                missing_raw_seq_count += 1
+                if expected_terminal_kind is not None and raw.kind == expected_terminal_kind:
+                    has_raw_terminal = True
+                    raw_terminal_kind = raw.kind
+                continue
+            norm_events.append(raw)
         elif isinstance(raw, StoredJournalEvent):
-            ev = NormalizedEvent(
-                event_id=raw.event_id,
-                scope_kind=raw.scope_kind,
-                scope_id=raw.scope_id,
-                seq=raw.seq,
-                kind=raw.kind,
-                role=raw.role,
-                turn_id=raw.turn_id,
-                run_id=raw.run_id,
-                call_id=raw.call_id,
-                parent_call_id=raw.parent_call_id,
-                model_call_id=raw.model_call_id,
-                attempt_no=raw.attempt_no,
-                server_id=raw.server_id,
-                is_fixture=bool(raw.is_fixture),
-                fixture_ref=raw.fixture_ref,
-                ts=raw.ts,
-                payload=dict(raw.payload),
+            if raw.scope_kind != scope_kind or raw.scope_id != scope_id:
+                continue
+            if not isinstance(raw.event_id, str) or not raw.event_id.strip():
+                missing_raw_event_id_count += 1
+                if expected_terminal_kind is not None and raw.kind == expected_terminal_kind:
+                    has_raw_terminal = True
+                    raw_terminal_kind = raw.kind
+                continue
+            if type(raw.seq) is not int or raw.seq < 1:
+                missing_raw_seq_count += 1
+                if expected_terminal_kind is not None and raw.kind == expected_terminal_kind:
+                    has_raw_terminal = True
+                    raw_terminal_kind = raw.kind
+                continue
+            norm_events.append(
+                NormalizedEvent(
+                    event_id=raw.event_id,
+                    scope_kind=raw.scope_kind,
+                    scope_id=raw.scope_id,
+                    seq=raw.seq,
+                    kind=raw.kind,
+                    role=raw.role,
+                    turn_id=raw.turn_id,
+                    run_id=raw.run_id,
+                    call_id=raw.call_id,
+                    parent_call_id=raw.parent_call_id,
+                    model_call_id=raw.model_call_id,
+                    attempt_no=raw.attempt_no,
+                    server_id=raw.server_id,
+                    is_fixture=bool(raw.is_fixture),
+                    fixture_ref=raw.fixture_ref,
+                    ts=raw.ts,
+                    observed_at_utc=getattr(raw, "observed_at_utc", None)
+                    or (raw.payload.get("observed_at_utc") if isinstance(raw.payload, Mapping) else None),
+                    payload=dict(raw.payload),
+                )
             )
         elif isinstance(raw, Mapping):
+            raw_sk = str(raw.get("scope_kind") or scope_kind)
+            raw_sid = str(raw.get("scope_id") or raw.get("session_id") or scope_id)
+            if raw_sk != scope_kind or raw_sid != scope_id:
+                continue
+            raw_kind = str(raw.get("kind") or "")
+            if expected_terminal_kind is not None and raw_kind == expected_terminal_kind:
+                has_raw_terminal = True
+                raw_terminal_kind = raw_kind
+
+            raw_eid = raw.get("event_id")
+            eid_valid = isinstance(raw_eid, str) and bool(raw_eid.strip())
+            if not eid_valid:
+                missing_raw_event_id_count += 1
+
+            raw_seq = raw.get("seq")
+            seq_valid = type(raw_seq) is int and raw_seq >= 1
+            if not seq_valid:
+                missing_raw_seq_count += 1
+
+            if not eid_valid or not seq_valid:
+                # Never fabricate event_id or seq when raw metadata is missing!
+                continue
+
             payload = raw.get("payload")
-            ev = NormalizedEvent(
-                event_id=str(raw.get("event_id") or f"ev-{idx}"),
-                scope_kind=str(raw.get("scope_kind") or scope_kind),
-                scope_id=str(raw.get("scope_id") or raw.get("session_id") or scope_id),
-                seq=int(raw.get("seq", idx + 1)),
-                kind=str(raw.get("kind") or ""),
-                role=raw.get("role"),
-                turn_id=raw.get("turn_id"),
-                run_id=raw.get("run_id"),
-                call_id=raw.get("call_id"),
-                parent_call_id=raw.get("parent_call_id"),
-                model_call_id=raw.get("model_call_id"),
-                attempt_no=raw.get("attempt_no"),
-                server_id=raw.get("server_id"),
-                is_fixture=bool(raw.get("is_fixture", False)),
-                fixture_ref=raw.get("fixture_ref"),
-                ts=raw.get("ts"),
-                payload=dict(payload) if isinstance(payload, Mapping) else {},
+            payload_dict = dict(payload) if isinstance(payload, Mapping) else {}
+            raw_obs_utc = raw.get("observed_at_utc")
+            if raw_obs_utc is None:
+                raw_obs_utc = payload_dict.get("observed_at_utc")
+            norm_events.append(
+                NormalizedEvent(
+                    event_id=raw_eid.strip(),
+                    scope_kind=raw_sk,
+                    scope_id=raw_sid,
+                    seq=raw_seq,
+                    kind=raw_kind,
+                    role=raw.get("role"),
+                    turn_id=raw.get("turn_id"),
+                    run_id=raw.get("run_id"),
+                    call_id=raw.get("call_id"),
+                    parent_call_id=raw.get("parent_call_id"),
+                    model_call_id=raw.get("model_call_id"),
+                    attempt_no=raw.get("attempt_no"),
+                    server_id=raw.get("server_id"),
+                    is_fixture=bool(raw.get("is_fixture", False)),
+                    fixture_ref=raw.get("fixture_ref"),
+                    ts=raw.get("ts"),
+                    observed_at_utc=str(raw_obs_utc)
+                    if isinstance(raw_obs_utc, str) and raw_obs_utc.strip()
+                    else None,
+                    payload=payload_dict,
+                )
             )
         else:
             continue
-        if ev.scope_kind == scope_kind and ev.scope_id == scope_id:
-            norm_events.append(ev)
 
     # Collapse exact identical duplicate event deliveries before checking seq contiguity.
     seen_sigs: dict[str, str] = {}
@@ -889,25 +1049,34 @@ def verify_scope_completeness(
     unique.sort(key=lambda e: (e.seq, e.event_id))
 
     if not unique:
-        reason = declared_reason or "empty_scope_no_events"
+        empty_reasons: list[str] = []
+        if declared_reason:
+            empty_reasons.append(declared_reason)
+        if missing_raw_event_id_count > 0:
+            empty_reasons.append(f"missing_raw_event_id:count={missing_raw_event_id_count}")
+        if missing_raw_seq_count > 0:
+            empty_reasons.append(f"missing_raw_seq:count={missing_raw_seq_count}")
+        empty_reasons.extend(extraction_reasons)
+        if not empty_reasons:
+            empty_reasons.append("empty_scope_no_events")
         return ScopeCompletenessProof(
             scope_kind=scope_kind,
             scope_id=scope_id,
             complete=False,
             start_confirmed=False,
-            terminal_confirmed=False,
-            range_extraction_confirmed=range_extraction_confirmed,
+            terminal_confirmed=has_raw_terminal if expected_terminal_kind is not None else False,
+            range_extraction_confirmed=eff_range_confirmed,
             first_seq=None,
             last_seq=None,
             first_event_id=None,
             last_event_id=None,
-            terminal_event_kind=None,
+            terminal_event_kind=raw_terminal_kind,
             event_count=0,
             missing_seqs=tuple(range(expected_start_seq, expected_end_seq + 1))
             if expected_end_seq is not None and expected_end_seq >= expected_start_seq
             else (),
             duplicate_seqs=(),
-            reason=reason,
+            reason="; ".join(empty_reasons),
         )
 
     seq_counts: dict[int, int] = defaultdict(int)
@@ -926,13 +1095,16 @@ def verify_scope_completeness(
     start_confirmed = first_ev.seq == expected_start_seq
     terminal_confirmed = True
     if expected_terminal_kind is not None:
-        terminal_confirmed = any(e.kind == expected_terminal_kind for e in unique)
+        terminal_confirmed = has_raw_terminal or any(e.kind == expected_terminal_kind for e in unique)
 
     reasons: list[str] = []
     if declared_complete is False:
         reasons.append(declared_reason or "declared_incomplete_scope")
-    if not range_extraction_confirmed:
-        reasons.append("range_extraction_unconfirmed")
+    if missing_raw_event_id_count > 0:
+        reasons.append(f"missing_raw_event_id:count={missing_raw_event_id_count}")
+    if missing_raw_seq_count > 0:
+        reasons.append(f"missing_raw_seq:count={missing_raw_seq_count}")
+    reasons.extend(extraction_reasons)
     if not start_confirmed:
         reasons.append(f"start_seq_mismatch:first_seq={first_ev.seq}!=expected={expected_start_seq}")
     if missing:
@@ -946,7 +1118,9 @@ def verify_scope_completeness(
 
     complete = (
         declared_complete is not False
-        and range_extraction_confirmed
+        and missing_raw_event_id_count == 0
+        and missing_raw_seq_count == 0
+        and eff_range_confirmed
         and start_confirmed
         and terminal_confirmed
         and not missing
@@ -959,7 +1133,7 @@ def verify_scope_completeness(
         complete=complete,
         start_confirmed=start_confirmed,
         terminal_confirmed=terminal_confirmed,
-        range_extraction_confirmed=range_extraction_confirmed,
+        range_extraction_confirmed=eff_range_confirmed,
         first_seq=first_ev.seq,
         last_seq=last_ev.seq,
         first_event_id=first_ev.event_id,
@@ -1109,18 +1283,97 @@ class IngestedObservations:
 def _revalidate_judge_payload(
     metric: str,
     judge_payload: Mapping[str, Any],
+    *,
+    pinned_instruction_hash: str | None = None,
+    pinned_rubric_hashes: Mapping[str, str] | None = None,
+    pinned_criteria: Mapping[str, str] | None = None,
 ) -> tuple[OutcomeStatus | None, str | None]:
-    """Re-validate persisted judge verdict criteria against published/explicit rubric criteria."""
+    """Re-validate persisted judge verdict criteria against pinned instruction, rubric hash & criteria (O-06 06.5).
+
+    NEVER trusts a verdict payload's own shrunk ``expected_criteria`` over pinned rubric/scenario definitions!
+    """
     if not isinstance(judge_payload, Mapping):
         return None, None
 
-    # Identify expected criteria from payload or canonical ALL_RUBRICS.
+    # 1. Verify instruction hash when present on verdict payload against pinned instruction hash.
+    expected_inst_hash = pinned_instruction_hash or hash_judge_instruction()
+    obs_inst_hash = judge_payload.get("instruction_hash") or judge_payload.get("instruction_sha256")
+    if (
+        obs_inst_hash is not None
+        and str(obs_inst_hash).strip()
+        and str(obs_inst_hash).strip() != str(expected_inst_hash).strip()
+    ):
+        return (
+            "incomplete",
+            (
+                f"invalid_judge_response: instruction_hash_mismatch "
+                f"(expected={expected_inst_hash}, observed={obs_inst_hash})"
+            ),
+        )
+
     rubric_name = str(judge_payload.get("rubric") or metric)
-    expected_criteria: dict[str, str] | None = None
-    if isinstance(judge_payload.get("expected_criteria"), Mapping) and judge_payload["expected_criteria"]:
-        expected_criteria = {str(k): str(v) for k, v in judge_payload["expected_criteria"].items()}
+
+    # 2. Resolve authoritative pinned criteria FIRST (never trusting verdict's shrunk expected_criteria!).
+    authoritative_criteria: dict[str, str] | None = None
+    if pinned_criteria is not None and len(pinned_criteria) > 0:
+        authoritative_criteria = {str(k): str(v) for k, v in pinned_criteria.items()}
     elif rubric_name in ALL_RUBRICS:
-        expected_criteria = ALL_RUBRICS[rubric_name]
+        authoritative_criteria = dict(ALL_RUBRICS[rubric_name])
+    elif metric in ALL_RUBRICS:
+        authoritative_criteria = dict(ALL_RUBRICS[metric])
+
+    payload_exp_raw = judge_payload.get("expected_criteria")
+    payload_exp_criteria: dict[str, str] | None = (
+        {str(k): str(v) for k, v in payload_exp_raw.items()}
+        if isinstance(payload_exp_raw, Mapping) and payload_exp_raw
+        else None
+    )
+
+    expected_criteria = authoritative_criteria if authoritative_criteria is not None else payload_exp_criteria
+
+    # 3. Verify rubric_hash against pinned rubric hashes / canonical rubric definition.
+    expected_rubric_hash: str | None = None
+    if pinned_rubric_hashes is not None:
+        if pinned_rubric_hashes.get(rubric_name):
+            expected_rubric_hash = str(pinned_rubric_hashes[rubric_name])
+        elif pinned_rubric_hashes.get(metric):
+            expected_rubric_hash = str(pinned_rubric_hashes[metric])
+    if expected_rubric_hash is None and authoritative_criteria is not None:
+        expected_rubric_hash = hash_rubric(authoritative_criteria)
+    elif expected_rubric_hash is None and rubric_name in ALL_RUBRICS:
+        expected_rubric_hash = hash_rubric(rubric_name)
+
+    obs_rubric_hash = judge_payload.get("rubric_hash")
+    if (
+        obs_rubric_hash is not None
+        and str(obs_rubric_hash).strip()
+        and expected_rubric_hash is not None
+        and str(obs_rubric_hash).strip() != str(expected_rubric_hash).strip()
+    ):
+        return (
+            "incomplete",
+            (
+                f"invalid_judge_response: rubric_hash_mismatch "
+                f"(rubric={rubric_name}, expected={expected_rubric_hash}, observed={obs_rubric_hash})"
+            ),
+        )
+
+    # Detect tampered/shrunk nested expected_criteria list relative to authoritative pinned definition!
+    if authoritative_criteria is not None and payload_exp_criteria is not None:
+        pinned_keys = set(authoritative_criteria.keys())
+        payload_keys = set(payload_exp_criteria.keys())
+        missing_in_nested = sorted(
+            pinned_keys - payload_keys,
+            key=lambda x: int(x) if x.isdigit() else 999999,
+        )
+        if missing_in_nested:
+            return (
+                "incomplete",
+                (
+                    f"invalid_judge_response: missing_pinned_criterion "
+                    f"(rubric={rubric_name}, missing_expected_criteria={missing_in_nested})"
+                ),
+            )
 
     raw_criteria = judge_payload.get("criteria")
     if expected_criteria is None:
@@ -1157,6 +1410,13 @@ def _revalidate_judge_payload(
         raw_criteria=crit_entries,
         raw_summary=verdict_word,
     )
+    if (
+        validated.status == "incomplete"
+        and validated.reason
+        and "missing_pinned_criterion" not in validated.reason
+        and "missing" in validated.reason.lower()
+    ):
+        return "incomplete", f"invalid_judge_response: missing_pinned_criterion ({validated.reason})"
     return validated.status, validated.reason
 
 
@@ -1190,12 +1450,30 @@ def _resolve_chain_judge_turn(
     return max(1, int(fallback_last_turn))
 
 
-def _extract_judge_verdict_status(metric: str, payload: Mapping[str, Any]) -> OutcomeStatus:
+def _extract_judge_verdict_status(
+    metric: str,
+    payload: Mapping[str, Any],
+    *,
+    pinned_instruction_hash: str | None = None,
+    pinned_rubric_hashes: Mapping[str, str] | None = None,
+    pinned_criteria: Mapping[str, str] | None = None,
+) -> OutcomeStatus:
     """Resolve ``pass | fail | incomplete`` from a persisted judge verdict mapping."""
     if payload.get("error_kind") in ("judge_unavailable", "invalid_judge_response"):
         return "incomplete"
-    if "criteria" in payload:
-        reval_st, _ = _revalidate_judge_payload(metric, payload)
+    if (
+        "criteria" in payload
+        or "rubric_hash" in payload
+        or "instruction_hash" in payload
+        or "instruction_sha256" in payload
+    ):
+        reval_st, _ = _revalidate_judge_payload(
+            metric,
+            payload,
+            pinned_instruction_hash=pinned_instruction_hash,
+            pinned_rubric_hashes=pinned_rubric_hashes,
+            pinned_criteria=pinned_criteria,
+        )
         if reval_st is not None:
             return reval_st
     raw_st = payload.get("status")
@@ -1229,7 +1507,49 @@ def _select_turn_judge_outcome(entries: Sequence[tuple[str, str]]) -> tuple[str,
     return best_status, best_metric
 
 
-def reconcile_chain_report_with_judge(record: Mapping[str, Any]) -> dict[str, Any] | None:
+def _lookup_pinned_criteria(
+    pinned_criteria_by_key: Mapping[Any, Mapping[str, str]] | None,
+    *,
+    test_id: str,
+    variant: str,
+    metric: str,
+    rubric: str,
+    turn: int | None = None,
+) -> Mapping[str, str] | None:
+    if not pinned_criteria_by_key:
+        return None
+    candidate_keys: list[Any] = []
+    if turn is not None:
+        candidate_keys.extend(
+            [
+                (test_id, variant, turn, metric),
+                (test_id, variant, turn, rubric),
+            ]
+        )
+    candidate_keys.extend(
+        [
+            (test_id, variant, metric),
+            (test_id, variant, rubric),
+            (test_id, metric),
+            (test_id, rubric),
+            metric,
+            rubric,
+        ]
+    )
+    for k in candidate_keys:
+        val = pinned_criteria_by_key.get(k)
+        if isinstance(val, Mapping) and val:
+            return val
+    return None
+
+
+def reconcile_chain_report_with_judge(
+    record: Mapping[str, Any],
+    *,
+    pinned_instruction_hash: str | None = None,
+    pinned_rubric_hashes: Mapping[str, str] | None = None,
+    pinned_criteria_by_key: Mapping[Any, Mapping[str, str]] | None = None,
+) -> dict[str, Any] | None:
     """Pure, non-mutating, idempotent reconciliation of ``record['chain_report']`` with judge verdicts.
 
     Shared single source of truth across:
@@ -1293,10 +1613,24 @@ def reconcile_chain_report_with_judge(record: Mapping[str, Any]) -> dict[str, An
             if not m_name or not isinstance(j_val, Mapping):
                 continue
             _register_metric(m_name)
+            p_crit = _lookup_pinned_criteria(
+                pinned_criteria_by_key,
+                test_id=chain_id,
+                variant=str(cr.get("variant") or record.get("variant") or "default"),
+                metric=m_name,
+                rubric=str(j_val.get("rubric") or m_name),
+                turn=int(j_val["turn"]) if _is_pos_int(j_val.get("turn")) else None,
+            )
             jr_meta[m_name] = {
                 "turn": j_val.get("turn"),
                 "mandatory": j_val.get("mandatory") if "mandatory" in j_val else None,
-                "status": _extract_judge_verdict_status(m_name, j_val),
+                "status": _extract_judge_verdict_status(
+                    m_name,
+                    j_val,
+                    pinned_instruction_hash=pinned_instruction_hash,
+                    pinned_rubric_hashes=pinned_rubric_hashes,
+                    pinned_criteria=p_crit,
+                ),
             }
 
     mo_eval_statuses: dict[str, list[OutcomeStatus]] = defaultdict(list)
@@ -1330,7 +1664,21 @@ def reconcile_chain_report_with_judge(record: Mapping[str, Any]) -> dict[str, An
             meta_entry["has_pending"] = True
         else:
             if isinstance(mo.get("judge_verdict"), Mapping):
-                st = _extract_judge_verdict_status(m_name, mo["judge_verdict"])
+                p_crit_mo = _lookup_pinned_criteria(
+                    pinned_criteria_by_key,
+                    test_id=chain_id,
+                    variant=str(cr.get("variant") or record.get("variant") or "default"),
+                    metric=m_name,
+                    rubric=str(mo["judge_verdict"].get("rubric") or m_name),
+                    turn=int(mo["turn"]) if _is_pos_int(mo.get("turn")) else None,
+                )
+                st = _extract_judge_verdict_status(
+                    m_name,
+                    mo["judge_verdict"],
+                    pinned_instruction_hash=pinned_instruction_hash,
+                    pinned_rubric_hashes=pinned_rubric_hashes,
+                    pinned_criteria=p_crit_mo,
+                )
             else:
                 raw_st = mo.get("status")
                 st = raw_st if raw_st in ("pass", "fail", "incomplete") else "incomplete"
@@ -1653,15 +2001,23 @@ def _normalize_raw_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             is_fixture=bool(raw.is_fixture),
             fixture_ref=raw.fixture_ref,
             ts=raw.ts,
+            observed_at_utc=getattr(raw, "observed_at_utc", None)
+            or (raw.payload.get("observed_at_utc") if isinstance(raw.payload, Mapping) else None),
             payload=dict(raw.payload),
         )
     if isinstance(raw, Mapping):
         payload = raw.get("payload")
+        payload_dict = dict(payload) if isinstance(payload, Mapping) else {}
+        raw_obs_utc = raw.get("observed_at_utc")
+        if raw_obs_utc is None:
+            raw_obs_utc = payload_dict.get("observed_at_utc")
+        raw_seq = raw.get("seq")
+        seq_int = int(raw_seq) if type(raw_seq) is int else (idx + 1)
         return NormalizedEvent(
             event_id=str(raw.get("event_id") or f"ev-{idx}"),
             scope_kind=str(raw.get("scope_kind") or "session"),
             scope_id=str(raw.get("scope_id") or raw.get("session_id") or "default"),
-            seq=int(raw.get("seq", idx + 1)),
+            seq=seq_int,
             kind=str(raw.get("kind") or ""),
             role=raw.get("role"),
             turn_id=raw.get("turn_id"),
@@ -1674,7 +2030,10 @@ def _normalize_raw_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             is_fixture=bool(raw.get("is_fixture", False)),
             fixture_ref=raw.get("fixture_ref"),
             ts=raw.get("ts"),
-            payload=dict(payload) if isinstance(payload, Mapping) else {},
+            observed_at_utc=str(raw_obs_utc)
+            if isinstance(raw_obs_utc, str) and raw_obs_utc.strip()
+            else None,
+            payload=payload_dict,
         )
     raise TypeError(f"Unsupported event record: {type(raw).__name__}")
 
@@ -1708,27 +2067,42 @@ def ingest_observations(
     *,
     extra_events: Sequence[NormalizedEvent | StoredJournalEvent | Mapping[str, Any]] = (),
     bundle: ObservationsBundle | None = None,
+    pinned_instruction_hash: str | None = None,
+    pinned_rubric_hashes: Mapping[str, str] | None = None,
+    pinned_criteria_by_key: Mapping[Any, Mapping[str, str]] | None = None,
 ) -> IngestedObservations:
     """Idempotently ingest observation records and journal events with conflict & completeness checks.
 
-    Guarantees (``F05-T01``, ``F05-T02``, ``F05-T03``):
+    Guarantees (``F05-T01``, ``F05-T02``, ``F05-T03``, ``O-06`` 06.5, ``O-07`` 07.3):
     - Identical ``(event_id, payload)`` re-reads are collapsed with 0 count inflation.
     - Same ``event_id`` with modified payload flags ``event_id_payload_conflict`` and marks ONLY
       dependent checks/scopes ``incomplete``.
     - Foreign-session ``event_id`` references mark ONLY the dependent check ``incomplete``.
     - Conflicting outcomes under the same ``(test_id, variant, repeat, metric, slice, turn)`` key
       mark ONLY that dependent check ``incomplete``.
-    - Missing judge criteria in a stored judge verdict leave text ``incomplete`` and recompute
-      composite ``e2e`` via mandatory-part rule (``pass + incomplete -> incomplete``,
-      ``fail + incomplete -> fail``).
+    - Raw ``event_id`` and ``seq`` are verified BEFORE normalization for scope completeness.
+    - Missing judge criteria, shrunk ``expected_criteria``, or mismatched ``rubric_hash`` /
+      ``instruction_hash`` leave text ``incomplete`` and recompute composite ``e2e`` via
+      mandatory-part rule (``pass + incomplete -> incomplete``, ``fail + incomplete -> fail``).
     """
     ingested = IngestedObservations(raw_records=[dict(r) for r in observation_records])
 
     # Step 1: Collect and deduplicate all journal events; detect event_id payload conflicts.
+    # Also keep raw unnormalized events per scope so verify_scope_completeness checks raw event_id/seq!
     event_sig_by_id: dict[str, str] = {}
     conflicting_event_ids: set[str] = set()
     conflicting_scopes: set[tuple[str, str]] = set()
     events_by_scope: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
+    raw_events_by_scope: dict[tuple[str, str], list[Any]] = defaultdict(list)
+
+    def _raw_scope_key(raw_ev: Any, fallback_sid: str | None = None) -> tuple[str, str]:
+        if isinstance(raw_ev, (NormalizedEvent, StoredJournalEvent)):
+            return (raw_ev.scope_kind, raw_ev.scope_id)
+        if isinstance(raw_ev, Mapping):
+            sk = str(raw_ev.get("scope_kind") or "session")
+            sid = str(raw_ev.get("scope_id") or raw_ev.get("session_id") or fallback_sid or "default")
+            return (sk, sid)
+        return ("session", fallback_sid or "default")
 
     def _register_event(ev: NormalizedEvent) -> bool:
         sig = _event_identity_signature(ev)
@@ -1760,15 +2134,18 @@ def ingest_observations(
 
     if bundle is not None:
         for idx, b_ev in enumerate(bundle.events):
+            raw_events_by_scope[_raw_scope_key(b_ev)].append(b_ev)
             _register_event(_normalize_raw_event(b_ev, idx))
         for sk, sc in bundle.scopes.items():
             ingested.scope_proofs[sk] = proof_from_u_p3_scope(sc)
 
     for idx, raw_ev in enumerate(extra_events):
+        raw_events_by_scope[_raw_scope_key(raw_ev)].append(raw_ev)
         _register_event(_normalize_raw_event(raw_ev, idx))
 
     for rec in observation_records:
         rec_dict = dict(rec)
+        rec_sid_fallback = str(rec_dict["session_id"]) if rec_dict.get("session_id") else None
         rec_events_raw = rec_dict.get("new_events")
         if rec_events_raw is None:
             rec_events_raw = rec_dict.get("events") or ()
@@ -1776,12 +2153,13 @@ def ingest_observations(
         for idx, raw_ev in enumerate(rec_events_raw):
             if not isinstance(raw_ev, (NormalizedEvent, StoredJournalEvent, Mapping)):
                 continue
+            raw_events_by_scope[_raw_scope_key(raw_ev, rec_sid_fallback)].append(raw_ev)
             ev = _normalize_raw_event(raw_ev, idx)
             _register_event(ev)
             rec_norm_events.append(ev)
         ingested.events_by_record.append((rec_dict, rec_norm_events))
 
-    # Step 2: Verify scope completeness per (scope_kind, scope_id) across records and events.
+    # Step 2: Verify scope completeness per (scope_kind, scope_id) across records and raw events.
     declared_comp_by_scope: dict[tuple[str, str], dict[str, Any]] = {}
     for rec in observation_records:
         comp = rec.get("completeness")
@@ -1792,38 +2170,85 @@ def ingest_observations(
                 entry = dict(comp)
                 if _is_non_neg_int(rec.get("baseline_seq")) and int(rec["baseline_seq"]) > 0:
                     entry.setdefault("baseline_seq", int(rec["baseline_seq"]))
+                if "extraction_complete" in rec and "extraction_complete" not in entry:
+                    entry["extraction_complete"] = rec["extraction_complete"]
+                if "range_extraction_confirmed" in rec and "range_extraction_confirmed" not in entry:
+                    entry["range_extraction_confirmed"] = rec["range_extraction_confirmed"]
                 declared_comp_by_scope[(sk, sid)] = entry
+        elif ("extraction_complete" in rec or "range_extraction_confirmed" in rec) and rec.get("session_id"):
+            sid = str(rec["session_id"])
+            entry = {}
+            if "extraction_complete" in rec:
+                entry["extraction_complete"] = rec["extraction_complete"]
+            if "range_extraction_confirmed" in rec:
+                entry["range_extraction_confirmed"] = rec["range_extraction_confirmed"]
+            if _is_non_neg_int(rec.get("baseline_seq")) and int(rec["baseline_seq"]) > 0:
+                entry["baseline_seq"] = int(rec["baseline_seq"])
+            declared_comp_by_scope[("session", sid)] = entry
 
-    all_scope_keys = set(events_by_scope.keys()) | set(declared_comp_by_scope.keys()) | set(ingested.scope_proofs.keys())
+    all_scope_keys = (
+        set(events_by_scope.keys())
+        | set(raw_events_by_scope.keys())
+        | set(declared_comp_by_scope.keys())
+        | set(ingested.scope_proofs.keys())
+    )
     for sk in sorted(all_scope_keys):
         if sk in ingested.scope_proofs and sk not in declared_comp_by_scope:
             proof = ingested.scope_proofs[sk]
         else:
-            dcomp = declared_comp_by_scope.get(sk, {})
-            baseline_seq = int(dcomp["baseline_seq"]) if _is_non_neg_int(dcomp.get("baseline_seq")) else 0
-            if dcomp.get("expected_start_seq") is not None:
-                exp_start = int(dcomp["expected_start_seq"])
+            dcomp = declared_comp_by_scope.get(sk)
+            dcomp_map = dcomp if isinstance(dcomp, Mapping) else {}
+            baseline_seq = int(dcomp_map["baseline_seq"]) if _is_non_neg_int(dcomp_map.get("baseline_seq")) else 0
+            if dcomp_map.get("expected_start_seq") is not None:
+                exp_start = int(dcomp_map["expected_start_seq"])
             elif baseline_seq > 0:
                 exp_start = baseline_seq + 1
             else:
-                exp_start = int(dcomp.get("start_seq") or 1)
-            exp_end = dcomp.get("expected_end_seq")
-            if exp_end is None and dcomp.get("end_seq") is not None:
-                exp_end = int(dcomp["end_seq"])
-            exp_cnt = int(dcomp["expected_event_count"]) if dcomp.get("expected_event_count") is not None else None
-            exp_term = dcomp.get("expected_terminal_kind")
-            range_ok = bool(dcomp.get("range_extraction_confirmed", True))
-            decl_ok = dcomp.get("complete") if isinstance(dcomp.get("complete"), bool) else None
-            decl_reason = str(dcomp["reason"]) if dcomp.get("reason") else None
+                exp_start = int(dcomp_map.get("start_seq") or 1)
+            exp_end = dcomp_map.get("expected_end_seq")
+            if exp_end is None and dcomp_map.get("end_seq") is not None:
+                exp_end = int(dcomp_map["end_seq"])
+            exp_cnt = (
+                int(dcomp_map["expected_event_count"])
+                if dcomp_map.get("expected_event_count") is not None
+                else None
+            )
+            exp_term = dcomp_map.get("expected_terminal_kind")
+            decl_ok = dcomp_map.get("complete") if isinstance(dcomp_map.get("complete"), bool) else None
+            decl_reason = str(dcomp_map["reason"]) if dcomp_map.get("reason") else None
+
+            # Strictly resolve explicit extraction confirmation without fabricating it when omitted in dcomp!
+            ext_comp: bool | None = None
+            range_ok: bool | None = None
+            if "extraction_complete" in dcomp_map:
+                ext_comp = dcomp_map["extraction_complete"] is True
+                if "range_extraction_confirmed" in dcomp_map:
+                    range_ok = dcomp_map["range_extraction_confirmed"] is True
+            elif "range_extraction_confirmed" in dcomp_map:
+                range_ok = dcomp_map["range_extraction_confirmed"] is True
+            elif dcomp is None:
+                # Legacy record with no completeness header at all: check raw event_id/seq contiguity
+                range_ok = True
+            elif decl_ok is True:
+                # Legacy synthetic completeness header {"complete": True, ...}
+                range_ok = True
+            # Else: completeness header present WITHOUT extraction_complete / range_extraction_confirmed / complete=True
+            # -> both ext_comp and range_ok stay None -> verify_scope_completeness returns complete=False!
+
+            scope_raw_evs = raw_events_by_scope.get(sk)
+            evs_for_proof: Sequence[Any] = (
+                scope_raw_evs if scope_raw_evs is not None else events_by_scope.get(sk, [])
+            )
             proof = verify_scope_completeness(
                 sk[0],
                 sk[1],
-                events_by_scope.get(sk, []),
+                evs_for_proof,
                 expected_start_seq=exp_start,
                 expected_end_seq=int(exp_end) if exp_end is not None else None,
                 expected_event_count=exp_cnt,
                 expected_terminal_kind=str(exp_term) if exp_term else None,
                 range_extraction_confirmed=range_ok,
+                extraction_complete=ext_comp,
                 declared_complete=decl_ok,
                 declared_reason=decl_reason,
             )
@@ -1891,7 +2316,21 @@ def ingest_observations(
         for j_metric, j_val in rec_judge_results.items():
             if not isinstance(j_val, Mapping):
                 continue
-            j_status, j_reason = _revalidate_judge_payload(str(j_metric), j_val)
+            p_crit_rec = _lookup_pinned_criteria(
+                pinned_criteria_by_key,
+                test_id=str(rec.get("test_id") or ""),
+                variant=str(rec.get("variant") or "default"),
+                metric=str(j_metric),
+                rubric=str(j_val.get("rubric") or j_metric),
+                turn=int(j_val["turn"]) if _is_pos_int(j_val.get("turn")) else rec_turn,
+            )
+            j_status, j_reason = _revalidate_judge_payload(
+                str(j_metric),
+                j_val,
+                pinned_instruction_hash=pinned_instruction_hash,
+                pinned_rubric_hashes=pinned_rubric_hashes,
+                pinned_criteria=p_crit_rec,
+            )
             if j_status is not None:
                 revalidated_judge_by_metric[str(j_metric)] = (j_status, j_reason, dict(j_val))
 
@@ -1932,12 +2371,28 @@ def ingest_observations(
                     "expected_criteria": mo.get("expected_criteria"),
                     "judge_input": mo.get("judge_input"),
                     "candidate": mo.get("candidate"),
+                    "rubric_hash": mo.get("rubric_hash"),
+                    "instruction_hash": mo.get("instruction_hash") or mo.get("instruction_sha256"),
                 }
             elif metric in revalidated_judge_by_metric:
                 _, _, j_rec = revalidated_judge_by_metric[metric]
 
             if j_rec is not None:
-                v_status, v_reason = _revalidate_judge_payload(metric, j_rec)
+                p_crit_mo = _lookup_pinned_criteria(
+                    pinned_criteria_by_key,
+                    test_id=tid,
+                    variant=var,
+                    metric=metric,
+                    rubric=str(j_rec.get("rubric") or metric),
+                    turn=turn,
+                )
+                v_status, v_reason = _revalidate_judge_payload(
+                    metric,
+                    j_rec,
+                    pinned_instruction_hash=pinned_instruction_hash,
+                    pinned_rubric_hashes=pinned_rubric_hashes,
+                    pinned_criteria=p_crit_mo,
+                )
                 if v_status is not None:
                     status = v_status
                     reason = v_reason
@@ -1955,6 +2410,32 @@ def ingest_observations(
                         )
                 if rubric_hash is None and j_rec.get("rubric_hash"):
                     rubric_hash = str(j_rec["rubric_hash"])
+
+            # Verify observation-level rubric_hash against pinned rubric hashes even when j_rec is absent!
+            if rubric_hash is not None and (metric.startswith("judge-") or metric in ALL_RUBRICS):
+                r_key = str((j_rec.get("rubric") if isinstance(j_rec, Mapping) else None) or metric)
+                exp_rh: str | None = None
+                if pinned_rubric_hashes is not None:
+                    exp_rh = pinned_rubric_hashes.get(r_key) or pinned_rubric_hashes.get(metric)
+                if exp_rh is None and r_key in ALL_RUBRICS:
+                    exp_rh = hash_rubric(r_key)
+                if exp_rh is not None and rubric_hash.strip() != str(exp_rh).strip():
+                    status = "incomplete"
+                    reason = (
+                        f"invalid_judge_response: rubric_hash_mismatch "
+                        f"(rubric={r_key}, expected={exp_rh}, observed={rubric_hash})"
+                    )
+                    ingested.conflicts.append(
+                        ObservationConflict(
+                            kind="invalid_judge_verdict",
+                            key=f"{tid}:{var}:r{rep}:{metric}",
+                            detail=reason,
+                            affected_metrics=(metric,),
+                            affected_test_id=tid,
+                            affected_variant=var,
+                            affected_repeat=rep,
+                        )
+                    )
 
             # Check foreign-session event reference, missing event on incomplete scope, or conflicting event_id!
             if ev_id is not None:
@@ -2049,9 +2530,21 @@ def ingest_observations(
             text_chks = [
                 c
                 for m, c in m_map.items()
-                if m.startswith("judge-") and not c.is_diagnostic and not c.is_e2e_diagnostic_link
+                if (m.startswith("judge-") or m == "final")
+                and not c.is_diagnostic
+                and not c.is_e2e_diagnostic_link
             ]
-            if state_chk is not None and (text_chks or "e2e" in m_map):
+            # Also include any non-diagnostic mandatory judge_results attached on the record itself
+            # (even if a separate metric_observations row was omitted!).
+            extra_jr_parts: list[tuple[str, OutcomeStatus, str | None]] = []
+            for jm, (j_st, j_r, j_raw) in revalidated_judge_by_metric.items():
+                if jm in m_map or jm in DIAGNOSTIC_METRICS:
+                    continue
+                if isinstance(j_raw, Mapping) and j_raw.get("mandatory") is False:
+                    continue
+                if jm.startswith("judge-") or jm == "final":
+                    extra_jr_parts.append((jm, j_st, j_r))
+            if state_chk is not None and (text_chks or extra_jr_parts or "e2e" in m_map):
                 parts: list[OutcomeStatus] = [state_chk.status]
                 part_reasons: list[str] = []
                 if state_chk.status != "pass" and state_chk.reason:
@@ -2060,6 +2553,10 @@ def ingest_observations(
                     parts.append(tc.status)
                     if tc.status != "pass" and tc.reason:
                         part_reasons.append(f"{tc.metric}:{tc.reason}")
+                for jm, j_st, j_r in extra_jr_parts:
+                    parts.append(j_st)
+                    if j_st != "pass" and j_r:
+                        part_reasons.append(f"{jm}:{j_r}")
                 composite_status = aggregate_mandatory_statuses(parts)
                 comp_reason = "; ".join(part_reasons) if part_reasons else None
                 comp_key = (tid, var, rep, "e2e", None, rec_turn, False)
@@ -2120,7 +2617,12 @@ def ingest_observations(
                         "completeness": {"complete": False, "reason": cproof.reason or "incomplete_scope"},
                     }
                     break
-            reconciled_cr = reconcile_chain_report_with_judge(rec_for_chain)
+            reconciled_cr = reconcile_chain_report_with_judge(
+                rec_for_chain,
+                pinned_instruction_hash=pinned_instruction_hash,
+                pinned_rubric_hashes=pinned_rubric_hashes,
+                pinned_criteria_by_key=pinned_criteria_by_key,
+            )
             assert reconciled_cr is not None
             c_key = (
                 str(reconciled_cr.get("chain_id") or rec.get("test_id") or ""),
@@ -2335,14 +2837,30 @@ def _compute_usage_and_cost_bucket(
 
     measured_gpu_sends = 0
     confirmed_gpu_seconds = 0.0
+    sessions_with_attempt_gpu: set[tuple[str, str]] = set()
     engine_duration_sends = 0
     confirmed_engine_total_s = 0.0
     client_elapsed_sends = 0
     confirmed_client_elapsed_s = 0.0
+    measured_ttft_sends = 0
+    ttft_values_s: list[float] = []
+    ttft_missing_reasons: list[str] = []
+    ttft_per_attempt: list[dict[str, Any]] = []
 
     for akey in sorted(all_attempt_keys):
         ev = finished_attempts.get(akey)
         if ev is None:
+            ttft_missing_reasons.append("unterminated_model_attempt")
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": None,
+                    "missing_reason": "unterminated_model_attempt",
+                }
+            )
             continue
         p = ev.payload
         if p.get("status") == "ok":
@@ -2363,24 +2881,58 @@ def _compute_usage_and_cost_bucket(
         if gpu_s is not None:
             measured_gpu_sends += 1
             confirmed_gpu_seconds += gpu_s
+            sessions_with_attempt_gpu.add((akey[0], akey[1]))
 
         eng_s = _extract_engine_total_duration_s(p)
         if eng_s is not None:
             engine_duration_sends += 1
             confirmed_engine_total_s += eng_s
 
-        if _is_non_neg_number(p.get("elapsed_ns")):
+        elap_s = _extract_monotonic_duration_s(p)
+        if elap_s is not None:
             client_elapsed_sends += 1
-            confirmed_client_elapsed_s += float(p["elapsed_ns"]) / 1e9
+            confirmed_client_elapsed_s += elap_s
 
-    # Also check session-level measured GPU time on session.closed if no per-attempt GPU was recorded.
+        ttft_s = _extract_ttft_seconds(p)
+        if ttft_s is not None:
+            measured_ttft_sends += 1
+            ttft_values_s.append(ttft_s)
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": ttft_s,
+                    "missing_reason": None,
+                }
+            )
+        else:
+            miss_r = str(p.get("ttft_missing_reason") or "missing_ttft_marker")
+            ttft_missing_reasons.append(miss_r)
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": None,
+                    "missing_reason": miss_r,
+                }
+            )
+
+    # Check session-level measured GPU time on session.closed ONLY when no per-attempt GPU was recorded
+    # for that session (NEVER double-counting GPU totals and never masking missing per-attempt samples!).
     session_level_gpu_sessions: set[tuple[str, str]] = set()
     for ev in unique_events:
         if ev.kind == "session.closed":
+            sk_pair = (ev.scope_kind, ev.scope_id)
+            if sk_pair in sessions_with_attempt_gpu or sk_pair in session_level_gpu_sessions:
+                continue
             gpu_s = _extract_measured_gpu_seconds(ev.payload)
             if gpu_s is not None:
                 confirmed_gpu_seconds += gpu_s
-                session_level_gpu_sessions.add((ev.scope_kind, ev.scope_id))
+                session_level_gpu_sessions.add(sk_pair)
 
     data_complete_for_usage = (
         not any_scope_incomplete
@@ -2405,7 +2957,11 @@ def _compute_usage_and_cost_bucket(
             (physical_sends == 0 and not affected_scopes)
             or (physical_sends == 0 and not any_scope_incomplete)
             or (physical_sends > 0 and measured_gpu_sends == physical_sends)
-            or (bool(session_level_gpu_sessions) and affected_scopes.issubset(session_level_gpu_sessions))
+            or (
+                bool(session_level_gpu_sessions)
+                and not sessions_with_attempt_gpu
+                and affected_scopes.issubset(session_level_gpu_sessions)
+            )
         )
     )
     if physical_sends == 0 and not any_scope_incomplete:
@@ -2421,11 +2977,16 @@ def _compute_usage_and_cost_bucket(
 
     usage_ratio = (known_both_usage_sends / physical_sends) if physical_sends > 0 else None
     gpu_ratio = (measured_gpu_sends / physical_sends) if physical_sends > 0 else None
+    ttft_ratio = (measured_ttft_sends / physical_sends) if physical_sends > 0 else None
 
     cost_incomplete_reasons: list[str] = list(incomplete_scope_reasons)
     if unterminated_attempts > 0:
         cost_incomplete_reasons.append(f"unterminated_model_attempts:{unterminated_attempts}")
-    if physical_sends > 0 and measured_gpu_sends < physical_sends and not session_level_gpu_sessions:
+    if physical_sends > 0 and measured_gpu_sends < physical_sends and not (
+        bool(session_level_gpu_sessions)
+        and not sessions_with_attempt_gpu
+        and affected_scopes.issubset(session_level_gpu_sessions)
+    ):
         cost_incomplete_reasons.append(f"missing_gpu_measurement:{measured_gpu_sends}/{physical_sends}")
     if gpu_hourly_rate_usd is None:
         cost_incomplete_reasons.append("unknown_gpu_hourly_rate")
@@ -2462,6 +3023,24 @@ def _compute_usage_and_cost_bucket(
             "diagnostic_engine_total_duration_s": confirmed_engine_total_s if engine_duration_sends > 0 else None,
             "engine_duration_sends_covered": engine_duration_sends,
         },
+        "ttft": {
+            **_make_latency_series(
+                name="ttft",
+                sample_description="Measured server TTFT across unique physical model sends",
+                values_s=ttft_values_s,
+                excluded_count=physical_sends - measured_ttft_sends,
+                budget_p95_s=None,
+            ).to_dict(),
+            "coverage": {
+                "measured_sends": measured_ttft_sends,
+                "total_sends": physical_sends,
+                "missing_sends": physical_sends - measured_ttft_sends,
+                "ratio": ttft_ratio,
+                "label": f"{measured_ttft_sends}/{physical_sends}",
+            },
+            "missing_reasons": sorted(set(ttft_missing_reasons)),
+            "per_attempt": ttft_per_attempt,
+        },
         "gpu": {
             "unit": "hours",
             "seconds_unit": "seconds",
@@ -2489,26 +3068,100 @@ def _compute_latency_report_from_events(
     e2e_session_ids: set[str] | None = None,
     minimal_path_budget_s: float = MINIMAL_PATH_P95_BUDGET_S,
 ) -> dict[str, Any]:
-    """Compute separate P50/P95 latency series strictly from complete event boundaries (``F05-T05``)."""
+    """Compute separate P50/P95 latency series strictly from monotonic/observed boundaries (``F05-T05``, ``O-06`` 06.7).
+
+    Clock isolation rule (``O-06-T10``):
+    - Prefer monotonic ``duration_ns`` / ``elapsed_ns`` / ``wait_ns`` / ``minimal_e2e_ns`` and
+      wall-clock ``observed_at_utc`` over scenario ``ts``.
+    - Fall back to ``ts`` ONLY for legacy v1 records that carry neither monotonic durations nor
+      ``observed_at_utc``.
+    """
     by_session: dict[str, list[NormalizedEvent]] = defaultdict(list)
     physical_vals: list[float] = []
     physical_excluded = 0
     logical_parts: dict[tuple[str, str, str], list[float | None]] = defaultdict(list)
 
+    started_attempts: set[tuple[str, str, str, int]] = set()
+    finished_attempts: dict[tuple[str, str, str, int], NormalizedEvent] = {}
+    wait_vals: list[float] = []
+    observed_instants: list[datetime] = []
+
     for ev in events:
+        if ev.observed_at_utc:
+            obs_dt = _parse_utc_iso(ev.observed_at_utc)
+            if obs_dt is not None:
+                observed_instants.append(obs_dt)
+
         if ev.scope_kind == "session":
             by_session[ev.scope_id].append(ev)
 
-        if ev.kind == "model.finished" and not ev.is_fixture:
+        w_s = _extract_monotonic_wait_s(ev.payload)
+        if w_s is not None:
+            wait_vals.append(w_s)
+
+        if ev.kind == "model.started" and not ev.is_fixture:
             mc_id = ev.model_call_id or ev.event_id
+            att_no = int(ev.attempt_no) if ev.attempt_no is not None else 1
+            started_attempts.add((ev.scope_kind, ev.scope_id, mc_id, att_no))
+        elif ev.kind == "model.finished" and not ev.is_fixture:
+            mc_id = ev.model_call_id or ev.event_id
+            att_no = int(ev.attempt_no) if ev.attempt_no is not None else 1
+            akey = (ev.scope_kind, ev.scope_id, mc_id, att_no)
+            finished_attempts[akey] = ev
             lkey = (ev.scope_kind, ev.scope_id, mc_id)
-            if _is_non_neg_number(ev.payload.get("elapsed_ns")):
-                sec = float(ev.payload["elapsed_ns"]) / 1e9
-                physical_vals.append(sec)
-                logical_parts[lkey].append(sec)
+            mon_s = _extract_monotonic_duration_s(ev.payload)
+            if mon_s is not None:
+                physical_vals.append(mon_s)
+                logical_parts[lkey].append(mon_s)
             else:
                 physical_excluded += 1
                 logical_parts[lkey].append(None)
+
+    all_attempt_keys = started_attempts | set(finished_attempts.keys())
+    ttft_vals: list[float] = []
+    ttft_missing_reasons: list[str] = []
+    ttft_per_attempt: list[dict[str, Any]] = []
+    for akey in sorted(all_attempt_keys):
+        ev = finished_attempts.get(akey)
+        if ev is None:
+            ttft_missing_reasons.append("unterminated_model_attempt")
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": None,
+                    "missing_reason": "unterminated_model_attempt",
+                }
+            )
+            continue
+        ts_val = _extract_ttft_seconds(ev.payload)
+        if ts_val is not None:
+            ttft_vals.append(ts_val)
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": ts_val,
+                    "missing_reason": None,
+                }
+            )
+        else:
+            m_reason = str(ev.payload.get("ttft_missing_reason") or "missing_ttft_marker")
+            ttft_missing_reasons.append(m_reason)
+            ttft_per_attempt.append(
+                {
+                    "scope_kind": akey[0],
+                    "scope_id": akey[1],
+                    "model_call_id": akey[2],
+                    "attempt_no": akey[3],
+                    "ttft_s": None,
+                    "missing_reason": m_reason,
+                }
+            )
 
     logical_vals: list[float] = []
     logical_excluded = 0
@@ -2531,12 +3184,30 @@ def _compute_latency_report_from_events(
         is_e2e = (e2e_session_ids is None) or (sid in e2e_session_ids)
         if is_e2e and (opened or closed):
             if opened and closed:
-                t0 = _parse_utc_iso(opened[0].ts)
-                t1 = _parse_utc_iso(closed[-1].ts)
-                if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
-                    e2e_vals.append((t1 - t0).total_seconds())
+                # Priority 1: monotonic duration_ns / session_duration_ns (immune to scenario ts shift!)
+                mon_sess_s = _extract_monotonic_duration_s(closed[-1].payload)
+                if mon_sess_s is not None:
+                    e2e_vals.append(mon_sess_s)
                 else:
-                    e2e_excluded += 1
+                    # Priority 2: wall-clock observed_at_utc (immune to scenario ts shift!)
+                    obs0 = _parse_utc_iso(opened[0].observed_at_utc) if opened[0].observed_at_utc else None
+                    obs1 = _parse_utc_iso(closed[-1].observed_at_utc) if closed[-1].observed_at_utc else None
+                    if obs0 is not None and obs1 is not None:
+                        if (obs1 - obs0).total_seconds() >= 0.0:
+                            e2e_vals.append((obs1 - obs0).total_seconds())
+                        else:
+                            e2e_excluded += 1
+                    elif opened[0].observed_at_utc is not None or closed[-1].observed_at_utc is not None:
+                        # One boundary had observed_at_utc and the other did not -> incompatible clocks
+                        e2e_excluded += 1
+                    else:
+                        # Legacy v1 fallback when neither monotonic duration_ns nor observed_at_utc is recorded
+                        t0 = _parse_utc_iso(opened[0].ts)
+                        t1 = _parse_utc_iso(closed[-1].ts)
+                        if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                            e2e_vals.append((t1 - t0).total_seconds())
+                        else:
+                            e2e_excluded += 1
             else:
                 e2e_excluded += 1
 
@@ -2601,19 +3272,74 @@ def _compute_latency_report_from_events(
                 and len(logical_ids) == 4
                 and ok_replies == 4
             ):
-                t0 = _parse_utc_iso(prompt_ev.ts)
-                t1 = _parse_utc_iso(answer_ev.ts)
-                if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
-                    minimal_vals.append((t1 - t0).total_seconds())
+                # Priority 1: sender monotonic minimal_e2e_ns (O-06 item 8 / O-01 01.4)
+                min_e2e_s = _extract_minimal_e2e_s(answer_ev.payload)
+                if min_e2e_s is None:
+                    for tev in reversed(turn_events):
+                        min_e2e_s = _extract_minimal_e2e_s(tev.payload)
+                        if min_e2e_s is not None:
+                            break
+                if min_e2e_s is not None:
+                    minimal_vals.append(min_e2e_s)
                 else:
-                    minimal_excluded += 1
+                    # Priority 2: monotonic duration_ns on answer event
+                    mon_ans_s = _extract_monotonic_duration_s(answer_ev.payload)
+                    if mon_ans_s is not None:
+                        minimal_vals.append(mon_ans_s)
+                    else:
+                        # Priority 3: wall-clock observed_at_utc
+                        obs0 = _parse_utc_iso(prompt_ev.observed_at_utc) if prompt_ev.observed_at_utc else None
+                        obs1 = _parse_utc_iso(answer_ev.observed_at_utc) if answer_ev.observed_at_utc else None
+                        if obs0 is not None and obs1 is not None:
+                            if (obs1 - obs0).total_seconds() >= 0.0:
+                                minimal_vals.append((obs1 - obs0).total_seconds())
+                            else:
+                                minimal_excluded += 1
+                        elif prompt_ev.observed_at_utc is not None or answer_ev.observed_at_utc is not None:
+                            minimal_excluded += 1
+                        else:
+                            # Legacy v1 fallback
+                            t0 = _parse_utc_iso(prompt_ev.ts)
+                            t1 = _parse_utc_iso(answer_ev.ts)
+                            if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                                minimal_vals.append((t1 - t0).total_seconds())
+                            else:
+                                minimal_excluded += 1
             else:
                 minimal_excluded += 1
+
+    total_phys_for_ttft = len(all_attempt_keys)
+    measured_ttft = len(ttft_vals)
+    ttft_series = {
+        **_make_latency_series(
+            name="ttft",
+            sample_description="Measured server TTFT across unique physical model sends",
+            values_s=ttft_vals,
+            excluded_count=total_phys_for_ttft - measured_ttft,
+            budget_p95_s=None,
+        ).to_dict(),
+        "coverage": {
+            "measured_sends": measured_ttft,
+            "total_sends": total_phys_for_ttft,
+            "missing_sends": total_phys_for_ttft - measured_ttft,
+            "ratio": (measured_ttft / total_phys_for_ttft) if total_phys_for_ttft > 0 else None,
+            "label": f"{measured_ttft}/{total_phys_for_ttft}",
+        },
+        "missing_reasons": sorted(set(ttft_missing_reasons)),
+        "per_attempt": ttft_per_attempt,
+    }
+
+    obs_window: dict[str, Any] = {
+        "source": "observed_at_utc" if observed_instants else None,
+        "start_utc": min(observed_instants).isoformat() if observed_instants else None,
+        "end_utc": max(observed_instants).isoformat() if observed_instants else None,
+        "events_with_observed_at_utc": len(observed_instants),
+    }
 
     return {
         "e2e_sessions": _make_latency_series(
             name="e2e_sessions",
-            sample_description="Closed e2e sessions with complete (session.opened, session.closed) UTC boundaries",
+            sample_description="Closed e2e sessions measured via monotonic duration_ns or observed_at_utc boundaries",
             values_s=e2e_vals,
             excluded_count=e2e_excluded,
             budget_p95_s=None,
@@ -2630,18 +3356,27 @@ def _compute_latency_report_from_events(
         ).to_dict(),
         "model_physical_attempts": _make_latency_series(
             name="model_physical_attempts",
-            sample_description="Candidate physical model.finished attempts with valid elapsed_ns",
+            sample_description="Candidate physical model.finished attempts with valid monotonic duration_ns/elapsed_ns",
             values_s=physical_vals,
             excluded_count=physical_excluded,
             budget_p95_s=None,
         ).to_dict(),
         "model_logical_calls": _make_latency_series(
             name="model_logical_calls",
-            sample_description="Candidate logical model calls (sum of physical attempt elapsed_ns per model_call_id)",
+            sample_description="Candidate logical model calls (sum of physical attempt durations per model_call_id)",
             values_s=logical_vals,
             excluded_count=logical_excluded,
             budget_p95_s=None,
         ).to_dict(),
+        "ttft": ttft_series,
+        "human_wait": _make_latency_series(
+            name="human_wait",
+            sample_description="Recorded monotonic human wait durations (wait_ns)",
+            values_s=wait_vals,
+            excluded_count=0,
+            budget_p95_s=None,
+        ).to_dict(),
+        "observed_window_utc": obs_window,
     }
 
 
@@ -2652,17 +3387,24 @@ def compute_usage_cost_latency(
     minimal_path_budget_s: float = MINIMAL_PATH_P95_BUDGET_S,
     sqlite_engine: Engine | None = None,
     sqlite_window: tuple[str, str] | None = None,
+    extra_unit_keys: set[tuple[str, str, int]] | None = None,
 ) -> dict[str, Any]:
-    """Compute usage, latency P50/P95, and measured GPU cost at test, pass, and cycle levels.
+    """Compute usage, latency P50/P95, TTFT, and measured GPU cost at test, pass, role, and cycle levels.
 
-    When ``sqlite_engine`` + ``sqlite_window`` are provided, also runs real U-P3
-    ``compute_sli_report``, ``compute_latency_stats``, and ``compute_resource_stats``
-    for cross-verification (``F05-T04``, ``F05-T05``).
+    Separates planned observations from ``extra_observations`` and judge calls, never double-counting
+    ``session.closed`` GPU totals. When ``sqlite_engine`` + ``sqlite_window`` are provided, also runs
+    real U-P3 ``compute_sli_report``, ``compute_latency_stats``, and ``compute_resource_stats``.
     """
+    extra_keys = extra_unit_keys or set()
     by_test_events: dict[str, list[NormalizedEvent]] = defaultdict(list)
     by_test_judge: dict[str, int] = defaultdict(int)
     by_pass_events: dict[int, list[NormalizedEvent]] = defaultdict(list)
     by_pass_judge: dict[int, int] = defaultdict(int)
+    by_role_events: dict[str, list[NormalizedEvent]] = defaultdict(list)
+    planned_events: list[NormalizedEvent] = []
+    extra_events_list: list[NormalizedEvent] = []
+    planned_judge = 0
+    extra_judge = 0
     e2e_session_ids: set[str] = set()
 
     for rec_dict, rec_events in ingested.events_by_record:
@@ -2671,10 +3413,21 @@ def compute_usage_cost_latency(
         rep = int(rec_dict.get("repeat") or 1)
         tkey = f"{tid}::{var}::r{rep}"
         j_cnt = len(rec_dict.get("judge_results") or {})
+        is_extra = rec_dict.get("kind") != "system" and (tid, var, rep) in extra_keys
+        if is_extra:
+            extra_events_list.extend(rec_events)
+            extra_judge += j_cnt
+        else:
+            planned_events.extend(rec_events)
+            planned_judge += j_cnt
         by_test_events[tkey].extend(rec_events)
         by_test_judge[tkey] += j_cnt
         by_pass_events[rep].extend(rec_events)
         by_pass_judge[rep] += j_cnt
+        for ev in rec_events:
+            if ev.role:
+                norm_role = "local_agent" if ev.role == "local" else str(ev.role)
+                by_role_events[norm_role].append(ev)
         if rec_dict.get("kind") == "e2e" and rec_dict.get("session_id"):
             e2e_session_ids.add(str(rec_dict["session_id"]))
 
@@ -2706,9 +3459,30 @@ def compute_usage_cost_latency(
             gpu_hourly_rate_usd=gpu_hourly_rate_usd,
         )
 
+    by_role: dict[str, Any] = {}
+    for rname in sorted(by_role_events.keys()):
+        by_role[rname] = _compute_usage_and_cost_bucket(
+            by_role_events[rname],
+            judge_calls=0,
+            scope_proofs=ingested.scope_proofs,
+            gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+        )
+
     cycle_bucket = _compute_usage_and_cost_bucket(
         ingested.events,
         judge_calls=ingested.judge_calls,
+        scope_proofs=ingested.scope_proofs,
+        gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+    )
+    planned_bucket = _compute_usage_and_cost_bucket(
+        planned_events if extra_keys else ingested.events,
+        judge_calls=planned_judge if extra_keys else ingested.judge_calls,
+        scope_proofs=ingested.scope_proofs,
+        gpu_hourly_rate_usd=gpu_hourly_rate_usd,
+    )
+    extra_bucket = _compute_usage_and_cost_bucket(
+        extra_events_list,
+        judge_calls=extra_judge,
         scope_proofs=ingested.scope_proofs,
         gpu_hourly_rate_usd=gpu_hourly_rate_usd,
     )
@@ -2726,9 +3500,13 @@ def compute_usage_cost_latency(
         },
         "judge_calls": ingested.judge_calls,
         "cycle": cycle_bucket,
+        "planned_cycle": planned_bucket,
+        "extra_observations": extra_bucket,
+        "by_role": by_role,
         "by_pass": by_pass,
         "by_test": by_test,
         "latency": latency_section,
+        "observed_window_utc": latency_section["observed_window_utc"],
     }
 
     if sqlite_engine is not None and sqlite_window is not None:
@@ -2997,6 +3775,8 @@ def _build_format_summary_section(
     fmt_report: FormatScoreReport,
     *,
     ingested: IngestedObservations,
+    model_dispatch_validations: Sequence[Mapping[str, Any]] | None = None,
+    schema_version: int = 1,
 ) -> dict[str, Any]:
     """Build ``fmt-json`` / ``fmt-schema`` rows preserving confirmed partials when any scope is incomplete."""
     incomplete_scopes = ingested.incomplete_scopes
@@ -3027,8 +3807,11 @@ def _build_format_summary_section(
                     "reason": proof.reason or "incomplete_scope",
                 }
             )
-        for c in fmt_report.conflicts:
-            gaps.append({"reason": c})
+        for g in fmt_report.gaps:
+            gaps.append(dict(g))
+        if not fmt_report.gaps:
+            for c in fmt_report.conflicts:
+                gaps.append({"reason": c})
 
         if has_scope_gap:
             val: float | None = None
@@ -3056,7 +3839,8 @@ def _build_format_summary_section(
             applicability_status = "known"
             applicable = denom
             full_denom = denom
-            reason = f"incomplete_format_turns ({ev}/{denom} evaluated)"
+            first_gap_r = fmt_report.gaps[0]["reason"] if fmt_report.gaps else "incomplete_format_turns"
+            reason = f"{first_gap_r} ({ev}/{denom} evaluated)"
         else:
             val = raw_val
             applicability_status = "known"
@@ -3104,6 +3888,18 @@ def _build_format_summary_section(
             "signals": signals,
         }
 
+    section["format_valid"] = {
+        "numerator": fmt_report.format_valid_numerator,
+        "denominator": None if has_scope_gap else fmt_report.candidate_denominator,
+        "evaluated": fmt_report.candidate_evaluated,
+        "incomplete": fmt_report.candidate_incomplete,
+        "executed_count": fmt_report.executed_numerator,
+        "value": None if has_scope_gap else fmt_report.format_valid_value,
+        "strict_dispatch_validation": fmt_report.strict_dispatch_validation,
+        "schema_version": fmt_report.schema_version,
+        "gaps": [dict(g) for g in fmt_report.gaps],
+        "conflicts": list(fmt_report.conflicts),
+    }
     section["scripted_model_turns"] = len(fmt_report.scripted_records)
     section["excluded_preflight_refusals"] = fmt_report.excluded_preflight_count
     section["excluded_failed_sends"] = fmt_report.excluded_failed_send_count
@@ -3121,7 +3917,22 @@ def _build_format_summary_section(
 
     by_scope: dict[str, dict[str, Any]] = {}
     for sk in sorted(by_scope_events.keys()):
-        s_rep = score_format_events(by_scope_events[sk])
+        s_mdvs = (
+            [
+                row
+                for row in model_dispatch_validations
+                if isinstance(row, Mapping)
+                and str(row.get("scope_kind") or "session") == sk[0]
+                and str(row.get("scope_id") or "") == sk[1]
+            ]
+            if model_dispatch_validations is not None
+            else None
+        )
+        s_rep = score_format_events(
+            by_scope_events[sk],
+            model_dispatch_validations=s_mdvs,
+            schema_version=schema_version,
+        )
         s_proof = ingested.scope_proofs.get(sk)
         s_complete = s_proof.complete if s_proof is not None else True
         s_denom = s_rep.candidate_denominator
@@ -3131,8 +3942,10 @@ def _build_format_summary_section(
             "confirmed_denominator": s_denom,
             "fmt_json_numerator": s_rep.fmt_json_numerator,
             "fmt_schema_numerator": s_rep.fmt_schema_numerator,
+            "format_valid_numerator": s_rep.format_valid_numerator,
             "fmt_json_value": s_rep.fmt_json_value if s_complete else None,
             "fmt_schema_value": s_rep.fmt_schema_value if s_complete else None,
+            "format_valid_value": s_rep.format_valid_value if s_complete else None,
         }
     section["by_scope"] = by_scope
     return section
@@ -3229,11 +4042,653 @@ def _classify_extra_observations(
     return {"count": len(extra_items), "items": extra_items}, extra_keys
 
 
+@dataclass(frozen=True)
+class PlanVsFactAuditResult:
+    """SQLite-backed independent plan-vs-fact audit result (``O-06`` 06.3, 06.4, ``O-06-T03``, ``T06``)."""
+
+    dataset: str | None
+    slice_name: str | None
+    run_id: str | None
+    planned_count: int
+    fact_count: int
+    matched_scheduled: tuple[dict[str, Any], ...] = ()
+    missing_scheduled: tuple[dict[str, Any], ...] = ()
+    mismatched_keys: tuple[dict[str, Any], ...] = ()
+    extra_unscheduled: tuple[dict[str, Any], ...] = ()
+    conflicts: tuple[dict[str, Any], ...] = ()
+    invalid_plan_rows: tuple[dict[str, Any], ...] = ()
+    invalid_fact_rows: tuple[dict[str, Any], ...] = ()
+    duplicate_identical_fact_rows_collapsed: int = 0
+
+    @property
+    def conflict_positions(self) -> set[tuple[str, str, int]]:
+        return {
+            (str(c["test_id"]), str(c["variant"]), int(c["repeat"]))
+            for c in self.conflicts
+            if c.get("test_id") and c.get("variant") and type(c.get("repeat")) is int
+        }
+
+    @property
+    def mismatched_positions(self) -> set[tuple[str, str, int]]:
+        return {
+            (str(m["test_id"]), str(m["variant"]), int(m["repeat"]))
+            for m in self.mismatched_keys
+            if m.get("test_id") and m.get("variant") and type(m.get("repeat")) is int
+        }
+
+    @property
+    def extra_positions(self) -> set[tuple[str, str, int]]:
+        return {
+            (str(e["test_id"]), str(e["variant"]), int(e["repeat"]))
+            for e in self.extra_unscheduled
+            if e.get("test_id") and e.get("variant") and type(e.get("repeat")) is int
+        }
+
+    @property
+    def matched_positions(self) -> set[tuple[str, str, int]]:
+        return {
+            (str(m["test_id"]), str(m["variant"]), int(m["repeat"]))
+            for m in self.matched_scheduled
+            if m.get("test_id") and m.get("variant") and type(m.get("repeat")) is int
+        }
+
+    @property
+    def missing_positions(self) -> set[tuple[str, str, int]]:
+        return {
+            (str(m["test_id"]), str(m["variant"]), int(m["repeat"]))
+            for m in self.missing_scheduled
+            if m.get("test_id") and m.get("variant") and type(m.get("repeat")) is int
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dataset": self.dataset,
+            "slice_name": self.slice_name,
+            "run_id": self.run_id,
+            "planned_count": self.planned_count,
+            "fact_count": self.fact_count,
+            "matched_count": len(self.matched_scheduled),
+            "missing_count": len(self.missing_scheduled),
+            "mismatched_count": len(self.mismatched_keys),
+            "extra_count": len(self.extra_unscheduled),
+            "conflict_count": len(self.conflicts),
+            "invalid_plan_count": len(self.invalid_plan_rows),
+            "invalid_fact_count": len(self.invalid_fact_rows),
+            "duplicate_identical_fact_rows_collapsed": self.duplicate_identical_fact_rows_collapsed,
+            "matched_scheduled": [dict(x) for x in self.matched_scheduled],
+            "missing_scheduled": [dict(x) for x in self.missing_scheduled],
+            "mismatched_keys": [dict(x) for x in self.mismatched_keys],
+            "extra_unscheduled": [dict(x) for x in self.extra_unscheduled],
+            "conflicts": [dict(x) for x in self.conflicts],
+            "invalid_plan_rows": [dict(x) for x in self.invalid_plan_rows],
+            "invalid_fact_rows": [dict(x) for x in self.invalid_fact_rows],
+        }
+
+
+def _canonical_fact_reread_fingerprint(rec: Mapping[str, Any]) -> str | None:
+    """Compute canonical fingerprint for exact idempotent re-read collapse (``F05-T01`` vs ``O-06-T03``).
+
+    Returns ``None`` when the record lacks an identity anchor (``session_id``, ``new_events``, or
+    event-linked ``metric_observations``) so bare conflicting rows are NEVER collapsed.
+    """
+    raw_evs = rec.get("new_events")
+    if raw_evs is None:
+        raw_evs = rec.get("events") or ()
+    has_events = isinstance(raw_evs, Sequence) and not isinstance(raw_evs, (str, bytes)) and len(raw_evs) > 0
+    has_session = isinstance(rec.get("session_id"), str) and bool(str(rec.get("session_id")).strip())
+    if not has_events and not has_session:
+        return None
+
+    dedup_ev_sigs: set[str] = set()
+    if has_events:
+        for idx, raw_ev in enumerate(raw_evs):
+            if isinstance(raw_ev, (NormalizedEvent, StoredJournalEvent, Mapping)):
+                dedup_ev_sigs.add(_event_identity_signature(_normalize_raw_event(raw_ev, idx)))
+
+    return _canonical_json(
+        {
+            "test_id": rec.get("test_id"),
+            "variant": rec.get("variant"),
+            "repeat": rec.get("repeat"),
+            "test_hash": rec.get("test_hash"),
+            "seed": rec.get("seed"),
+            "session_id": rec.get("session_id"),
+            "judge_status": rec.get("judge_status"),
+            "executed_at_utc": rec.get("executed_at_utc"),
+            "metric_observations": rec.get("metric_observations"),
+            "judge_results": rec.get("judge_results"),
+            "chain_report": rec.get("chain_report"),
+            "unique_events": sorted(dedup_ev_sigs),
+        }
+    )
+
+
+def _validate_position_row(
+    raw: Mapping[str, Any],
+    *,
+    row_index: int,
+    source: str,
+    require_hash: bool = False,
+    require_seed: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Validate required fields and strict types for one plan or fact row before SQLite insertion."""
+    errors: list[str] = []
+    tid = raw.get("test_id")
+    if not isinstance(tid, str) or not tid.strip():
+        errors.append("invalid_or_missing_test_id")
+    var = raw.get("variant")
+    if var is None:
+        var = "default" if source == "fact" else None
+    if not isinstance(var, str) or not var.strip():
+        errors.append("invalid_or_missing_variant")
+
+    rep = raw.get("repeat")
+    if type(rep) is not int or rep < 1:
+        errors.append(f"invalid_repeat:{rep!r}({type(rep).__name__})")
+
+    raw_hash = raw.get("test_hash")
+    if raw_hash is None:
+        if require_hash:
+            errors.append("missing_test_hash")
+        norm_hash: str | None = None
+    elif isinstance(raw_hash, str) and raw_hash.strip():
+        norm_hash = raw_hash.strip()
+    else:
+        errors.append(f"invalid_test_hash:{raw_hash!r}")
+        norm_hash = None
+
+    raw_seed = raw.get("seed")
+    if raw_seed is None:
+        if require_seed:
+            errors.append("missing_seed")
+        norm_seed: int | None = None
+    elif type(raw_seed) is int and raw_seed >= 0:
+        norm_seed = raw_seed
+    else:
+        errors.append(f"invalid_seed:{raw_seed!r}({type(raw_seed).__name__})")
+        norm_seed = None
+
+    if errors:
+        return None, {
+            "source": source,
+            "row_index": row_index,
+            "test_id": tid if isinstance(tid, str) else None,
+            "variant": var if isinstance(var, str) else None,
+            "repeat": rep if type(rep) is int else None,
+            "errors": errors,
+        }
+
+    assert isinstance(tid, str) and isinstance(var, str) and type(rep) is int
+    return (
+        {
+            "row_index": row_index,
+            "test_id": tid.strip(),
+            "variant": var.strip(),
+            "repeat": rep,
+            "test_hash": norm_hash,
+            "seed": norm_seed,
+        },
+        None,
+    )
+
+
+def _compact_raw_conflict_record(rec: Mapping[str, Any], *, row_index: int) -> dict[str, Any]:
+    """Return a secret-safe compact snapshot of a conflicting raw record for the conflicts ledger."""
+    return {
+        "row_index": row_index,
+        "test_id": rec.get("test_id"),
+        "variant": rec.get("variant"),
+        "repeat": rec.get("repeat"),
+        "test_hash": rec.get("test_hash"),
+        "seed": rec.get("seed"),
+        "session_id": rec.get("session_id"),
+        "judge_status": rec.get("judge_status"),
+        "status": rec.get("status"),
+        "executed_at_utc": rec.get("executed_at_utc"),
+    }
+
+
+def _is_diagnostic_replay_only_fact(rec: Mapping[str, Any]) -> bool:
+    """Return True iff an observation record contains ONLY replay / E2E diagnostic links (O-06 Inv 3, O-07-T06).
+
+    Diagnostic replays & E2E diagnostic links MUST NOT collide with or contaminate scheduled candidate
+    observations in SQLite plan-vs-fact position auditing.
+    """
+    if rec.get("is_replay") is True or rec.get("is_e2e_diagnostic_link") is True:
+        return True
+    if rec.get("chain_report") or rec.get("judge_results") or rec.get("system_outcome"):
+        return False
+    raw_evs = rec.get("new_events")
+    if raw_evs is None:
+        raw_evs = rec.get("events") or ()
+    if isinstance(raw_evs, Sequence) and not isinstance(raw_evs, (str, bytes)) and len(raw_evs) > 0:
+        return False
+    mos = rec.get("metric_observations")
+    if isinstance(mos, Sequence) and not isinstance(mos, (str, bytes)) and len(mos) > 0:
+        return all(isinstance(mo, Mapping) and mo.get("is_e2e_diagnostic_link") is True for mo in mos)
+    return False
+
+
+def audit_plan_vs_fact_sqlite(
+    plan_entries: Sequence[Mapping[str, Any]],
+    fact_records: Sequence[Mapping[str, Any]],
+    *,
+    dataset: str | None = None,
+    slice_name: str | None = None,
+    run_id: str | None = None,
+    dedup_identical_rereads: bool = True,
+    require_plan_keys: bool = False,
+    require_fact_hash: bool = True,
+    require_fact_seed: bool = True,
+) -> PlanVsFactAuditResult:
+    """Audit plan vs fact using stdlib ``sqlite3`` in-memory temp tables BEFORE any dict conversion.
+
+    Implements ``O-06`` 06.3 / 06.4 (``O-06-T03``, ``O-06-T06``, ``O-06-T09``):
+    1. Validates required fields and strict types (``test_id``, ``variant``, ``repeat``, ``test_hash``,
+       ``seed``) separately in plan and in fact.
+    2. Inserts into SQLite temp tables ``plan_rows`` and ``fact_rows`` and runs
+       ``GROUP BY test_id, variant, repeat HAVING COUNT(*) > 1`` BEFORE any dict conversion so
+       duplicate conflicting positions are NEVER silently overwritten.
+    3. Excludes ALL conflicting records for any duplicate position from confirmed counts, preserving
+       every conflicting record in ``conflicts``.
+    4. Runs two-way SQLite ``EXCEPT`` on ``(test_id, variant, repeat, test_hash, seed)`` over
+       unambiguous rows to cleanly partition ``matched_scheduled``, ``missing_scheduled``,
+       ``mismatched_keys``, and ``extra_unscheduled``.
+    """
+    valid_plan: list[dict[str, Any]] = []
+    invalid_plan: list[dict[str, Any]] = []
+    plan_raw_by_idx: dict[int, Mapping[str, Any]] = {}
+    for idx, raw_p in enumerate(plan_entries):
+        if not isinstance(raw_p, Mapping):
+            invalid_plan.append({"source": "plan", "row_index": idx, "errors": ["row_not_mapping"]})
+            continue
+        parsed, err = _validate_position_row(
+            raw_p,
+            row_index=idx,
+            source="plan",
+            require_hash=require_plan_keys,
+            require_seed=require_plan_keys,
+        )
+        if err is not None:
+            invalid_plan.append(err)
+        elif parsed is not None:
+            valid_plan.append(parsed)
+            plan_raw_by_idx[idx] = raw_p
+
+    valid_fact: list[dict[str, Any]] = []
+    invalid_fact: list[dict[str, Any]] = []
+    fact_raw_by_idx: dict[int, Mapping[str, Any]] = {}
+    seen_reread_fps: set[str] = set()
+    dup_identical_collapsed = 0
+
+    for idx, raw_f in enumerate(fact_records):
+        if not isinstance(raw_f, Mapping):
+            invalid_fact.append({"source": "fact", "row_index": idx, "errors": ["row_not_mapping"]})
+            continue
+        if raw_f.get("kind") == "system" or _is_diagnostic_replay_only_fact(raw_f):
+            continue
+        if dedup_identical_rereads:
+            fp = _canonical_fact_reread_fingerprint(raw_f)
+            if fp is not None:
+                if fp in seen_reread_fps:
+                    dup_identical_collapsed += 1
+                    continue
+                seen_reread_fps.add(fp)
+        parsed, err = _validate_position_row(
+            raw_f,
+            row_index=idx,
+            source="fact",
+            require_hash=False,
+            require_seed=False,
+        )
+        if err is not None:
+            invalid_fact.append(err)
+        elif parsed is not None:
+            valid_fact.append(parsed)
+            fact_raw_by_idx[idx] = raw_f
+
+    conn = sqlite3.connect(":memory:")
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            CREATE TEMP TABLE plan_rows (
+                row_idx INTEGER NOT NULL,
+                test_id TEXT NOT NULL,
+                variant TEXT NOT NULL,
+                repeat INTEGER NOT NULL,
+                test_hash TEXT,
+                seed INTEGER
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TEMP TABLE fact_rows (
+                row_idx INTEGER NOT NULL,
+                test_id TEXT NOT NULL,
+                variant TEXT NOT NULL,
+                repeat INTEGER NOT NULL,
+                test_hash TEXT,
+                seed INTEGER
+            )
+            """
+        )
+        cur.executemany(
+            "INSERT INTO plan_rows (row_idx, test_id, variant, repeat, test_hash, seed) VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (r["row_index"], r["test_id"], r["variant"], r["repeat"], r["test_hash"], r["seed"])
+                for r in valid_plan
+            ],
+        )
+        cur.executemany(
+            "INSERT INTO fact_rows (row_idx, test_id, variant, repeat, test_hash, seed) VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (r["row_index"], r["test_id"], r["variant"], r["repeat"], r["test_hash"], r["seed"])
+                for r in valid_fact
+            ],
+        )
+
+        # Step 1: Detect duplicate positions BEFORE any dict conversion!
+        plan_dup_pos = {
+            (row[0], row[1], int(row[2])): int(row[3])
+            for row in cur.execute(
+                """
+                SELECT test_id, variant, repeat, COUNT(*) AS cnt
+                FROM plan_rows
+                GROUP BY test_id, variant, repeat
+                HAVING COUNT(*) > 1
+                """
+            ).fetchall()
+        }
+        fact_dup_pos = {
+            (row[0], row[1], int(row[2])): int(row[3])
+            for row in cur.execute(
+                """
+                SELECT test_id, variant, repeat, COUNT(*) AS cnt
+                FROM fact_rows
+                GROUP BY test_id, variant, repeat
+                HAVING COUNT(*) > 1
+                """
+            ).fetchall()
+        }
+
+        conflicts: list[dict[str, Any]] = []
+        conflict_positions: set[tuple[str, str, int]] = set(plan_dup_pos.keys()) | set(fact_dup_pos.keys())
+
+        for pos in sorted(conflict_positions):
+            tid, var, rep = pos
+            p_rows = cur.execute(
+                "SELECT row_idx, test_hash, seed FROM plan_rows WHERE test_id = ? AND variant = ? AND repeat = ? ORDER BY row_idx",
+                (tid, var, rep),
+            ).fetchall()
+            f_rows = cur.execute(
+                "SELECT row_idx, test_hash, seed FROM fact_rows WHERE test_id = ? AND variant = ? AND repeat = ? ORDER BY row_idx",
+                (tid, var, rep),
+            ).fetchall()
+            sources: list[str] = []
+            if pos in plan_dup_pos:
+                sources.append(f"duplicate_plan_position(count={plan_dup_pos[pos]})")
+            if pos in fact_dup_pos:
+                sources.append(f"duplicate_fact_position(count={fact_dup_pos[pos]})")
+            conflicts.append(
+                {
+                    "test_id": tid,
+                    "variant": var,
+                    "repeat": rep,
+                    "reason": "; ".join(sources),
+                    "plan_records": [
+                        _compact_raw_conflict_record(plan_raw_by_idx[int(r[0])], row_index=int(r[0]))
+                        for r in p_rows
+                    ],
+                    "fact_records": [
+                        _compact_raw_conflict_record(fact_raw_by_idx[int(r[0])], row_index=int(r[0]))
+                        for r in f_rows
+                    ],
+                }
+            )
+
+        # Exclude ALL rows belonging to duplicate conflict positions from unambiguous tables!
+        cur.execute(
+            """
+            CREATE TEMP TABLE plan_unambiguous AS
+            SELECT test_id, variant, repeat, test_hash, seed
+            FROM plan_rows
+            WHERE (test_id, variant, repeat) NOT IN (
+                SELECT test_id, variant, repeat FROM plan_rows GROUP BY test_id, variant, repeat HAVING COUNT(*) > 1
+                UNION
+                SELECT test_id, variant, repeat FROM fact_rows GROUP BY test_id, variant, repeat HAVING COUNT(*) > 1
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TEMP TABLE fact_unambiguous AS
+            SELECT test_id, variant, repeat, test_hash, seed
+            FROM fact_rows
+            WHERE (test_id, variant, repeat) NOT IN (
+                SELECT test_id, variant, repeat FROM plan_rows GROUP BY test_id, variant, repeat HAVING COUNT(*) > 1
+                UNION
+                SELECT test_id, variant, repeat FROM fact_rows GROUP BY test_id, variant, repeat HAVING COUNT(*) > 1
+            )
+            """
+        )
+
+        # Normalize optional NULL plan keys ONLY when plan did not declare hash/seed (legacy manifests).
+        # Whenever plan declares test_hash or seed, fact MUST match it strictly!
+        cur.execute(
+            """
+            CREATE TEMP TABLE plan_cmp AS
+            SELECT
+                test_id,
+                variant,
+                repeat,
+                COALESCE(test_hash, '') AS cmp_hash,
+                COALESCE(seed, -1) AS cmp_seed
+            FROM plan_unambiguous
+            """
+        )
+        cur.execute(
+            """
+            CREATE TEMP TABLE fact_cmp AS
+            SELECT
+                f.test_id,
+                f.variant,
+                f.repeat,
+                CASE
+                    WHEN p.test_id IS NOT NULL AND p.test_hash IS NULL THEN ''
+                    WHEN p.test_id IS NOT NULL AND f.test_hash IS NULL AND ? = 0 THEN COALESCE(p.test_hash, '')
+                    ELSE COALESCE(f.test_hash, '')
+                END AS cmp_hash,
+                CASE
+                    WHEN p.test_id IS NOT NULL AND p.seed IS NULL THEN -1
+                    WHEN p.test_id IS NOT NULL AND f.seed IS NULL AND ? = 0 THEN COALESCE(p.seed, -1)
+                    ELSE COALESCE(f.seed, -1)
+                END AS cmp_seed
+            FROM fact_unambiguous AS f
+            LEFT JOIN plan_unambiguous AS p
+              ON f.test_id = p.test_id AND f.variant = p.variant AND f.repeat = p.repeat
+            """,
+            (1 if require_fact_hash else 0, 1 if require_fact_seed else 0),
+        )
+
+        # Exact 1:1 matched scheduled keys via SQLite INTERSECT
+        matched_rows = cur.execute(
+            """
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM plan_cmp
+            INTERSECT
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM fact_cmp
+            ORDER BY test_id, variant, repeat
+            """
+        ).fetchall()
+
+        # Two-way SQLite EXCEPT on (test_id, variant, repeat, test_hash, seed)
+        plan_minus_fact_rows = cur.execute(
+            """
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM plan_cmp
+            EXCEPT
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM fact_cmp
+            ORDER BY test_id, variant, repeat
+            """
+        ).fetchall()
+
+        fact_minus_plan_rows = cur.execute(
+            """
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM fact_cmp
+            EXCEPT
+            SELECT test_id, variant, repeat, cmp_hash, cmp_seed FROM plan_cmp
+            ORDER BY test_id, variant, repeat
+            """
+        ).fetchall()
+
+        # Look up raw unambiguous hash/seed for clear reporting
+        raw_plan_lookup = {
+            (r[0], r[1], int(r[2])): (r[3], r[4])
+            for r in cur.execute("SELECT test_id, variant, repeat, test_hash, seed FROM plan_unambiguous").fetchall()
+        }
+        raw_fact_lookup = {
+            (r[0], r[1], int(r[2])): (r[3], r[4])
+            for r in cur.execute("SELECT test_id, variant, repeat, test_hash, seed FROM fact_unambiguous").fetchall()
+        }
+    finally:
+        conn.close()
+
+    matched_scheduled: list[dict[str, Any]] = []
+    for tid, var, rep, _, _ in matched_rows:
+        p_hash, p_seed = raw_plan_lookup.get((tid, var, int(rep)), (None, None))
+        matched_scheduled.append(
+            {
+                "test_id": tid,
+                "variant": var,
+                "repeat": int(rep),
+                "test_hash": p_hash,
+                "seed": p_seed,
+            }
+        )
+
+    plan_except_pos = {(r[0], r[1], int(r[2])) for r in plan_minus_fact_rows}
+    fact_except_pos = {(r[0], r[1], int(r[2])) for r in fact_minus_plan_rows}
+
+    mismatch_pos = sorted(plan_except_pos & fact_except_pos)
+    missing_pos = sorted(plan_except_pos - fact_except_pos)
+    extra_pos = sorted(fact_except_pos - plan_except_pos)
+
+    mismatched_keys: list[dict[str, Any]] = []
+    for pos in mismatch_pos:
+        tid, var, rep = pos
+        exp_h, exp_s = raw_plan_lookup.get(pos, (None, None))
+        obs_h, obs_s = raw_fact_lookup.get(pos, (None, None))
+        mm_reasons: list[str] = []
+        if exp_h is not None and exp_h != obs_h:
+            mm_reasons.append(f"test_hash_mismatch:expected={exp_h},observed={obs_h}")
+        if exp_s is not None and exp_s != obs_s:
+            mm_reasons.append(f"seed_mismatch:expected={exp_s},observed={obs_s}")
+        mismatched_keys.append(
+            {
+                "test_id": tid,
+                "variant": var,
+                "repeat": rep,
+                "expected_test_hash": exp_h,
+                "observed_test_hash": obs_h,
+                "expected_seed": exp_s,
+                "observed_seed": obs_s,
+                "reasons": mm_reasons or ["key_mismatch"],
+            }
+        )
+
+    missing_scheduled: list[dict[str, Any]] = []
+    for pos in missing_pos:
+        tid, var, rep = pos
+        exp_h, exp_s = raw_plan_lookup.get(pos, (None, None))
+        missing_scheduled.append(
+            {
+                "test_id": tid,
+                "variant": var,
+                "repeat": rep,
+                "expected_test_hash": exp_h,
+                "expected_seed": exp_s,
+            }
+        )
+
+    extra_unscheduled: list[dict[str, Any]] = []
+    for pos in extra_pos:
+        tid, var, rep = pos
+        obs_h, obs_s = raw_fact_lookup.get(pos, (None, None))
+        extra_unscheduled.append(
+            {
+                "test_id": tid,
+                "variant": var,
+                "repeat": rep,
+                "test_hash": obs_h,
+                "seed": obs_s,
+            }
+        )
+
+    return PlanVsFactAuditResult(
+        dataset=dataset,
+        slice_name=slice_name,
+        run_id=run_id,
+        planned_count=len(valid_plan),
+        fact_count=len(valid_fact),
+        matched_scheduled=tuple(matched_scheduled),
+        missing_scheduled=tuple(missing_scheduled),
+        mismatched_keys=tuple(mismatched_keys),
+        extra_unscheduled=tuple(extra_unscheduled),
+        conflicts=tuple(conflicts),
+        invalid_plan_rows=tuple(invalid_plan),
+        invalid_fact_rows=tuple(invalid_fact),
+        duplicate_identical_fact_rows_collapsed=dup_identical_collapsed,
+    )
+
+
+def _build_plan_entries_from_manifest(
+    manifest: Mapping[str, Any],
+    sched: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Build expected plan rows ``(test_id, variant, repeat, test_hash, seed)`` from manifest & schedule."""
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+    plan_rows: list[dict[str, Any]] = []
+
+    for leaf in raw_leaves:
+        if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
+            continue
+        if leaf.get("kind") == "system":
+            continue
+        tid = str(leaf["test_id"])
+        k_i = int(repeats_by_tid.get(tid, 0))
+        if k_i <= 0:
+            continue
+        thash = str(leaf["test_hash"]) if isinstance(leaf.get("test_hash"), str) and leaf.get("test_hash") else None
+        app_vars = leaf.get("applicable_variants")
+        variants = (
+            [str(v) for v in app_vars]
+            if isinstance(app_vars, Sequence) and not isinstance(app_vars, (str, bytes)) and len(app_vars) > 0
+            else ["default"]
+        )
+        for rep in range(1, k_i + 1):
+            seed_val = _seed_for(manifest, tid, rep, None)
+            for var in variants:
+                plan_rows.append(
+                    {
+                        "test_id": tid,
+                        "variant": var,
+                        "repeat": rep,
+                        "test_hash": thash,
+                        "seed": seed_val,
+                    }
+                )
+    return plan_rows
+
+
 def _compute_recompute_coverage(
     manifest: Mapping[str, Any],
     observation_records: Sequence[Mapping[str, Any]],
     sched: Mapping[str, Any],
     extra_unit_keys: set[tuple[str, str, int]],
+    *,
+    plan_vs_fact: PlanVsFactAuditResult | None = None,
 ) -> dict[str, Any] | None:
     """Compute honest schedule-aware coverage tracking inside ``recompute_reproducible_summary``."""
     sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
@@ -3253,6 +4708,8 @@ def _compute_recompute_coverage(
     for leaf in raw_leaves:
         if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
             continue
+        if leaf.get("kind") == "system":
+            continue
         tid = str(leaf["test_id"])
         k_i = int(repeats_by_tid.get(tid, 0))
         if k_i <= 0:
@@ -3268,21 +4725,31 @@ def _compute_recompute_coverage(
                 planned_by_repeat[rep].add((tid, var))
                 scheduled_keys.add((tid, var, rep))
 
-    latest_records: dict[tuple[str, str, int], Mapping[str, Any]] = {}
+    conflict_positions = plan_vs_fact.conflict_positions if plan_vs_fact is not None else set()
+    mismatched_positions = plan_vs_fact.mismatched_positions if plan_vs_fact is not None else set()
+    quarantined_positions = conflict_positions | mismatched_positions
+
+    # Only unambiguous, non-quarantined records enter confirmed scheduled completion counts!
+    unambiguous_records: dict[tuple[str, str, int], Mapping[str, Any]] = {}
     for rec in observation_records:
         if not isinstance(rec, Mapping) or rec.get("kind") == "system":
             continue
         if not rec.get("test_id"):
             continue
-        key = (str(rec["test_id"]), str(rec.get("variant") or "default"), int(rec.get("repeat") or 1))
-        latest_records[key] = rec
+        raw_rep = rec.get("repeat", 1)
+        if type(raw_rep) is not int or raw_rep < 1:
+            continue
+        key = (str(rec["test_id"]), str(rec.get("variant") or "default"), raw_rep)
+        if key in quarantined_positions:
+            continue
+        unambiguous_records[key] = rec
 
     by_repeat_done: dict[int, set[tuple[str, str]]] = defaultdict(set)
     scheduled_completed = 0
     extra_unscheduled = 0
     pending_judge_count = 0
 
-    for key, rec in latest_records.items():
+    for key, rec in unambiguous_records.items():
         tid, var, rep = key
         is_pending = rec.get("judge_status") == "pending_judge"
         if is_pending:
@@ -3308,11 +4775,22 @@ def _compute_recompute_coverage(
     planned_total = len(scheduled_keys) if scheduled_keys else int(sched.get("planned_units_total") or 0)
     slice_name = manifest.get("slice_name") or sel.get("slice_name")
     is_partial_slice = bool(slice_name)
+    has_audit_errors = bool(
+        plan_vs_fact is not None
+        and (
+            plan_vs_fact.conflicts
+            or plan_vs_fact.mismatched_keys
+            or plan_vs_fact.missing_scheduled
+            or plan_vs_fact.invalid_plan_rows
+            or plan_vs_fact.invalid_fact_rows
+        )
+    )
     is_complete = (
         not is_partial_slice
         and planned_total > 0
         and scheduled_completed == planned_total
         and pending_judge_count == 0
+        and not has_audit_errors
     )
     planned_repeats = max(repeats_by_tid.values(), default=int(manifest.get("planned_repeats") or sel.get("repeats") or 0))
     cov: dict[str, Any] = {
@@ -3330,6 +4808,9 @@ def _compute_recompute_coverage(
         "extra_unscheduled_units": extra_unscheduled,
         "completed_units": scheduled_completed + extra_unscheduled,
         "pending_judge_units": pending_judge_count,
+        "conflicting_positions_count": len(conflict_positions),
+        "mismatched_key_positions_count": len(mismatched_positions),
+        "missing_scheduled_count": len(plan_vs_fact.missing_scheduled) if plan_vs_fact is not None else max(0, planned_total - scheduled_completed),
         "coverage_status": "complete" if is_complete else "partial",
     }
     if slice_name:
@@ -3522,6 +5003,390 @@ def _build_equal_weight_metrics(
     return out
 
 
+def compute_fixed_sample_repeat_spread(
+    *,
+    equal_weight_metrics: Mapping[str, Mapping[str, Any]],
+    chain_reports: Sequence[ChainReportRecord],
+    manifest: Mapping[str, Any],
+    sched: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compute fixed-sample repeat-to-repeat spread across identical applicable test sets (``O-06`` 06.6, ``O-06-T05``).
+
+    Guarantees:
+    - ``r1_r3_fixed`` compares R1, R2, R3 strictly on tests scheduled with ``planned_repeats >= 3``.
+    - ``r1_r2_fixed`` compares R1, R2 strictly on tests scheduled with ``planned_repeats >= 2``.
+    - ``chains_fixed`` compares repeats strictly on the fixed set of chain variants scheduled for
+      ``>= 2`` repeats (e.g. 8 variants across R1..R3: ``3/8, 4/8, 0/8 -> min=0.0, max=0.5, range_pp=50.0``).
+    - Single-repeat (``1×``) tests have ``spread = None`` with ``reason = "single_repeat"``.
+    - Any missing/incomplete mandatory outcome inside a fixed slice leaves ``min``/``max``/``range_pp``
+      equal to ``None`` with explicit ``coverage``.
+    """
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+
+    variants_by_tid: dict[str, tuple[str, ...]] = {}
+    planned_chain_variants: dict[tuple[str, str], int] = {}
+    for leaf in raw_leaves:
+        if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
+            continue
+        tid = str(leaf["test_id"])
+        app_v = leaf.get("applicable_variants")
+        vlist = (
+            tuple(sorted(str(v) for v in app_v))
+            if isinstance(app_v, Sequence) and not isinstance(app_v, (str, bytes)) and len(app_v) > 0
+            else ("default",)
+        )
+        variants_by_tid[tid] = vlist
+        k_i = int(repeats_by_tid.get(tid, 0))
+        if leaf.get("kind") == "chain" or tid.startswith("chain/"):
+            for v in vlist:
+                planned_chain_variants[(tid, v)] = max(k_i, 1)
+
+    r1_r3_tids = sorted(tid for tid, k_i in repeats_by_tid.items() if int(k_i) >= 3)
+    r1_r2_tids = sorted(tid for tid, k_i in repeats_by_tid.items() if int(k_i) >= 2)
+
+    def _build_metric_fixed_slice(target_repeats: tuple[int, ...]) -> dict[str, Any]:
+        min_k = max(target_repeats)
+        by_metric: dict[str, Any] = {}
+        for mname, mrow in sorted(equal_weight_metrics.items()):
+            rows = mrow.get("by_test") if isinstance(mrow.get("by_test"), list) else []
+            fixed_tests = [
+                t for t in rows if isinstance(t, Mapping) and int(t.get("planned_repeats") or 0) >= min_k
+            ]
+            denom = len(fixed_tests)
+            by_repeat: dict[str, dict[str, Any]] = {}
+            repeat_vals: list[float] = []
+            evaluated_total = 0
+            expected_total = denom * len(target_repeats)
+            incomplete_repeats: list[int] = []
+
+            for rep in target_repeats:
+                num = 0
+                fail_cnt = 0
+                inc_cnt = 0
+                for t in fixed_tests:
+                    ro = t.get("repeat_outcomes") if isinstance(t.get("repeat_outcomes"), Mapping) else {}
+                    st = ro.get(str(rep))
+                    if st == "pass":
+                        num += 1
+                    elif st == "fail":
+                        fail_cnt += 1
+                    else:
+                        inc_cnt += 1
+                ev_cnt = num + fail_cnt
+                evaluated_total += ev_cnt
+                val: float | None = (num / denom) if (denom > 0 and inc_cnt == 0) else None
+                if val is not None:
+                    repeat_vals.append(val)
+                else:
+                    incomplete_repeats.append(rep)
+                by_repeat[str(rep)] = {
+                    "numerator": num,
+                    "denominator": denom,
+                    "evaluated": ev_cnt,
+                    "incomplete": inc_cnt,
+                    "value": val,
+                }
+
+            complete = denom > 0 and len(repeat_vals) == len(target_repeats) and len(target_repeats) >= 2
+            min_v = min(repeat_vals) if complete else None
+            max_v = max(repeat_vals) if complete else None
+            range_pp = round((max_v - min_v) * 100.0, 6) if (min_v is not None and max_v is not None) else None
+            by_metric[mname] = {
+                "metric": mname,
+                "repeats": list(target_repeats),
+                "fixed_test_count": denom,
+                "by_repeat": by_repeat,
+                "min": min_v,
+                "max": max_v,
+                "range_pp": range_pp,
+                "complete": complete,
+                "coverage": {
+                    "evaluated_units": evaluated_total,
+                    "expected_units": expected_total,
+                    "missing_or_incomplete_units": expected_total - evaluated_total,
+                    "incomplete_repeats": incomplete_repeats,
+                },
+                "reason": None if complete else ("no_applicable_tests" if denom == 0 else "incomplete_fixed_slice"),
+            }
+        return by_metric
+
+    r1_r3_fixed = {
+        "repeats": [1, 2, 3],
+        "selected_tests_count": len(r1_r3_tids),
+        "selected_variants_count": sum(len(variants_by_tid.get(t, ("default",))) for t in r1_r3_tids),
+        "by_metric": _build_metric_fixed_slice((1, 2, 3)),
+    }
+    r1_r2_fixed = {
+        "repeats": [1, 2],
+        "selected_tests_count": len(r1_r2_tids),
+        "selected_variants_count": sum(len(variants_by_tid.get(t, ("default",))) for t in r1_r2_tids),
+        "by_metric": _build_metric_fixed_slice((1, 2)),
+    }
+
+    # Chains fixed slice (8 variants across R1..R3 on v0.5, or observed/planned fixed chain variants)
+    chain_outcomes_by_key: dict[tuple[str, str, int], OutcomeStatus] = {}
+    observed_chain_pairs: set[tuple[str, str]] = set()
+    observed_chain_repeats: set[int] = set()
+    for cr in chain_reports:
+        pair = (cr.chain_id, cr.variant)
+        observed_chain_pairs.add(pair)
+        observed_chain_repeats.add(int(cr.repeat))
+        chain_outcomes_by_key[(cr.chain_id, cr.variant, int(cr.repeat))] = cr.status
+
+    if planned_chain_variants:
+        max_chain_k = max(planned_chain_variants.values(), default=0)
+        fixed_chain_pairs = sorted(
+            pair for pair, k_i in planned_chain_variants.items() if k_i >= max(2, min(3, max_chain_k))
+        )
+        chain_target_repeats = tuple(range(1, min(max_chain_k, 3) + 1)) if max_chain_k >= 2 else ()
+    elif observed_chain_pairs:
+        fixed_chain_pairs = sorted(observed_chain_pairs)
+        max_obs_r = max(observed_chain_repeats, default=0)
+        chain_target_repeats = tuple(range(1, max_obs_r + 1)) if max_obs_r >= 2 else ()
+    else:
+        fixed_chain_pairs = []
+        chain_target_repeats = ()
+
+    ch_denom = len(fixed_chain_pairs)
+    ch_by_repeat: dict[str, dict[str, Any]] = {}
+    ch_vals: list[float] = []
+    ch_eval_total = 0
+    ch_exp_total = ch_denom * len(chain_target_repeats)
+    ch_inc_reps: list[int] = []
+    for rep in chain_target_repeats:
+        c_num = 0
+        c_fail = 0
+        c_inc = 0
+        for cid, cvar in fixed_chain_pairs:
+            st = chain_outcomes_by_key.get((cid, cvar, rep))
+            if st == "pass":
+                c_num += 1
+            elif st == "fail":
+                c_fail += 1
+            else:
+                c_inc += 1
+        c_ev = c_num + c_fail
+        ch_eval_total += c_ev
+        c_val: float | None = (c_num / ch_denom) if (ch_denom > 0 and c_inc == 0) else None
+        if c_val is not None:
+            ch_vals.append(c_val)
+        else:
+            ch_inc_reps.append(rep)
+        ch_by_repeat[str(rep)] = {
+            "numerator": c_num,
+            "denominator": ch_denom,
+            "evaluated": c_ev,
+            "incomplete": c_inc,
+            "value": c_val,
+        }
+
+    ch_complete = ch_denom > 0 and len(chain_target_repeats) >= 2 and len(ch_vals) == len(chain_target_repeats)
+    ch_min = min(ch_vals) if ch_complete else None
+    ch_max = max(ch_vals) if ch_complete else None
+    ch_range_pp = round((ch_max - ch_min) * 100.0, 6) if (ch_min is not None and ch_max is not None) else None
+    chains_fixed: dict[str, Any] = {
+        "repeats": list(chain_target_repeats),
+        "fixed_variant_count": ch_denom,
+        "by_repeat": ch_by_repeat,
+        "min": ch_min,
+        "max": ch_max,
+        "range_pp": ch_range_pp,
+        "complete": ch_complete,
+        "coverage": {
+            "evaluated_units": ch_eval_total,
+            "expected_units": ch_exp_total,
+            "missing_or_incomplete_units": ch_exp_total - ch_eval_total,
+            "incomplete_repeats": ch_inc_reps,
+        },
+        "reason": (
+            None
+            if ch_complete
+            else ("no_multi_repeat_chains" if (ch_denom == 0 or len(chain_target_repeats) < 2) else "incomplete_fixed_slice")
+        ),
+    }
+
+    # Per-test spread entries (list[dict], secret-safe for *ssh-key* IDs; single_repeat -> spread=None!)
+    by_test_map: dict[tuple[str, str], dict[str, Any]] = {}
+    for mname, mrow in sorted(equal_weight_metrics.items()):
+        for trow in mrow.get("by_test") or ():
+            if not isinstance(trow, Mapping) or not trow.get("test_id"):
+                continue
+            tid = str(trow["test_id"])
+            k_i = int(trow.get("planned_repeats") or 1)
+            ro = dict(trow.get("repeat_outcomes") or {})
+            if k_i <= 1:
+                entry = {
+                    "metric": mname,
+                    "test_id": tid,
+                    "planned_repeats": k_i,
+                    "repeat_outcomes": ro,
+                    "spread": None,
+                    "min": None,
+                    "max": None,
+                    "range_pp": None,
+                    "flipped": None,
+                    "reason": "single_repeat",
+                }
+            else:
+                vals = [ro.get(str(r)) for r in range(1, k_i + 1)]
+                if all(v in ("pass", "fail") for v in vals):
+                    nums = [1.0 if v == "pass" else 0.0 for v in vals]
+                    t_min = min(nums)
+                    t_max = max(nums)
+                    t_range = round((t_max - t_min) * 100.0, 6)
+                    entry = {
+                        "metric": mname,
+                        "test_id": tid,
+                        "planned_repeats": k_i,
+                        "repeat_outcomes": ro,
+                        "spread": t_range,
+                        "min": t_min,
+                        "max": t_max,
+                        "range_pp": t_range,
+                        "flipped": t_min != t_max,
+                        "reason": None,
+                    }
+                else:
+                    entry = {
+                        "metric": mname,
+                        "test_id": tid,
+                        "planned_repeats": k_i,
+                        "repeat_outcomes": ro,
+                        "spread": None,
+                        "min": None,
+                        "max": None,
+                        "range_pp": None,
+                        "flipped": None,
+                        "reason": "incomplete_repeats",
+                    }
+            by_test_map[(mname, tid)] = entry
+
+    return {
+        "r1_r3_fixed": r1_r3_fixed,
+        "r1_r2_fixed": r1_r2_fixed,
+        "chains_fixed": chains_fixed,
+        "by_test": [by_test_map[k] for k in sorted(by_test_map.keys())],
+    }
+
+
+def evaluate_o06_absolute_signals(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """Evaluate §3.1 target & absolute alert signals strictly on ``equal_weight_metrics`` + ``format_metrics`` (``O-06-T07``).
+
+    Rules:
+    - Node & e2e primary metrics come strictly from ``summary['equal_weight_metrics']``.
+    - ``fmt-json`` & ``fmt-schema`` come from ``summary['format_metrics']`` (own counting unit ``model_turn``).
+    - Calls :func:`evaluate_primary_signals` with ``delta_pp=None``.
+    - Explicitly distinguishes:
+      - ``"target_met"`` (``value >= target``),
+      - ``"below_target_no_alert"`` (``absolute_alert <= value < target``),
+      - ``"absolute_alert"`` (``value < absolute_alert``, strictly ``<``),
+      - ``"unknown"`` (``value is None``, NEVER raises alert!).
+    - Diagnostic metrics NEVER trigger alerts; ``auto_rollback`` is ALWAYS ``False``.
+    """
+    ew = summary.get("equal_weight_metrics") if isinstance(summary.get("equal_weight_metrics"), Mapping) else {}
+    fmt = summary.get("format_metrics") if isinstance(summary.get("format_metrics"), Mapping) else {}
+    diag = summary.get("diagnostic_metrics") if isinstance(summary.get("diagnostic_metrics"), Mapping) else {}
+
+    metrics_out: dict[str, dict[str, Any]] = {}
+    alerts: list[dict[str, Any]] = []
+    target_met_list: list[str] = []
+    below_target_no_alert_list: list[str] = []
+    unknown_list: list[str] = []
+
+    candidate_metric_names = sorted(
+        (set(ew.keys()) | {"fmt-json", "fmt-schema"}) - set(DIAGNOSTIC_METRICS)
+    )
+    for mname in candidate_metric_names:
+        if mname in ("fmt-json", "fmt-schema"):
+            row = fmt.get(mname) if isinstance(fmt.get(mname), Mapping) else None
+            source_section = "format_metrics"
+        else:
+            row = ew.get(mname) if isinstance(ew.get(mname), Mapping) else None
+            source_section = "equal_weight_metrics"
+        if row is None:
+            continue
+
+        val = row.get("value")
+        thresh = PRIMARY_THRESHOLDS.get(mname)
+        target = thresh["target"] if thresh is not None else None
+        abs_thr = thresh["absolute_alert"] if thresh is not None else None
+        sigs = evaluate_primary_signals(
+            metric=mname,
+            current_value=val if isinstance(val, (int, float)) and not isinstance(val, bool) else None,
+            delta_pp=None,
+            is_diagnostic=False,
+        )
+
+        if val is None or isinstance(val, bool) or not isinstance(val, (int, float)):
+            status = "unknown"
+            target_met: bool | None = None
+            alert_flag = False
+            unknown_list.append(mname)
+        elif abs_thr is not None and float(val) < abs_thr:
+            status = "absolute_alert"
+            target_met = False
+            alert_flag = True
+            alerts.extend(sigs)
+        elif target is not None and float(val) < target:
+            status = "below_target_no_alert"
+            target_met = False
+            alert_flag = False
+            below_target_no_alert_list.append(mname)
+        else:
+            status = "target_met"
+            target_met = True if target is not None else None
+            alert_flag = False
+            target_met_list.append(mname)
+
+        metrics_out[mname] = {
+            "metric": mname,
+            "source": source_section,
+            "unit": row.get("unit"),
+            "value": float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None,
+            "target": target,
+            "absolute_alert": abs_thr,
+            "status": status,
+            "target_met": target_met,
+            "alert": alert_flag,
+            "reason": row.get("reason"),
+            "signals": sigs,
+            "auto_rollback": False,
+        }
+
+    diag_out: dict[str, dict[str, Any]] = {}
+    for dname, drow in sorted(diag.items()):
+        if not isinstance(drow, Mapping):
+            continue
+        dval = drow.get("value")
+        dsigs = evaluate_primary_signals(
+            metric=dname,
+            current_value=dval if isinstance(dval, (int, float)) and not isinstance(dval, bool) else None,
+            delta_pp=None,
+            is_diagnostic=True,
+        )
+        diag_out[dname] = {
+            "metric": dname,
+            "source": "diagnostic_metrics",
+            "value": float(dval) if isinstance(dval, (int, float)) and not isinstance(dval, bool) else None,
+            "status": "diagnostic_no_alert",
+            "alert": False,
+            "signals": dsigs,
+            "auto_rollback": False,
+        }
+
+    return {
+        "metrics": metrics_out,
+        "diagnostic_metrics": diag_out,
+        "alerts": alerts,
+        "target_met_metrics": target_met_list,
+        "below_target_no_alert_metrics": below_target_no_alert_list,
+        "unknown_metrics": unknown_list,
+        "auto_rollback": False,
+    }
+
+
 def _build_r1_only_slice(
     *,
     manifest: Mapping[str, Any],
@@ -3532,8 +5397,12 @@ def _build_r1_only_slice(
     extra_unit_keys: set[tuple[str, str, int]],
     expected_units_by_metric: Mapping[str, Sequence[tuple[str, int, Sequence[str]]]],
     applicability_known_by_metric: Mapping[str, bool],
+    quarantined_positions: set[tuple[str, str, int]] | None = None,
+    model_dispatch_validations: Sequence[Mapping[str, Any]] | None = None,
+    schema_version: int = 1,
 ) -> dict[str, Any]:
     """Build deterministic ``repeat == 1`` slice (``R1``) across primary, E2E, format & chains."""
+    quarantined = quarantined_positions or set()
     r1_checks = [c for c in scheduled_checks if c.repeat == 1]
 
     r1_exp_map: dict[str, list[tuple[str, int, Sequence[str]]]] = {}
@@ -3564,7 +5433,7 @@ def _build_r1_only_slice(
         else:
             r1_primary[mname] = row
 
-    # R1-only events & scopes (excluding system & unscheduled extra observations)
+    # R1-only events & scopes (excluding system, quarantined & unscheduled extra observations)
     r1_events: list[NormalizedEvent] = []
     r1_seen_eids: set[str] = set()
     r1_scope_keys: set[tuple[str, str]] = set()
@@ -3574,7 +5443,7 @@ def _build_r1_only_slice(
         rep_val = int(rec_dict.get("repeat") or 1)
         tid_val = str(rec_dict.get("test_id") or "")
         var_val = str(rec_dict.get("variant") or "default")
-        if rep_val != 1 or (tid_val, var_val, rep_val) in extra_unit_keys:
+        if rep_val != 1 or (tid_val, var_val, rep_val) in extra_unit_keys or (tid_val, var_val, rep_val) in quarantined:
             continue
         if rec_dict.get("session_id"):
             r1_scope_keys.add(("session", str(rec_dict["session_id"])))
@@ -3592,13 +5461,24 @@ def _build_r1_only_slice(
             if sk in ingested.scope_proofs
         },
     )
-    r1_fmt_report = score_format_events(r1_events)
-    r1_format_section = _build_format_summary_section(r1_fmt_report, ingested=r1_ingested_view)
+    r1_fmt_report = score_format_events(
+        r1_events,
+        model_dispatch_validations=model_dispatch_validations,
+        schema_version=schema_version,
+    )
+    r1_format_section = _build_format_summary_section(
+        r1_fmt_report,
+        ingested=r1_ingested_view,
+        model_dispatch_validations=model_dispatch_validations,
+        schema_version=schema_version,
+    )
 
     r1_chains = [
         c
         for c in ingested.chain_reports
-        if c.repeat == 1 and (c.chain_id, c.variant, c.repeat) not in extra_unit_keys
+        if c.repeat == 1
+        and (c.chain_id, c.variant, c.repeat) not in extra_unit_keys
+        and (c.chain_id, c.variant, c.repeat) not in quarantined
     ]
     r1_chain_section = {
         "total": len(r1_chains),
@@ -3614,12 +5494,12 @@ def _build_r1_only_slice(
             continue
         if not rec.get("test_id"):
             continue
-        rep_val = int(rec.get("repeat") or 1)
-        if rep_val != 1:
+        raw_rep = rec.get("repeat", 1)
+        if type(raw_rep) is not int or raw_rep != 1:
             continue
         tid_val = str(rec["test_id"])
         var_val = str(rec.get("variant") or "default")
-        if (tid_val, var_val, 1) in extra_unit_keys:
+        if (tid_val, var_val, 1) in extra_unit_keys or (tid_val, var_val, 1) in quarantined:
             continue
         r1_latest[(tid_val, var_val)] = rec
 
@@ -3656,8 +5536,11 @@ def recompute_reproducible_summary(
     write: bool = False,
     sqlite_engine: Engine | None = None,
     sqlite_window: tuple[str, str] | None = None,
+    model_dispatch_validations: Sequence[Mapping[str, Any]] | None = None,
+    schema_version: int | None = None,
+    pinned_criteria_by_key: Mapping[Any, Mapping[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Deterministically recompute ``summary.json`` strictly from manifest + persisted observations (E16).
+    """Deterministically recompute ``summary.json`` strictly from manifest + persisted observations (E16, O-06).
 
     Works identically when given a ``runs/<id>/`` directory path (after SQLite deletion!) or
     in-memory ``(manifest, observation_records)``.
@@ -3676,6 +5559,18 @@ def recompute_reproducible_summary(
             observation_records = loaded_records
         if bundle is None and (run_dir / "observations" / "manifest.json").is_file() and (run_dir / "observations" / "observations.jsonl").is_file():
             bundle = load_observations_bundle(run_dir / "observations")
+        if model_dispatch_validations is None:
+            for mdv_cand in (
+                run_dir / "model_dispatch_validations.jsonl",
+                run_dir / "observations" / "model_dispatch_validations.jsonl",
+            ):
+                if mdv_cand.is_file():
+                    loaded_mdv: list[dict[str, Any]] = []
+                    for line in mdv_cand.read_text(encoding="utf-8").splitlines():
+                        if line.strip():
+                            loaded_mdv.append(json.loads(line))
+                    model_dispatch_validations = loaded_mdv
+                    break
         if decision is None and (run_dir / "summary.json").is_file():
             try:
                 prev_sum = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
@@ -3689,6 +5584,26 @@ def recompute_reproducible_summary(
 
     run_id = str(manifest.get("run_id") or (run_dir.name if run_dir else "eval-run"))
 
+    # Resolve schema_version & collect any per-record model_dispatch_validations snapshots.
+    raw_sv = (
+        schema_version
+        if schema_version is not None
+        else manifest.get("schema_version", manifest.get("observation_schema_version", 1))
+    )
+    eff_schema_version = int(raw_sv) if type(raw_sv) is int and raw_sv >= 1 else 1
+    collected_mdvs: list[Mapping[str, Any]] | None = (
+        list(model_dispatch_validations) if model_dispatch_validations is not None else None
+    )
+    for rec in observation_records:
+        if isinstance(rec, Mapping) and isinstance(rec.get("model_dispatch_validations"), Sequence) and not isinstance(
+            rec.get("model_dispatch_validations"), (str, bytes)
+        ):
+            if collected_mdvs is None:
+                collected_mdvs = []
+            for mrow in rec["model_dispatch_validations"]:
+                if isinstance(mrow, Mapping):
+                    collected_mdvs.append(mrow)
+
     # Resolve GPU hourly rate from explicit arg -> manifest.pricing -> RD-003 default ($0.50/h)
     resolved_rate: float | None
     if gpu_hourly_rate_usd is not None:
@@ -3699,35 +5614,96 @@ def recompute_reproducible_summary(
     else:
         resolved_rate = DEFAULT_GPU_HOURLY_RATE_USD
 
-    ingested = ingest_observations(observation_records, bundle=bundle)
+    # Extract pinned judge instruction & rubric hashes from manifest (falling back to published canon).
+    man_judge = manifest.get("judge") if isinstance(manifest.get("judge"), Mapping) else {}
+    pinned_inst_hash = (
+        str(man_judge["instruction_sha256"])
+        if isinstance(man_judge.get("instruction_sha256"), str) and man_judge["instruction_sha256"].strip()
+        else hash_judge_instruction()
+    )
+    pinned_rh_map: dict[str, str] = dict(all_rubric_hashes())
+    if isinstance(man_judge.get("rubric_hashes"), Mapping):
+        for rk, rv in man_judge["rubric_hashes"].items():
+            if isinstance(rv, str) and rv.strip():
+                pinned_rh_map[str(rk)] = rv.strip()
+
+    ingested = ingest_observations(
+        observation_records,
+        bundle=bundle,
+        pinned_instruction_hash=pinned_inst_hash,
+        pinned_rubric_hashes=pinned_rh_map,
+        pinned_criteria_by_key=pinned_criteria_by_key,
+    )
     sched = infer_schedule_from_manifest(manifest)
+
+    # Independent SQLite plan-vs-fact audit BEFORE any dict conversion or aggregation (O-06 06.3 / 06.4)!
+    sel_block = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    plan_entries = _build_plan_entries_from_manifest(manifest, sched)
+    non_sys_obs = [
+        r for r in observation_records if isinstance(r, Mapping) and r.get("kind") != "system"
+    ]
+    req_fact_hash = eff_schema_version >= 2 or any("test_hash" in r for r in non_sys_obs)
+    req_fact_seed = eff_schema_version >= 2 or any("seed" in r for r in non_sys_obs)
+    plan_vs_fact = audit_plan_vs_fact_sqlite(
+        plan_entries,
+        observation_records,
+        dataset=str(manifest.get("dataset_version") or EVAL_FORMAT_VERSION),
+        slice_name=str(manifest.get("slice_name") or sel_block.get("slice_name") or sel_block.get("portion") or "minimum"),
+        run_id=run_id,
+        dedup_identical_rereads=True,
+        require_fact_hash=req_fact_hash,
+        require_fact_seed=req_fact_seed,
+    )
+
     extra_observations, extra_unit_keys = _classify_extra_observations(
         manifest, observation_records, ingested, sched
     )
+    # Only enforce SQLite extra_positions on explicit (non-legacy) schedules so legacy pre-E-F12 archives
+    # keep 100% backward compatibility.
+    if not sched.get("is_legacy_inferred", True) and plan_entries:
+        extra_unit_keys = extra_unit_keys | plan_vs_fact.extra_positions
 
-    if extra_unit_keys:
+    quarantined_positions = plan_vs_fact.conflict_positions | plan_vs_fact.mismatched_positions
+    excluded_from_scheduled = extra_unit_keys | quarantined_positions
+
+    # Track metrics touched by quarantined (conflicting or key-mismatched) scheduled positions so
+    # excluding their checks preserves the planned denominator and marks the metric incomplete!
+    quarantined_expected_units: dict[str, list[tuple[str, int, tuple[str, ...]]]] = defaultdict(list)
+    if quarantined_positions:
+        seen_q_metric_pos: set[tuple[str, str, int, str]] = set()
+        for chk in ingested.metric_checks:
+            pos = (chk.test_id, chk.variant, chk.repeat)
+            if pos in quarantined_positions and not chk.is_e2e_diagnostic_link and not chk.is_fixture:
+                qkey = (chk.metric, chk.test_id, chk.repeat, chk.variant)
+                if qkey not in seen_q_metric_pos:
+                    seen_q_metric_pos.add(qkey)
+                    quarantined_expected_units[chk.metric].append((chk.test_id, chk.repeat, (chk.variant,)))
+
+    if excluded_from_scheduled:
         scheduled_checks = [
             chk
             for chk in ingested.metric_checks
-            if (chk.test_id, chk.variant, chk.repeat) not in extra_unit_keys
+            if (chk.test_id, chk.variant, chk.repeat) not in excluded_from_scheduled
         ]
         scheduled_chains = [
             c
             for c in ingested.chain_reports
-            if (c.chain_id, c.variant, c.repeat) not in extra_unit_keys
+            if (c.chain_id, c.variant, c.repeat) not in excluded_from_scheduled
         ]
         sched_events: list[NormalizedEvent] = []
         sched_seen_eids: set[str] = set()
         sched_scope_keys: set[tuple[str, str]] = set()
         for rec_dict, rec_events in ingested.events_by_record:
             if rec_dict.get("kind") != "system" and rec_dict.get("test_id"):
-                rk = (
-                    str(rec_dict["test_id"]),
-                    str(rec_dict.get("variant") or "default"),
-                    int(rec_dict.get("repeat") or 1),
-                )
-                if rk in extra_unit_keys:
-                    continue
+                raw_rep = rec_dict.get("repeat", 1)
+                if type(raw_rep) is int and raw_rep >= 1:
+                    rk = (
+                        str(rec_dict["test_id"]),
+                        str(rec_dict.get("variant") or "default"),
+                        raw_rep,
+                    )
+                    if rk in excluded_from_scheduled:
+                        continue
             if rec_dict.get("session_id"):
                 sched_scope_keys.add(("session", str(rec_dict["session_id"])))
             for ev in rec_events:
@@ -3749,7 +5725,51 @@ def recompute_reproducible_summary(
         scheduled_chains = ingested.chain_reports
         format_ingested_view = ingested
 
-    exp_map = dict(expected_units_by_metric or {})
+    exp_map: dict[str, list[tuple[str, int, Sequence[str]]]] = {
+        m: list(u) for m, u in (expected_units_by_metric or {}).items()
+    }
+    # Auto-derive expected units from manifest leaves that explicitly declare 'metrics'
+    # (and for 'e2e' when an explicit schedule has missing e2e leaves while 'e2e' is observed).
+    if expected_units_by_metric is None:
+        observed_metrics_set = {
+            c.metric for c in scheduled_checks if not c.is_e2e_diagnostic_link and not c.is_fixture
+        }
+        repeats_by_tid_m: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
+        for leaf in sel_block.get("selected_leaves") or ():
+            if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
+                continue
+            tid_l = str(leaf["test_id"])
+            k_i = int(repeats_by_tid_m.get(tid_l, 0))
+            if k_i <= 0:
+                continue
+            app_v = leaf.get("applicable_variants")
+            vlist = (
+                tuple(str(v) for v in app_v)
+                if isinstance(app_v, Sequence) and not isinstance(app_v, (str, bytes)) and len(app_v) > 0
+                else ("default",)
+            )
+            leaf_metrics = leaf.get("metrics")
+            if isinstance(leaf_metrics, Sequence) and not isinstance(leaf_metrics, (str, bytes)):
+                for lm in leaf_metrics:
+                    m_s = str(lm)
+                    for rep in range(1, k_i + 1):
+                        exp_map.setdefault(m_s, []).append((tid_l, rep, vlist))
+            if (
+                not sched.get("is_legacy_inferred", True)
+                and leaf.get("kind") == "e2e"
+                and "e2e" in observed_metrics_set
+            ):
+                for rep in range(1, k_i + 1):
+                    exp_map.setdefault("e2e", []).append((tid_l, rep, vlist))
+
+    # Merge quarantined metric positions so planned denominators stay preserved!
+    for q_metric, q_units in quarantined_expected_units.items():
+        existing_pairs = {(str(u[0]), int(u[1])) for u in exp_map.get(q_metric, ())}
+        for q_tid, q_rep, q_vars in q_units:
+            if (q_tid, q_rep) not in existing_pairs:
+                exp_map.setdefault(q_metric, []).append((q_tid, q_rep, q_vars))
+                existing_pairs.add((q_tid, q_rep))
+
     known_map = dict(applicability_known_by_metric or {})
 
     all_metric_names: set[str] = set(exp_map.keys()) | set(known_map.keys())
@@ -3785,9 +5805,18 @@ def recompute_reproducible_summary(
         applicability_known_by_metric=known_map,
     )
 
-    # Format metrics from deduplicated journal events (strictly per logical model turn!)
-    fmt_report = score_format_events(format_ingested_view.events)
-    format_section = _build_format_summary_section(fmt_report, ingested=format_ingested_view)
+    # Format metrics from deduplicated journal events (strict v2 dispatch validation when schema >= 2 or mdv provided!)
+    fmt_report = score_format_events(
+        format_ingested_view.events,
+        model_dispatch_validations=collected_mdvs,
+        schema_version=eff_schema_version,
+    )
+    format_section = _build_format_summary_section(
+        fmt_report,
+        ingested=format_ingested_view,
+        model_dispatch_validations=collected_mdvs,
+        schema_version=eff_schema_version,
+    )
 
     # Separate judge-local-error breakdown by (handle, code, subcode)
     local_err_slices: dict[str, list[IngestedMetricCheck]] = defaultdict(list)
@@ -3834,18 +5863,34 @@ def recompute_reproducible_summary(
         extra_unit_keys=extra_unit_keys,
         expected_units_by_metric=exp_map,
         applicability_known_by_metric=known_map,
+        quarantined_positions=quarantined_positions,
+        model_dispatch_validations=collected_mdvs,
+        schema_version=eff_schema_version,
     )
     recomputed_coverage = _compute_recompute_coverage(
-        manifest, observation_records, sched, extra_unit_keys
+        manifest,
+        observation_records,
+        sched,
+        extra_unit_keys,
+        plan_vs_fact=plan_vs_fact,
     )
 
-    # Usage, latency P50/P95 & measured GPU cost
+    # Fixed-sample repeat spread across identical applicable test sets (O-06 06.6 / T05)
+    repeat_spread = compute_fixed_sample_repeat_spread(
+        equal_weight_metrics=equal_weight_metrics,
+        chain_reports=scheduled_chains,
+        manifest=manifest,
+        sched=sched,
+    )
+
+    # Usage, latency P50/P95, TTFT & measured GPU cost
     cost_and_latency = compute_usage_cost_latency(
         ingested,
         gpu_hourly_rate_usd=resolved_rate,
         minimal_path_budget_s=minimal_path_budget_s,
         sqlite_engine=sqlite_engine,
         sqlite_window=sqlite_window,
+        extra_unit_keys=extra_unit_keys,
     )
 
     # Collect absolute signals across primary, e2e, and format sections (NEVER diagnostic!)
@@ -3873,18 +5918,141 @@ def recompute_reproducible_summary(
     else:
         decision_dict = HumanReleaseDecision().to_dict()
 
+    # Three distinct orthogonal completeness statuses (O-06 Invariant 2):
+    # 1. coverage_status: complete iff full unfiltered plan matrix is 100% matched with 0 conflicts/missing/mismatched/pending_judge
+    if recomputed_coverage is not None:
+        coverage_status_val = str(recomputed_coverage["coverage_status"])
+    else:
+        has_pvf_issue = bool(
+            plan_vs_fact.conflicts
+            or plan_vs_fact.mismatched_keys
+            or plan_vs_fact.missing_scheduled
+            or plan_vs_fact.invalid_plan_rows
+            or plan_vs_fact.invalid_fact_rows
+        )
+        pending_any = sum(
+            1
+            for r in observation_records
+            if isinstance(r, Mapping) and r.get("judge_status") == "pending_judge"
+        )
+        coverage_status_val = (
+            "complete"
+            if (not has_pvf_issue and pending_any == 0 and len(observation_records) > 0)
+            else "partial"
+        )
+
+    # 2. outcome_completeness: complete iff every mandatory check across applicable metrics/chains/system has definite outcome
+    unresolved_reasons: list[str] = []
+    unresolved_count = 0
+    for sec_name, sec_dict in (
+        ("primary_metrics", primary_metrics),
+        ("e2e_metrics", e2e_metrics),
+    ):
+        for mname, row in sorted(sec_dict.items()):
+            inc_c = int(row.get("incomplete") or 0)
+            if inc_c > 0:
+                unresolved_count += inc_c
+                unresolved_reasons.append(f"{sec_name}.{mname}:incomplete={inc_c}")
+            elif row.get("applicability_status") == "unknown":
+                unresolved_count += 1
+                unresolved_reasons.append(f"{sec_name}.{mname}:unknown_applicability")
+    for mname, row in sorted(equal_weight_metrics.items()):
+        inc_t = int(row.get("incomplete_tests") or 0)
+        if inc_t > 0:
+            unresolved_reasons.append(f"equal_weight_metrics.{mname}:incomplete_tests={inc_t}")
+            if unresolved_count == 0:
+                unresolved_count += inc_t
+    for fm_key in ("fmt-json", "fmt-schema"):
+        frow = format_section.get(fm_key)
+        if isinstance(frow, Mapping):
+            f_inc = int(frow.get("incomplete") or 0)
+            if f_inc > 0 or (frow.get("value") is None and frow.get("applicability_status") != "zero"):
+                unresolved_count += max(1, f_inc)
+                unresolved_reasons.append(f"format_metrics.{fm_key}:{frow.get('reason') or 'incomplete'}")
+    if chain_section["incomplete"] > 0:
+        unresolved_count += int(chain_section["incomplete"])
+        unresolved_reasons.append(f"chains:incomplete={chain_section['incomplete']}")
+    if system_section["incomplete"] > 0:
+        unresolved_count += int(system_section["incomplete"])
+        unresolved_reasons.append(f"system:incomplete={system_section['incomplete']}")
+    if plan_vs_fact.conflicts:
+        unresolved_count += len(plan_vs_fact.conflicts)
+        unresolved_reasons.append(f"plan_vs_fact_conflicts:{len(plan_vs_fact.conflicts)}")
+    if plan_vs_fact.mismatched_keys:
+        unresolved_count += len(plan_vs_fact.mismatched_keys)
+        unresolved_reasons.append(f"plan_vs_fact_mismatched_keys:{len(plan_vs_fact.mismatched_keys)}")
+    outcome_completeness_val = "complete" if unresolved_count == 0 else "incomplete"
+    outcome_completeness_detail = {
+        "status": outcome_completeness_val,
+        "unresolved_count": unresolved_count,
+        "reasons": sorted(set(unresolved_reasons)),
+    }
+
+    # 3. evidence_completeness: complete iff required journal events/bundles/scope proofs/hardware measurements have 0 gaps
+    ev_gap_reasons: list[str] = []
+    ev_gap_count = 0
+    for sk, proof in sorted(ingested.scope_proofs.items()):
+        if not proof.complete:
+            ev_gap_count += 1
+            ev_gap_reasons.append(f"incomplete_scope:{sk[0]}:{sk[1]}:{proof.reason or 'gap'}")
+    if ingested.conflicts:
+        ev_gap_count += len(ingested.conflicts)
+        for c in ingested.conflicts:
+            ev_gap_reasons.append(f"integrity_conflict:{c.kind}:{c.key}")
+    if fmt_report.gaps:
+        ev_gap_count += len(fmt_report.gaps)
+        for g in fmt_report.gaps:
+            ev_gap_reasons.append(
+                f"format_gap:{g.get('scope_kind')}:{g.get('scope_id')}:{g.get('model_call_id')}:{g.get('reason')}"
+            )
+    if plan_vs_fact.conflicts:
+        ev_gap_count += len(plan_vs_fact.conflicts)
+        ev_gap_reasons.append(f"plan_vs_fact_conflicts:{len(plan_vs_fact.conflicts)}")
+    if plan_vs_fact.mismatched_keys:
+        ev_gap_count += len(plan_vs_fact.mismatched_keys)
+        ev_gap_reasons.append(f"plan_vs_fact_mismatched_keys:{len(plan_vs_fact.mismatched_keys)}")
+    if plan_vs_fact.invalid_plan_rows or plan_vs_fact.invalid_fact_rows:
+        ev_gap_count += len(plan_vs_fact.invalid_plan_rows) + len(plan_vs_fact.invalid_fact_rows)
+        ev_gap_reasons.append("plan_vs_fact_invalid_rows")
+    cycle_gpu = cost_and_latency.get("cycle", {}).get("gpu", {})
+    gpu_inc_reasons = list(cycle_gpu.get("incomplete_reasons") or ())
+    if gpu_inc_reasons:
+        ev_gap_count += len(gpu_inc_reasons)
+        for gr in gpu_inc_reasons:
+            ev_gap_reasons.append(f"gpu_cost:{gr}")
+    evidence_completeness_val = "complete" if ev_gap_count == 0 else "incomplete"
+    evidence_completeness_detail = {
+        "status": evidence_completeness_val,
+        "gap_count": ev_gap_count,
+        "reasons": sorted(set(ev_gap_reasons)),
+    }
+
     exclusions = list((manifest.get("selection") or {}).get("exclusions") or [])
     summary: dict[str, Any] = {
         "run_id": run_id,
         "methodology_version": manifest.get("methodology_version", METHODOLOGY_VERSION),
         "dataset_version": manifest.get("dataset_version", EVAL_FORMAT_VERSION),
         "dataset_hash": manifest.get("dataset_hash"),
+        "coverage_status": coverage_status_val,
+        "outcome_completeness": outcome_completeness_val,
+        "outcome_completeness_detail": outcome_completeness_detail,
+        "evidence_completeness": evidence_completeness_val,
+        "evidence_completeness_detail": evidence_completeness_detail,
+        "completeness_axes": {
+            "coverage_status": coverage_status_val,
+            "outcome_completeness": outcome_completeness_val,
+            "evidence_completeness": evidence_completeness_val,
+            "outcome_detail": outcome_completeness_detail,
+            "evidence_detail": evidence_completeness_detail,
+        },
         "primary_metrics": primary_metrics,
         "equal_weight_metrics": equal_weight_metrics,
+        "repeat_spread": repeat_spread,
         "format_metrics": format_section,
         "e2e_metrics": e2e_metrics,
         "r1_only_slice": r1_only_slice,
         "extra_observations": extra_observations,
+        "plan_vs_fact": plan_vs_fact.to_dict(),
         "judge_local_error_breakdown": judge_local_error_breakdown,
         "diagnostic_metrics": diagnostic_metrics,
         "system": system_section,
@@ -3906,6 +6074,7 @@ def recompute_reproducible_summary(
     }
     if recomputed_coverage is not None:
         summary["coverage"] = recomputed_coverage
+    summary["o06_absolute_signals"] = evaluate_o06_absolute_signals(summary)
     assert_no_secrets(summary, path="$.summary")
 
     if write and run_dir is not None:
@@ -4830,16 +6999,21 @@ __all__ = [
     "LatencySeriesSummary",
     "ManifestValidationReport",
     "ObservationConflict",
+    "PlanVsFactAuditResult",
     "ScopeCompletenessProof",
     "SignalKind",
+    "audit_plan_vs_fact_sqlite",
     "build_reproducible_manifest",
     "build_summary_row",
     "compare_cycles",
     "compare_with_references",
+    "compute_fixed_sample_repeat_spread",
     "compute_manifest_factor_diff",
     "compute_usage_cost_latency",
+    "evaluate_o06_absolute_signals",
     "evaluate_primary_signals",
     "export_and_verify_observations_bundle",
+    "filter_events_by_observed_window",
     "ingest_observations",
     "load_cycle_data",
     "load_model_identity_from_stand_report",

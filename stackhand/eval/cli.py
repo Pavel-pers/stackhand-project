@@ -25,11 +25,13 @@ from stackhand.eval.baseline_cycle import (
     BaselineCycleConfig,
     BaselineCycleOrchestrator,
     ExecutionStage,
+    O06PreSendValidationError,
     StandExecutionConfig,
     build_baseline_cycle_plan,
     build_live_stand_reset_hook,
     check_pair_compatibility_for_low_mode,
     resolve_default_stand_report_path,
+    validate_o06_pre_send_config,
     verify_candidate_provenance,
     verify_i10_long_context,
 )
@@ -467,8 +469,24 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument(
         "--repeat-schedule",
         choices=("5x", "3-2-1"),
-        default=DEFAULT_REPEAT_SCHEDULE,
+        default=None,
         help="Canonical RD-007 repeat schedule: '5x' (default, 1075 runs) or '3-2-1' (489 runs).",
+    )
+    p_base.add_argument(
+        "--o06-leader-only",
+        action="store_true",
+        help="Enforce strict O-06 leader-only (qwen38-27b) & explicit 3-2-1 pre-send guards (rejects --verify-pair and default 5x fallback).",
+    )
+    p_base.add_argument(
+        "--custom-repeat-registry",
+        type=Path,
+        default=None,
+        help="Optional YAML path for a versioned closed/holdout repeats_by_test_id registry (strict YAML).",
+    )
+    p_base.add_argument(
+        "--registry-version",
+        default=None,
+        help="Optional explicit version string for --custom-repeat-registry.",
     )
     p_base.add_argument(
         "--promote-to-3x",
@@ -945,7 +963,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res.get("admitted") else 1
 
     if args.command == "baseline":
-        repeat_schedule = args.repeat_schedule
+        repeat_schedule_explicit = args.repeat_schedule is not None
+        repeat_schedule = args.repeat_schedule if repeat_schedule_explicit else DEFAULT_REPEAT_SCHEDULE
         promoted_to_3x = parse_promote_to_3x_args(args.promote_to_3x)
         eff_planned_repeats = (
             int(args.planned_repeats)
@@ -958,10 +977,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         elif args.repeats is not None:
             rep_tuple = tuple(range(1, int(args.repeats) + 1))
-        elif args.plan_only:
+        elif args.plan_only or args.o06_leader_only:
             rep_tuple = None
         else:
             rep_tuple = (1, 2, 3) if repeat_schedule == "3-2-1" else (1,)
+
+        if args.o06_leader_only:
+            try:
+                validate_o06_pre_send_config(
+                    candidate_profile=str(args.candidate),
+                    repeat_schedule=args.repeat_schedule,
+                    repeat_schedule_explicit=repeat_schedule_explicit,
+                    verify_pair=args.verify_pair,
+                    repeat_list=rep_tuple,
+                    is_resume=bool(args.resume),
+                )
+            except O06PreSendValidationError as exc:
+                print(
+                    json.dumps(
+                        {"ok": False, "error": "o06_pre_send_guard_rejected", "detail": str(exc)},
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
 
         selected_stages: list[ExecutionStage] = []
         if args.stages:
@@ -1016,6 +1056,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 repeat_list=rep_tuple,
                 repeat_schedule=repeat_schedule,
                 promoted_to_3x=promoted_to_3x,
+                custom_repeats_by_test_id=args.custom_repeat_registry,
+                registry_version=args.registry_version,
                 stages=stages_tuple,
                 test_ids=tuple(args.test_id) if args.test_id else None,
                 screening_slice=args.screening_slice,
@@ -1086,7 +1128,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             planned_repeats=eff_planned_repeats,
             repeat_list=rep_tuple,
             repeat_schedule=repeat_schedule,
+            repeat_schedule_explicit=repeat_schedule_explicit,
             promoted_to_3x=promoted_to_3x,
+            custom_repeats_by_test_id=args.custom_repeat_registry,
+            registry_version=args.registry_version,
+            o06_leader_only=bool(args.o06_leader_only),
+            verify_pair=args.verify_pair,
             phase=args.phase,
             resume=bool(args.resume),
             judge_workers=int(args.judge_workers),

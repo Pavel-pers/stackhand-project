@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.eval.package import compute_test_hash, load_inventory_hashes, load_yaml_strict
 
 RepeatScheduleMode = Literal["5x", "3-2-1"]
 REPEAT_SCHEDULE_VERSION = "1"
@@ -245,8 +248,282 @@ _CANONICAL_TID_BY_SHA256: dict[str, str] = {
 }
 
 
+def _is_strict_int(value: Any) -> bool:
+    return type(value) is int
+
+
 def _is_pos_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+    return type(value) is int and value >= 1
+
+
+def load_custom_repeat_registry(
+    source: Mapping[str, Any] | Path | str,
+    *,
+    mode: RepeatScheduleMode = "3-2-1",
+) -> tuple[dict[str, int], str | None]:
+    """Load and strictly validate a custom / closed-split versioned ``repeats_by_test_id`` registry.
+
+    - Loads YAML files strictly via :func:`stackhand.eval.package.load_yaml_strict` (rejecting
+      duplicate keys).
+    - Accepts either a direct ``{test_id: int}`` mapping or a structured document containing
+      ``repeats_by_test_id`` and optional ``version`` / ``registry_version``.
+    - Strictly enforces ``type(v) is int`` (rejecting ``bool``, ``float``, strings, ``None``) and
+      multiplicity bounds (``1..3`` for ``3-2-1``; ``>= 1`` for ``5x``).
+    """
+    parsed_version: str | None = None
+    if isinstance(source, (Path, str)):
+        reg_path = Path(source)
+        if not reg_path.is_file():
+            raise FileNotFoundError(f"Custom repeat schedule registry not found: {reg_path}")
+        raw_doc = load_yaml_strict(reg_path)
+    elif isinstance(source, Mapping):
+        raw_doc = source
+    else:
+        raise TypeError(
+            f"custom_repeats_by_test_id must be a Mapping or YAML file path, got {type(source).__name__}"
+        )
+
+    if not isinstance(raw_doc, Mapping):
+        raise TypeError("Custom repeat schedule registry must be a mapping")
+
+    raw_map: Any
+    if "repeats_by_test_id" in raw_doc:
+        raw_map = raw_doc["repeats_by_test_id"]
+        ver_raw = raw_doc.get("registry_version") or raw_doc.get("version") or raw_doc.get("repeat_schedule_version")
+        if ver_raw is not None:
+            ver_str = str(ver_raw).strip()
+            if not ver_str:
+                raise ValueError("Custom repeat schedule registry version must be a non-empty string")
+            parsed_version = ver_str
+    else:
+        raw_map = raw_doc
+
+    if not isinstance(raw_map, Mapping) or not raw_map:
+        raise ValueError("Custom repeat schedule registry repeats_by_test_id must be a non-empty mapping")
+
+    validated: dict[str, int] = {}
+    for raw_k, raw_v in raw_map.items():
+        if not isinstance(raw_k, str) or not raw_k.strip():
+            raise ValueError(f"Custom repeat registry test_id key must be a non-empty str, got {raw_k!r}")
+        tid = raw_k.strip()
+        if not _is_strict_int(raw_v):
+            raise ValueError(
+                f"Custom repeat registry multiplicity for {tid!r} must be a strict int "
+                f"(bool/float rejected), got {raw_v!r} ({type(raw_v).__name__})"
+            )
+        if mode == "3-2-1":
+            if not (1 <= raw_v <= 3):
+                raise ValueError(
+                    f"Custom repeat registry multiplicity for {tid!r} in 3-2-1 mode must be in 1..3, got {raw_v}"
+                )
+        elif raw_v < 1:
+            raise ValueError(
+                f"Custom repeat registry multiplicity for {tid!r} must be >= 1, got {raw_v}"
+            )
+        if tid in validated:
+            raise ValueError(f"Duplicate normalized test_id {tid!r} in custom repeat registry")
+        validated[tid] = raw_v
+
+    return dict(sorted(validated.items())), parsed_version
+
+
+_WORD_TOKEN_RE = re.compile(r"[A-Za-zА-Яа-яЁё0-9_./:-]+")
+
+
+def _extract_leaf_tokens(leaf_dir: Path) -> list[str]:
+    parts: list[str] = []
+    cfg = leaf_dir / "config.yaml"
+    if cfg.is_file():
+        parts.append(cfg.read_text(encoding="utf-8", errors="ignore"))
+    fixtures_dir = leaf_dir / "fixtures"
+    if fixtures_dir.is_dir():
+        for fp in sorted(fixtures_dir.rglob("*")):
+            if fp.is_file() and fp.name != ".DS_Store":
+                parts.append(fp.read_text(encoding="utf-8", errors="ignore"))
+    combined = "\n".join(parts).lower()
+    return _WORD_TOKEN_RE.findall(combined)
+
+
+def _token_ngrams(tokens: Sequence[str], n: int) -> set[tuple[str, ...]]:
+    if len(tokens) < n:
+        return {tuple(tokens)} if tokens else set()
+    return {tuple(tokens[i : i + n]) for i in range(len(tokens) - n + 1)}
+
+
+@dataclass(frozen=True)
+class HoldoutContaminationReport:
+    """Contamination & registry completeness check for a closed / holdout eval package (O-06-T02)."""
+
+    ok: bool
+    has_custom_registry: bool
+    exact_id_overlaps: tuple[str, ...] = ()
+    exact_hash_overlaps: tuple[dict[str, str], ...] = ()
+    near_duplicate_matches: tuple[dict[str, Any], ...] = ()
+    missing_registry_ids: tuple[str, ...] = ()
+    reasons: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        out = asdict(self)
+        out["exact_id_overlaps"] = list(self.exact_id_overlaps)
+        out["exact_hash_overlaps"] = [dict(x) for x in self.exact_hash_overlaps]
+        out["near_duplicate_matches"] = [dict(x) for x in self.near_duplicate_matches]
+        out["missing_registry_ids"] = list(self.missing_registry_ids)
+        out["reasons"] = list(self.reasons)
+        return out
+
+
+def check_holdout_contamination(
+    holdout_tests_dir: Path | str,
+    *,
+    open_tests_dir: Path | str | None = Path("tests"),
+    custom_repeats_by_test_id: Mapping[str, Any] | Path | str | None = None,
+    require_custom_registry: bool = True,
+    open_test_ids: Sequence[str] | None = None,
+    ngram_size: int = 6,
+    jaccard_threshold: float = 0.70,
+) -> HoldoutContaminationReport:
+    """Verify holdout split has a valid closed repeat registry and zero open-set contamination (O-06 06.1 / T02)."""
+    h_root = Path(holdout_tests_dir).resolve()
+    reasons: list[str] = []
+
+    # 1. Validate custom registry presence & schema when required
+    reg_map: dict[str, int] | None = None
+    has_reg = custom_repeats_by_test_id is not None
+    if custom_repeats_by_test_id is not None:
+        try:
+            reg_map, _ = load_custom_repeat_registry(custom_repeats_by_test_id, mode="3-2-1")
+        except Exception as exc:  # noqa: BLE001
+            has_reg = False
+            reasons.append(f"invalid_custom_repeat_registry:{exc}")
+    elif require_custom_registry:
+        reasons.append("missing_closed_repeat_registry")
+
+    # 2. Discover holdout leaf packages
+    holdout_leaves: dict[str, Path] = {}
+    if h_root.is_dir():
+        for cfg_path in sorted(h_root.rglob("config.yaml")):
+            leaf_dir = cfg_path.parent
+            tid = leaf_dir.relative_to(h_root).as_posix()
+            holdout_leaves[tid] = leaf_dir
+
+    # Also read holdout inventory.jsonl if present to catch leaves even without config.yaml
+    h_inv_hashes = load_inventory_hashes(h_root)
+    for tid in h_inv_hashes:
+        holdout_leaves.setdefault(tid, h_root / tid)
+
+    if not holdout_leaves:
+        reasons.append("empty_holdout_package")
+
+    # 3. Check every holdout leaf is mapped in custom registry
+    missing_reg_ids: list[str] = []
+    if reg_map is not None:
+        for tid in sorted(holdout_leaves.keys()):
+            if tid not in reg_map:
+                missing_reg_ids.append(tid)
+        if missing_reg_ids:
+            reasons.append(f"holdout_ids_missing_from_registry:{','.join(missing_reg_ids)}")
+
+    # 4. Collect open-set IDs & hashes
+    open_ids_set: set[str] = set(CANONICAL_321_REPEATS_BY_TEST_ID.keys())
+    if open_test_ids is not None:
+        open_ids_set.update(str(t).strip() for t in open_test_ids if str(t).strip())
+
+    open_hashes_to_id: dict[str, str] = {}
+    open_leaf_dirs: dict[str, Path] = {}
+    if open_tests_dir is not None:
+        o_root = Path(open_tests_dir).resolve()
+        if o_root.is_dir():
+            o_inv = load_inventory_hashes(o_root)
+            open_ids_set.update(o_inv.keys())
+            for otid, ohash in o_inv.items():
+                open_hashes_to_id[ohash] = otid
+                odir = o_root / otid
+                if (odir / "config.yaml").is_file():
+                    open_leaf_dirs[otid] = odir
+
+    # 5. Exact test_id overlap
+    exact_id_overlaps = sorted(tid for tid in holdout_leaves if tid in open_ids_set)
+    if exact_id_overlaps:
+        reasons.append(f"exact_open_set_id_overlap:{','.join(exact_id_overlaps)}")
+
+    # 6. Exact test_hash overlap
+    exact_hash_overlaps: list[dict[str, str]] = []
+    holdout_hashes: dict[str, str] = {}
+    for tid, ldir in sorted(holdout_leaves.items()):
+        thash = h_inv_hashes.get(tid)
+        if thash is None and (ldir / "config.yaml").is_file():
+            try:
+                thash = compute_test_hash(ldir)
+            except OSError:
+                thash = None
+        if thash:
+            holdout_hashes[tid] = thash
+            if thash in open_hashes_to_id:
+                exact_hash_overlaps.append(
+                    {
+                        "holdout_test_id": tid,
+                        "open_test_id": open_hashes_to_id[thash],
+                        "test_hash": thash,
+                    }
+                )
+    if exact_hash_overlaps:
+        reasons.append(f"exact_open_set_hash_overlap:count={len(exact_hash_overlaps)}")
+
+    # 7. Near-duplicate word n-gram check against open v0.5 leaves (EleutherAI decontamination practice)
+    near_dups: list[dict[str, Any]] = []
+    if open_leaf_dirs and holdout_leaves:
+        # Build token n-gram sets for holdout leaves first
+        holdout_ngrams: dict[str, set[tuple[str, ...]]] = {}
+        for tid, ldir in sorted(holdout_leaves.items()):
+            if (ldir / "config.yaml").is_file():
+                toks = _extract_leaf_tokens(ldir)
+                ngs = _token_ngrams(toks, ngram_size)
+                if ngs:
+                    holdout_ngrams[tid] = ngs
+        if holdout_ngrams:
+            # Build inverted index from holdout n-grams for fast O(N_open) scanning
+            ngram_to_holdout: dict[tuple[str, ...], list[str]] = {}
+            for htid, ngs in holdout_ngrams.items():
+                for ng in ngs:
+                    ngram_to_holdout.setdefault(ng, []).append(htid)
+
+            for otid, odir in sorted(open_leaf_dirs.items()):
+                otoks = _extract_leaf_tokens(odir)
+                ongs = _token_ngrams(otoks, ngram_size)
+                if not ongs:
+                    continue
+                hit_counts: dict[str, int] = {}
+                for ng in ongs:
+                    matched_htids = ngram_to_holdout.get(ng)
+                    if matched_htids:
+                        for htid in matched_htids:
+                            hit_counts[htid] = hit_counts.get(htid, 0) + 1
+                for htid, inter in hit_counts.items():
+                    hngs = holdout_ngrams[htid]
+                    union = len(hngs) + len(ongs) - inter
+                    jaccard = (inter / union) if union > 0 else 0.0
+                    containment = (inter / min(len(hngs), len(ongs))) if min(len(hngs), len(ongs)) > 0 else 0.0
+                    if jaccard >= jaccard_threshold or containment >= 0.85:
+                        near_dups.append(
+                            {
+                                "holdout_test_id": htid,
+                                "open_test_id": otid,
+                                "jaccard": round(jaccard, 4),
+                                "containment": round(containment, 4),
+                            }
+                        )
+    if near_dups:
+        reasons.append(f"near_duplicate_open_set_overlap:count={len(near_dups)}")
+
+    return HoldoutContaminationReport(
+        ok=len(reasons) == 0,
+        has_custom_registry=has_reg and reg_map is not None,
+        exact_id_overlaps=tuple(exact_id_overlaps),
+        exact_hash_overlaps=tuple(exact_hash_overlaps),
+        near_duplicate_matches=tuple(near_dups),
+        missing_registry_ids=tuple(missing_reg_ids),
+        reasons=tuple(reasons),
+    )
 
 
 def parse_promote_to_3x_args(raw_values: Sequence[str] | str | None) -> tuple[str, ...]:
@@ -360,8 +637,16 @@ def resolve_repeat_schedule(
     applicable_test_variants: Mapping[str, int] | Sequence[tuple[str, int]],
     promoted_to_3x: Sequence[str] = (),
     uniform_repeats: int | None = None,
+    custom_repeats_by_test_id: Mapping[str, int] | Path | str | None = None,
+    registry_version: str | None = None,
 ) -> RepeatScheduleSpec:
-    """Resolve canonical ``5x`` or ``3-2-1`` repeat schedule over applicable ``(test_id, variant_count)`` pairs."""
+    """Resolve canonical ``5x`` or ``3-2-1`` repeat schedule over applicable ``(test_id, variant_count)`` pairs.
+
+    Supports an optional closed-split / holdout versioned registry via ``custom_repeats_by_test_id``
+    (mapping or YAML file loaded strictly via ``load_yaml_strict``). When ``custom_repeats_by_test_id``
+    is ``None``, strictly uses the canonical open v0.5 registry and preserves all 3 canonical hashes
+    (``489``, ``521``, ``1075``) bit-for-bit.
+    """
     if mode not in ("5x", "3-2-1"):
         raise ValueError(f"Unsupported repeat_schedule mode {mode!r}; expected '5x' or '3-2-1'")
 
@@ -385,6 +670,20 @@ def resolve_repeat_schedule(
         raise TypeError("promoted_to_3x must be a sequence of test_id strings, not a bare str")
     norm_promoted = tuple(sorted({str(t).strip() for t in promoted_to_3x if str(t).strip()}))
 
+    parsed_reg_version: str | None = None
+    active_registry: Mapping[str, int] = CANONICAL_321_REPEATS_BY_TEST_ID
+    if custom_repeats_by_test_id is not None:
+        active_registry, parsed_reg_version = load_custom_repeat_registry(
+            custom_repeats_by_test_id,
+            mode=mode,
+        )
+
+    eff_version = (
+        str(registry_version).strip()
+        if registry_version is not None and str(registry_version).strip()
+        else (parsed_reg_version if parsed_reg_version is not None else REPEAT_SCHEDULE_VERSION)
+    )
+
     repeats_by_tid: dict[str, int] = {}
 
     if mode == "5x":
@@ -393,22 +692,36 @@ def resolve_repeat_schedule(
                 "promoted_to_3x is not valid with repeat_schedule='5x' (5x already assigns uniform repeats >= 3): "
                 + ", ".join(norm_promoted)
             )
-        eff_uniform = 5 if uniform_repeats is None else int(uniform_repeats)
-        if not _is_pos_int(eff_uniform):
-            raise ValueError(f"uniform_repeats must be a positive int, got {uniform_repeats!r}")
-        for tid in sorted(variant_counts.keys()):
-            repeats_by_tid[tid] = eff_uniform
+        if custom_repeats_by_test_id is not None:
+            unmapped = [tid for tid in sorted(variant_counts.keys()) if tid not in active_registry]
+            if unmapped:
+                raise ValueError(
+                    "Unmapped test_id(s) not present in custom repeat schedule registry: "
+                    + ", ".join(unmapped)
+                )
+            for tid in sorted(variant_counts.keys()):
+                repeats_by_tid[tid] = active_registry[tid]
+        else:
+            eff_uniform = 5 if uniform_repeats is None else uniform_repeats
+            if not _is_pos_int(eff_uniform):
+                raise ValueError(f"uniform_repeats must be a positive int, got {uniform_repeats!r}")
+            for tid in sorted(variant_counts.keys()):
+                repeats_by_tid[tid] = int(eff_uniform)
     else:
-        unmapped = [tid for tid in sorted(variant_counts.keys()) if tid not in CANONICAL_321_REPEATS_BY_TEST_ID]
+        unmapped = [tid for tid in sorted(variant_counts.keys()) if tid not in active_registry]
         if unmapped:
+            reg_label = (
+                "custom 3-2-1 schedule registry"
+                if custom_repeats_by_test_id is not None
+                else "canonical 3-2-1 schedule registry"
+            )
             raise ValueError(
-                "Unmapped test_id(s) not present in canonical 3-2-1 schedule registry: "
-                + ", ".join(unmapped)
+                f"Unmapped test_id(s) not present in {reg_label}: " + ", ".join(unmapped)
             )
         unknown_promoted = [
             tid
             for tid in norm_promoted
-            if tid not in CANONICAL_321_REPEATS_BY_TEST_ID or tid not in variant_counts
+            if tid not in active_registry or tid not in variant_counts
         ]
         if unknown_promoted:
             raise ValueError(
@@ -417,7 +730,7 @@ def resolve_repeat_schedule(
             )
         promoted_set = set(norm_promoted)
         for tid in sorted(variant_counts.keys()):
-            base_reps = CANONICAL_321_REPEATS_BY_TEST_ID[tid]
+            base_reps = active_registry[tid]
             repeats_by_tid[tid] = max(base_reps, 3) if tid in promoted_set else base_reps
 
     max_rep = max(repeats_by_tid.values(), default=0)
@@ -434,11 +747,11 @@ def resolve_repeat_schedule(
         mode,
         repeats_by_tid,
         norm_promoted,
-        version=REPEAT_SCHEDULE_VERSION,
+        version=eff_version,
     )
     return RepeatScheduleSpec(
         repeat_schedule=mode,
-        repeat_schedule_version=REPEAT_SCHEDULE_VERSION,
+        repeat_schedule_version=eff_version,
         repeat_schedule_hash=sched_hash,
         promoted_to_3x=norm_promoted,
         repeats_by_test_id=repeats_by_tid,
@@ -623,12 +936,15 @@ __all__ = [
     "SCHEDULE_321_REGULAR_NODE_2X",
     "SCHEDULE_321_REMAINING_ADD_E2E_1X",
     "SCHEDULE_321_WORKING_E2E_3X",
+    "HoldoutContaminationReport",
     "RepeatScheduleMode",
     "RepeatScheduleSpec",
+    "check_holdout_contamination",
     "compute_repeat_schedule_hash",
     "decode_manifest_repeats_by_test_id",
     "escape_manifest_test_id_key",
     "infer_schedule_from_manifest",
+    "load_custom_repeat_registry",
     "parse_promote_to_3x_args",
     "resolve_repeat_schedule",
 ]

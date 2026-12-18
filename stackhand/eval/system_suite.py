@@ -3981,7 +3981,10 @@ async def _run_f06_t07_engine_or_storage_down(spec: SystemVariantSpec, work_dir:
         if spec.variant == "A":
             raw_log = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
             log_recs = [json.loads(ln) for ln in raw_log.splitlines() if ln.strip()]
-            has_cause = any(r.get("scope_id") == sid1 and r.get("cause") for r in log_recs)
+            has_cause = any(
+                r.get("scope_id") == sid1 and bool(r.get("reason_code") or r.get("cause"))
+                for r in log_recs
+            )
             details["json_fallback_log_records"] = len(log_recs)
             details["fallback_log_has_cause"] = has_cause
             checks_ok = checks_ok and sends_during_outage == 0 and has_cause

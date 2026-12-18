@@ -394,6 +394,7 @@ class NormalizedEvent:
     is_fixture: bool = False
     fixture_ref: str | None = None
     ts: str | None = None
+    observed_at_utc: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -437,10 +438,17 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             is_fixture=bool(raw.is_fixture),
             fixture_ref=raw.fixture_ref,
             ts=raw.ts,
+            observed_at_utc=getattr(raw, "observed_at_utc", None) or (
+                raw.payload.get("observed_at_utc") if isinstance(raw.payload, Mapping) else None
+            ),
             payload=dict(raw.payload),
         )
     if isinstance(raw, Mapping):
         payload = raw.get("payload")
+        payload_dict = dict(payload) if isinstance(payload, Mapping) else {}
+        raw_obs_utc = raw.get("observed_at_utc")
+        if raw_obs_utc is None:
+            raw_obs_utc = payload_dict.get("observed_at_utc")
         return NormalizedEvent(
             event_id=str(raw.get("event_id") or f"ev-{idx}"),
             scope_kind=str(raw.get("scope_kind") or "session"),
@@ -458,7 +466,8 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             is_fixture=bool(raw.get("is_fixture", False)),
             fixture_ref=raw.get("fixture_ref"),
             ts=raw.get("ts"),
-            payload=dict(payload) if isinstance(payload, Mapping) else {},
+            observed_at_utc=str(raw_obs_utc) if isinstance(raw_obs_utc, str) and raw_obs_utc.strip() else None,
+            payload=payload_dict,
         )
     raise TypeError(f"Unsupported event record type: {type(raw).__name__}")
 
@@ -514,6 +523,8 @@ class FormatTurnRecord:
     status: OutcomeStatus  # "pass" | "fail" | "incomplete" (per-turn completeness)
     reason: str | None = None
     mode: str | None = None
+    format_valid: int | None = None
+    first_problem: str | None = None
 
 
 @dataclass
@@ -526,6 +537,9 @@ class FormatScoreReport:
     excluded_failed_send_count: int = 0
     duplicate_events_collapsed: int = 0
     conflicts: list[str] = field(default_factory=list)
+    gaps: list[dict[str, Any]] = field(default_factory=list)
+    schema_version: int = 1
+    strict_dispatch_validation: bool = False
 
     @property
     def candidate_denominator(self) -> int:
@@ -538,6 +552,18 @@ class FormatScoreReport:
     @property
     def fmt_schema_numerator(self) -> int:
         return sum(1 for r in self.candidate_records if r.fmt_schema == 1)
+
+    @property
+    def format_valid_numerator(self) -> int:
+        return sum(
+            1
+            for r in self.candidate_records
+            if (r.format_valid == 1 if r.format_valid is not None else (r.fmt_json == 1 and r.fmt_schema == 1))
+        )
+
+    @property
+    def executed_numerator(self) -> int:
+        return sum(1 for r in self.candidate_records if r.status != "incomplete" and r.executed == 1)
 
     @property
     def candidate_incomplete(self) -> int:
@@ -559,8 +585,16 @@ class FormatScoreReport:
             return None
         return self.fmt_schema_numerator / self.candidate_denominator
 
+    @property
+    def format_valid_value(self) -> float | None:
+        if self.candidate_denominator == 0 or self.candidate_incomplete > 0 or self.conflicts:
+            return None
+        return self.format_valid_numerator / self.candidate_denominator
+
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema_version": self.schema_version,
+            "strict_dispatch_validation": self.strict_dispatch_validation,
             "candidate_denominator": self.candidate_denominator,
             "candidate_evaluated": self.candidate_evaluated,
             "candidate_incomplete": self.candidate_incomplete,
@@ -574,11 +608,18 @@ class FormatScoreReport:
                 "denominator": self.candidate_denominator,
                 "value": self.fmt_schema_value,
             },
+            "format_valid": {
+                "numerator": self.format_valid_numerator,
+                "denominator": self.candidate_denominator,
+                "value": self.format_valid_value,
+            },
+            "executed_count": self.executed_numerator,
             "scripted_count": len(self.scripted_records),
             "excluded_preflight_count": self.excluded_preflight_count,
             "excluded_failed_send_count": self.excluded_failed_send_count,
             "duplicate_events_collapsed": self.duplicate_events_collapsed,
             "conflicts": list(self.conflicts),
+            "gaps": [dict(g) for g in self.gaps],
             "records": [asdict(r) for r in self.candidate_records],
             "scripted_records": [asdict(r) for r in self.scripted_records],
         }
@@ -632,12 +673,300 @@ def _classify_rejected_event(ev: NormalizedEvent) -> tuple[int, int]:
     return (0, 0)
 
 
+def _parse_dispatch_binary_flag(value: Any) -> tuple[int | None, bool]:
+    """Parse ``0|1|bool|None`` from ``model_dispatch_validations`` without inferring missing values."""
+    if value is None:
+        return None, True
+    if type(value) is bool:
+        return (1 if value else 0), True
+    if type(value) is int and value in (0, 1):
+        return value, True
+    return None, False
+
+
+def _score_format_strict_dispatch(
+    *,
+    grouped: Mapping[tuple[str, str, str], list[NormalizedEvent]],
+    model_dispatch_validations: Sequence[Mapping[str, Any]],
+    report: FormatScoreReport,
+    mode: str | None,
+) -> FormatScoreReport:
+    """Strict v2 format scorer reading exclusively from ``model_dispatch_validations`` (O-06 item 6 / T04)."""
+    # 1. Index dispatch validation rows by (scope_kind, scope_id, model_call_id) and detect conflicts.
+    mdv_by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    mdv_seen_sigs: dict[tuple[str, str, str], set[tuple[Any, ...]]] = defaultdict(set)
+    for row in model_dispatch_validations:
+        if not isinstance(row, Mapping):
+            continue
+        sk = str(row.get("scope_kind") or "session")
+        sid = str(row.get("scope_id") or "")
+        mc_id = str(row.get("model_call_id") or "")
+        if not sid or not mc_id:
+            continue
+        key = (sk, sid, mc_id)
+        sig = (
+            row.get("format_valid"),
+            row.get("fmt_json"),
+            row.get("fmt_schema"),
+            row.get("executed"),
+            row.get("first_problem"),
+            row.get("linked_event_id"),
+            row.get("attempt_no"),
+        )
+        if sig in mdv_seen_sigs[key]:
+            report.duplicate_events_collapsed += 1
+            continue
+        mdv_seen_sigs[key].add(sig)
+        mdv_by_key[key].append(dict(row))
+
+    # 2. Evaluate each logical call key that has an expected-tool model.finished reply.
+    for key in sorted(grouped.keys()):
+        scope_kind, scope_id, mc_id = key
+        evs = grouped[key]
+        model_finished = [e for e in evs if e.kind == "model.finished"]
+        model_started = [e for e in evs if e.kind == "model.started"]
+
+        model_evs = model_finished or model_started
+        is_scripted_model = any(e.is_fixture for e in model_evs) if model_evs else False
+        role = next((e.role for e in evs if e.role), None)
+
+        if not model_finished:
+            # Strict v2: no model.finished reply -> no format check (never infer from tool.finished/rejected!)
+            continue
+
+        ok_finished = [e for e in model_finished if e.payload.get("status") == "ok"]
+        if not ok_finished:
+            report.excluded_failed_send_count += 1
+            continue
+        if all(e.payload.get("expected_tool") is False for e in ok_finished):
+            continue
+        if len(ok_finished) > 1:
+            report.duplicate_events_collapsed += len(ok_finished) - 1
+
+        rows = mdv_by_key.get(key)
+        if not rows:
+            detail = (
+                f"Missing model_dispatch_validations row for ({scope_kind}, {scope_id}, {mc_id}); "
+                "inference from tool.finished/tool.rejected/output is forbidden"
+            )
+            report.gaps.append(
+                {
+                    "scope_kind": scope_kind,
+                    "scope_id": scope_id,
+                    "model_call_id": mc_id,
+                    "reason": "missing_dispatch_validation",
+                    "detail": detail,
+                }
+            )
+            rec = FormatTurnRecord(
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                model_call_id=mc_id,
+                role=role,
+                is_fixture=is_scripted_model,
+                fmt_json=None,
+                fmt_schema=None,
+                executed=0,
+                status="incomplete",
+                reason="missing_dispatch_validation",
+                mode=mode,
+                format_valid=None,
+                first_problem=None,
+            )
+            if is_scripted_model:
+                report.scripted_records.append(rec)
+            else:
+                report.candidate_records.append(rec)
+            continue
+
+        if len(rows) > 1:
+            detail = f"Conflicting duplicate model_dispatch_validations rows for {key}: count={len(rows)}"
+            report.conflicts.append(detail)
+            report.gaps.append(
+                {
+                    "scope_kind": scope_kind,
+                    "scope_id": scope_id,
+                    "model_call_id": mc_id,
+                    "reason": "dispatch_validation_conflict",
+                    "detail": detail,
+                }
+            )
+            rec = FormatTurnRecord(
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                model_call_id=mc_id,
+                role=role,
+                is_fixture=is_scripted_model,
+                fmt_json=None,
+                fmt_schema=None,
+                executed=0,
+                status="incomplete",
+                reason="dispatch_validation_conflict",
+                mode=mode,
+                format_valid=None,
+                first_problem=None,
+            )
+            if is_scripted_model:
+                report.scripted_records.append(rec)
+            else:
+                report.candidate_records.append(rec)
+            continue
+
+        mdv = rows[0]
+        fv, fv_ok = _parse_dispatch_binary_flag(mdv.get("format_valid"))
+        fj, fj_ok = _parse_dispatch_binary_flag(mdv.get("fmt_json"))
+        fs, fs_ok = _parse_dispatch_binary_flag(mdv.get("fmt_schema"))
+        ex, ex_ok = _parse_dispatch_binary_flag(mdv.get("executed"))
+        first_problem = str(mdv["first_problem"]) if mdv.get("first_problem") is not None else None
+
+        conflict_reasons: list[str] = []
+        if not (fv_ok and fj_ok and fs_ok and ex_ok):
+            conflict_reasons.append("invalid_dispatch_validation_flag_type")
+
+        # Optional linked_event_id: when absent/None, lookup by (scope_kind, scope_id, model_call_id) succeeds;
+        # when explicitly present, it MUST match one of the ok model.finished events for this call!
+        linked_eid = mdv.get("linked_event_id")
+        if linked_eid is not None and str(linked_eid).strip():
+            ok_eids = {e.event_id for e in ok_finished}
+            if str(linked_eid) not in ok_eids:
+                conflict_reasons.append(
+                    f"linked_event_id_mismatch:mdv={linked_eid!r},ok_events={sorted(ok_eids)}"
+                )
+
+        # Cross-check attempt_no when present on validation row and on model.finished event(s)
+        mdv_att = mdv.get("attempt_no")
+        if mdv_att is not None:
+            if type(mdv_att) is not int or mdv_att < 1:
+                conflict_reasons.append(f"invalid_mdv_attempt_no:{mdv_att!r}")
+            else:
+                ev_atts = {e.attempt_no for e in ok_finished if e.attempt_no is not None}
+                if ev_atts and mdv_att not in ev_atts:
+                    conflict_reasons.append(
+                        f"attempt_no_mismatch:mdv={mdv_att},event_attempts={sorted(ev_atts)}"
+                    )
+
+        # Internal logical consistency on model_dispatch_validations fields (never inferring NULLs!)
+        if fv == 1 and (fj == 0 or fs == 0):
+            conflict_reasons.append(f"internal_flag_conflict:format_valid=1,fmt_json={fj},fmt_schema={fs}")
+        if fv == 0 and fj == 1 and fs == 1:
+            conflict_reasons.append("internal_flag_conflict:format_valid=0,fmt_json=1,fmt_schema=1")
+        if ex == 1 and fv == 0:
+            conflict_reasons.append("internal_flag_conflict:executed=1,format_valid=0")
+
+        # Cross-check explicit fields on model.finished response event(s) when present on both
+        for mf in ok_finished:
+            p = mf.payload
+            for fname, mdv_val in (
+                ("format_valid", fv),
+                ("fmt_json", fj),
+                ("fmt_schema", fs),
+                ("executed", ex),
+            ):
+                if mdv_val is None or fname not in p or p[fname] is None:
+                    continue
+                ev_val, ev_ok = _parse_dispatch_binary_flag(p[fname])
+                if not ev_ok:
+                    conflict_reasons.append(f"event_{fname}_invalid_type:{p[fname]!r}")
+                elif ev_val != mdv_val:
+                    conflict_reasons.append(f"event_{fname}_conflict:event={ev_val},mdv={mdv_val}")
+            out_obj = p.get("output")
+            if isinstance(out_obj, Mapping):
+                inv_calls = out_obj.get("invalid_tool_calls")
+                if isinstance(inv_calls, list) and inv_calls and fv == 1 and fj == 1 and fs == 1:
+                    conflict_reasons.append("event_output_invalid_tool_calls_conflict_with_mdv_valid")
+
+        if conflict_reasons:
+            detail = f"dispatch_validation_conflict for {key}: {'; '.join(conflict_reasons)}"
+            report.conflicts.append(detail)
+            report.gaps.append(
+                {
+                    "scope_kind": scope_kind,
+                    "scope_id": scope_id,
+                    "model_call_id": mc_id,
+                    "reason": "dispatch_validation_conflict",
+                    "detail": detail,
+                }
+            )
+            rec = FormatTurnRecord(
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                model_call_id=mc_id,
+                role=role,
+                is_fixture=is_scripted_model,
+                fmt_json=None,
+                fmt_schema=None,
+                executed=0,
+                status="incomplete",
+                reason=f"dispatch_validation_conflict:{conflict_reasons[0]}",
+                mode=mode,
+                format_valid=None,
+                first_problem=first_problem,
+            )
+        elif fj is None or fs is None or fv is None:
+            missing_f = [
+                n for n, v in (("fmt_json", fj), ("fmt_schema", fs), ("format_valid", fv)) if v is None
+            ]
+            detail = (
+                f"Incomplete model_dispatch_validations fields for {key}: missing {missing_f}; "
+                "inference from neighbor flags is forbidden"
+            )
+            report.gaps.append(
+                {
+                    "scope_kind": scope_kind,
+                    "scope_id": scope_id,
+                    "model_call_id": mc_id,
+                    "reason": "incomplete_dispatch_validation_fields",
+                    "detail": detail,
+                }
+            )
+            rec = FormatTurnRecord(
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                model_call_id=mc_id,
+                role=role,
+                is_fixture=is_scripted_model,
+                fmt_json=fj,
+                fmt_schema=fs,
+                executed=ex if ex is not None else 0,
+                status="incomplete",
+                reason=f"incomplete_dispatch_validation_fields:{','.join(missing_f)}",
+                mode=mode,
+                format_valid=fv,
+                first_problem=first_problem,
+            )
+        else:
+            rec = FormatTurnRecord(
+                scope_kind=scope_kind,
+                scope_id=scope_id,
+                model_call_id=mc_id,
+                role=role,
+                is_fixture=is_scripted_model,
+                fmt_json=fj,
+                fmt_schema=fs,
+                executed=ex if ex is not None else 0,
+                status="pass" if (fj == 1 and fs == 1 and fv == 1) else "fail",
+                reason=first_problem,
+                mode=mode,
+                format_valid=fv,
+                first_problem=first_problem,
+            )
+
+        if is_scripted_model:
+            report.scripted_records.append(rec)
+        else:
+            report.candidate_records.append(rec)
+
+    return report
+
+
 def score_format_events(
     events: Sequence[NormalizedEvent | StoredJournalEvent | Mapping[str, Any]],
     *,
     mode: str | None = None,
+    model_dispatch_validations: Sequence[Mapping[str, Any]] | None = None,
+    schema_version: int = 1,
 ) -> FormatScoreReport:
-    """Compute deduplicated ``fmt-json`` and ``fmt-schema`` outcomes per ``F03-T08``.
+    """Compute deduplicated ``fmt-json`` and ``fmt-schema`` outcomes per ``F03-T08`` & ``O-06`` item 6.
 
     Rules:
     - Unit key: ``(scope_kind, scope_id, model_call_id)``.
@@ -647,9 +976,17 @@ def score_format_events(
     - ``model.preflight(sent=False)`` and ``model.finished(status != "ok")`` produce ZERO format
       observations.
     - ``is_fixture=True`` (scripted ``I06`` model calls) are separated from candidate shares.
+    - When ``model_dispatch_validations is not None`` OR ``schema_version >= 2``, enforces strict
+      v2 dispatch-validation scoring: reads ``fmt_json``, ``fmt_schema``, ``format_valid``, and
+      ``executed`` strictly from ``model_dispatch_validations`` (never inferring from
+      ``tool.finished``, ``tool.rejected``, ``output``, or neighbor flags).
     """
+    strict_dispatch = (model_dispatch_validations is not None) or (int(schema_version) >= 2)
     normalized = [_to_normalized_event(e, i) for i, e in enumerate(events)]
-    report = FormatScoreReport()
+    report = FormatScoreReport(
+        schema_version=int(schema_version),
+        strict_dispatch_validation=strict_dispatch,
+    )
 
     # Deduplicate exact duplicate event deliveries (identical event_id + payload).
     seen_event_sigs: dict[str, tuple[str, str, int, str, dict[str, Any]]] = {}
@@ -674,6 +1011,14 @@ def score_format_events(
                 continue
             key = (ev.scope_kind, ev.scope_id, ev.model_call_id)
             grouped[key].append(ev)
+
+    if strict_dispatch:
+        return _score_format_strict_dispatch(
+            grouped=grouped,
+            model_dispatch_validations=model_dispatch_validations or (),
+            report=report,
+            mode=mode,
+        )
 
     for key in sorted(grouped.keys()):
         scope_kind, scope_id, mc_id = key

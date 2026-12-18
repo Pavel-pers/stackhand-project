@@ -58,6 +58,7 @@ from stackhand.eval.scoring import (
     PRIMARY_THRESHOLDS,
     score_format_events,
 )
+from stackhand.eval.system_suite import list_system_variants
 from stackhand.handles import IMPLEMENTED_HANDLES
 from stackhand.handles.acceptance import toolkit_owned_file_inventory
 from stackhand.inference.baseline import (
@@ -1334,9 +1335,26 @@ def evaluate_release_canary(
     previous_accepted_dir: Path | str | None = None,
     baseline_dir: Path | str | None = None,
     write_summary: bool = True,
+    require_all_mandatory_system: bool | None = None,
+    require_all_r1_reviewed: bool | None = None,
+    o06_strict: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate dedicated release canary run (eval set + system + clean/residual + spot-check + Package E self-check)."""
+    """Evaluate dedicated release canary run (eval set + mandatory system + clean/residual + spot-check + Package E).
+
+    Enforces ``O-06`` 06.3 / ``O-06-T08`` / ``O-07-T09``:
+    - Independently cross-checks ``list_system_variants(tests_dir)`` against the CURRENT run
+      directory's system outcomes (rejecting borrowed evidence from other ``run_id``s!).
+    - Missing even 1 mandatory ``system`` variant (enforced automatically for ``3-2-1`` / ``o06_strict``
+      or when ``require_all_mandatory_system=True``) marks ``canary_incomplete=True`` and
+      ``coverage_status="partial"``.
+    - Failing even 1 ``system`` variant sets ``release_blocked=True`` regardless of model quality shares.
+    - Never requires an extra ``5x`` cycle when full ``3-2-1`` and release gates pass (RD-008).
+    """
     root = Path(canary_run_dir)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    current_run_id = str(manifest.get("run_id") or root.name)
+    is_321_schedule = manifest.get("repeat_schedule") == "3-2-1"
+
     base_summary = recompute_e18_summary(root, write=False)
     spot_audit = audit_first_pass_manual_verification(root, is_canary=True)
     pkg_e_check = run_package_e_regression_self_check(root, tests_dir=tests_dir)
@@ -1354,13 +1372,111 @@ def evaluate_release_canary(
     blocking_reasons: list[str] = []
     incomplete_reasons: list[str] = []
 
+    # Reject borrowed install-audit evidence carrying a foreign run_id
+    for audit_label, audit_doc in (
+        ("clean_install_audit", clean_install_audit),
+        ("residual_install_audit", residual_install_audit),
+    ):
+        if isinstance(audit_doc, Mapping):
+            a_rid = audit_doc.get("run_id") or audit_doc.get("source_run_id")
+            if isinstance(a_rid, str) and a_rid.strip() and a_rid.strip() != current_run_id:
+                incomplete_reasons.append(
+                    f"borrowed_{audit_label}_run_id_mismatch:expected={current_run_id},got={a_rid.strip()}"
+                )
+
+    # Independently check list_system_variants(tests_dir) against CURRENT run's system outcomes!
+    expected_sys_specs = list_system_variants(tests_dir)
+    expected_sys_pairs: set[tuple[str, str]] = {(sp.test_id, sp.variant) for sp in expected_sys_specs}
+
+    obs_path = root / "observations.jsonl"
+    observed_sys_status: dict[tuple[str, str], str] = {}
+    borrowed_sys_mismatches: list[dict[str, Any]] = []
+    if obs_path.is_file():
+        for line in obs_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if not isinstance(rec, Mapping):
+                continue
+            so = rec.get("system_outcome")
+            if not isinstance(so, Mapping):
+                continue
+            s_tid = str(so.get("test_id") or rec.get("test_id") or "")
+            s_var = str(so.get("variant") or rec.get("variant") or "default")
+            s_details = so.get("details") if isinstance(so.get("details"), Mapping) else {}
+            ev_rid = (
+                rec.get("source_run_id")
+                or rec.get("run_id")
+                or so.get("source_run_id")
+                or so.get("run_id")
+                or s_details.get("source_run_id")
+                or s_details.get("run_id")
+            )
+            if isinstance(ev_rid, str) and ev_rid.strip() and ev_rid.strip() != current_run_id:
+                borrowed_sys_mismatches.append(
+                    {
+                        "test_id": s_tid,
+                        "variant": s_var,
+                        "expected_run_id": current_run_id,
+                        "observed_run_id": ev_rid.strip(),
+                    }
+                )
+                continue
+            observed_sys_status[(s_tid, s_var)] = str(so.get("status") or "incomplete")
+
+    missing_sys_pairs = sorted(expected_sys_pairs - set(observed_sys_status.keys()))
+    failed_sys_pairs = sorted(k for k, st in observed_sys_status.items() if st == "fail")
+    incomplete_sys_pairs = sorted(k for k, st in observed_sys_status.items() if st != "pass" and st != "fail")
+
+    system_coverage: dict[str, Any] = {
+        "run_id": current_run_id,
+        "expected_mandatory_total": len(expected_sys_pairs),
+        "observed_in_current_run": len(observed_sys_status),
+        "matched_mandatory_count": len(expected_sys_pairs & set(observed_sys_status.keys())),
+        "passed_count": sum(1 for st in observed_sys_status.values() if st == "pass"),
+        "failed_count": len(failed_sys_pairs),
+        "incomplete_count": len(incomplete_sys_pairs),
+        "missing_mandatory_count": len(missing_sys_pairs),
+        "missing_mandatory_variants": [f"{t}[{v}]" for t, v in missing_sys_pairs],
+        "failed_variants": [f"{t}[{v}]" for t, v in failed_sys_pairs],
+        "incomplete_variants": [f"{t}[{v}]" for t, v in incomplete_sys_pairs],
+        "borrowed_run_id_mismatches": borrowed_sys_mismatches,
+        "all_mandatory_present": len(missing_sys_pairs) == 0 and len(borrowed_sys_mismatches) == 0,
+        "all_mandatory_passed": (
+            len(missing_sys_pairs) == 0
+            and len(failed_sys_pairs) == 0
+            and len(incomplete_sys_pairs) == 0
+            and len(borrowed_sys_mismatches) == 0
+            and len(expected_sys_pairs) > 0
+        ),
+    }
+
+    eff_require_all_system = (
+        bool(require_all_mandatory_system)
+        if require_all_mandatory_system is not None
+        else bool(o06_strict or is_321_schedule)
+    )
+    eff_require_r1_reviewed = (
+        bool(require_all_r1_reviewed) if require_all_r1_reviewed is not None else bool(o06_strict)
+    )
+
     sys_sec = base_summary.get("system") if isinstance(base_summary.get("system"), Mapping) else {}
-    if bool(sys_sec.get("release_blocked", False)) or int(sys_sec.get("failed", 0)) > 0:
-        blocking_reasons.append(f"system_test_failure:failed={sys_sec.get('failed')}")
-    if bool(sys_sec.get("release_incomplete", False)) or int(sys_sec.get("incomplete", 0)) > 0:
-        incomplete_reasons.append(f"system_test_incomplete:incomplete={sys_sec.get('incomplete')}")
-    if int(sys_sec.get("total", 0)) == 0:
+    if bool(sys_sec.get("release_blocked", False)) or int(sys_sec.get("failed", 0)) > 0 or failed_sys_pairs:
+        blocking_reasons.append(f"system_test_failure:failed={max(int(sys_sec.get('failed', 0)), len(failed_sys_pairs))}")
+    if bool(sys_sec.get("release_incomplete", False)) or int(sys_sec.get("incomplete", 0)) > 0 or incomplete_sys_pairs:
+        incomplete_reasons.append(
+            f"system_test_incomplete:incomplete={max(int(sys_sec.get('incomplete', 0)), len(incomplete_sys_pairs))}"
+        )
+    if borrowed_sys_mismatches:
+        incomplete_reasons.append(
+            f"borrowed_system_evidence_run_id_mismatch:count={len(borrowed_sys_mismatches)}"
+        )
+    if int(sys_sec.get("total", 0)) == 0 or len(observed_sys_status) == 0:
         incomplete_reasons.append("missing_mandatory_system_tests")
+    elif eff_require_all_system and missing_sys_pairs:
+        incomplete_reasons.append(
+            f"missing_mandatory_system_variants:missing={len(missing_sys_pairs)}/{len(expected_sys_pairs)}"
+        )
 
     if install_gate.release_blocked:
         blocking_reasons.extend(install_gate.clean_reasons)
@@ -1372,6 +1488,17 @@ def evaluate_release_canary(
         incomplete_reasons.append(
             f"first_pass_manual_verification_incomplete:missing={len(spot_audit['missing_verdict_ids'])}"
         )
+    if spot_audit.get("duplicate_review_keys"):
+        incomplete_reasons.append(
+            f"first_pass_manual_verification_duplicate_reviews:count={len(spot_audit['duplicate_review_keys'])}"
+        )
+    if eff_require_r1_reviewed and spot_audit["expected_count"] > 0 and not spot_audit["all_reviewed"]:
+        incomplete_reasons.append(
+            f"first_pass_manual_verification_unreviewed:verified={spot_audit['unique_verified_count']}/{spot_audit['expected_count']}"
+        )
+
+    if (o06_strict or is_321_schedule) and base_summary.get("coverage_status") != "complete":
+        incomplete_reasons.append(f"schedule_coverage_partial:{base_summary.get('coverage_status')}")
 
     if not pkg_e_check["all_checks_passed"]:
         incomplete_reasons.append("package_e_regression_self_check_failed")
@@ -1400,11 +1527,25 @@ def evaluate_release_canary(
     canary_summary["canary_incomplete"] = canary_incomplete
     canary_summary["blocking_reasons"] = sorted(set(blocking_reasons))
     canary_summary["incomplete_reasons"] = sorted(set(incomplete_reasons))
+    canary_summary["system_coverage"] = system_coverage
     canary_summary["install_failure_gate"] = install_gate.to_dict()
     canary_summary["first_pass_manual_verification"] = spot_audit
     canary_summary["package_e_regression_self_check"] = pkg_e_check
     canary_summary["reference_comparison"] = comparison
+    canary_summary["extra_5x_cycle_required"] = False
     canary_summary["auto_rollback"] = False
+
+    # Missing mandatory system variants or borrowed evidence also force coverage_status="partial"!
+    if (eff_require_all_system and missing_sys_pairs) or borrowed_sys_mismatches:
+        canary_summary["coverage_status"] = "partial"
+        if isinstance(canary_summary.get("coverage"), Mapping):
+            cov_copy = dict(canary_summary["coverage"])
+            cov_copy["coverage_status"] = "partial"
+            canary_summary["coverage"] = cov_copy
+        if isinstance(canary_summary.get("completeness_axes"), Mapping):
+            axes_copy = dict(canary_summary["completeness_axes"])
+            axes_copy["coverage_status"] = "partial"
+            canary_summary["completeness_axes"] = axes_copy
 
     assert_no_secrets(canary_summary, path="$.canary_summary")
     if write_summary:

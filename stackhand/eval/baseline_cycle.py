@@ -28,11 +28,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import inspect
 import json
+import math
 import os
+import re
 import stat
 import sys
+from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field, replace
@@ -85,6 +89,8 @@ from stackhand.eval.repeat_schedule import (
     REPEAT_SCHEDULE_VERSION,
     RepeatScheduleMode,
     RepeatScheduleSpec,
+    compute_repeat_schedule_hash,
+    decode_manifest_repeats_by_test_id,
     infer_schedule_from_manifest,
     resolve_repeat_schedule,
 )
@@ -125,6 +131,7 @@ from stackhand.inference.baseline import (
     EvalCycleData,
     GpuMeasurementObservation,
     compute_gpu_cost,
+    extract_manifest_repeat_schedule,
     load_eval_cycle,
     load_stand_provenance,
     validate_series_integrity,
@@ -133,6 +140,18 @@ from stackhand.inference.baseline import (
 DEFAULT_STAND_REPORTS_DIR = Path("models/inference/stand_reports")
 DEFAULT_TOPOLOGY_JSON_PATH = Path("infra/topology.json")
 CANONICAL_BASELINE_CANDIDATES: tuple[str, str] = ("qwen38-27b", "qwen36-35b-a3b-r38")
+O06_LEADER_CANDIDATE_ID: str = "qwen38-27b"
+O06_LEADER_MODEL_TAG: str = "stackhand-qwen38-27b:q8"
+O06_REQUIRED_MANIFEST_SCHEDULE_FIELDS: tuple[str, ...] = (
+    "repeat_schedule",
+    "repeat_schedule_version",
+    "repeat_schedule_hash",
+    "promoted_to_3x",
+    "repeats_by_test_id",
+    "planned_runs_by_repeat",
+    "planned_units_total",
+)
+_O06_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 BASELINE_PLANNED_REPEATS: int = 5
 I10_BOUNDARY_OK_TOKENS: int = 57344
 I10_BOUNDARY_OVERFLOW_TOKENS: int = 57345
@@ -142,7 +161,7 @@ ExecutionStage = Literal["add_server_e2e", "working_e2e", "node_isolate", "chain
 CyclePhaseMode = Literal["infer", "judge", "all"]
 CoverageStatus = Literal["complete", "full", "partial"]
 GpuTimeStatus = Literal["measured", "unknown"]
-ManualReviewStatus = Literal["pending_human_review", "verified_agree", "verified_disagree"]
+ManualReviewStatus = Literal["pending", "pending_human_review", "verified_agree", "verified_disagree"]
 ScreeningSliceAxis = Literal["all", "axis1", "axis2", "axis3"]
 
 STAGE_EXECUTION_ORDER: tuple[ExecutionStage, ...] = (
@@ -229,8 +248,395 @@ class ResumeCompatibilityError(ValueError):
     """Raised when ``--resume`` detects mismatched model digest, prompt hash, or dataset hash."""
 
 
+class O06PreSendValidationError(ResumeCompatibilityError):
+    """Raised BEFORE any HTTP POST when an ``O-06`` leader-only / 3-2-1 guard is violated."""
+
+
 class CompatibilityBlockedError(RuntimeError):
     """Raised when launching a canonical low-mode baseline on a build failing F07-T01 gate."""
+
+
+def validate_o06_request_payload(
+    payload: Mapping[str, Any],
+    *,
+    expected_seed: int | None = None,
+    expected_model_tag: str = O06_LEADER_MODEL_TAG,
+) -> list[str]:
+    """Validate an outgoing Ollama ``/api/chat`` request payload under strict ``O-06`` rules (``O-06-T01``).
+
+    Enforces strict Python runtime types (``type(v) is bool`` for booleans, rejecting ``0`` vs ``False``;
+    ``type(v) is int`` for integers, rejecting ``11.0`` vs ``11``), ``temperature > 0``, ``think == 'low'``,
+    and exact leader model tag.
+    """
+    errors: list[str] = []
+    if not isinstance(payload, Mapping):
+        return ["request_payload_must_be_mapping"]
+
+    if "model" in payload and payload["model"] != expected_model_tag:
+        errors.append(f"model_tag_mismatch:{payload['model']!r}!={expected_model_tag!r}")
+
+    for bool_key in ("stream", "truncate"):
+        if bool_key in payload:
+            bv = payload[bool_key]
+            if type(bv) is not bool:
+                errors.append(
+                    f"type_spoofing_bool_expected:{bool_key}={bv!r}({type(bv).__name__})"
+                )
+            elif bool_key == "stream" and bv is not False:
+                errors.append(f"stream_must_be_false:got={bv!r}")
+
+    if "think" in payload:
+        tv = payload["think"]
+        if not isinstance(tv, str) or tv != "low":
+            errors.append(f"think_must_be_low:got={tv!r}({type(tv).__name__})")
+
+    opts = payload.get("options") if isinstance(payload.get("options"), Mapping) else {}
+    # Check both top-level and nested options dicts
+    for container_name, container in (("payload", payload), ("options", opts)):
+        if "temperature" in container and container["temperature"] is not None:
+            temp = container["temperature"]
+            if type(temp) is bool or not isinstance(temp, (int, float)) or not math.isfinite(float(temp)) or float(temp) <= 0.0:
+                errors.append(
+                    f"invalid_temperature_must_be_positive:{container_name}.temperature={temp!r}({type(temp).__name__})"
+                )
+        for bool_k in ("stream", "truncate"):
+            if container_name == "options" and bool_k in container and type(container[bool_k]) is not bool:
+                errors.append(
+                    f"type_spoofing_bool_expected:options.{bool_k}={container[bool_k]!r}({type(container[bool_k]).__name__})"
+                )
+        for int_k in ("seed", "num_ctx", "num_predict", "top_k"):
+            if int_k in container and container[int_k] is not None:
+                iv = container[int_k]
+                if type(iv) is not int:
+                    errors.append(
+                        f"type_spoofing_int_expected:{container_name}.{int_k}={iv!r}({type(iv).__name__})"
+                    )
+                elif int_k == "seed":
+                    if iv < 0:
+                        errors.append(f"invalid_negative_seed:{iv}")
+                    elif expected_seed is not None and iv != expected_seed:
+                        errors.append(f"seed_mismatch:{iv}!={expected_seed}")
+                elif iv <= 0:
+                    errors.append(f"invalid_non_positive_{int_k}:{iv}")
+
+    return errors
+
+
+def validate_o06_pre_send_config(
+    *,
+    candidate_profile: str,
+    repeat_schedule: str | None,
+    repeat_schedule_explicit: bool = True,
+    verify_pair: str | None = None,
+    repeat_list: Sequence[int] | None = None,
+    expected_digest: str | None = None,
+    observed_digest: str | None = None,
+    temperature: Any = None,
+    request_params: Mapping[str, Any] | None = None,
+    manifest: Mapping[str, Any] | None = None,
+    plan_variant_counts: Mapping[str, int] | None = None,
+    expected_plan: BaselineCyclePlan | None = None,
+    expected_seed: int | None = None,
+    is_resume: bool = False,
+) -> dict[str, Any]:
+    """Enforce ALL strict ``O-06`` leader-only & ``3-2-1`` pre-send guards BEFORE the first HTTP POST.
+
+    Raises :class:`O06PreSendValidationError` (a subclass of :class:`ResumeCompatibilityError` and
+    ``ValueError``) with every detected violation on any failure.
+    """
+    errors: list[str] = []
+
+    # 1. Reject --verify-pair in O-06 leader-only mode (O-06-T08)
+    if verify_pair is not None and str(verify_pair).strip() != "":
+        errors.append(f"verify_pair_forbidden_in_o06:{verify_pair!r}")
+
+    # 2. Reject any candidate other than qwen38-27b (stackhand-qwen38-27b:q8)
+    resolved_prof: BuildProfile | None = None
+    try:
+        resolved_prof = get_build_profile(candidate_profile)
+    except Exception:  # noqa: BLE001
+        resolved_prof = None
+    if (
+        resolved_prof is None
+        or resolved_prof.candidate_id != O06_LEADER_CANDIDATE_ID
+        or resolved_prof.model_tag != O06_LEADER_MODEL_TAG
+    ):
+        errors.append(
+            f"o06_requires_leader_qwen38_27b_only:got={candidate_profile!r}"
+        )
+
+    # 3. Reject missing explicit --repeat-schedule or non-3-2-1 schedule (O-06-T08)
+    if not repeat_schedule_explicit:
+        errors.append("missing_explicit_repeat_schedule:o06_requires_explicit_3-2-1")
+    elif repeat_schedule != "3-2-1":
+        errors.append(f"o06_requires_repeat_schedule_3_2_1:got={repeat_schedule!r}")
+
+    # 4. Require repeat_list is None for full O-06 execution plan (06.2)
+    if repeat_list is not None:
+        errors.append(f"o06_requires_repeat_list_none:got={list(repeat_list)!r}")
+
+    # 5. Digest verification
+    if (
+        expected_digest is not None
+        and observed_digest is not None
+        and str(observed_digest).strip() != str(expected_digest).strip()
+    ):
+        errors.append(
+            f"runtime_tag_digest_mismatch:expected={expected_digest!r},observed={observed_digest!r}"
+        )
+
+    # 6. Temperature > 0 (and reject bool/non-numeric)
+    if temperature is not None and (
+        type(temperature) is bool
+        or not isinstance(temperature, (int, float))
+        or not math.isfinite(float(temperature))
+        or float(temperature) <= 0.0
+    ):
+        errors.append(
+            f"invalid_temperature_must_be_positive:temperature={temperature!r}({type(temperature).__name__})"
+        )
+
+    # 7. Request payload strict type & parameter checks (0 vs False, 11.0 vs 11, temperature > 0, tag, seed)
+    if request_params is not None:
+        errors.extend(
+            validate_o06_request_payload(
+                request_params,
+                expected_seed=expected_seed,
+                expected_model_tag=O06_LEADER_MODEL_TAG,
+            )
+        )
+
+    # 8. Raw 7-field manifest verification BEFORE normalization (catches tampered map/sum, empty map, deleted hash!)
+    if manifest is not None:
+        if not isinstance(manifest, Mapping):
+            errors.append("manifest_must_be_mapping")
+        else:
+            # Model identity & sampling params inside manifest
+            m_model = manifest.get("model")
+            if isinstance(m_model, Mapping):
+                m_tag = m_model.get("model_tag") or m_model.get("version")
+                if m_tag != O06_LEADER_MODEL_TAG:
+                    errors.append(f"manifest_model_tag_mismatch:{m_tag!r}!={O06_LEADER_MODEL_TAG!r}")
+                m_cid = m_model.get("candidate_id")
+                if m_cid is not None and m_cid != O06_LEADER_CANDIDATE_ID:
+                    errors.append(
+                        f"manifest_candidate_id_mismatch:{m_cid!r}!={O06_LEADER_CANDIDATE_ID!r}"
+                    )
+                m_dig = m_model.get("runtime_tag_digest")
+                if expected_digest is not None:
+                    if not isinstance(m_dig, str) or m_dig.strip() != str(expected_digest).strip():
+                        errors.append(
+                            f"manifest_runtime_tag_digest_mismatch:expected={expected_digest!r},observed={m_dig!r}"
+                        )
+                elif m_dig is None or not str(m_dig).strip():
+                    errors.append("manifest_missing_runtime_tag_digest")
+
+                for p_key in ("sampling_params", "parameters"):
+                    sp = m_model.get(p_key)
+                    if isinstance(sp, Mapping):
+                        if "temperature" in sp:
+                            t_v = sp["temperature"]
+                            if (
+                                type(t_v) is bool
+                                or not isinstance(t_v, (int, float))
+                                or not math.isfinite(float(t_v))
+                                or float(t_v) <= 0.0
+                            ):
+                                errors.append(
+                                    f"manifest_invalid_temperature:{p_key}.temperature={t_v!r}"
+                                )
+                        for bk in ("stream", "truncate"):
+                            if bk in sp and type(sp[bk]) is not bool:
+                                errors.append(
+                                    f"manifest_type_spoofing_bool:{p_key}.{bk}={sp[bk]!r}({type(sp[bk]).__name__})"
+                                )
+                        for ik in ("seed", "num_ctx", "num_predict", "top_k"):
+                            if ik in sp and sp[ik] is not None and type(sp[ik]) is not int:
+                                errors.append(
+                                    f"manifest_type_spoofing_int:{p_key}.{ik}={sp[ik]!r}({type(sp[ik]).__name__})"
+                                )
+            else:
+                errors.append("manifest_missing_model_block")
+
+            # Strict integer seed types in manifest['seeds'] (reject float 11.0 or bool!)
+            m_seeds = manifest.get("seeds")
+            if isinstance(m_seeds, Mapping):
+                for s_tid, rep_map in m_seeds.items():
+                    if not isinstance(rep_map, Mapping):
+                        continue
+                    for r_k, s_v in rep_map.items():
+                        if type(s_v) is not int:
+                            errors.append(
+                                f"manifest_seed_type_spoofing:{s_tid}[{r_k}]={s_v!r}({type(s_v).__name__})"
+                            )
+
+            # Require ALL 7 raw to_manifest_fields present BEFORE normalization!
+            missing_raw_fields = [
+                f for f in O06_REQUIRED_MANIFEST_SCHEDULE_FIELDS if f not in manifest or manifest.get(f) is None
+            ]
+            if missing_raw_fields:
+                errors.append(f"manifest_missing_raw_schedule_fields:{','.join(missing_raw_fields)}")
+            else:
+                raw_mode = manifest["repeat_schedule"]
+                raw_ver = manifest["repeat_schedule_version"]
+                raw_hash = manifest["repeat_schedule_hash"]
+                raw_prom = manifest["promoted_to_3x"]
+                raw_map = manifest["repeats_by_test_id"]
+                raw_pbr = manifest["planned_runs_by_repeat"]
+                raw_total = manifest["planned_units_total"]
+
+                if raw_mode != "3-2-1":
+                    errors.append(f"manifest_repeat_schedule_must_be_3_2_1:got={raw_mode!r}")
+                if not isinstance(raw_ver, str) or not raw_ver.strip():
+                    errors.append(f"manifest_invalid_repeat_schedule_version:{raw_ver!r}")
+                if not isinstance(raw_hash, str) or not _O06_SHA256_RE.fullmatch(raw_hash):
+                    errors.append(f"manifest_invalid_repeat_schedule_hash:{raw_hash!r}")
+                if not isinstance(raw_prom, Sequence) or isinstance(raw_prom, (str, bytes)):
+                    errors.append("manifest_invalid_promoted_to_3x")
+                if not isinstance(raw_map, Mapping) or len(raw_map) == 0:
+                    errors.append("manifest_empty_repeats_by_test_id")
+                else:
+                    bad_map_vals = [
+                        f"{k}={v!r}({type(v).__name__})"
+                        for k, v in raw_map.items()
+                        if type(v) is not int or not (1 <= v <= 3)
+                    ]
+                    if bad_map_vals:
+                        errors.append(f"manifest_invalid_repeats_by_test_id_values:{','.join(bad_map_vals[:5])}")
+
+                if type(raw_total) is not int or raw_total <= 0:
+                    errors.append(
+                        f"manifest_invalid_planned_units_total:{raw_total!r}({type(raw_total).__name__})"
+                    )
+                if not isinstance(raw_pbr, Mapping) or len(raw_pbr) == 0:
+                    errors.append("manifest_empty_planned_runs_by_repeat")
+                else:
+                    bad_pbr_vals = [
+                        f"{k}={v!r}({type(v).__name__})"
+                        for k, v in raw_pbr.items()
+                        if type(v) is not int or v < 0
+                    ]
+                    if bad_pbr_vals:
+                        errors.append(f"manifest_invalid_planned_runs_by_repeat_values:{','.join(bad_pbr_vals[:5])}")
+
+                # Independently decode raw_map ONLY (never filling from leaf fallback!) and recompute SHA-256!
+                if isinstance(raw_map, Mapping) and len(raw_map) > 0 and isinstance(raw_ver, str) and raw_ver.strip():
+                    # Decode raw_map keys using leaf test_hash / sha256 reverse lookup ONLY for keys actually in raw_map
+                    full_decoded = decode_manifest_repeats_by_test_id(manifest)
+                    # Build exact reverse map so we only decode keys present in raw_map (never reviving deleted keys!)
+                    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+                    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+                    h_to_tid: dict[str, str] = {}
+                    vc_from_manifest: dict[str, int] = {}
+                    for leaf in raw_leaves:
+                        if not isinstance(leaf, Mapping) or not leaf.get("test_id"):
+                            continue
+                        ltid = str(leaf["test_id"])
+                        lhash = str(leaf.get("test_hash") or "").strip()
+                        if lhash:
+                            h_to_tid[f"hash:{lhash}"] = ltid
+                        h_to_tid[f"hash:{hashlib.sha256(ltid.encode('utf-8')).hexdigest()}"] = ltid
+                        app_v = leaf.get("applicable_variants")
+                        vc_from_manifest[ltid] = (
+                            len(app_v)
+                            if isinstance(app_v, Sequence) and not isinstance(app_v, (str, bytes)) and len(app_v) > 0
+                            else 1
+                        )
+                    for ftid in full_decoded:
+                        h_to_tid.setdefault(f"hash:{hashlib.sha256(ftid.encode('utf-8')).hexdigest()}", ftid)
+
+                    decoded_raw_only: dict[str, int] = {}
+                    for rk, rv in raw_map.items():
+                        if type(rv) is int:
+                            decoded_raw_only[h_to_tid.get(str(rk), str(rk))] = rv
+
+                    prom_list = (
+                        sorted({str(t).strip() for t in raw_prom if str(t).strip()})
+                        if isinstance(raw_prom, Sequence) and not isinstance(raw_prom, (str, bytes))
+                        else []
+                    )
+                    recomputed_hash = compute_repeat_schedule_hash(
+                        str(raw_mode),
+                        decoded_raw_only,
+                        prom_list,
+                        version=raw_ver,
+                    )
+                    if isinstance(raw_hash, str) and raw_hash != recomputed_hash:
+                        errors.append(
+                            f"repeat_schedule_hash_mismatch:manifest={raw_hash},recomputed={recomputed_hash}"
+                        )
+
+                    # Cross-check with Group I's extract_manifest_repeat_schedule (06.2)
+                    i_sched = extract_manifest_repeat_schedule(manifest)
+                    if i_sched.hash_valid is False:
+                        errors.append(
+                            f"group_i_repeat_schedule_hash_invalid:manifest={raw_hash},expected={i_sched.expected_repeat_schedule_hash}"
+                        )
+
+                    # Independently verify planned_runs_by_repeat & planned_units_total sum consistency!
+                    eff_vc = dict(plan_variant_counts) if plan_variant_counts is not None else vc_from_manifest
+                    if eff_vc and isinstance(raw_pbr, Mapping) and type(raw_total) is int:
+                        max_r = max(decoded_raw_only.values(), default=0)
+                        exp_pbr = {
+                            str(r): sum(eff_vc.get(tid, 1) for tid, k_i in decoded_raw_only.items() if r <= k_i)
+                            for r in range(1, max_r + 1)
+                        }
+                        exp_total = sum(exp_pbr.values())
+                        norm_raw_pbr = {
+                            str(k): v
+                            for k, v in raw_pbr.items()
+                            if type(v) is int
+                        }
+                        if norm_raw_pbr != exp_pbr:
+                            errors.append(
+                                f"planned_runs_by_repeat_sum_mismatch:manifest={norm_raw_pbr},expected={exp_pbr}"
+                            )
+                        if raw_total != exp_total:
+                            errors.append(
+                                f"planned_units_total_sum_mismatch:manifest={raw_total},expected={exp_total}"
+                            )
+                        if sum(norm_raw_pbr.values()) != raw_total:
+                            errors.append(
+                                f"planned_units_total_vs_pbr_mismatch:total={raw_total},sum_pbr={sum(norm_raw_pbr.values())}"
+                            )
+                    elif isinstance(raw_pbr, Mapping) and type(raw_total) is int:
+                        pbr_sum = sum(v for v in raw_pbr.values() if type(v) is int)
+                        if pbr_sum != raw_total:
+                            errors.append(
+                                f"planned_units_total_vs_pbr_mismatch:total={raw_total},sum_pbr={pbr_sum}"
+                            )
+
+                    # Independently compare against expected_plan when supplied!
+                    if expected_plan is not None:
+                        if raw_hash != expected_plan.repeat_schedule_hash:
+                            errors.append(
+                                f"manifest_vs_plan_hash_mismatch:manifest={raw_hash},plan={expected_plan.repeat_schedule_hash}"
+                            )
+                        if decoded_raw_only != expected_plan.repeats_by_test_id:
+                            errors.append("manifest_vs_plan_repeats_by_test_id_mismatch")
+                        if raw_total != expected_plan.planned_units_total:
+                            errors.append(
+                                f"manifest_vs_plan_total_mismatch:manifest={raw_total},plan={expected_plan.planned_units_total}"
+                            )
+                        if isinstance(raw_pbr, Mapping) and {
+                            str(k): v for k, v in raw_pbr.items() if type(v) is int
+                        } != dict(expected_plan.planned_runs_by_repeat):
+                            errors.append("manifest_vs_plan_runs_by_repeat_mismatch")
+
+    if errors:
+        phase_tag = "resume" if is_resume else "start"
+        raise O06PreSendValidationError(
+            f"O-06 pre-send guard rejected configuration before HTTP POST ({phase_tag}): " + "; ".join(errors)
+        )
+
+    return {
+        "ok": True,
+        "o06_leader_only": True,
+        "candidate_id": O06_LEADER_CANDIDATE_ID,
+        "model_tag": O06_LEADER_MODEL_TAG,
+        "repeat_schedule": "3-2-1",
+        "is_resume": is_resume,
+    }
 
 
 def deterministic_seed(test_id: str, repeat: int) -> int:
@@ -1605,6 +2011,28 @@ def _classify_stage_for_leaf(test_id: str, kind: str) -> ExecutionStage:
     return "working_e2e"
 
 
+def build_expected_units_by_metric_from_plan(
+    plan: BaselineCyclePlan,
+) -> dict[str, list[tuple[str, int, tuple[str, ...]]]]:
+    """Build ``expected_units_by_metric`` mapping ``metric -> [(test_id, repeat, variants)]`` from a full plan."""
+    by_metric_unit: dict[str, dict[tuple[str, int], set[str]]] = {}
+    for item in plan.items:
+        for m in item.metrics:
+            by_metric_unit.setdefault(str(m), {}).setdefault((item.test_id, item.repeat), set()).add(item.variant)
+        if item.kind == "e2e":
+            by_metric_unit.setdefault("e2e", {}).setdefault((item.test_id, item.repeat), set()).add(item.variant)
+            by_metric_unit.setdefault("e2e-expected-state", {}).setdefault(
+                (item.test_id, item.repeat), set()
+            ).add(item.variant)
+    return {
+        m: [
+            (tid, rep, tuple(sorted(vars_set)))
+            for (tid, rep), vars_set in sorted(unit_map.items())
+        ]
+        for m, unit_map in sorted(by_metric_unit.items())
+    }
+
+
 def build_baseline_cycle_plan(
     tests_dir: Path | str = Path("tests"),
     *,
@@ -1612,6 +2040,8 @@ def build_baseline_cycle_plan(
     repeat_list: Sequence[int] | None = None,
     repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE,
     promoted_to_3x: Sequence[str] = (),
+    custom_repeats_by_test_id: Mapping[str, int] | Path | str | None = None,
+    registry_version: str | None = None,
     stages: Sequence[ExecutionStage] | None = None,
     test_ids: Sequence[str] | None = None,
     variant_filters: Mapping[str, Sequence[str]] | None = None,
@@ -1683,8 +2113,21 @@ def build_baseline_cycle_plan(
     excluded_keys = {(ex.test_id, ex.variant) for ex in denom.excluded_variants}
     chain_variant_set = set(denom.chain_variants)
 
-    # Enumerate active Program-Minimum (147 leaves / 207 variants) + 7 chains (8 variants)
-    inv_records = load_inventory(root)
+    # Enumerate active Program-Minimum (147 leaves / 207 variants) + 7 chains (8 variants),
+    # or discover leaf config.yaml packages when evaluating an independent synthetic holdout tree.
+    inv_path = root / "inventory.jsonl"
+    if inv_path.is_file():
+        inv_records = load_inventory(root)
+        leaf_entries: list[tuple[str, str]] = [
+            (rec.path, rec.kind) for rec in sorted(inv_records, key=lambda r: r.path)
+        ]
+    else:
+        leaf_entries = []
+        for cfg_p in sorted(root.rglob("config.yaml")):
+            rel_tid = cfg_p.parent.relative_to(root).as_posix()
+            pkg_probe = load_test_package(root, rel_tid, inventory_hashes=inv_hashes)
+            leaf_entries.append((rel_tid, str(pkg_probe.kind or "")))
+
     per_stage_templates: dict[ExecutionStage, list[dict[str, Any]]] = {
         s: [] for s in STAGE_EXECUTION_ORDER
     }
@@ -1697,9 +2140,7 @@ def build_baseline_cycle_plan(
     chain_leaves_set: set[str] = set()
     chain_var_count = 0
 
-    for rec in sorted(inv_records, key=lambda r: r.path):
-        tid = rec.path
-        kind = rec.kind
+    for tid, kind in leaf_entries:
         is_chain_leaf = tid.startswith("chain/") or any(c_tid == tid for c_tid, _ in chain_variant_set)
         if not is_chain_leaf and kind not in ("node-isolate", "e2e"):
             continue
@@ -1788,6 +2229,8 @@ def build_baseline_cycle_plan(
         applicable_test_variants=applicable_variant_counts,
         promoted_to_3x=promoted_to_3x,
         uniform_repeats=planned_repeats if repeat_schedule == "5x" else None,
+        custom_repeats_by_test_id=custom_repeats_by_test_id,
+        registry_version=registry_version,
     )
     eff_planned_repeats = (
         schedule_spec.max_planned_repeats
@@ -1869,13 +2312,87 @@ def build_baseline_cycle_plan(
 # ---------------------------------------------------------------------------
 
 
+def build_r1_full_key(
+    *,
+    dataset: str,
+    slice_name: str,
+    cycle_id: str,
+    test_id: str,
+    test_hash: str | None,
+    variant: str,
+    repeat: int,
+    seed: int | None,
+    turn_index: int | None,
+    rubric_id: str,
+    verdict_version: str,
+) -> dict[str, Any]:
+    """Return the exact 11-field unique composite key for one R1 manual-verification entry (``O-07`` 07.4)."""
+    return {
+        "dataset": str(dataset),
+        "slice": str(slice_name),
+        "cycle_id": str(cycle_id),
+        "test_id": str(test_id),
+        "test_hash": str(test_hash) if test_hash is not None else None,
+        "variant": str(variant),
+        "repeat": int(repeat),
+        "seed": int(seed) if type(seed) is int else None,
+        "turn_index": int(turn_index) if type(turn_index) is int else None,
+        "rubric_id": str(rubric_id),
+        "verdict_version": str(verdict_version),
+    }
+
+
+def build_r1_review_key(full_key: Mapping[str, Any]) -> str:
+    """Serialize an 11-field R1 composite key into a deterministic canonical string."""
+    parts = [
+        str(full_key.get("dataset") or ""),
+        str(full_key.get("slice") or ""),
+        str(full_key.get("cycle_id") or ""),
+        str(full_key.get("test_id") or ""),
+        str(full_key.get("test_hash") or ""),
+        str(full_key.get("variant") or ""),
+        f"r{full_key.get('repeat') if full_key.get('repeat') is not None else 1}",
+        str(full_key.get("seed") if full_key.get("seed") is not None else ""),
+        f"t{full_key.get('turn_index') if full_key.get('turn_index') is not None else 0}",
+        str(full_key.get("rubric_id") or ""),
+        str(full_key.get("verdict_version") or ""),
+    ]
+    return "|".join(parts)
+
+
+def _normalize_manual_review_status(raw_status: Any) -> str:
+    if raw_status in ("verified_agree", "verified_disagree"):
+        return str(raw_status)
+    return "pending"
+
+
+def _resolve_manifest_dataset_and_slice(
+    manifest: Mapping[str, Any],
+    *,
+    dataset: str | None = None,
+    slice_name: str | None = None,
+) -> tuple[str, str]:
+    ds = str(dataset or manifest.get("dataset_version") or EVAL_FORMAT_VERSION)
+    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    sl = str(
+        slice_name
+        or manifest.get("slice_name")
+        or sel.get("slice_name")
+        or sel.get("portion")
+        or "minimum"
+    )
+    return ds, sl
+
+
 def export_first_pass_manual_verification_ledger(
     run_dir: Path | str,
     *,
     is_canary: bool = False,
-    manual_reviews: Mapping[str, Mapping[str, Any]] | None = None,
+    manual_reviews: Mapping[str, Mapping[str, Any]] | Sequence[Mapping[str, Any]] | None = None,
+    dataset: str | None = None,
+    slice_name: str | None = None,
 ) -> dict[str, Any]:
-    """Export 100% repeat-1 judge verification ledger (``judge-spot-check-r1.{json,md}``)."""
+    """Export 100% repeat-1 judge verification ledger with full 11-field composite keys (``F07-T04``, ``O-07`` 07.4)."""
     root = Path(run_dir)
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     obs_path = root / "observations.jsonl"
@@ -1885,7 +2402,27 @@ def export_first_pass_manual_verification_ledger(
             if line.strip():
                 records.append(json.loads(line))
 
-    reviews = dict(manual_reviews or {})
+    cycle_id = str(manifest.get("run_id") or root.name)
+    ds_name, sl_name = _resolve_manifest_dataset_and_slice(
+        manifest, dataset=dataset, slice_name=slice_name
+    )
+
+    # Index manual_reviews supporting both Mapping[key -> review] and Sequence[review_dict]
+    reviews_by_key: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(manual_reviews, Mapping):
+        for rk, rv in manual_reviews.items():
+            if isinstance(rv, Mapping):
+                reviews_by_key.setdefault(str(rk), []).append(dict(rv))
+    elif isinstance(manual_reviews, Sequence) and not isinstance(manual_reviews, (str, bytes)):
+        for rv in manual_reviews:
+            if not isinstance(rv, Mapping):
+                continue
+            rkey = rv.get("review_key") or rv.get("item_id")
+            if rkey is None and rv.get("test_id") and rv.get("rubric_id"):
+                rkey = build_r1_review_key(rv)
+            if rkey is not None:
+                reviews_by_key.setdefault(str(rkey), []).append(dict(rv))
+
     entries: list[dict[str, Any]] = []
 
     for rec in records:
@@ -1894,6 +2431,8 @@ def export_first_pass_manual_verification_ledger(
         tid = str(rec.get("test_id") or "")
         thash = rec.get("test_hash")
         var = str(rec.get("variant") or "default")
+        raw_seed = rec.get("seed")
+        seed_val = raw_seed if type(raw_seed) is int else None
         j_results = rec.get("judge_results") if isinstance(rec.get("judge_results"), Mapping) else {}
         j_tasks = {
             str(t.get("metric") or t.get("rubric") or ""): t
@@ -1905,38 +2444,94 @@ def export_first_pass_manual_verification_ledger(
                 continue
             item_id = f"{tid}::{var}::r1::{metric_name}"
             task = j_tasks.get(str(metric_name), {})
-            rev = reviews.get(item_id, {})
-            rev_status: ManualReviewStatus = rev.get("manual_review_status", "pending_human_review")
-            if rev_status not in ("pending_human_review", "verified_agree", "verified_disagree"):
-                rev_status = "pending_human_review"
+            rubric_id = str(verdict_raw.get("rubric") or metric_name)
+            r_hash = verdict_raw.get("rubric_hash") or (
+                hash_rubric(rubric_id) if rubric_id in ALL_RUBRICS else None
+            )
+            raw_turn = verdict_raw.get("turn", task.get("turn", rec.get("turn")))
+            turn_index = raw_turn if type(raw_turn) is int else None
+            verdict_version = str(
+                verdict_raw.get("verdict_version")
+                or (f"v1:{str(r_hash)[:12]}" if r_hash else "v1")
+            )
+            full_key = build_r1_full_key(
+                dataset=ds_name,
+                slice_name=sl_name,
+                cycle_id=cycle_id,
+                test_id=tid,
+                test_hash=str(thash) if thash is not None else None,
+                variant=var,
+                repeat=1,
+                seed=seed_val,
+                turn_index=turn_index,
+                rubric_id=rubric_id,
+                verdict_version=verdict_version,
+            )
+            review_key = build_r1_review_key(full_key)
+
+            matched_reviews = reviews_by_key.get(review_key) or reviews_by_key.get(item_id) or []
+            rev = matched_reviews[0] if matched_reviews else {}
+            rev_status = _normalize_manual_review_status(rev.get("manual_review_status"))
+            reviewer_val = rev.get("reviewer") if "reviewer" in rev else rev.get("manual_reviewer")
+            review_basis_val = rev.get("review_basis") if "review_basis" in rev else rev.get("note")
 
             criteria_raw = verdict_raw.get("criteria") if isinstance(verdict_raw.get("criteria"), list) else []
             entries.append(
                 {
                     "item_id": item_id,
+                    "review_key": review_key,
+                    "full_key": full_key,
+                    "dataset": ds_name,
+                    "slice": sl_name,
+                    "cycle_id": cycle_id,
                     "test_id": tid,
                     "test_hash": thash,
                     "variant": var,
                     "repeat": 1,
+                    "seed": seed_val,
+                    "turn_index": turn_index,
                     "metric": str(metric_name),
-                    "rubric": str(verdict_raw.get("rubric") or metric_name),
-                    "rubric_hash": verdict_raw.get("rubric_hash") or (
-                        hash_rubric(str(metric_name)) if str(metric_name) in ALL_RUBRICS else None
-                    ),
+                    "rubric": rubric_id,
+                    "rubric_id": rubric_id,
+                    "rubric_hash": r_hash,
+                    "verdict_version": verdict_version,
                     "request": task.get("request") or rec.get("request") or "",
                     "facts_and_material": task.get("material") or verdict_raw.get("material") or {},
                     "candidate_reply": task.get("candidate") or verdict_raw.get("candidate") or "",
+                    # Judge verdict block strictly separated from human review
+                    "judge_verdict": {
+                        "status": verdict_raw.get("status"),
+                        "summary_passed": verdict_raw.get("summary_passed"),
+                        "reason": verdict_raw.get("reason"),
+                        "criteria": criteria_raw,
+                        "rubric_id": rubric_id,
+                        "rubric_hash": r_hash,
+                        "verdict_version": verdict_version,
+                    },
                     "verdict_status": verdict_raw.get("status"),
                     "summary_passed": verdict_raw.get("summary_passed"),
                     "reason": verdict_raw.get("reason"),
                     "criteria": criteria_raw,
+                    # Human review fields strictly separated from judge verdict (O-07 07.4)
+                    "human_review": {
+                        "manual_review_status": rev_status,
+                        "reviewer": reviewer_val,
+                        "review_basis": review_basis_val,
+                    },
                     "manual_review_status": rev_status,
-                    "manual_reviewer": rev.get("reviewer"),
-                    "manual_review_note": rev.get("note"),
+                    "reviewer": reviewer_val,
+                    "review_basis": review_basis_val,
+                    "manual_reviewer": reviewer_val,
+                    "manual_review_note": review_basis_val,
                 }
             )
 
-    reviewed_cnt = sum(1 for e in entries if e["manual_review_status"] != "pending_human_review")
+    verified_keys = {
+        e["review_key"]
+        for e in entries
+        if e["manual_review_status"] in ("verified_agree", "verified_disagree")
+    }
+    reviewed_cnt = len(verified_keys)
     agree_cnt = sum(1 for e in entries if e["manual_review_status"] == "verified_agree")
     disagree_cnt = sum(1 for e in entries if e["manual_review_status"] == "verified_disagree")
     pending_cnt = len(entries) - reviewed_cnt
@@ -1947,19 +2542,29 @@ def export_first_pass_manual_verification_ledger(
     )
 
     ledger: dict[str, Any] = {
-        "run_id": str(manifest.get("run_id") or root.name),
+        "run_id": cycle_id,
+        "cycle_id": cycle_id,
+        "dataset": ds_name,
+        "slice": sl_name,
         "is_canary": bool(is_canary),
         "repeat_covered": 1,
+        "expected_count": len(entries),
+        "exported_count": len(entries),
         "total_repeat1_verdicts": len(entries),
         "exported_verdicts_count": len(entries),
         "coverage_ratio": 1.0 if entries else 0.0,
         "full_first_pass_exported": True,
         "all_entries_have_facts_and_reply": all_have_facts,
         "manual_review_summary": {
+            "expected_count": len(entries),
+            "exported_count": len(entries),
+            "unique_verified_count": reviewed_cnt,
             "reviewed": reviewed_cnt,
             "verified_agree": agree_cnt,
             "verified_disagree": disagree_cnt,
+            "pending_count": pending_cnt,
             "pending_human_review": pending_cnt,
+            "duplicate_review_keys": [],
             "all_reviewed": len(entries) > 0 and pending_cnt == 0,
         },
         "judge_config": manifest.get("judge"),
@@ -1976,8 +2581,9 @@ def export_first_pass_manual_verification_ledger(
         f"# Ручная сверка вердиктов судьи (проход 1) — `{ledger['run_id']}`",
         "",
         f"- **Тип прогона:** {'Release Canary' if is_canary else 'Baseline Cycle (E17)'}",
+        f"- **Набор / срез:** `{ds_name}` / `{sl_name}`",
         f"- **Всего вердиктов прохода 1:** {len(entries)} (охват выгрузки: 100%)",
-        f"- **Проверено вручную:** {reviewed_cnt} / {len(entries)} (согласие: {agree_cnt}, расхождение: {disagree_cnt}, ожидает: {pending_cnt})",
+        f"- **Уникально проверено вручную:** {reviewed_cnt} / {len(entries)} (согласие: {agree_cnt}, расхождение: {disagree_cnt}, ожидает: {pending_cnt})",
         "",
     ]
     for idx, entry in enumerate(entries, start=1):
@@ -1990,10 +2596,12 @@ def export_first_pass_manual_verification_ledger(
         md_lines.extend(
             [
                 f"## {idx}. `{entry['item_id']}`",
-                f"- **Рубрика:** `{entry['rubric']}` (hash: `{entry['rubric_hash']}`)",
+                f"- **Полный ключ:** `{entry['review_key']}`",
+                f"- **Рубрика:** `{entry['rubric_id']}` (hash: `{entry['rubric_hash']}`, version: `{entry['verdict_version']}`)",
                 f"- **Вердикт судьи:** `{entry['verdict_status']}`"
                 + (f" ({entry['reason']})" if entry.get("reason") else ""),
-                f"- **Статус ручной сверки:** `{entry['manual_review_status']}`",
+                f"- **Статус ручной сверки:** `{entry['manual_review_status']}`"
+                + (f" (проверяющий: `{entry['reviewer']}`)" if entry.get("reviewer") else ""),
                 f"- **Запрос:** {entry['request']}",
                 f"- **Реплика кандидата:** {cand_str}",
                 "- **Факты и материал:**",
@@ -2020,11 +2628,26 @@ def audit_first_pass_manual_verification(
     run_dir: Path | str,
     *,
     is_canary: bool = False,
+    review_records: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Audit that 100% of repeat-1 judge verdicts are exported with facts & review status (F07-T04)."""
+    """Audit repeat-1 manual verification completeness & uniqueness per full key (``F07-T04``, ``O-07-T09``).
+
+    Requires at most ONE unique human mark (``verified_agree`` or ``verified_disagree``) per
+    expected full key. Duplicating a human mark for item A while item B is pending yields:
+    ``unique_verified_count == 1``, ``expected_count == 2``, ``pending_count == 1``,
+    ``all_reviewed is False``, and ``duplicate_review_keys`` containing A.
+    """
     root = Path(run_dir)
+    manifest_path = root / "manifest.json"
+    manifest: dict[str, Any] = (
+        json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    )
+    cycle_id = str(manifest.get("run_id") or root.name)
+    ds_name, sl_name = _resolve_manifest_dataset_and_slice(manifest)
+
     obs_path = root / "observations.jsonl"
-    expected_ids: set[str] = set()
+    expected_item_to_full: dict[str, str] = {}
+    expected_full_to_item: dict[str, str] = {}
     if obs_path.is_file():
         for line in obs_path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -2033,52 +2656,186 @@ def audit_first_pass_manual_verification(
             if int(rec.get("repeat") or 0) != 1:
                 continue
             tid = str(rec.get("test_id") or "")
+            thash = rec.get("test_hash")
             var = str(rec.get("variant") or "default")
+            raw_seed = rec.get("seed")
+            seed_val = raw_seed if type(raw_seed) is int else None
+            j_tasks = {
+                str(t.get("metric") or t.get("rubric") or ""): t
+                for t in (rec.get("pending_judge_tasks") or ())
+                if isinstance(t, Mapping)
+            }
             j_res = rec.get("judge_results") if isinstance(rec.get("judge_results"), Mapping) else {}
-            for mname in j_res:
-                expected_ids.add(f"{tid}::{var}::r1::{mname}")
+            for mname, vraw in j_res.items():
+                if not isinstance(vraw, Mapping):
+                    continue
+                item_id = f"{tid}::{var}::r1::{mname}"
+                task = j_tasks.get(str(mname), {})
+                rubric_id = str(vraw.get("rubric") or mname)
+                r_hash = vraw.get("rubric_hash") or (
+                    hash_rubric(rubric_id) if rubric_id in ALL_RUBRICS else None
+                )
+                raw_turn = vraw.get("turn", task.get("turn", rec.get("turn")))
+                turn_index = raw_turn if type(raw_turn) is int else None
+                verdict_version = str(
+                    vraw.get("verdict_version")
+                    or (f"v1:{str(r_hash)[:12]}" if r_hash else "v1")
+                )
+                fkey = build_r1_full_key(
+                    dataset=ds_name,
+                    slice_name=sl_name,
+                    cycle_id=cycle_id,
+                    test_id=tid,
+                    test_hash=str(thash) if thash is not None else None,
+                    variant=var,
+                    repeat=1,
+                    seed=seed_val,
+                    turn_index=turn_index,
+                    rubric_id=rubric_id,
+                    verdict_version=verdict_version,
+                )
+                rkey = build_r1_review_key(fkey)
+                expected_item_to_full[item_id] = rkey
+                expected_full_to_item[rkey] = item_id
+
+    expected_full_keys = set(expected_full_to_item.keys())
+    expected_item_ids = set(expected_item_to_full.keys())
 
     ledger_path = root / "judge-spot-check-r1.json"
     if not ledger_path.is_file():
         return {
-            "run_id": root.name,
+            "run_id": cycle_id,
             "is_canary": is_canary,
             "ledger_present": False,
-            "expected_repeat1_verdicts": len(expected_ids),
+            "expected_count": len(expected_full_keys),
+            "exported_count": 0,
+            "unique_verified_count": 0,
+            "pending_count": len(expected_full_keys),
+            "duplicate_review_keys": [],
+            "duplicate_entry_keys": [],
+            "expected_repeat1_verdicts": len(expected_item_ids),
             "covered_repeat1_verdicts": 0,
-            "missing_verdict_ids": sorted(expected_ids),
+            "missing_verdict_ids": sorted(expected_item_ids),
+            "missing_review_keys": sorted(expected_full_keys),
             "coverage_complete": False,
             "all_reviewed": False,
+            "reviewed_count": 0,
+            "pending_review_count": len(expected_item_ids),
             "all_have_facts_and_reply": False,
         }
 
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
     entries = ledger.get("entries") if isinstance(ledger.get("entries"), list) else []
-    covered_ids = {str(e.get("item_id")) for e in entries if isinstance(e, Mapping)}
-    missing = sorted(expected_ids - covered_ids)
+
+    def _resolve_entry_canonical_key(entry: Mapping[str, Any]) -> tuple[str | None, str | None]:
+        rkey = entry.get("review_key")
+        iid = entry.get("item_id")
+        if isinstance(rkey, str) and rkey in expected_full_to_item:
+            return rkey, expected_full_to_item[rkey]
+        if isinstance(iid, str) and iid in expected_item_to_full:
+            return expected_item_to_full[iid], iid
+        if isinstance(entry.get("full_key"), Mapping):
+            built = build_r1_review_key(entry["full_key"])
+            if built in expected_full_to_item:
+                return built, expected_full_to_item[built]
+            return built, str(iid) if iid is not None else built
+        if "test_id" in entry and "rubric_id" in entry:
+            built_flat = build_r1_review_key(entry)
+            if built_flat in expected_full_to_item:
+                return built_flat, expected_full_to_item[built_flat]
+            return built_flat, str(iid) if iid is not None else built_flat
+        if isinstance(rkey, str) and rkey:
+            return rkey, str(iid) if iid is not None else rkey
+        if isinstance(iid, str) and iid:
+            return iid, iid
+        return None, None
+
+    covered_full_keys: set[str] = set()
+    covered_item_ids: set[str] = set()
+    entry_counts: Counter[str] = Counter()
+    verified_mark_counts: Counter[str] = Counter()
+    verified_agree_keys: set[str] = set()
+    verified_disagree_keys: set[str] = set()
+
+    for e in entries:
+        if not isinstance(e, Mapping):
+            continue
+        rkey, iid = _resolve_entry_canonical_key(e)
+        if rkey is not None:
+            entry_counts[rkey] += 1
+            covered_full_keys.add(rkey)
+        if iid is not None:
+            covered_item_ids.add(iid)
+
+        # If external review_records were NOT supplied, read human marks directly from ledger entries.
+        if review_records is None:
+            hr = e.get("human_review") if isinstance(e.get("human_review"), Mapping) else {}
+            st = hr.get("manual_review_status", e.get("manual_review_status"))
+            if st in ("verified_agree", "verified_disagree") and rkey is not None:
+                verified_mark_counts[rkey] += 1
+                if st == "verified_agree":
+                    verified_agree_keys.add(rkey)
+                else:
+                    verified_disagree_keys.add(rkey)
+
+    # Process explicit external review_records when provided (e.g. separate human review log)
+    if review_records is not None:
+        for rr in review_records:
+            if not isinstance(rr, Mapping):
+                continue
+            rkey, _ = _resolve_entry_canonical_key(rr)
+            st = rr.get("manual_review_status")
+            if st in ("verified_agree", "verified_disagree") and rkey is not None:
+                verified_mark_counts[rkey] += 1
+                if st == "verified_agree":
+                    verified_agree_keys.add(rkey)
+                else:
+                    verified_disagree_keys.add(rkey)
+
+    missing_items = sorted(expected_item_ids - covered_item_ids)
+    missing_full_keys = sorted(expected_full_keys - covered_full_keys)
     all_facts = all(
         isinstance(e, Mapping)
         and e.get("facts_and_material") is not None
         and isinstance(e.get("candidate_reply"), (str, Mapping))
-        and "manual_review_status" in e
+        and ("manual_review_status" in e or isinstance(e.get("human_review"), Mapping))
         for e in entries
     )
-    reviewed_cnt = sum(
-        1
-        for e in entries
-        if isinstance(e, Mapping) and e.get("manual_review_status") != "pending_human_review"
+
+    duplicate_entry_keys = sorted(k for k, cnt in entry_counts.items() if cnt > 1)
+    duplicate_review_keys = sorted(k for k, cnt in verified_mark_counts.items() if cnt > 1)
+    unique_verified_expected = {k for k in verified_mark_counts if k in expected_full_keys}
+    expected_count = len(expected_full_keys)
+    unique_verified_count = len(unique_verified_expected)
+    pending_count = len(expected_full_keys - unique_verified_expected)
+    all_reviewed = (
+        len(missing_full_keys) == 0
+        and expected_count > 0
+        and unique_verified_count == expected_count
+        and pending_count == 0
+        and len(duplicate_review_keys) == 0
     )
+
     return {
-        "run_id": str(ledger.get("run_id") or root.name),
+        "run_id": str(ledger.get("run_id") or cycle_id),
         "is_canary": bool(is_canary or ledger.get("is_canary", False)),
         "ledger_present": True,
-        "expected_repeat1_verdicts": len(expected_ids),
-        "covered_repeat1_verdicts": len(expected_ids & covered_ids),
-        "missing_verdict_ids": missing,
-        "coverage_complete": len(missing) == 0 and all_facts,
-        "all_reviewed": len(missing) == 0 and len(expected_ids) > 0 and reviewed_cnt >= len(expected_ids),
-        "reviewed_count": reviewed_cnt,
-        "pending_review_count": max(0, len(expected_ids) - reviewed_cnt),
+        "expected_count": expected_count,
+        "exported_count": len(entries),
+        "unique_verified_count": unique_verified_count,
+        "verified_agree_count": len(verified_agree_keys & expected_full_keys),
+        "verified_disagree_count": len(verified_disagree_keys & expected_full_keys),
+        "pending_count": pending_count,
+        "duplicate_review_keys": duplicate_review_keys,
+        "duplicate_entry_keys": duplicate_entry_keys,
+        "expected_repeat1_verdicts": expected_count,
+        "covered_repeat1_verdicts": len(expected_full_keys & covered_full_keys),
+        "missing_verdict_ids": missing_items,
+        "missing_review_keys": missing_full_keys,
+        "coverage_complete": len(missing_full_keys) == 0 and all_facts and len(duplicate_entry_keys) == 0,
+        "all_reviewed": all_reviewed,
+        "reviewed_count": unique_verified_count,
+        "pending_review_count": pending_count,
         "all_have_facts_and_reply": all_facts,
     }
 
@@ -2106,7 +2863,13 @@ class BaselineCycleConfig:
     planned_repeats: int = BASELINE_PLANNED_REPEATS
     repeat_list: tuple[int, ...] | None = (1,)
     repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE
+    repeat_schedule_explicit: bool = True
     promoted_to_3x: tuple[str, ...] = ()
+    custom_repeats_by_test_id: Mapping[str, int] | Path | str | None = None
+    registry_version: str | None = None
+    o06_leader_only: bool = False
+    verify_pair: str | None = None
+    temperature: float | None = None
     phase: CyclePhaseMode = "all"
     resume: bool = False
     judge_workers: int = DEFAULT_JUDGE_WORKERS
@@ -2527,15 +3290,64 @@ def _compute_coverage_tracking(
     return out
 
 
+def _broken_chain_cutoff_turn(chain_report: Mapping[str, Any] | None) -> int | None:
+    """Return the first RB-failed/broken turn number in a chain report (``O-07-T05``)."""
+    if not isinstance(chain_report, Mapping):
+        return None
+    raw_turns = chain_report.get("turns")
+    if isinstance(raw_turns, Sequence) and not isinstance(raw_turns, (str, bytes)):
+        for idx, t in enumerate(raw_turns, start=1):
+            if not isinstance(t, Mapping):
+                continue
+            t_num = int(t["turn"]) if type(t.get("turn")) is int and int(t["turn"]) >= 1 else idx
+            if t.get("rb_passed") is False or (t.get("passed") is False and not t.get("judge_status")):
+                return t_num
+    return None
+
+
 def _evaluate_pending_judge_record(
     rec: Mapping[str, Any],
     judge_client: JudgeClientProtocol,
 ) -> dict[str, Any]:
-    """Evaluate all ``pending_judge_tasks`` for one observation record using ``judge_client``."""
+    """Evaluate all ``pending_judge_tasks`` for one observation record using ``judge_client``.
+
+    Hard canon guard (``O-07-T05``): broken E2E before final reply and broken/unreached chain
+    replies NEVER invoke ``judge_client.evaluate(...)``.
+    """
     updated = dict(rec)
-    tasks = list(updated.get("pending_judge_tasks") or ())
+    if updated.get("e2e_broken_before_final") is True:
+        updated["judge_status"] = "skipped_broken_e2e"
+        updated["pending_judge_tasks"] = []
+        return updated
+
+    raw_tasks = list(updated.get("pending_judge_tasks") or ())
+    chain_rep = updated.get("chain_report") if isinstance(updated.get("chain_report"), Mapping) else None
+    broken_turn = _broken_chain_cutoff_turn(chain_rep)
+
+    # Filter out any judge tasks belonging to broken/unreached chain turns or missing replies (O-07-T05)
+    tasks: list[Mapping[str, Any]] = []
+    skipped_broken_chain = False
+    for t in raw_tasks:
+        if not isinstance(t, Mapping):
+            continue
+        t_turn = t.get("turn") if type(t.get("turn")) is int else None
+        cand = t.get("candidate")
+        cand_missing = cand is None or (isinstance(cand, str) and not cand.strip())
+        if broken_turn is not None:
+            if t_turn is not None and t_turn >= broken_turn:
+                skipped_broken_chain = True
+                continue
+            if cand_missing:
+                skipped_broken_chain = True
+                continue
+        if chain_rep is not None and cand_missing:
+            skipped_broken_chain = True
+            continue
+        tasks.append(t)
+
     if not tasks:
-        updated["judge_status"] = "not_required"
+        updated["pending_judge_tasks"] = []
+        updated["judge_status"] = "skipped_broken_chain" if skipped_broken_chain else "not_required"
         if isinstance(updated.get("chain_report"), Mapping):
             updated["chain_report"] = reconcile_chain_report_with_judge(updated)
         return updated
@@ -2929,7 +3741,12 @@ class BaselineCycleOrchestrator:
                     "test_hash": item.test_hash,
                     "kind": item.kind,
                     "applicable_variants": [],
+                    "metrics": list(item.metrics),
                 }
+            else:
+                for m_name in item.metrics:
+                    if m_name not in leaf_map[item.test_id]["metrics"]:
+                        leaf_map[item.test_id]["metrics"].append(m_name)
             if item.variant not in leaf_map[item.test_id]["applicable_variants"]:
                 leaf_map[item.test_id]["applicable_variants"].append(item.variant)
             seeds_map.setdefault(item.test_id, {})[str(item.repeat)] = item.seed
@@ -2985,6 +3802,18 @@ class BaselineCycleOrchestrator:
 
     async def arun(self) -> dict[str, Any]:
         """Execute configured phase(s) (``infer``, ``judge``, or ``all``) with crash safety."""
+        # Strict O-06 leader-only & 3-2-1 pre-send guard BEFORE touching run_dir or making ANY HTTP POST!
+        if self.config.o06_leader_only:
+            validate_o06_pre_send_config(
+                candidate_profile=self.config.candidate_profile,
+                repeat_schedule=self.config.repeat_schedule,
+                repeat_schedule_explicit=self.config.repeat_schedule_explicit,
+                verify_pair=self.config.verify_pair,
+                repeat_list=self.config.repeat_list,
+                temperature=self.config.temperature,
+                is_resume=self.config.resume,
+            )
+
         run_dir = self.config.run_dir
         run_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = run_dir / "manifest.json"
@@ -3004,6 +3833,8 @@ class BaselineCycleOrchestrator:
             repeat_list=None,
             repeat_schedule=self.config.repeat_schedule,
             promoted_to_3x=self.config.promoted_to_3x,
+            custom_repeats_by_test_id=self.config.custom_repeats_by_test_id,
+            registry_version=self.config.registry_version,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
@@ -3015,11 +3846,30 @@ class BaselineCycleOrchestrator:
             repeat_list=self.config.repeat_list,
             repeat_schedule=self.config.repeat_schedule,
             promoted_to_3x=self.config.promoted_to_3x,
+            custom_repeats_by_test_id=self.config.custom_repeats_by_test_id,
+            registry_version=self.config.registry_version,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
             include_chains=self.config.include_chains,
         )
+
+        if self.config.o06_leader_only:
+            validate_o06_pre_send_config(
+                candidate_profile=profile.candidate_id,
+                repeat_schedule=plan_full.repeat_schedule,
+                repeat_schedule_explicit=self.config.repeat_schedule_explicit,
+                verify_pair=self.config.verify_pair,
+                repeat_list=self.config.repeat_list,
+                expected_digest=prov.runtime_tag_digest,
+                observed_digest=build_id.runtime_tag_digest,
+                temperature=(
+                    self.config.temperature
+                    if self.config.temperature is not None
+                    else profile.temperature
+                ),
+                is_resume=self.config.resume,
+            )
 
         # Resolve judge config without forcing live CLI call during offline --phase infer
         if self._judge_client is not None:
@@ -3037,6 +3887,22 @@ class BaselineCycleOrchestrator:
                     f"Cannot run phase={self.config.phase!r} / resume without existing {manifest_path}"
                 )
             existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if self.config.o06_leader_only:
+                validate_o06_pre_send_config(
+                    candidate_profile=profile.candidate_id,
+                    repeat_schedule=self.config.repeat_schedule,
+                    repeat_schedule_explicit=self.config.repeat_schedule_explicit,
+                    verify_pair=self.config.verify_pair,
+                    repeat_list=self.config.repeat_list,
+                    expected_digest=build_id.runtime_tag_digest,
+                    observed_digest=(existing_manifest.get("model") or {}).get("runtime_tag_digest")
+                    if isinstance(existing_manifest.get("model"), Mapping)
+                    else None,
+                    temperature=self.config.temperature,
+                    manifest=existing_manifest,
+                    expected_plan=plan_full,
+                    is_resume=True,
+                )
             _verify_resume_manifest_compatibility(
                 existing_manifest,
                 expected_model=build_id.manifest_dict(),
@@ -3584,6 +4450,9 @@ __all__ = [
     "DEFAULT_STAND_REPORTS_DIR",
     "I10_BOUNDARY_OK_TOKENS",
     "I10_BOUNDARY_OVERFLOW_TOKENS",
+    "O06_LEADER_CANDIDATE_ID",
+    "O06_LEADER_MODEL_TAG",
+    "O06_REQUIRED_MANIFEST_SCHEDULE_FIELDS",
     "SCREENING_SLICE_LEAVES",
     "SCREENING_SLICE_SPECS_BY_AXIS",
     "STAGE_EXECUTION_ORDER",
@@ -3606,6 +4475,7 @@ __all__ = [
     "I10StageSummary",
     "ItemExecutorFn",
     "ManualReviewStatus",
+    "O06PreSendValidationError",
     "PairCompatibilityVerdict",
     "ProvenanceCompatibilityReport",
     "ResumeCompatibilityError",
@@ -3622,9 +4492,12 @@ __all__ = [
     "build_baseline_stage_executor",
     "build_chains_executor",
     "build_default_attempt_client_factory",
+    "build_expected_units_by_metric_from_plan",
     "build_live_manifest_spec_factory",
     "build_live_stand_reset_hook",
     "build_node_isolate_executor",
+    "build_r1_full_key",
+    "build_r1_review_key",
     "build_working_e2e_executor",
     "check_pair_compatibility_for_low_mode",
     "check_single_digest_series_integrity",
@@ -3644,6 +4517,8 @@ __all__ = [
     "screening_slice_name",
     "scrub_public_ips",
     "turn_runner_supports_gpu_sampler",
+    "validate_o06_pre_send_config",
+    "validate_o06_request_payload",
     "verify_candidate_provenance",
     "verify_i10_long_context",
 ]
