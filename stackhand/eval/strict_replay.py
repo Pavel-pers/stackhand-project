@@ -2306,33 +2306,88 @@ def _extract_trace_id_queues(
 
 def _make_model_config_from_manifest(manifest: Mapping[str, Any]) -> ModelConfig:
     model_block = manifest.get("model") if isinstance(manifest.get("model"), Mapping) else {}
-    sp = (
-        model_block.get("sampling_params")
-        or model_block.get("parameters")
-        or manifest.get("sampling_params")
-        or manifest.get("parameters")
-        or {}
-    )
-    seed_val = sp.get("seed", manifest.get("seed", 42))
-    if not isinstance(seed_val, int) or isinstance(seed_val, bool):
-        seed_val = 42
-    profile = QWEN38_27B_PROFILE
-    tag = str(model_block.get("model_tag") or manifest.get("model_tag") or profile.model_tag)
-    base_cfg = profile.to_model_config(seed=seed_val)
-    if tag != base_cfg.model:
-        return ModelConfig(
-            model=tag,
-            seed=seed_val,
-            temperature=base_cfg.temperature,
-            top_p=base_cfg.top_p,
-            top_k=base_cfg.top_k,
-            num_ctx=base_cfg.num_ctx,
-            num_predict=base_cfg.num_predict,
-            think=base_cfg.think,
-            truncate=base_cfg.truncate,
-            stream=base_cfg.stream,
+    build_block = manifest.get("build") if isinstance(manifest.get("build"), Mapping) else {}
+    sp_sources: tuple[Mapping[str, Any], ...] = tuple(
+        src
+        for src in (
+            model_block.get("sampling_params"),
+            model_block.get("parameters"),
+            manifest.get("sampling_params"),
+            manifest.get("parameters"),
+            build_block.get("sampling_params"),
+            build_block.get("parameters"),
         )
-    return base_cfg
+        if isinstance(src, Mapping)
+    )
+
+    seed_val = 42
+    for candidate in (
+        *(src.get("seed") for src in sp_sources),
+        model_block.get("seed"),
+        manifest.get("seed"),
+        build_block.get("seed"),
+    ):
+        if isinstance(candidate, int) and not isinstance(candidate, bool):
+            seed_val = candidate
+            break
+
+    profile = QWEN38_27B_PROFILE
+    tag = profile.model_tag
+    for candidate_tag in (
+        model_block.get("model_tag"),
+        model_block.get("model"),
+        manifest.get("model_tag"),
+        manifest.get("model") if isinstance(manifest.get("model"), str) else None,
+        build_block.get("model_tag"),
+        build_block.get("model_version"),
+    ):
+        if isinstance(candidate_tag, str) and candidate_tag.strip():
+            tag = candidate_tag.strip()
+            break
+
+    base_cfg = profile.to_model_config(seed=seed_val)
+
+    def _first_number(key: str, default: float) -> float:
+        for src in sp_sources:
+            val = src.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                return float(val)
+        return default
+
+    def _first_pos_int(key: str, default: int) -> int:
+        for src in sp_sources:
+            val = src.get(key)
+            if isinstance(val, int) and not isinstance(val, bool) and val > 0:
+                return val
+        return default
+
+    think_val: str | bool | None = base_cfg.think
+    for src in sp_sources:
+        if "think" in src:
+            raw_think = src["think"]
+            if raw_think is None or isinstance(raw_think, (str, bool)):
+                think_val = raw_think
+                break
+
+    truncate_val: bool | None = base_cfg.truncate
+    for src in sp_sources:
+        if "truncate" in src:
+            raw_truncate = src["truncate"]
+            if raw_truncate is None or type(raw_truncate) is bool:
+                truncate_val = raw_truncate
+                break
+
+    return ModelConfig(
+        model=tag,
+        seed=seed_val,
+        think=think_val,
+        num_ctx=_first_pos_int("num_ctx", base_cfg.num_ctx),
+        num_predict=_first_pos_int("num_predict", base_cfg.num_predict),
+        temperature=_first_number("temperature", base_cfg.temperature),
+        top_p=_first_number("top_p", base_cfg.top_p),
+        top_k=_first_pos_int("top_k", base_cfg.top_k),
+        truncate=truncate_val,
+    )
 
 
 def _parse_receipt_objects(

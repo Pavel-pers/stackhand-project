@@ -1249,6 +1249,12 @@ def _collect_sessions_events_and_export(
     if export_dir is not None and session_ids and sqlite_path.is_file():
         ip_map = load_forbidden_public_ip_map()
         manifest_extra = scrub_public_ips(manifest.model_dump(mode="json"), ip_map)
+        if isinstance(manifest.build.sampling_params, Mapping):
+            raw_seed = manifest.build.sampling_params.get("seed")
+            if isinstance(raw_seed, int) and not isinstance(raw_seed, bool):
+                manifest_extra.setdefault("seed", raw_seed)
+        if isinstance(manifest.build.model_version, str) and manifest.build.model_version.strip():
+            manifest_extra.setdefault("model_tag", manifest.build.model_version.strip())
         snaps: list[dict[str, Any]] = []
         if extra_state is not None:
             snaps.append(

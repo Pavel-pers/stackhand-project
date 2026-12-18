@@ -1757,6 +1757,33 @@ class NodeIsolateRunResult:
     replay_bundle_inventory_sha256: str | None = None
 
 
+def _model_config_to_sampling_params(cfg: ModelConfig) -> dict[str, Any]:
+    """Serialize ``ModelConfig`` generation/sampling parameters for strict v2 replay ``manifest.json``."""
+    params: dict[str, Any] = {
+        "seed": cfg.seed,
+        "temperature": cfg.temperature,
+        "top_p": cfg.top_p,
+        "top_k": cfg.top_k,
+        "num_ctx": cfg.num_ctx,
+        "num_predict": cfg.num_predict,
+        "think": cfg.think,
+        "truncate": cfg.truncate,
+    }
+    repeat_penalty = getattr(cfg, "repeat_penalty", None)
+    if repeat_penalty is not None:
+        params["repeat_penalty"] = repeat_penalty
+    return params
+
+
+def _manifest_has_sampling_params(manifest: Mapping[str, Any]) -> bool:
+    for src in (manifest, manifest.get("model"), manifest.get("build")):
+        if isinstance(src, Mapping) and (
+            src.get("sampling_params") is not None or src.get("parameters") is not None
+        ):
+            return True
+    return False
+
+
 async def run_node_isolate_variant(
     *,
     pkg: LoadedPackage,
@@ -2323,13 +2350,25 @@ async def run_node_isolate_variant(
 
         extra_manifest = dict(bundle_manifest_extra or {})
         extra_manifest.setdefault("role_prompt_hashes", dict(role_prompt_hashes))
-        extra_manifest.setdefault("seed", seed)
+        client_cfg = getattr(attempt_client, "config", None)
+        if extra_manifest.get("seed") is None:
+            extra_manifest["seed"] = client_cfg.seed if isinstance(client_cfg, ModelConfig) else seed
+        if isinstance(client_cfg, ModelConfig) and not (
+            isinstance(extra_manifest.get("model_tag"), str) and extra_manifest["model_tag"].strip()
+        ):
+            extra_manifest["model_tag"] = client_cfg.model
         if build_identity is not None:
             extra_manifest.setdefault("model_tag", build_identity.model_tag)
             extra_manifest.setdefault("model_hash", build_identity.model_hash)
             extra_manifest.setdefault("runtime_tag_digest", build_identity.runtime_tag_digest)
             extra_manifest.setdefault("build_hash", build_identity.build_hash)
-            extra_manifest.setdefault("parameters", dict(build_identity.parameters))
+            if not _manifest_has_sampling_params(extra_manifest):
+                build_params = dict(build_identity.parameters)
+                if extra_manifest.get("seed") is not None:
+                    build_params["seed"] = extra_manifest["seed"]
+                extra_manifest["parameters"] = build_params
+        elif isinstance(client_cfg, ModelConfig) and not _manifest_has_sampling_params(extra_manifest):
+            extra_manifest["sampling_params"] = _model_config_to_sampling_params(client_cfg)
         export_res = export_strict_v2_replay_bundle_from_journal(
             journal_store,
             output_dir=bundle_export_dir,
@@ -2440,6 +2479,7 @@ async def run_system_i06_scenario(
     clock_source: str = "scenario_clock",
     turn_sink: RoleTurnEventSink | None = None,
     bundle_export_dir: Path | None = None,
+    bundle_manifest_extra: Mapping[str, Any] | None = None,
     request_id_override: str | None = None,
 ) -> tuple[SystemOutcomeRecord, list[NormalizedEvent], FormatScoreReport]:
     """Execute a ``system`` scenario directly over Group I's ``ScriptedAttemptClient`` (I06 / ``F03-T03``, ``O-02-T13``).
@@ -2741,11 +2781,23 @@ async def run_system_i06_scenario(
     if bundle_export_dir is not None:
         from stackhand.eval.replay import export_strict_v2_replay_bundle_from_journal
 
+        extra_manifest = dict(bundle_manifest_extra or {})
+        client_cfg = getattr(scripted_client, "config", None)
+        if isinstance(client_cfg, ModelConfig):
+            if extra_manifest.get("seed") is None:
+                extra_manifest["seed"] = client_cfg.seed
+            if not (
+                isinstance(extra_manifest.get("model_tag"), str) and extra_manifest["model_tag"].strip()
+            ):
+                extra_manifest["model_tag"] = client_cfg.model
+            if not _manifest_has_sampling_params(extra_manifest):
+                extra_manifest["sampling_params"] = _model_config_to_sampling_params(client_cfg)
         export_res = export_strict_v2_replay_bundle_from_journal(
             journal_store,
             output_dir=bundle_export_dir,
             scope_keys=[("session", session_id)],
             bundle_id=f"sys-{test_id.replace('/', '_')}-{variant}-r{repeat}",
+            manifest_extra=extra_manifest,
             direct_entry_snapshot={
                 "entry_kind": "eval_system",
                 "test_id": test_id,

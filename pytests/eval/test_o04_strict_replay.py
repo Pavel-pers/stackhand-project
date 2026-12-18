@@ -86,6 +86,7 @@ from stackhand.eval.runner import (
     run_node_isolate_variant,
     run_system_i06_scenario,
 )
+from stackhand.eval.strict_replay import _make_model_config_from_manifest
 from stackhand.eval.system_suite import _make_sqlite_env
 from stackhand.handles import (
     HandleError,
@@ -96,6 +97,7 @@ from stackhand.inference import (
     QWEN38_27B_PROFILE,
     ContextBudgetResult,
     Failure,
+    ModelConfig,
     NotSent,
     PreparedRequest,
     ScriptedAttemptClient,
@@ -2565,3 +2567,173 @@ async def test_o04_t11_direct_entry_node_isolate_two_repeats_and_system_without_
     assert rep_sys.replay_mode == "eval_system"
     assert rep_sys.model_queue_usage["consumed"] == 1
     assert len(httpx_mock.get_requests()) == 0
+
+
+# ---------------------------------------------------------------------------
+# Wave E-F17 (CP-O2 Final Bug #6): run_system_i06_scenario manifest_extra + non-42 / zero-seed replay parity
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_e_f17_eval_system_non42_and_zero_seed_manifest_and_strict_replay(
+    tmp_path: Path,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """E-F17: ``run_system_i06_scenario`` exports seed/model_tag/sampling_params (+ optional bundle_manifest_extra) and replays cleanly for seed=9, seed=0, and custom ModelConfig."""
+    custom_cfg = ModelConfig(
+        model="custom-replay-model:q8",
+        seed=17,
+        temperature=0.0,
+        top_p=0.9,
+        top_k=10,
+        num_ctx=16384,
+        num_predict=1024,
+        think=False,
+        truncate=None,
+    )
+    cases: list[tuple[str, ModelConfig, dict[str, Any] | None]] = [
+        ("seed9", QWEN38_27B_PROFILE.to_model_config(seed=9), None),
+        (
+            "seed0",
+            QWEN38_27B_PROFILE.to_model_config(seed=0),
+            {"graph_revision": "ef17-rev-0", "custom_tag": "cp-o2-zero"},
+        ),
+        ("custom17", custom_cfg, {"graph_revision": "ef17-rev-17"}),
+    ]
+
+    exported: list[tuple[str, Path, str, str, ModelConfig]] = []
+    for idx, (label, cfg, extra_in) in enumerate(cases, start=1):
+        bdir = tmp_path / f"bundle_ef17_{label}"
+        clk = make_replay_sequence_factory(
+            _utc_series(datetime(2026, 4, 10, 17, idx, 0, tzinfo=UTC), 40),
+            label=f"ef17_{label}",
+        )
+        sys_state = WorkGraphState(
+            thread_id=f"sess-ef17-{label}",
+            initial_prompt=f"Проверка seed={cfg.seed}",
+            initial_prompt_received_at=f"2026-04-10T17:0{idx}:00Z",
+            servers=(),
+            quotas=OrchestratorQuotas(),
+        )
+        client = ScriptedAttemptClient(
+            [
+                build_scripted_tool_reply(
+                    "answer-user",
+                    {"text": f"Ответ для {label} (seed={cfg.seed})."},
+                    call_id=f"c-ef17-{label}",
+                )
+            ],
+            config=cfg,
+            provenance=ScriptedProvenance(
+                leaf_version="0.5",
+                fixture_ref=f"ef17-{label}",
+                test_id=f"system/ef17/{label}",
+                variant="A",
+            ),
+        )
+        sys_out, _, _ = await run_system_i06_scenario(
+            test_id=f"system/ef17/{label}",
+            test_hash="e" * 64,
+            variant="A",
+            repeat=idx,
+            role="orchestrator",
+            state=sys_state,
+            instruction="Системная инструкция E-F17",
+            scripted_client=client,
+            context_gate=PermissiveContextGate(),
+            budget=SessionCallBudget.for_mode("work"),
+            steps=1,
+            utc_now=clk,
+            bundle_export_dir=bdir,
+            bundle_manifest_extra=extra_in,
+        )
+        assert sys_out.status == "pass"
+        tid = sys_out.details["trace_id"]
+        inv_sha = sys_out.details["replay_bundle_inventory_sha256"]
+        assert isinstance(tid, str) and tid
+        assert isinstance(inv_sha, str) and inv_sha
+
+        manifest = json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["seed"] == cfg.seed
+        assert type(manifest["seed"]) is int
+        assert manifest["model_tag"] == cfg.model
+        assert manifest["sampling_params"] == {
+            "seed": cfg.seed,
+            "temperature": cfg.temperature,
+            "top_p": cfg.top_p,
+            "top_k": cfg.top_k,
+            "num_ctx": cfg.num_ctx,
+            "num_predict": cfg.num_predict,
+            "think": cfg.think,
+            "truncate": cfg.truncate,
+        }
+        if extra_in is not None:
+            for k, v in extra_in.items():
+                assert manifest[k] == v
+
+        exported.append((label, bdir, tid, inv_sha, cfg))
+
+    pytest_socket.disable_socket(allow_unix_socket=True)
+    try:
+        for label, bdir, tid, inv_sha, _cfg in exported:
+            with ReplayIsolationGuard() as guard:
+                rep = await areplay_trace_strict(
+                    bdir,
+                    trace_id=tid,
+                    expected_inventory_sha256=inv_sha,
+                    isolation_guard=guard,
+                )
+                iso = guard.build_report(httpx_mock=httpx_mock)
+            assert rep.status == "matched", f"{label}: {rep.first_divergence}"
+            assert rep.full_replay_verified is True
+            assert rep.replay_mode == "eval_system"
+            assert rep.model_queue_usage["consumed"] == 1
+            assert iso.isolated is True
+            assert iso.httpx_requests_count == 0
+            assert all(c.call_count == 0 for c in iso.boundary_counts.values())
+    finally:
+        pytest_socket.enable_socket()
+
+
+def test_e_f17_make_model_config_from_manifest_edge_cases() -> None:
+    """E-F17: ``_make_model_config_from_manifest`` preserves seed=0, handles build.* layout, custom tags, and falsy params."""
+    cfg_zero = _make_model_config_from_manifest({"seed": 0})
+    assert cfg_zero.seed == 0
+    assert cfg_zero.model == QWEN38_27B_PROFILE.model_tag
+
+    cfg_none_sp = _make_model_config_from_manifest({"sampling_params": {"seed": None}, "seed": 0})
+    assert cfg_none_sp.seed == 0
+
+    cfg_bool_sp = _make_model_config_from_manifest({"sampling_params": {"seed": False}, "seed": 9})
+    assert cfg_bool_sp.seed == 9
+
+    cfg_build = _make_model_config_from_manifest(
+        {
+            "build": {
+                "model_version": "stackhand-qwen36-35b-a3b:q8",
+                "sampling_params": {
+                    "seed": 0,
+                    "temperature": 0.0,
+                    "top_p": 0.85,
+                    "top_k": 15,
+                    "num_ctx": 16384,
+                    "num_predict": 2048,
+                    "think": False,
+                    "truncate": None,
+                },
+            }
+        }
+    )
+    assert cfg_build.model == "stackhand-qwen36-35b-a3b:q8"
+    assert cfg_build.seed == 0
+    assert cfg_build.temperature == 0.0
+    assert cfg_build.top_p == 0.85
+    assert cfg_build.top_k == 15
+    assert cfg_build.num_ctx == 16384
+    assert cfg_build.num_predict == 2048
+    assert cfg_build.think is False
+    assert cfg_build.truncate is None
+
+    cfg_default = _make_model_config_from_manifest({})
+    assert cfg_default.seed == 42
+    assert cfg_default.model == QWEN38_27B_PROFILE.model_tag
