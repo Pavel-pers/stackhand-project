@@ -232,24 +232,30 @@ def _extract_ttft_seconds(payload: Mapping[str, Any]) -> float | None:
 
 def _extract_monotonic_duration_s(payload: Mapping[str, Any]) -> float | None:
     """Extract monotonic duration in seconds from ``duration_ns`` / ``session_duration_ns`` / ``elapsed_ns``."""
-    for key in ("duration_ns", "session_duration_ns", "elapsed_ns"):
-        if _is_non_neg_number(payload.get(key)):
-            return float(payload[key]) / 1e9
+    orig_t = payload.get("original_timing") if isinstance(payload.get("original_timing"), Mapping) else None
+    for src in (payload, orig_t) if orig_t is not None else (payload,):
+        for key in ("duration_ns", "session_duration_ns", "elapsed_ns"):
+            if _is_non_neg_number(src.get(key)):
+                return float(src[key]) / 1e9
     return None
 
 
 def _extract_monotonic_wait_s(payload: Mapping[str, Any]) -> float | None:
     """Extract monotonic human-wait duration in seconds from ``wait_ns`` / ``human_wait_ns``."""
-    for key in ("wait_ns", "human_wait_ns"):
-        if _is_non_neg_number(payload.get(key)):
-            return float(payload[key]) / 1e9
+    orig_t = payload.get("original_timing") if isinstance(payload.get("original_timing"), Mapping) else None
+    for src in (payload, orig_t) if orig_t is not None else (payload,):
+        for key in ("wait_ns", "human_wait_ns"):
+            if _is_non_neg_number(src.get(key)):
+                return float(src[key]) / 1e9
     return None
 
 
 def _extract_minimal_e2e_s(payload: Mapping[str, Any]) -> float | None:
     """Extract sender monotonic ``minimal_e2e_ns`` in seconds for §3.2 minimal working path."""
-    if _is_non_neg_number(payload.get("minimal_e2e_ns")):
-        return float(payload["minimal_e2e_ns"]) / 1e9
+    orig_t = payload.get("original_timing") if isinstance(payload.get("original_timing"), Mapping) else None
+    for src in (payload, orig_t) if orig_t is not None else (payload,):
+        if _is_non_neg_number(src.get("minimal_e2e_ns")):
+            return float(src["minimal_e2e_ns"]) / 1e9
     return None
 
 
@@ -2011,6 +2017,8 @@ def _normalize_raw_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
         raw_obs_utc = raw.get("observed_at_utc")
         if raw_obs_utc is None:
             raw_obs_utc = payload_dict.get("observed_at_utc")
+        if raw_obs_utc is None and isinstance(payload_dict.get("original_timing"), Mapping):
+            raw_obs_utc = payload_dict["original_timing"].get("observed_at_utc")
         raw_seq = raw.get("seq")
         seq_int = int(raw_seq) if type(raw_seq) is int else (idx + 1)
         return NormalizedEvent(
@@ -3189,25 +3197,14 @@ def _compute_latency_report_from_events(
                 if mon_sess_s is not None:
                     e2e_vals.append(mon_sess_s)
                 else:
-                    # Priority 2: wall-clock observed_at_utc (immune to scenario ts shift!)
-                    obs0 = _parse_utc_iso(opened[0].observed_at_utc) if opened[0].observed_at_utc else None
-                    obs1 = _parse_utc_iso(closed[-1].observed_at_utc) if closed[-1].observed_at_utc else None
-                    if obs0 is not None and obs1 is not None:
-                        if (obs1 - obs0).total_seconds() >= 0.0:
-                            e2e_vals.append((obs1 - obs0).total_seconds())
-                        else:
-                            e2e_excluded += 1
-                    elif opened[0].observed_at_utc is not None or closed[-1].observed_at_utc is not None:
-                        # One boundary had observed_at_utc and the other did not -> incompatible clocks
-                        e2e_excluded += 1
+                    # Legacy v1 fallback when monotonic duration_ns is absent (do NOT subtract
+                    # JournalStore auto-stamped observed_at_utc which reflects fast replay/test wall time!)
+                    t0 = _parse_utc_iso(opened[0].ts)
+                    t1 = _parse_utc_iso(closed[-1].ts)
+                    if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                        e2e_vals.append((t1 - t0).total_seconds())
                     else:
-                        # Legacy v1 fallback when neither monotonic duration_ns nor observed_at_utc is recorded
-                        t0 = _parse_utc_iso(opened[0].ts)
-                        t1 = _parse_utc_iso(closed[-1].ts)
-                        if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
-                            e2e_vals.append((t1 - t0).total_seconds())
-                        else:
-                            e2e_excluded += 1
+                        e2e_excluded += 1
             else:
                 e2e_excluded += 1
 
@@ -3287,24 +3284,13 @@ def _compute_latency_report_from_events(
                     if mon_ans_s is not None:
                         minimal_vals.append(mon_ans_s)
                     else:
-                        # Priority 3: wall-clock observed_at_utc
-                        obs0 = _parse_utc_iso(prompt_ev.observed_at_utc) if prompt_ev.observed_at_utc else None
-                        obs1 = _parse_utc_iso(answer_ev.observed_at_utc) if answer_ev.observed_at_utc else None
-                        if obs0 is not None and obs1 is not None:
-                            if (obs1 - obs0).total_seconds() >= 0.0:
-                                minimal_vals.append((obs1 - obs0).total_seconds())
-                            else:
-                                minimal_excluded += 1
-                        elif prompt_ev.observed_at_utc is not None or answer_ev.observed_at_utc is not None:
-                            minimal_excluded += 1
+                        # Legacy v1 fallback when monotonic minimal_e2e_ns / duration_ns is absent
+                        t0 = _parse_utc_iso(prompt_ev.ts)
+                        t1 = _parse_utc_iso(answer_ev.ts)
+                        if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
+                            minimal_vals.append((t1 - t0).total_seconds())
                         else:
-                            # Legacy v1 fallback
-                            t0 = _parse_utc_iso(prompt_ev.ts)
-                            t1 = _parse_utc_iso(answer_ev.ts)
-                            if t0 is not None and t1 is not None and (t1 - t0).total_seconds() >= 0.0:
-                                minimal_vals.append((t1 - t0).total_seconds())
-                            else:
-                                minimal_excluded += 1
+                            minimal_excluded += 1
             else:
                 minimal_excluded += 1
 
@@ -5561,15 +5547,25 @@ def recompute_reproducible_summary(
             bundle = load_observations_bundle(run_dir / "observations")
         if model_dispatch_validations is None:
             for mdv_cand in (
+                run_dir / "model_dispatch_validations.json",
+                run_dir / "observations" / "model_dispatch_validations.json",
                 run_dir / "model_dispatch_validations.jsonl",
                 run_dir / "observations" / "model_dispatch_validations.jsonl",
             ):
                 if mdv_cand.is_file():
-                    loaded_mdv: list[dict[str, Any]] = []
-                    for line in mdv_cand.read_text(encoding="utf-8").splitlines():
-                        if line.strip():
-                            loaded_mdv.append(json.loads(line))
-                    model_dispatch_validations = loaded_mdv
+                    if mdv_cand.suffix == ".json":
+                        raw_mdv_doc = json.loads(mdv_cand.read_text(encoding="utf-8"))
+                        if isinstance(raw_mdv_doc, list):
+                            model_dispatch_validations = [r for r in raw_mdv_doc if isinstance(r, Mapping)]
+                        elif isinstance(raw_mdv_doc, Mapping):
+                            rows_seq = raw_mdv_doc.get("rows") or raw_mdv_doc.get("model_dispatch_validations") or []
+                            model_dispatch_validations = [r for r in rows_seq if isinstance(r, Mapping)]
+                    else:
+                        loaded_mdv: list[dict[str, Any]] = []
+                        for line in mdv_cand.read_text(encoding="utf-8").splitlines():
+                            if line.strip():
+                                loaded_mdv.append(json.loads(line))
+                        model_dispatch_validations = loaded_mdv
                     break
         if decision is None and (run_dir / "summary.json").is_file():
             try:

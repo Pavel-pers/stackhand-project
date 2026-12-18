@@ -449,6 +449,8 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
         raw_obs_utc = raw.get("observed_at_utc")
         if raw_obs_utc is None:
             raw_obs_utc = payload_dict.get("observed_at_utc")
+        if raw_obs_utc is None and isinstance(payload_dict.get("original_timing"), Mapping):
+            raw_obs_utc = payload_dict["original_timing"].get("observed_at_utc")
         return NormalizedEvent(
             event_id=str(raw.get("event_id") or f"ev-{idx}"),
             scope_kind=str(raw.get("scope_kind") or "session"),

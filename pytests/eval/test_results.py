@@ -850,7 +850,13 @@ def test_f05_t05_latency_percentiles_minimal_path_budget_and_measured_gpu_cost()
                 ts="2026-10-27T09:00:09.000000Z",
             )
     store.record_message(s1, speaker="assistant", text="Том / занят на 45%.", ts="2026-10-27T09:00:20.000000Z")
-    store.close_session(s1, reason="answer_limit", env="eval", ts="2026-10-27T09:00:25.000000Z")
+    store.close_session(
+        s1,
+        reason="answer_limit",
+        env="eval",
+        ts="2026-10-27T09:00:25.000000Z",
+        session_duration_ns=25_000_000_000,
+    )
 
     # Session 2: Clarification session with 300s human wait -> MUST be excluded from minimal_work_path P95<=120s!
     # Also has client elapsed_ns AND Ollama total_duration, but NO measured GPU time (gpu_ns=None)!
@@ -873,7 +879,13 @@ def test_f05_t05_latency_percentiles_minimal_path_budget_and_measured_gpu_cost()
         ts="2026-10-27T09:06:00.000000Z",
     )
     store.record_message(s2, speaker="assistant", text="Ответ после 5 минут ожидания человека.", ts="2026-10-27T09:06:05.000000Z")
-    store.close_session(s2, reason="answer_limit", env="eval", ts="2026-10-27T09:06:10.000000Z")
+    store.close_session(
+        s2,
+        reason="answer_limit",
+        env="eval",
+        ts="2026-10-27T09:06:10.000000Z",
+        session_duration_ns=310_000_000_000,
+    )
 
     ev1 = [e.to_dict() for e in normalize_journal_events(store, scope_kind="session", scope_id=s1)]
     ev2 = [e.to_dict() for e in normalize_journal_events(store, scope_kind="session", scope_id=s2)]

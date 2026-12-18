@@ -1986,7 +1986,7 @@ def test_o06_t10_clock_isolation_and_orthogonal_gap_reporting(tmp_path: Path) ->
                 "kind": "session.closed",
                 "ts": f"{scenario_ts_prefix}09:00:10Z",
                 "observed_at_utc": "2026-06-10T12:00:06Z",
-                "payload": {"status": "closed"},
+                "payload": {"status": "closed", "duration_ns": 6_000_000_000},
             },
         ]
         if drop_mid_event:
@@ -2565,4 +2565,83 @@ def test_o01_safe_log_fallback_reason_code_forward_compat(tmp_path: Path) -> Non
         "seq": None,
     }
     assert bool(safe_rec.get("reason_code") or safe_rec.get("cause")) is True
+
+    # Confirm O-04 Part 1 model_dispatch_validations.json exact row keys (preserving NULLs strictly!)
+    # and clocks.json original_timing alignment work end-to-end via recompute_reproducible_summary(run_dir).
+    tid = "main/node-isolate/orchestrator/delegated/01-disk-usage-1c"
+    spec = resolve_repeat_schedule("3-2-1", applicable_test_variants={tid: 1})
+    man = _make_manifest(
+        run_id="o04-schema-align",
+        selected_leaves=[{"test_id": tid, "test_hash": HEX_A, "kind": "node-isolate", "applicable_variants": ["default"]}],
+        seeds={tid: {str(r): deterministic_seed(tid, r) for r in (1, 2, 3)}},
+        repeat_schedule_spec=spec,
+        schema_version=2,
+    )
+    o04_dir = tmp_path / "o04_align_run"
+    _write_json(o04_dir / "manifest.json", man)
+    _write_json(
+        o04_dir / "model_dispatch_validations.json",
+        [
+            {
+                "scope_kind": "session",
+                "scope_id": "s-o04",
+                "model_call_id": "mc-o04-1",
+                "format_valid": 1,
+                "fmt_json": 1,
+                "fmt_schema": None,  # NULL strictly preserved -> never coerced to 0 or False!
+                "executed": 0,
+                "first_problem": None,
+                "linked_event_id": None,
+                "ts": "2026-06-01T00:00:00Z",
+            }
+        ],
+    )
+    _write_jsonl(
+        o04_dir / "observations.jsonl",
+        [
+            {
+                "test_id": tid,
+                "test_hash": HEX_A,
+                "variant": "default",
+                "repeat": 1,
+                "seed": deterministic_seed(tid, 1),
+                "session_id": "s-o04",
+                "new_events": [
+                    {
+                        "event_id": "o04-e1",
+                        "seq": 1,
+                        "scope_kind": "session",
+                        "scope_id": "s-o04",
+                        "kind": "model.finished",
+                        "role": "orchestrator",
+                        "model_call_id": "mc-o04-1",
+                        "attempt_no": 1,
+                        "ts": "2026-01-01T00:00:00Z",
+                        "payload": {
+                            "status": "ok",
+                            "expected_tool": True,
+                            "original_timing": {
+                                "observed_at_utc": "2026-06-15T08:00:00Z",
+                                "duration_ns": 2_500_000_000,
+                                "wait_ns": 1_000_000_000,
+                                "minimal_e2e_ns": 2_500_000_000,
+                            },
+                        },
+                    }
+                ],
+                "metric_observations": [{"metric": "orch-agent-choice", "status": "pass"}],
+            }
+        ],
+    )
+    o04_sum = recompute_reproducible_summary(o04_dir, write=False)
+    # NULL fmt_schema is preserved strictly (never coerced to 0!), marking format incomplete
+    assert o04_sum["format_metrics"]["fmt-schema"]["value"] is None
+    assert any(
+        g["reason"] == "incomplete_dispatch_validation_fields"
+        for g in o04_sum["format_metrics"]["fmt-schema"]["gaps"]
+    )
+    # original_timing fields picked up cleanly from payload["original_timing"]
+    assert o04_sum["cost_and_latency"]["latency"]["model_physical_attempts"]["p50_s"] == pytest.approx(2.5)
+    assert o04_sum["cost_and_latency"]["latency"]["human_wait"]["p50_s"] == pytest.approx(1.0)
+    assert o04_sum["cost_and_latency"]["latency"]["observed_window_utc"]["start_utc"] == "2026-06-15T08:00:00+00:00"
 
