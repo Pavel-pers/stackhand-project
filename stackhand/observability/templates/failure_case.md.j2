@@ -1,0 +1,95 @@
+{% import "_macros.md.j2" as m -%}
+# Failure Case — {{ case.case_id | md_cell }}
+
+## Identity & Scope
+
+| field | value |
+| --- | --- |
+| case_id | `{{ case.case_id | md_cell }}` |
+| dataset | {{ case.dataset | md_cell }} |
+| split | {{ case.split | md_cell }} |
+| cycle_id | {{ case.cycle_id | md_cell }} |
+| test_id | {{ case.test_id | md_cell }} |
+| test_hash | {{ m.format_optional(case.test_hash) }} |
+| variant | {{ case.variant | md_cell }} |
+| repeat | {{ case.repeat }} |
+| seed | {{ m.format_optional(case.seed) }} |
+| bucket | {{ case.bucket | md_cell }} |
+| status | {{ case.status | md_cell }} |
+| overall_task_outcome | {{ case.overall_task_outcome | md_cell }} |
+| build_version | {{ m.format_optional(case.build_version) }} |
+| expected_branch | {{ m.format_optional(case.expected_branch) }} |
+| user_impact | {{ m.format_optional(case.user_impact) }} |
+
+## Verdict Decomposition
+
+| component | value |
+| --- | --- |
+| state_status | {{ m.format_optional(case.state_status) }} |
+| text_eval_status | {{ m.format_optional(case.text_eval_status) }} |
+| composite_e2e_status | {{ m.format_optional(case.composite_e2e_status) }} |
+| first_divergence | {{ m.format_optional(case.first_divergence) }} |
+| first_divergence_tact | {{ m.format_optional(case.first_divergence_tact) }} |
+| judge_invoked_for_absent_reply | {{ case.judge_invoked_for_absent_reply }} |
+
+## Nested Findings (Multiplicity-1)
+
+| fact_id | metric | slice_kind | tact | criterion_number | scope_kind | scope_id | model_call_id | check_flag | model_kind | status | classification | expected | actual | unit | summary |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for f in case.facts -%}
+| `{{ f.fact_id | md_cell }}` | {{ f.metric | md_cell }} | {{ f.slice_kind | md_cell }} | {{ m.format_optional(f.tact) }} | {{ m.format_optional(f.criterion_number) }} | {{ m.format_optional(f.scope_kind) }} | {{ m.format_optional(f.scope_id) }} | {{ m.format_optional(f.model_call_id) }} | {{ m.format_optional(f.check_flag) }} | {{ m.format_optional(f.model_kind) }} | {{ f.status | md_cell }} | {{ f.classification | md_cell }} | {{ m.format_optional(f.expected_value) }} | {{ m.format_optional(f.actual_value) }} | {{ m.format_optional(f.unit) }} | {{ f.summary | md_cell }} |
+{% endfor %}
+
+## Evidence & Provenance
+
+{% for f in case.facts -%}
+### Finding `{{ f.fact_id | md_cell }}` ({{ f.metric | md_cell }})
+
+- **Classification:** {{ f.classification | md_cell }}
+- **Criterion reference:** {{ m.format_optional(f.criterion_ref) }}
+- **Expected branch:** {{ m.format_optional(f.expected_branch) }}
+- **First divergence:** {{ m.format_optional(f.first_divergence) }}
+- **Judge basis:** {{ m.format_optional(f.judge_basis) }}
+- **Manual verification status:** {{ m.format_optional(f.manual_verification_status) }}
+- **Gap reason:** {{ m.format_optional(f.gap_reason) }}
+
+{% if f.evidence -%}
+{{ m.render_evidence_table(f.evidence) }}
+{% else -%}
+_No structured evidence pointers attached; see gap reason above._
+{% endif %}
+
+{% endfor -%}
+## Causality & Next Actions
+
+- **Proven mechanism:** {{ m.format_optional(case.proven_mechanism, "not_established") }}
+- **Isolated node-test comparison:** {{ m.format_optional(case.node_isolate_comparison) }}
+- **Offline replay result:** {{ m.format_optional(case.replay_status) }}
+- **Owner:** {{ m.format_optional(case.owner, "unassigned") }}
+- **Proposed single fix:** {{ m.format_optional(case.proposed_fix, "pending") }}
+- **Regression test:** {{ m.format_optional(case.regression_test, "pending") }}
+{% if case.cross_references -%}
+- **Cross-references:** {{ case.cross_references | join(", ") | md_cell }}
+{% else -%}
+- **Cross-references:** none
+{% endif %}
+
+### Open Hypotheses
+
+{% if case.open_hypotheses -%}
+{% for h in case.open_hypotheses -%}
+- {{ h | md_cell }}
+{% endfor -%}
+{% else -%}
+- _None._
+{% endif %}
+
+### Open Gaps
+
+{% if case.gaps -%}
+{% for g in case.gaps -%}
+- {{ g | md_cell }}
+{% endfor -%}
+{% else -%}
+- _None._
+{% endif %}

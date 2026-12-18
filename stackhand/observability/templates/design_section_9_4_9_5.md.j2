@@ -1,0 +1,189 @@
+{% import "_macros.md.j2" as m -%}
+# Design §9.4–9.5 — Reproducible Eval Report (`{{ manifest.run_id | md_cell }}`)
+
+## 9.4 Отчёт цикла eval
+
+### Манифест прогона
+
+| field | value |
+| --- | --- |
+| run_id | `{{ manifest.run_id | md_cell }}` |
+| methodology_version | {{ manifest.methodology_version | md_cell }} |
+| dataset_version | {{ manifest.dataset_version | md_cell }} |
+| dataset_hash | {{ m.format_optional(manifest.dataset_hash) }} |
+| model_name | {{ m.format_optional(manifest.model_name) }} |
+| model_digest | {{ m.format_optional(manifest.model_digest) }} |
+| judge_model | {{ m.format_optional(manifest.judge_model) }} |
+| repeat_schedule | {{ m.format_optional(coverage.repeat_schedule) }} |
+| repeat_schedule_hash | {{ m.format_optional(coverage.repeat_schedule_hash) }} |
+| historical_mr1e_policy | {{ historical_mr1e_policy | md_cell }} |
+
+### Охват прогона (3/2/1)
+
+| field | value |
+| --- | --- |
+| coverage_status | {{ coverage.coverage_status | md_cell }} |
+| planned_units_total | {{ coverage.planned_units_total }} |
+| scheduled_completed_units | {{ coverage.scheduled_completed_units }} |
+| extra_unscheduled_units | {{ coverage.extra_unscheduled_units }} |
+| pending_judge_units | {{ coverage.pending_judge_units }} |
+| executed_repeats | {{ coverage.executed_repeats_label | md_cell }} |
+
+### Основные доли (по парам / leaf_repeat и формат)
+
+| metric | unit | numerator | denominator | value | target_3_1 | alert_3_1 | goal_attained | alert_flags |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for row in pair_weight_rows -%}
+| `{{ row.metric | md_cell }}` | {{ row.unit | md_cell }} | {{ m.format_optional(row.numerator) }} | {{ m.format_optional(row.denominator) }} | {{ m.format_metric_value(row.value, row.reason, "pct") }} | {{ m.format_optional(row.target_label) }} | {{ m.format_optional(row.alert_label) }} | {{ row.goal_attained_label | md_cell }} | {{ row.alert_flags_label | md_cell }} |
+{% endfor %}
+
+### Равновесные доли по тестам (equal-weight)
+
+{% if equal_weight_rows -%}
+| metric | unit | complete_tests | applicable_tests | value | confirmed_value | target_3_1 | alert_3_1 | alert_flags |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for row in equal_weight_rows -%}
+| `{{ row.metric | md_cell }}` | {{ row.unit | md_cell }} | {{ row.complete_tests }} | {{ m.format_optional(row.applicable_tests) }} | {{ m.format_metric_value(row.value, row.reason, "pct") }} | {{ m.format_metric_value(row.confirmed_value, row.confirmed_reason, "pct") }} | {{ m.format_optional(row.target_label) }} | {{ m.format_optional(row.alert_label) }} | {{ row.alert_flags_label | md_cell }} |
+{% endfor -%}
+{% else -%}
+_No equal-weight metrics computed._
+{% endif %}
+
+### Разброс и смены исхода между повторами
+
+{% if variance_rows -%}
+| metric | test_id | planned_repeats | passed | failed | incomplete | pass_rate | flipped | repeat_outcomes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for vr in variance_rows -%}
+| `{{ vr.metric | md_cell }}` | {{ vr.test_id | md_cell }} | {{ vr.planned_repeats }} | {{ vr.passed_repeats }} | {{ vr.failed_repeats }} | {{ vr.incomplete_repeats }} | {{ m.format_metric_value(vr.test_pass_rate, vr.pass_rate_reason, "pct") }} | {{ vr.flipped }} | {{ vr.repeat_outcomes_label | md_cell }} |
+{% endfor -%}
+{% else -%}
+_No multi-repeat variance rows recorded._
+{% endif %}
+
+### Нарушения абсолютных порогов §3.1 и сигналы
+
+{% if signals -%}
+| kind | metric | value | threshold | auto_rollback |
+| --- | --- | --- | --- | --- |
+{% for sig in signals -%}
+| {{ sig.kind | md_cell }} | `{{ sig.metric | md_cell }}` | {{ m.format_metric_value(sig.value, sig.reason, "pct") }} | {{ m.format_metric_value(sig.threshold, sig.threshold_reason, "pct") }} | {{ sig.auto_rollback }} |
+{% endfor -%}
+{% else -%}
+_No §3.1 threshold alerts triggered._
+{% endif %}
+
+### Полнота ручной сверки R1
+
+| field | value |
+| --- | --- |
+| expected_total | {{ r1_audit.expected_total }} |
+| verified_unique | {{ r1_audit.verified_unique }} |
+| coverage_fraction | {{ r1_audit.coverage_fraction | md_cell }} |
+| verified_agree | {{ r1_audit.verified_agree }} |
+| verified_disagree | {{ r1_audit.verified_disagree }} |
+| pending_unique | {{ r1_audit.pending_unique }} |
+| duplicate_count | {{ r1_audit.duplicate_keys | length }} |
+| complete | {{ r1_audit.complete }} |
+| acceptance_status | {{ r1_acceptance_status | md_cell }} |
+
+### Исходы `system` и блокировка выпуска
+
+| field | value |
+| --- | --- |
+| system_total | {{ system_summary.total }} |
+| system_passed | {{ system_summary.passed }} |
+| system_failed | {{ system_summary.failed }} |
+| system_incomplete | {{ system_summary.incomplete }} |
+| release_blocked | {{ system_summary.release_blocked }} |
+| release_incomplete | {{ system_summary.release_incomplete }} |
+| release_gate_verdict | {{ release_gate_verdict | md_cell }} |
+
+### Стоимость, время, токены, GPU-время и вызовы судьи
+
+| level | scope | model_calls | judge_calls | input_tokens | output_tokens | elapsed_s | gpu_time_s | cost_usd |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for cr in cost_rows -%}
+| {{ cr.level | md_cell }} | {{ cr.scope | md_cell }} | {{ cr.model_calls }} | {{ cr.judge_calls }} | {{ m.format_metric_value(cr.input_tokens, cr.input_tokens_reason, "raw") }} | {{ m.format_metric_value(cr.output_tokens, cr.output_tokens_reason, "raw") }} | {{ m.format_metric_value(cr.elapsed_s, cr.elapsed_s_reason, "sec") }} | {{ m.format_metric_value(cr.gpu_time_s, cr.gpu_time_s_reason, "sec") }} | {{ m.format_metric_value(cr.cost_usd, cr.cost_usd_reason, "usd") }} |
+{% endfor %}
+
+### Диагностические метрики и предложения (отдельный блок)
+
+{% if diagnostic_rows -%}
+| metric | unit | numerator | denominator | value |
+| --- | --- | --- | --- | --- |
+{% for dr in diagnostic_rows -%}
+| `{{ dr.metric | md_cell }}` | {{ dr.unit | md_cell }} | {{ m.format_optional(dr.numerator) }} | {{ m.format_optional(dr.denominator) }} | {{ m.format_metric_value(dr.value, dr.reason, "pct") }} |
+{% endfor -%}
+{% else -%}
+_No diagnostic metrics or metric proposals._
+{% endif %}
+
+### Решение команды
+
+- **Status:** `{{ decision.status | md_cell }}`
+- **Decided by:** {{ m.format_optional(decision.decided_by) }}
+- **Decided at:** {{ m.format_optional(decision.decided_at) }}
+- **Rationale:** {{ m.format_optional(decision.rationale) }}
+
+### Комментарий авторов (отдельно от расчётных таблиц)
+
+{{ author_commentary | md_block }}
+
+## 9.5 Разбор упавших случаев
+
+### Открытые случаи
+
+{% if open_case_rows -%}
+| case_id | test_id | variant | repeat | status | first_divergence | fact_summary | proposed_fix | details |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for c in open_case_rows -%}
+| `{{ c.case_id | md_cell }}` | {{ c.test_id | md_cell }} | {{ c.variant | md_cell }} | {{ c.repeat }} | {{ c.status | md_cell }} | {{ m.format_optional(c.first_divergence) }} | {{ c.fact_summary | md_cell }} | {{ m.format_optional(c.proposed_fix, "pending") }} | {{ m.case_link(c.case_id, c.href) }} |
+{% endfor -%}
+{% else -%}
+_No open failed cases._
+{% endif %}
+
+### Закрытая часть (только разрешённые ID и итоги)
+
+{% if closed_holdout_rows -%}
+| public_id | outcome |
+| --- | --- |
+{% for row in closed_holdout_rows -%}
+| `{{ row.public_id | md_cell }}` | {{ row.outcome | md_cell }} |
+{% endfor -%}
+{% else -%}
+_No closed holdout outcomes published._
+{% endif %}
+
+### Доказанные механизмы
+
+{% if proven_mechanisms -%}
+{% for item in proven_mechanisms -%}
+- {{ item | md_cell }}
+{% endfor -%}
+{% else -%}
+- _None established yet._
+{% endif %}
+
+### Открытые гипотезы
+
+{% if open_hypotheses -%}
+{% for item in open_hypotheses -%}
+- {{ item | md_cell }}
+{% endfor -%}
+{% else -%}
+- _None._
+{% endif %}
+
+### Открытые пробелы
+
+{% if open_gaps -%}
+| gap_id | kind | reason | owner | remediation |
+| --- | --- | --- | --- | --- |
+{% for g in open_gaps -%}
+| `{{ g.gap_id | md_cell }}` | {{ g.kind | md_cell }} | {{ g.reason | md_cell }} | {{ g.owner | md_cell }} | {{ g.remediation | md_cell }} |
+{% endfor -%}
+{% else -%}
+_None._
+{% endif %}

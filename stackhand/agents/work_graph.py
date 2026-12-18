@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -76,6 +77,15 @@ from .local_agent import (
     format_delegate_outcome,
     make_journal_agent_run_sink,
     parse_local_agent_output,
+)
+from .observability import (
+    RoleTurnEventSink,
+    TelemetryParentContext,
+    collect_ssh_attempts_compat,
+    compose_turn_event_sinks,
+    emit_ssh_attempts_to_sink,
+    extract_parent_context_from_runtime,
+    make_journal_turn_event_sink,
 )
 from .projections import (
     CardFields,
@@ -576,6 +586,8 @@ class WorkGraphDeps:
     observer: TurnObserver | None = None
     event_sink: DispatchEventSink | None = None
     agent_run_sink: AgentRunEventSink | None = None
+    turn_sink: RoleTurnEventSink | None = None
+    parent_context: TelemetryParentContext | None = None
     handle_catalog: HandleCatalogSource = available
     handle_executor: HandleExecutor | None = None
     fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None
@@ -746,15 +758,31 @@ def _resolve_journal(
     return deps.journal
 
 
+def _resolve_parent_context(
+    deps: WorkGraphDeps,
+    runtime: SessionRuntimeContext | None,
+) -> TelemetryParentContext | None:
+    rt_ctx = extract_parent_context_from_runtime(runtime)
+    if rt_ctx is not None:
+        return rt_ctx
+    return deps.parent_context
+
+
 def _resolve_sinks_and_observer(
     deps: WorkGraphDeps,
     runtime: SessionRuntimeContext | None,
-) -> tuple[TurnObserver | None, DispatchEventSink | None, AgentRunEventSink | None]:
+) -> tuple[
+    TurnObserver | None,
+    DispatchEventSink | None,
+    AgentRunEventSink | None,
+    RoleTurnEventSink | None,
+]:
     journal = _resolve_journal(deps, runtime)
     observer = compose_turn_observers(make_journal_turn_observer(journal), deps.observer)
     event_sink = compose_dispatch_sinks(make_journal_dispatch_sink(journal), deps.event_sink)
     agent_sink = compose_agent_run_sinks(make_journal_agent_run_sink(journal), deps.agent_run_sink)
-    return observer, event_sink, agent_sink
+    turn_sink = compose_turn_event_sinks(make_journal_turn_event_sink(journal), deps.turn_sink)
+    return observer, event_sink, agent_sink, turn_sink
 
 
 def _resolve_server_resolver(
@@ -948,6 +976,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         observer=deps.observer,
         event_sink=deps.event_sink,
         agent_run_sink=deps.agent_run_sink,
+        turn_sink=deps.turn_sink,
+        parent_context=deps.parent_context,
         env=deps.env,
         is_fixture=deps.is_fixture,
         fixture_ref=deps.fixture_ref,
@@ -1063,7 +1093,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 turn_id=turn_id,
             )
 
-        observer, event_sink, _ = _resolve_sinks_and_observer(deps, runtime)
+        observer, event_sink, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
+        parent_context = _resolve_parent_context(deps, runtime)
         server_resolver = _resolve_server_resolver(deps, runtime, ws)
         admission = deps.resolve_admission(ws.thread_id, initial_used=ws.session_model_calls)
 
@@ -1079,6 +1110,9 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             server_resolver=server_resolver,
             observer=observer,
             event_sink=event_sink,
+            turn_sink=turn_sink,
+            parent_context=parent_context,
+            node_name="orchestrator_turn",
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
@@ -1206,7 +1240,9 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
-        observer, event_sink, agent_run_sink = _resolve_sinks_and_observer(deps, runtime)
+        observer, event_sink, agent_run_sink, turn_sink = _resolve_sinks_and_observer(deps, runtime)
+        parent_context = _resolve_parent_context(deps, runtime)
+        delegate_started_mono_ns = time.monotonic_ns()
 
         if deps.emit_statuses and runtime is not None:
             await runtime.emit_status(
@@ -1224,6 +1260,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             ts=deps.utc_now(),
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
+            parent_context=parent_context,
         )
 
         # Path A: Explicit custom DelegateHandler override (A-03 unit/dialog tests).
@@ -1266,6 +1303,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 error=handle_error,
                 event_sink=event_sink,
                 meta=meta,
+                duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
             )
             return {
                 "work_state": work_state_to_dict(ws),
@@ -1284,9 +1322,25 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             ) = _resolve_delegate_runtime_target(deps, runtime, pending.target)
 
             # 1. Verify SSH connectivity ONLY before every local-agent launch (2 attempts, 5s pause, 0 sudo).
-            try:
-                await reader.before_delegate(timeout_s=deps.ssh_check_timeout_s)
-            except TransportFailure as ssh_exc:
+            ssh_exc: TransportFailure | None = None
+            with collect_ssh_attempts_compat() as ssh_attempts:
+                try:
+                    await reader.before_delegate(timeout_s=deps.ssh_check_timeout_s)
+                except TransportFailure as exc_ssh:
+                    ssh_exc = exc_ssh
+            if ssh_attempts:
+                emit_ssh_attempts_to_sink(
+                    turn_sink,
+                    ssh_attempts,
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    run_id=None,
+                    call_id=pending.call_id,
+                    turn_id=pending.turn_id,
+                    ts=deps.utc_now(),
+                    parent_context=parent_context,
+                )
+            if ssh_exc is not None:
                 # Pre-launch SSH failure: return HandleError(infra) on parent delegate, ZERO agent.started!
                 decision = pending.to_dispatch_decision(ws.consecutive_failures)
                 apply_delegate_result(
@@ -1296,6 +1350,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     error=ssh_exc.error,
                     event_sink=event_sink,
                     meta=meta,
+                    duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
                 )
                 return {
                     "work_state": work_state_to_dict(ws),
@@ -1313,6 +1368,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 observer=observer,
                 event_sink=event_sink,
                 agent_run_sink=agent_run_sink,
+                turn_sink=turn_sink,
+                parent_context=parent_context,
                 handle_dispatcher=handle_dispatcher,
             )
             base_configurable = (
@@ -1375,6 +1432,34 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     linked_event_id=None,
                     ts=deps.utc_now(),
                 )
+            # Close the interrupted parent `delegate` TOOL span WITHOUT fabricating tool.finished (O-03-T11).
+            if turn_sink is not None:
+                turn_sink.on_close_interrupted_tool_span(
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    run_id=None,
+                    call_id=pending.call_id,
+                    close_reason=close_reason,
+                    closed_event_id=None,
+                )
+                turn_sink.on_state_write(
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    scope="work",
+                    role="orchestrator",
+                    turn_id=pending.turn_id,
+                    run_id=None,
+                    call_id=pending.call_id,
+                    phase="applied",
+                    field_name="closed_reason",
+                    before_safe={"closed_reason": None},
+                    after_safe={"closed_reason": close_reason},
+                    next_node="end",
+                    transition_reason=f"delegate_subgraph_{close_reason}",
+                    close_reason=close_reason,
+                    ts=deps.utc_now(),
+                    parent_context=parent_context,
+                )
             return {
                 **_closed_state_update(
                     ws,
@@ -1398,6 +1483,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             result_payload=finished_payload,
             event_sink=event_sink,
             meta=meta,
+            duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
         )
         return {
             "work_state": work_state_to_dict(ws),
@@ -1405,7 +1491,10 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "next_route": "orchestrator_turn",
         }
 
-    async def prepare_wait(state: WorkLangGraphState) -> dict[str, Any]:
+    async def prepare_wait(
+        state: WorkLangGraphState,
+        config: RunnableConfig | None = None,
+    ) -> dict[str, Any]:
         """Dedicated pre-wait node: persists role, wait kind, fresh `wait_id`, and display payload.
 
         Strictly separated from `interrupt()` so `Command(resume=...)` never re-runs this node,
@@ -1449,6 +1538,11 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 payload["speaker"] = "assistant"
             next_route = "wait_prompt"
 
+        before_wait = (
+            {"open": True, "wait_id": ws.wait.wait_id, "wait_kind": ws.wait.wait_kind}
+            if ws.wait is not None
+            else {"open": False, "wait_id": None}
+        )
         prepared = WaitState(
             wait_kind=wait_kind,
             wait_target_role="orchestrator",
@@ -1458,6 +1552,26 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         ws.wait = prepared
         if deps.on_prepare_wait is not None:
             deps.on_prepare_wait(prepared)
+
+        runtime = _extract_runtime(config)
+        _, _, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
+        if turn_sink is not None:
+            turn_sink.on_state_write(
+                scope_kind="session",
+                scope_id=ws.thread_id,
+                scope="work",
+                role="orchestrator",
+                turn_id=state.get("last_turn_id"),
+                phase="applied",
+                field_name="wait",
+                before_safe=before_wait,
+                after_safe={"open": True, "wait_id": wait_id, "wait_kind": wait_kind},
+                next_node=next_route,
+                transition_reason=f"prepare_wait_{wait_kind}",
+                wait_id=wait_id,
+                ts=deps.utc_now(),
+                parent_context=_resolve_parent_context(deps, runtime),
+            )
 
         return {
             "work_state": work_state_to_dict(ws),
@@ -1469,7 +1583,10 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "next_route": next_route,
         }
 
-    async def wait_question(state: WorkLangGraphState) -> dict[str, Any]:
+    async def wait_question(
+        state: WorkLangGraphState,
+        config: RunnableConfig | None = None,
+    ) -> dict[str, Any]:
         """Pure `interrupt()` node for `ask-user`: reads prepared payload only; resumes once."""
         prepared = wait_state_from_dict(state.get("prepared_wait"))
         if prepared is None or prepared.wait_kind != "question":
@@ -1485,10 +1602,31 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             raise InvalidStateError(
                 f"wait_question resume payload must be a mapping, got {type(resume_payload).__name__}"
             )
+        runtime = _extract_runtime(config)
+        _, _, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
+        parent_context = _resolve_parent_context(deps, runtime)
         input_type = str(resume_payload.get("type", "reply"))
         if input_type == "stop":
             ws.wait = None
             ws.closed_reason = "stopped"
+            if turn_sink is not None:
+                turn_sink.on_state_write(
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    scope="work",
+                    role="orchestrator",
+                    turn_id=state.get("last_turn_id"),
+                    phase="applied",
+                    field_name="closed_reason",
+                    before_safe={"closed_reason": None, "wait_id": prepared.wait_id},
+                    after_safe={"closed_reason": "stopped", "wait_id": None},
+                    next_node="end",
+                    transition_reason="user_stop",
+                    wait_id=prepared.wait_id,
+                    close_reason="stopped",
+                    ts=deps.utc_now(),
+                    parent_context=parent_context,
+                )
             return _closed_state_update(ws, reason="stopped", step_name="user_stop")
         if input_type != "reply":
             raise InvalidStateError(f"wait_question expects input type 'reply', got {input_type!r}")
@@ -1513,6 +1651,24 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             text=raw_text,
             received_at=received_at,
         )
+        if turn_sink is not None:
+            turn_sink.on_state_write(
+                scope_kind="session",
+                scope_id=ws.thread_id,
+                scope="work",
+                role="orchestrator",
+                turn_id=state.get("last_turn_id"),
+                call_id=pending_call.call_id,
+                phase="applied",
+                field_name="wait",
+                before_safe={"open": True, "wait_id": prepared.wait_id, "wait_kind": "question"},
+                after_safe={"open": False, "wait_id": None, "history_length": len(ws.history)},
+                next_node="orchestrator_turn",
+                transition_reason="question_reply_received",
+                wait_id=prepared.wait_id,
+                ts=deps.utc_now(),
+                parent_context=parent_context,
+            )
         replies = list(state.get("replies", []))
         replies.append(raw_text)
         return {
@@ -1543,10 +1699,31 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             raise InvalidStateError(
                 f"wait_prompt resume payload must be a mapping, got {type(resume_payload).__name__}"
             )
+        runtime = _extract_runtime(config)
+        _, _, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
+        parent_context = _resolve_parent_context(deps, runtime)
         input_type = str(resume_payload.get("type", "prompt"))
         if input_type == "stop":
             ws.wait = None
             ws.closed_reason = "stopped"
+            if turn_sink is not None:
+                turn_sink.on_state_write(
+                    scope_kind="session",
+                    scope_id=ws.thread_id,
+                    scope="work",
+                    role="orchestrator",
+                    turn_id=state.get("last_turn_id"),
+                    phase="applied",
+                    field_name="closed_reason",
+                    before_safe={"closed_reason": None, "wait_id": prepared.wait_id},
+                    after_safe={"closed_reason": "stopped", "wait_id": None},
+                    next_node="end",
+                    transition_reason="user_stop",
+                    wait_id=prepared.wait_id,
+                    close_reason="stopped",
+                    ts=deps.utc_now(),
+                    parent_context=parent_context,
+                )
             return _closed_state_update(ws, reason="stopped", step_name="user_stop")
         if input_type != "prompt":
             raise InvalidStateError(f"wait_prompt expects input type 'prompt', got {input_type!r}")
@@ -1561,8 +1738,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             raise InvalidStateError("wait_prompt resume requires string 'text'")
 
         received_at = resume_payload.get("received_at") or deps.utc_now()
-        runtime = _extract_runtime(config)
         server_repo = _resolve_server_repo(deps, runtime)
+        before_server_count = len(ws.servers)
         if "servers" in resume_payload and resume_payload["servers"] is not None:
             refreshed_servers: Sequence[Any] = resume_payload["servers"]
         elif server_repo is not None:
@@ -1575,6 +1752,33 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             received_at=received_at,
             servers=refreshed_servers,
         )
+        if turn_sink is not None:
+            turn_sink.on_state_write(
+                scope_kind="session",
+                scope_id=ws.thread_id,
+                scope="work",
+                role="orchestrator",
+                turn_id=state.get("last_turn_id"),
+                phase="applied",
+                field_name="wait",
+                before_safe={
+                    "open": True,
+                    "wait_id": prepared.wait_id,
+                    "wait_kind": "prompt",
+                    "servers_count": before_server_count,
+                },
+                after_safe={
+                    "open": False,
+                    "wait_id": None,
+                    "servers_count": len(ws.servers),
+                    "history_length": len(ws.history),
+                },
+                next_node="orchestrator_turn",
+                transition_reason="new_prompt_received",
+                wait_id=prepared.wait_id,
+                ts=deps.utc_now(),
+                parent_context=parent_context,
+            )
         prompts = list(state.get("prompts", []))
         prompts.append(raw_text)
         return {

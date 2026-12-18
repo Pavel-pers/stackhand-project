@@ -1,0 +1,37 @@
+{# Shared Markdown macros for O-07 failure analysis, incident postmortem & Design §9.4–9.5 #}
+
+{% macro format_metric_value(value, reason, fmt="pct") -%}
+{%- if value is none -%}
+NULL ({{ reason | require_null_reason | md_cell }})
+{%- elif fmt == "pct" -%}
+{{ "%.2f%%" | format(value * 100.0) }}
+{%- elif fmt == "float" -%}
+{{ "%.4f" | format(value) }}
+{%- elif fmt == "usd" -%}
+${{ "%.4f" | format(value) }}
+{%- elif fmt == "sec" -%}
+{{ "%.3fs" | format(value) }}
+{%- else -%}
+{{ value | md_cell }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro format_optional(value, fallback="n/a") -%}
+{%- if value is none -%}
+{{ fallback }}
+{%- else -%}
+{{ value | md_cell }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro case_link(label, target) -%}
+[{{ label | md_link_label }}]({{ target }})
+{%- endmacro %}
+
+{% macro render_evidence_table(evidence_rows) -%}
+| event_id | scope | seq | trace_id | span_id | role | tact | field_path | expected | actual | unit | excerpt | slice | bundle_ref | bundle_sha256 | gap |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for ev in evidence_rows -%}
+| {{ format_optional(ev.event_id) }} | {{ format_optional(ev.scope_label) }} | {{ format_optional(ev.seq) }} | {{ format_optional(ev.trace_id) }} | {{ format_optional(ev.span_id) }} | {{ format_optional(ev.role) }} | {{ format_optional(ev.tact) }} | {{ format_optional(ev.field_path) }} | {{ format_optional(ev.expected_value) }} | {{ format_optional(ev.actual_value) }} | {{ format_optional(ev.unit) }} | {{ format_optional(ev.excerpt) }} | {{ format_optional(ev.slice_label) }} | {{ format_optional(ev.bundle_ref) }} | {{ format_optional(ev.bundle_sha256) }} | {{ format_optional(ev.correlation_gap) }} |
+{% endfor -%}
+{%- endmacro %}

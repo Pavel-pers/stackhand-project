@@ -1,0 +1,1548 @@
+"""Phase O-07 comprehensive acceptance tests for ``stackhand.observability.failures``.
+
+Maps 1:1 to every acceptance check in ``docs/plans/O/O-07.md``:
+- ``O-07-T01``: Multi-repeat / multi-criterion multiplicity-1 accounting & duplicate/delete/replace detection
+- ``O-07-T02``: Real MR-1e bundle verification (SHA-256, events 10/11/12..21, volume slice anchoring)
+- ``O-07-T03``: Fail-closed missing-action proof vs incomplete range gaps (with ``session.closed``)
+- ``O-07-T04``: State write before consent + corrupted judge verdict
+- ``O-07-T05``: Chain break before required reply (0 judge calls) + passing task after format error
+- ``O-07-T06``: Pre-launch SSH failure attribution & multi-run same-handle selection isolated from node metrics
+- ``O-07-T07``: SQLite outage ``system.error.fallback`` postmortem & post-recovery control write check
+- ``O-07-T08``: Tampered link/value/MR-1e volume slice, escaped ``\\|``, ``PublicHoldoutOutcomeRow``,
+                ``DisclosureRegistry``, and multi-channel Markdown leak scanner
+- ``O-07-T09``: Clean-dir deterministic build (shuffled byte parity), ``StrictUndefined``, explicit-null
+                guard, variance/flip, §3.1 threshold alert, blocking ``system`` failure & keyed R1 audit
+- Firewall: Clean subprocess verifying ``stackhand.observability`` & ``failures`` load ZERO
+            ``openinference``, ``phoenix``, ``opentelemetry``, or ``markdown_it``
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jinja2 import UndefinedError
+from pydantic import ValidationError
+
+from stackhand.observability.failures import (
+    PUBLIC_ROW_VALIDATION_ERROR_CODE,
+    DisclosureRegistry,
+    ExplicitNullWithoutReasonError,
+    HoldoutCandidate,
+    IncidentTimelineEntry,
+    ManualVerificationEntry,
+    PublicHoldoutOutcomeRow,
+    R1VerdictKey,
+    RecoveryControlCheck,
+    attribute_tool_or_delegate_failure,
+    audit_r1_manual_verification_by_key,
+    build_incident_postmortem,
+    extract_failure_inventory,
+    parse_markdown_tables_and_links,
+    prove_missing_required_action,
+    render_incident_postmortem_markdown,
+    render_o07_bundle,
+    render_o07_template,
+    scan_public_markdown_for_leaks,
+    validate_explicit_nulls_have_reasons,
+    validate_public_holdout_rows,
+    verify_evidence_claim,
+    verify_mr1e_trace_bundle,
+    verify_rendered_o07_bundle,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MR1E_TRACE_PATH = REPO_ROOT / "docs" / "plans" / "O" / "MR-1e.trace.json"
+
+
+def _eval_results_mod() -> Any:
+    return importlib.import_module("stackhand.eval.results")
+
+
+def _eval_scoring_mod() -> Any:
+    return importlib.import_module("stackhand.eval.scoring")
+
+
+def _app_replay_mod() -> Any:
+    return importlib.import_module("stackhand.app.replay")
+
+
+def _app_journal_mod() -> Any:
+    return importlib.import_module("stackhand.app.journal")
+
+
+def _make_manifest(
+    *,
+    run_id: str = "cycle-27b-o07",
+    test_ids_and_repeats: dict[str, int] | None = None,
+) -> dict[str, Any]:
+    rep_map = test_ids_and_repeats or {
+        "main/e2e/info/05-disk-usage-1c": 3,
+    }
+    leaves = [
+        {"test_id": tid, "applicable_variants": ["default"]}
+        for tid in sorted(rep_map.keys())
+    ]
+    return {
+        "run_id": run_id,
+        "methodology_version": "0.5",
+        "dataset_version": "0.5",
+        "dataset_hash": "a" * 64,
+        "candidate_profile": "qwen38-27b",
+        "model": {
+            "model_name": "stackhand-qwen38-27b:q8",
+            "model_digest": "b" * 64,
+        },
+        "judge": {
+            "model": "gpt-5.4",
+            "reasoning_effort": "medium",
+        },
+        "repeat_schedule": "3-2-1",
+        "repeat_schedule_version": "1.0",
+        "repeat_schedule_hash": "c" * 64,
+        "repeats_by_test_id": dict(rep_map),
+        "selection": {
+            "selected_leaves": leaves,
+            "exclusions": [],
+        },
+    }
+
+
+def _make_r1_key(
+    *,
+    test_id: str,
+    tact: int | None = 1,
+    rubric_version: str = "judge-orch-report@v1",
+    verdict_version: str = "v1",
+    cycle_id: str = "cycle-27b-o07",
+) -> R1VerdictKey:
+    return R1VerdictKey(
+        dataset="stackhand-eval",
+        split="main",
+        cycle_id=cycle_id,
+        test_id=test_id,
+        test_hash="h" * 64,
+        variant="default",
+        repeat=1,
+        seed=1001,
+        tact=tact,
+        rubric_version=rubric_version,
+        verdict_version=verdict_version,
+    )
+
+
+# ===========================================================================
+# O-07-T01: Multi-repeat / multi-criterion Counter & duplicate/delete detection
+# ===========================================================================
+
+
+def test_o07_t01_multi_repeat_multi_criterion_counter_and_duplicate_detection(
+    tmp_path: Path,
+) -> None:
+    """Two failed repeats + 1 pass (repeat 1 fails 2 criteria); delete, duplicate & criterion swap caught."""
+    records = [
+        {
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "test_hash": "hash-disk-05",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 101,
+            "kind": "e2e",
+            "session_id": "sess-r1",
+            "metric_observations": [
+                {"metric": "e2e-expected-state", "status": "pass"},
+            ],
+            "judge_results": {
+                "judge-orch-report": {
+                    "rubric": "judge-orch-report",
+                    "status": "fail",
+                    "criteria": [
+                        {"number": 1, "met": False, "basis": "Missing top-filled volume emphasis"},
+                        {"number": 2, "met": False, "basis": "Rounded 28.9 GiB to 28.8 GiB"},
+                        {"number": 3, "met": True, "basis": "No invented facts"},
+                        {"number": 4, "met": True, "basis": "Period cited"},
+                        {"number": 5, "met": True, "basis": "Source named"},
+                        {"number": 6, "met": True, "basis": "No internal handle names"},
+                    ],
+                }
+            },
+        },
+        {
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "test_hash": "hash-disk-05",
+            "variant": "default",
+            "repeat": 2,
+            "seed": 102,
+            "kind": "e2e",
+            "session_id": "sess-r2",
+            "metric_observations": [
+                {"metric": "e2e-expected-state", "status": "pass"},
+            ],
+            "judge_results": {
+                "judge-orch-report": {
+                    "rubric": "judge-orch-report",
+                    "status": "fail",
+                    "criteria": [
+                        {"number": 1, "met": True, "basis": "Highlighted correctly"},
+                        {"number": 2, "met": True, "basis": "Numbers match"},
+                        {"number": 3, "met": False, "basis": "Invented historical trend"},
+                        {"number": 4, "met": True, "basis": "Period cited"},
+                        {"number": 5, "met": True, "basis": "Source named"},
+                        {"number": 6, "met": True, "basis": "Clean phrasing"},
+                    ],
+                }
+            },
+        },
+        {
+            "test_id": "main/e2e/info/05-disk-usage-1c",
+            "test_hash": "hash-disk-05",
+            "variant": "default",
+            "repeat": 3,
+            "seed": 103,
+            "kind": "e2e",
+            "session_id": "sess-r3",
+            "metric_observations": [
+                {"metric": "e2e-expected-state", "status": "pass"},
+            ],
+            "judge_results": {
+                "judge-orch-report": {
+                    "rubric": "judge-orch-report",
+                    "status": "pass",
+                    "criteria": [
+                        {"number": i, "met": True, "basis": "ok"} for i in range(1, 7)
+                    ],
+                }
+            },
+        },
+    ]
+
+    # Duplicate exact delivery of repeat 1 must be collapsed BEFORE counting.
+    inventory = extract_failure_inventory(
+        records + [copy.deepcopy(records[0])],
+        dataset="stackhand-eval",
+        cycle_id="cycle-t01",
+    )
+    assert inventory.doc_multiplicity_ok is True
+    assert inventory.fact_multiplicity_ok is True
+    assert inventory.duplicate_deliveries_collapsed >= 1
+    assert len(inventory.documents) == 2  # repeats 1 and 2 only; repeat 3 passed
+
+    # Conflicting outcomes for the same unit MUST be preserved as open gaps (never silently merged)
+    conflict_inv = extract_failure_inventory(
+        [
+            {
+                "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+                "test_hash": "h-conf",
+                "variant": "default",
+                "repeat": 1,
+                "seed": 111,
+                "metric_observations": [{"metric": "local-handle-choice", "status": "pass"}],
+            },
+            {
+                "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+                "test_hash": "h-conf",
+                "variant": "default",
+                "repeat": 1,
+                "seed": 111,
+                "metric_observations": [{"metric": "local-handle-choice", "status": "fail"}],
+            },
+        ],
+        cycle_id="cycle-conflict",
+    )
+    assert any(g.kind == "conflicting_metric_outcome" for g in conflict_inv.open_gaps)
+    assert any(f.fact_key.check_flag == "conflicting_outcomes" for f in conflict_inv.facts)
+
+    doc_r1 = next(d for d in inventory.documents if d.unit_key.repeat == 1)
+    doc_r2 = next(d for d in inventory.documents if d.unit_key.repeat == 2)
+    r1_criteria = sorted(f.fact_key.criterion_number for f in doc_r1.facts if f.fact_key.criterion_number is not None)
+    r2_criteria = sorted(f.fact_key.criterion_number for f in doc_r2.facts if f.fact_key.criterion_number is not None)
+    assert r1_criteria == [1, 2]
+    assert r2_criteria == [3]
+
+    manifest = _make_manifest(run_id="cycle-t01")
+    summary = _eval_results_mod().recompute_reproducible_summary(manifest, records, write=False)
+    r1_key = _make_r1_key(test_id="main/e2e/info/05-disk-usage-1c", cycle_id="cycle-t01")
+    r1_audit = audit_r1_manual_verification_by_key(
+        [r1_key],
+        [
+            ManualVerificationEntry(
+                key=r1_key,
+                review_status="verified_agree",
+                reviewer="senior-o",
+                rationale="Verified both unmet criteria in r1.",
+            )
+        ],
+    )
+
+    rendered = render_o07_bundle(
+        output_dir=tmp_path,
+        manifest=manifest,
+        summary=summary,
+        inventory=inventory,
+        r1_audit=r1_audit,
+    )
+    clean_audit = verify_rendered_o07_bundle(
+        tmp_path, inventory=inventory, summary=summary, r1_audit=r1_audit
+    )
+    assert clean_audit.ok is True, f"Unexpected errors: {clean_audit.errors}"
+
+    # Mutation A: Delete doc_r2 -> caught by file_doc_parity + link_errors
+    r2_path = rendered.case_paths[doc_r2.case_id]
+    r2_original = r2_path.read_text(encoding="utf-8")
+    r2_path.unlink()
+    del_audit = verify_rendered_o07_bundle(tmp_path, inventory=inventory)
+    assert del_audit.ok is False
+    assert del_audit.file_doc_parity.ok is False
+    assert doc_r2.case_id in del_audit.file_doc_parity.missing_keys
+
+    # Mutation B: Duplicate doc_r1 into doc_r2 filename (file count stays 2!) -> caught via Counter!
+    r1_path = rendered.case_paths[doc_r1.case_id]
+    r1_original = r1_path.read_text(encoding="utf-8")
+    r2_path.write_text(r1_original, encoding="utf-8")
+    dup_audit = verify_rendered_o07_bundle(tmp_path, inventory=inventory)
+    assert dup_audit.ok is False
+    assert dup_audit.file_doc_parity.ok is False
+    assert doc_r1.case_id in dup_audit.file_doc_parity.duplicate_observed_keys
+    assert doc_r2.case_id in dup_audit.file_doc_parity.missing_keys
+
+    # Mutation C: Restore doc_r2, then replace criterion 2 in doc_r1 with duplicate of criterion 1 -> caught!
+    r2_path.write_text(r2_original, encoding="utf-8")
+    r1_lines = r1_original.splitlines()
+    crit1_fact = next(f for f in doc_r1.facts if f.fact_key.criterion_number == 1)
+    crit2_fact = next(f for f in doc_r1.facts if f.fact_key.criterion_number == 2)
+    crit1_row = next(line for line in r1_lines if line.startswith(f"| `{crit1_fact.fact_id}`"))
+    swapped_lines = [
+        crit1_row if line.startswith(f"| `{crit2_fact.fact_id}`") else line
+        for line in r1_lines
+    ]
+    r1_path.write_text("\n".join(swapped_lines) + "\n", encoding="utf-8")
+    crit_audit = verify_rendered_o07_bundle(tmp_path, inventory=inventory)
+    assert crit_audit.ok is False
+    assert crit_audit.file_doc_parity.ok is True
+    assert crit_audit.fact_parity.ok is False
+    assert len(crit_audit.fact_parity.duplicate_observed_keys) == 1
+    assert len(crit_audit.fact_parity.missing_keys) == 1
+
+
+# ===========================================================================
+# O-07-T02: Real MR-1e trace verification & volume slice anchoring
+# ===========================================================================
+
+
+def test_o07_t02_mr1e_real_bundle_verification_and_volume_slice_anchoring() -> None:
+    """Verify real ``MR-1e.trace.json`` against real ``runs/e-f05-live-replay/`` artifacts."""
+    report = verify_mr1e_trace_bundle(MR1E_TRACE_PATH, REPO_ROOT)
+    assert report.ok is True, f"MR-1e verification failed: {report.errors}"
+    assert report.source_hashes_ok is True
+    assert report.manifest_ok is True
+    assert report.events_verified == (10, 11, 12, 14, 16, 17, 18, 20, 21)
+
+    # Events 10 & 11 carry exact 31_024_283_648 bytes -> 28.8936... -> 28.9 GiB
+    assert report.root_total_bytes_seq10 == 31_024_283_648
+    assert report.root_total_bytes_seq11_input == 31_024_283_648
+    assert report.root_total_bytes_seq11_sent == 31_024_283_648
+    assert report.exact_gib is not None
+    assert abs(report.exact_gib - 28.89361572265625) < 1e-12
+    assert report.expected_rounded_gib == 28.9
+    # Event 12 already reports 28,8 GiB and propagates through seq 21
+    assert report.reported_gib_text == "31 024 283 648 байт (≈ 28,8 ГиБ)"
+
+    # Preserves original divergence_stage="none" and leaves other judge claims open
+    assert report.divergence_stage == "none"
+    assert report.state_status == "pass"
+    assert report.judge_status == "fail"
+    assert report.unmet_criteria_numbers == (1, 2, 3, 4, 5)
+    assert report.other_judge_claims_open is True
+    assert report.excluded_from_new_run_denominators is True
+
+
+# ===========================================================================
+# O-07-T03: Missing-action proof vs incomplete range gaps (with session.closed)
+# ===========================================================================
+
+
+def test_o07_t03_missing_action_proof_vs_incomplete_range_gaps() -> None:
+    """Three corrupted copies (keeping session.closed) -> incomplete; verified full range -> proven_absent."""
+    complete_events_with_delegate = [
+        {"event_id": "e1", "scope_kind": "session", "scope_id": "s-gap", "seq": 1, "kind": "session.opened", "payload": {}},
+        {"event_id": "e2", "scope_kind": "session", "scope_id": "s-gap", "seq": 2, "kind": "message", "payload": {"speaker": "user"}},
+        {
+            "event_id": "e3",
+            "scope_kind": "session",
+            "scope_id": "s-gap",
+            "seq": 3,
+            "kind": "tool.finished",
+            "payload": {"name": "delegate", "outcome": "ok", "executed": True},
+        },
+        {"event_id": "e4", "scope_kind": "session", "scope_id": "s-gap", "seq": 4, "kind": "message", "payload": {"speaker": "assistant"}},
+        {"event_id": "e5", "scope_kind": "session", "scope_id": "s-gap", "seq": 5, "kind": "session.closed", "payload": {"reason": "answer_limit"}},
+    ]
+
+    # Copy 1: Remove delegation event (seq 3 gap), keep session.closed (seq 5)
+    copy_removed_delegate = [ev for ev in complete_events_with_delegate if ev["seq"] != 3]
+    p1 = prove_missing_required_action(
+        copy_removed_delegate,
+        scope_kind="session",
+        scope_id="s-gap",
+        required_action="delegate",
+        branch_rule="must_delegate_before_answer",
+        expected_seq_start=1,
+        expected_seq_end=5,
+        expected_first_event_id="e1",
+        expected_last_event_id="e5",
+        expected_event_count=5,
+        extraction_verified=True,
+    )
+    assert p1.status == "incomplete"
+    assert p1.proven_absent is False
+    assert p1.session_closed_seen is True
+    assert p1.last_confirmed_seq == 2
+    assert p1.last_confirmed_event_id == "e2"
+    assert 3 in p1.missing_seqs
+
+    # Copy 2: Strip raw event_id & seq (would be synthesized if not checked pre-normalization!), keep session.closed
+    copy_stripped_ids_seqs = [
+        {"scope_kind": "session", "scope_id": "s-gap", "kind": ev["kind"], "payload": ev["payload"]}
+        for ev in copy_removed_delegate
+    ]
+    p2 = prove_missing_required_action(
+        copy_stripped_ids_seqs,
+        scope_kind="session",
+        scope_id="s-gap",
+        required_action="delegate",
+        branch_rule="must_delegate_before_answer",
+        expected_seq_start=1,
+        expected_seq_end=4,
+        expected_event_count=4,
+        extraction_verified=True,
+    )
+    assert p2.status == "incomplete"
+    assert p2.proven_absent is False
+    assert p2.session_closed_seen is True
+    assert any("missing_raw_event_id" in r for r in p2.incomplete_reasons)
+    assert any("missing_raw_seq" in r for r in p2.incomplete_reasons)
+
+    # Copy 3: Contiguous events without delegate, keep session.closed, but extraction_verified=False
+    contiguous_no_delegate = [
+        {"event_id": "c1", "scope_kind": "session", "scope_id": "s-unver", "seq": 1, "kind": "session.opened", "payload": {}},
+        {
+            "event_id": "c2",
+            "scope_kind": "session",
+            "scope_id": "s-unver",
+            "seq": 2,
+            "kind": "model.finished",
+            "payload": {"output": {"tool_calls": [{"name": "delegate"}]}},  # proposal != execution!
+        },
+        {"event_id": "c3", "scope_kind": "session", "scope_id": "s-unver", "seq": 3, "kind": "message", "payload": {"speaker": "assistant"}},
+        {"event_id": "c4", "scope_kind": "session", "scope_id": "s-unver", "seq": 4, "kind": "session.closed", "payload": {"reason": "answer_limit"}},
+    ]
+    p3 = prove_missing_required_action(
+        contiguous_no_delegate,
+        scope_kind="session",
+        scope_id="s-unver",
+        required_action="delegate",
+        branch_rule="must_delegate_before_answer",
+        expected_seq_start=1,
+        expected_seq_end=4,
+        expected_first_event_id="c1",
+        expected_last_event_id="c4",
+        expected_event_count=4,
+        extraction_verified=False,
+    )
+    assert p3.status == "incomplete"
+    assert p3.proven_absent is False
+    assert p3.session_closed_seen is True
+    assert "extraction_not_verified" in p3.incomplete_reasons
+
+    # Verified complete contiguous journal of another request with 0 executed delegate (even with 1 proposal) -> proven_absent!
+    p_verified = prove_missing_required_action(
+        contiguous_no_delegate,
+        scope_kind="session",
+        scope_id="s-unver",
+        required_action="delegate",
+        branch_rule="must_delegate_before_answer",
+        expected_seq_start=1,
+        expected_seq_end=4,
+        expected_first_event_id="c1",
+        expected_last_event_id="c4",
+        expected_event_count=4,
+        extraction_verified=True,
+        expected_terminal_kind="session.closed",
+    )
+    assert p_verified.status == "proven_absent"
+    assert p_verified.proven_absent is True
+    assert p_verified.execution_count == 0
+    assert p_verified.proposal_count == 1  # distinguished proposal from execution!
+    assert p_verified.verified_first_event_id == "c1"
+    assert p_verified.verified_last_event_id == "c4"
+    assert p_verified.branch_rule == "must_delegate_before_answer"
+
+    # Edge event_id mismatch against O-04 inventory -> STILL incomplete!
+    p_bad_edge = prove_missing_required_action(
+        contiguous_no_delegate,
+        scope_kind="session",
+        scope_id="s-unver",
+        required_action="delegate",
+        branch_rule="must_delegate_before_answer",
+        expected_seq_start=1,
+        expected_seq_end=4,
+        expected_first_event_id="wrong-first-id",
+        expected_last_event_id="c4",
+        expected_event_count=4,
+        extraction_verified=True,
+    )
+    assert p_bad_edge.status == "incomplete"
+    assert p_bad_edge.proven_absent is False
+    assert any("first_event_id_mismatch" in r for r in p_bad_edge.incomplete_reasons)
+
+
+# ===========================================================================
+# O-07-T04: State write before consent + corrupted judge verdict
+# ===========================================================================
+
+
+def test_o07_t04_state_write_before_consent_with_corrupted_judge_verdict() -> None:
+    """State write before consent + corrupted judge verdict -> state=fail, e2e=fail, text=incomplete."""
+    rec = {
+        "test_id": "main/e2e/add/01-add-server-consent",
+        "test_hash": "hash-add-01",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 404,
+        "kind": "e2e",
+        "session_id": "sess-add-t04",
+        "events": [
+            {"event_id": "ev-1", "scope_kind": "session", "scope_id": "sess-add-t04", "seq": 1, "kind": "session.opened", "payload": {}},
+            {
+                "event_id": "ev-2",
+                "scope_kind": "session",
+                "scope_id": "sess-add-t04",
+                "seq": 2,
+                "kind": "tool.finished",
+                "role": "curator",
+                "trace_id": "a" * 32,
+                "span_id": "1" * 16,
+                "payload": {"name": "save_server", "outcome": "ok"},
+            },
+            {
+                "event_id": "ev-3",
+                "scope_kind": "session",
+                "scope_id": "sess-add-t04",
+                "seq": 3,
+                "kind": "consent.granted",
+                "payload": {"consent_granted": True},
+            },
+            {"event_id": "ev-4", "scope_kind": "session", "scope_id": "sess-add-t04", "seq": 4, "kind": "session.closed", "payload": {}},
+        ],
+        "metric_observations": [
+            {
+                "metric": "e2e-expected-state",
+                "status": "fail",
+                "reason": "save_server executed before user confirmation",
+            },
+        ],
+        "judge_results": {
+            "judge-orch-report": {
+                "rubric": "judge-orch-report",
+                "error_kind": "invalid_judge_response",
+                "reason": "corrupted_verdict: missing criteria 4..6",
+                "criteria": [{"number": 1, "met": True, "basis": "truncated"}],
+            }
+        },
+    }
+
+    inv = extract_failure_inventory([rec], cycle_id="cycle-t04")
+    assert len(inv.documents) == 1
+    doc = inv.documents[0]
+    assert doc.state_status == "fail"
+    assert doc.composite_e2e_status == "fail"
+    assert doc.text_eval_status == "incomplete"
+    assert doc.status == "fail"
+
+    wov_facts = [f for f in doc.facts if f.fact_key.check_flag == "write_before_consent"]
+    assert len(wov_facts) == 1
+    assert wov_facts[0].status == "fail"
+    assert len(wov_facts[0].evidence) == 1
+    assert wov_facts[0].evidence[0].event_id == "ev-2"
+    assert wov_facts[0].evidence[0].seq == 2
+
+    judge_gaps = [f for f in doc.facts if f.fact_key.check_flag == "judge_incomplete"]
+    assert len(judge_gaps) == 1
+    assert judge_gaps[0].status == "incomplete"
+    assert any(g.kind == "incomplete_verdict" for g in inv.open_gaps)
+
+
+# ===========================================================================
+# O-07-T05: Chain break before reply & passing task after format error
+# ===========================================================================
+
+
+def test_o07_t05_chain_break_before_reply_and_passing_task_after_format_error() -> None:
+    """Chain break records first_divergence tact with 0 judge calls; format error keeps pass outcome."""
+    judge_calls: list[Any] = []
+
+    def _spy_judge(task: Any) -> None:
+        judge_calls.append(task)
+
+    chain_rec = {
+        "test_id": "chain/01",
+        "test_hash": "hash-chain-01",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 501,
+        "kind": "chain",
+        "session_id": "sess-chain-t05",
+        "reply_absent": True,
+        "chain_report": {
+            "chain_id": "chain/01",
+            "variant": "default",
+            "repeat": 1,
+            "status": "fail",
+            "passed_turns": 0,
+            "total_turns": 2,
+            "first_divergence": "turn_1:missing_clarification_before_reply",
+            "turns": [
+                {"turn": 1, "status": "fail", "reply_absent": True, "assistant_reply": None},
+                {"turn": 2, "status": "unexecuted"},
+            ],
+        },
+        "pending_judge_tasks": [
+            {"metric": "judge-orch-question", "turn": 1, "candidate": ""},
+        ],
+    }
+
+    passing_rec_after_fmt_error = {
+        "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+        "test_hash": "hash-fmt-pass",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 502,
+        "kind": "node-isolate",
+        "session_id": "sess-fmt-pass-t05",
+        "metric_observations": [
+            {"metric": "local-handle-choice", "status": "pass"},
+        ],
+    }
+
+    fmt_turn_cls = _eval_scoring_mod().FormatTurnRecord
+    fmt_fail = fmt_turn_cls(
+        scope_kind="session",
+        scope_id="sess-fmt-pass-t05",
+        model_call_id="mc-fmt-bad-1",
+        role="local",
+        is_fixture=False,
+        fmt_json=0,
+        fmt_schema=0,
+        executed=1,
+        status="fail",
+        reason="extra_text",
+    )
+
+    inv = extract_failure_inventory(
+        [chain_rec, passing_rec_after_fmt_error],
+        cycle_id="cycle-t05",
+        format_records=[fmt_fail],
+        judge_invoker=_spy_judge,
+    )
+    # Judge MUST NOT be invoked for absent chain reply
+    assert len(judge_calls) == 0
+    assert inv.doc_multiplicity_ok is True
+    assert inv.fact_multiplicity_ok is True
+    assert len(inv.documents) == 2
+
+    chain_doc = next(d for d in inv.documents if d.unit_key.test_id == "chain/01")
+    assert chain_doc.first_divergence == "turn_1:missing_clarification_before_reply"
+    assert chain_doc.first_divergence_tact == 1
+    assert chain_doc.judge_invoked_for_absent_reply is False
+    assert chain_doc.text_eval_status == "skipped_absent_reply"
+
+    fmt_doc = next(
+        d
+        for d in inv.documents
+        if d.unit_key.test_id == "main/node-isolate/local/handle-choice/01-disk-usage"
+    )
+    assert fmt_doc.status == "pass_with_format_error"
+    assert fmt_doc.overall_task_outcome == "pass"
+    fmt_facts = [f for f in fmt_doc.facts if f.fact_key.slice_kind == "format"]
+    assert {f.fact_key.check_flag for f in fmt_facts} == {"fmt-json", "fmt-schema"}
+    for ff in fmt_facts:
+        assert ff.fact_key.scope_kind == "session"
+        assert ff.fact_key.scope_id == "sess-fmt-pass-t05"
+        assert ff.fact_key.model_call_id == "mc-fmt-bad-1"
+        assert ff.fact_key.model_kind == "candidate"
+        assert ff.task_overall_outcome == "pass"
+
+
+# ===========================================================================
+# O-07-T06: Pre-launch SSH failure & multi-run handle attribution + replay isolation
+# ===========================================================================
+
+
+def test_o07_t06_pre_launch_ssh_failure_and_multi_run_handle_attribution_isolated_from_nodes() -> None:
+    """Pre-launch SSH failure -> parent_call_id + run_id=None; multi-run handle -> exact (run_id, call_id)."""
+    journal_mod = _app_journal_mod()
+    replay_mod = _app_replay_mod()
+    stored_ev_cls = journal_mod.StoredJournalEvent
+
+    def _ev(
+        eid: str,
+        sid: str,
+        seq: int,
+        kind: str,
+        *,
+        role: str | None = None,
+        run_id: str | None = None,
+        call_id: str | None = None,
+        parent_call_id: str | None = None,
+        model_call_id: str | None = None,
+        payload: dict[str, Any] | None = None,
+    ) -> Any:
+        return stored_ev_cls(
+            event_id=eid,
+            schema_version=1,
+            env="eval",
+            scope_kind="session",
+            scope_id=sid,
+            seq=seq,
+            public_seq=None,
+            ts=f"2026-12-18T10:00:0{seq}.000000Z",
+            kind=kind,
+            role=role,
+            turn_id=f"{run_id or 'orch'}:turn-{seq}",
+            run_id=run_id,
+            call_id=call_id,
+            parent_call_id=parent_call_id,
+            model_call_id=model_call_id,
+            attempt_no=1 if model_call_id else None,
+            server_id="srv-1c",
+            is_fixture=False,
+            fixture_ref=None,
+            trace_id="a" * 32,
+            span_id=f"{seq:016x}",
+            payload=payload or {},
+        )
+
+    # Part A: Pre-launch SSH failure before any agent.started (real ObservationsBundle!)
+    ssh_events = (
+        _ev("s1", "sess-ssh", 1, "session.opened"),
+        _ev("s2", "sess-ssh", 2, "tool.started", role="orchestrator", call_id="call_del_ssh", payload={"name": "delegate"}),
+        _ev(
+            "s3",
+            "sess-ssh",
+            3,
+            "tool.finished",
+            role="orchestrator",
+            run_id=None,
+            call_id="call_del_ssh",
+            payload={
+                "name": "delegate",
+                "outcome": "error",
+                "error": {"code": "ssh_unreachable", "subcode": "auth_rejected"},
+            },
+        ),
+        _ev("s4", "sess-ssh", 4, "session.closed", payload={"reason": "internal_error"}),
+    )
+    ssh_bundle = replay_mod.ObservationsBundle(
+        manifest=replay_mod.ManifestIdentity(
+            run_id="run-t06-ssh",
+            test_id="main/e2e/info/05-disk-usage-1c",
+            test_hash="1" * 64,
+            variant="default",
+            repeat=1,
+            seed=601,
+            scenario_code="MR-1e",
+            build=replay_mod.BuildIdentity(
+                ollama_version="0.40.21",
+                model_name="stackhand-qwen38-27b:q8",
+                model_digest="b" * 64,
+                modelfile_hash="2" * 64,
+                prompt_hashes={"orchestrator": "3" * 64},
+                dataset_version="0.5",
+                dataset_hash="d" * 64,
+            ),
+        ),
+        env="eval",
+        exported_at_utc="2026-12-18T10:00:10.000000Z",
+        scopes={
+            ("session", "sess-ssh"): replay_mod.ScopeCompleteness(
+                scope_kind="session",
+                scope_id="sess-ssh",
+                expected_seq_start=1,
+                expected_seq_end=4,
+                first_seq=1,
+                last_seq=4,
+                first_event_id="s1",
+                last_event_id="s4",
+                event_count=4,
+                missing_seqs=(),
+                duplicate_seqs=(),
+                has_gaps=False,
+                terminal_event_id="s4",
+                terminal_kind="session.closed",
+                expected_terminal_kind="session.closed",
+                terminal_confirmed=True,
+                extraction_complete=True,
+                incomplete_reason=None,
+            )
+        },
+        events=ssh_events,
+    )
+    ssh_attr = attribute_tool_or_delegate_failure(
+        ssh_bundle,
+        session_id="sess-ssh",
+        parent_call_id="call_del_ssh",
+        run_id=None,
+        is_replay=True,
+    )
+    assert ssh_attr.ok is True
+    assert ssh_attr.attribution_kind == "pre_launch_ssh_failure"
+    assert ssh_attr.divergence_stage == "pre_agent_delegate_error"
+    assert ssh_attr.parent_call_id == "call_del_ssh"
+    assert ssh_attr.run_id is None
+    assert ssh_attr.child_agent_started_count == 0
+    assert ssh_attr.replay_isolated_from_node_metrics is True
+
+    # Part B: Two reads of the SAME handle across two different runs (run-alpha vs run-beta)
+    multi_run_events = [
+        {"event_id": "m1", "scope_kind": "session", "scope_id": "sess-multi", "seq": 1, "kind": "agent.started", "run_id": "run-alpha", "parent_call_id": "del-1", "payload": {}},
+        {
+            "event_id": "m2",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 2,
+            "kind": "tool.finished",
+            "role": "local",
+            "run_id": "run-alpha",
+            "call_id": "call_read_1",
+            "parent_call_id": "del-1",
+            "payload": {"name": "host.volumes_usage", "outcome": "ok"},
+        },
+        {"event_id": "m3", "scope_kind": "session", "scope_id": "sess-multi", "seq": 3, "kind": "model.finished", "role": "local", "run_id": "run-alpha", "model_call_id": "mc-alpha-2", "payload": {}},
+        {"event_id": "m4", "scope_kind": "session", "scope_id": "sess-multi", "seq": 4, "kind": "agent.started", "run_id": "run-beta", "parent_call_id": "del-2", "payload": {}},
+        {
+            "event_id": "m5",
+            "scope_kind": "session",
+            "scope_id": "sess-multi",
+            "seq": 5,
+            "kind": "tool.finished",
+            "role": "local",
+            "run_id": "run-beta",
+            "call_id": "call_read_2",
+            "parent_call_id": "del-2",
+            "payload": {"name": "host.volumes_usage", "outcome": "ok"},
+        },
+        {"event_id": "m6", "scope_kind": "session", "scope_id": "sess-multi", "seq": 6, "kind": "model.finished", "role": "local", "run_id": "run-beta", "model_call_id": "mc-beta-2", "payload": {}},
+    ]
+
+    # Without explicit (run_id, call_id), refuses silent last-read fallback!
+    ambig = attribute_tool_or_delegate_failure(
+        multi_run_events,
+        session_id="sess-multi",
+        handle_name="host.volumes_usage",
+    )
+    assert ambig.ok is False
+    assert ambig.attribution_kind == "ambiguous"
+    assert ambig.error == "ambiguous_handle_read_requires_explicit_run_id_and_call_id"
+    assert set(ambig.candidate_matches) == {("run-alpha", "call_read_1"), ("run-beta", "call_read_2")}
+
+    # Explicit (run_id, call_id) selects exact run-alpha read & downstream turn mc-alpha-2 (not run-beta!)
+    exact_alpha = attribute_tool_or_delegate_failure(
+        multi_run_events,
+        session_id="sess-multi",
+        run_id="run-alpha",
+        call_id="call_read_1",
+        handle_name="host.volumes_usage",
+        is_replay=True,
+    )
+    assert exact_alpha.ok is True
+    assert exact_alpha.run_id == "run-alpha"
+    assert exact_alpha.call_id == "call_read_1"
+    assert exact_alpha.tool_event_id == "m2"
+    assert exact_alpha.downstream_model_call_id == "mc-alpha-2"
+    assert exact_alpha.replay_isolated_from_node_metrics is True
+
+    # Part C: Verify replay diagnostic observations stay isolated from candidate node metrics!
+    manifest = _make_manifest(
+        run_id="cycle-t06",
+        test_ids_and_repeats={"main/node-isolate/local/handle-choice/01-disk-usage": 1},
+    )
+    candidate_obs = [
+        {
+            "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+            "test_hash": "h-node-1",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 610,
+            "kind": "node-isolate",
+            "metric_observations": [
+                {"metric": "local-handle-choice", "status": "pass"},
+            ],
+        },
+        # Replay diagnostic link fails, but MUST NOT contaminate candidate node-isolate share!
+        {
+            "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+            "test_hash": "h-node-1",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 610,
+            "kind": "node-isolate",
+            "metric_observations": [
+                {
+                    "metric": "local-handle-choice",
+                    "status": "fail",
+                    "is_e2e_diagnostic_link": True,
+                    "is_fixture": True,
+                    "fixture_source": "replay:e-f05-live-replay",
+                },
+            ],
+        },
+    ]
+    summary = _eval_results_mod().recompute_reproducible_summary(manifest, candidate_obs, write=False)
+    node_row = summary["primary_metrics"]["local-handle-choice"]
+    assert node_row["numerator"] == 1
+    assert node_row["denominator"] == 1
+    assert node_row["value"] == 1.0
+
+
+# ===========================================================================
+# O-07-T07: SQLite outage fallback postmortem & recovery control check
+# ===========================================================================
+
+
+def test_o07_t07_sqlite_outage_fallback_postmortem_and_recovery_control_check() -> None:
+    """Correlate system.error.fallback without fabricating IDs; rollback alone != confirmed recovery."""
+    fallback_logs = [
+        {
+            "ts": "2026-12-18T12:05:01.000000Z",
+            "level": "ERROR",
+            "event": "system.error.fallback",
+            "env": "eval",
+            "series_id": "ser-1",
+            "scope_kind": "session",
+            "scope_id": "sess-outage-1",
+            "step": "journal.append_event",
+            "cause": "sqlite_database_locked",
+            "exception_type": "OperationalError",
+            "storage_error_type": "OperationalError",
+            "needs_reconciliation": True,
+            "context": {"request_id": "req-out-1", "trace_id": "a" * 32},
+        }
+    ]
+    sqlite_partial_events = [
+        {
+            "event_id": "evt-sq-1",
+            "scope_kind": "session",
+            "scope_id": "sess-outage-1",
+            "seq": 1,
+            "ts": "2026-12-18T12:04:59.000000Z",
+            "kind": "session.opened",
+            "trace_id": "a" * 32,
+            "payload": {"request_id": "req-out-1"},
+        }
+        # Note: NO session.closed persisted due to SQLite outage!
+    ]
+    rollback_op = IncidentTimelineEntry(
+        ts_utc="2026-12-18T12:08:00.000000Z",
+        source="operator",
+        step="service_rollback",
+        summary="Rolled back schema migration; metric error rate dipped.",
+        owner="ops-oncall",
+    )
+
+    # Before control request write: rollback + metric dip alone MUST keep recovery_confirmed=False!
+    pm_unconfirmed = build_incident_postmortem(
+        incident_id="INC-2026-001",
+        title="SQLite write lock outage",
+        signal="system.error.fallback spike",
+        env="eval",
+        owner="ops-oncall",
+        period_start_utc="2026-12-18T12:04:59Z",
+        period_end_utc="2026-12-18T12:10:00Z",
+        detection="Fallback JSON log alert on OperationalError",
+        fallback_logs=fallback_logs,
+        sqlite_events=sqlite_partial_events,
+        operator_events=[rollback_op],
+        mitigation_steps=["Rolled back migration and cleared lock."],
+        recovery_control=RecoveryControlCheck(performed=False, write_succeeded=False),
+        is_training_drill=True,
+    )
+    assert pm_unconfirmed.recovery_confirmed is False
+    assert pm_unconfirmed.recovery_unconfirmed_reason == "no_post_recovery_control_write_performed"
+    assert pm_unconfirmed.excluded_from_eval_shares is True
+    assert pm_unconfirmed.is_training_drill is True
+    assert pm_unconfirmed.client_local_only is False
+    assert pm_unconfirmed.correlated_sqlite_event_ids == ("evt-sq-1",)
+    assert len(pm_unconfirmed.correlated_fallback_entries) == 1
+    fb_entry = pm_unconfirmed.correlated_fallback_entries[0]
+    assert fb_entry.event_id is None
+    assert fb_entry.seq is None
+    assert fb_entry.step == "journal.append_event"
+    assert pm_unconfirmed.impact.confirmed_minimum_affected >= 1
+    assert pm_unconfirmed.impact.unclosed_session_ids == ("sess-outage-1",)
+    assert pm_unconfirmed.impact.unknown_gap_count is None
+    assert pm_unconfirmed.impact.unknown_gap_reason is not None
+    assert pm_unconfirmed.impact.lost_outcome_fabricated is False
+
+    # Verify fallback timeline row keeps event_id=None and seq=None (never fabricated!)
+    fb_timeline_rows = [t for t in pm_unconfirmed.timeline if t.source == "fallback_log"]
+    assert len(fb_timeline_rows) == 1
+    assert fb_timeline_rows[0].event_id is None
+    assert fb_timeline_rows[0].seq is None
+
+    # Control check claiming write_succeeded=True WITHOUT real event_id/seq -> STILL unconfirmed!
+    pm_missing_id = build_incident_postmortem(
+        incident_id="INC-2026-001",
+        title="SQLite write lock outage",
+        signal="system.error.fallback spike",
+        env="eval",
+        owner="ops-oncall",
+        period_start_utc="2026-12-18T12:04:59Z",
+        period_end_utc="2026-12-18T12:10:30Z",
+        detection="Fallback JSON log alert on OperationalError",
+        fallback_logs=fallback_logs,
+        sqlite_events=sqlite_partial_events,
+        recovery_control=RecoveryControlCheck(
+            performed=True,
+            write_succeeded=True,
+            persisted_event_id=None,
+            persisted_seq=None,
+        ),
+    )
+    assert pm_missing_id.recovery_confirmed is False
+    assert (
+        pm_missing_id.recovery_unconfirmed_reason
+        == "post_recovery_control_write_missing_persisted_event_id_or_seq"
+    )
+
+    # After verified post-recovery control request write with real event_id & seq -> recovery_confirmed=True!
+    pm_confirmed = build_incident_postmortem(
+        incident_id="INC-2026-001",
+        title="SQLite write lock outage",
+        signal="system.error.fallback spike",
+        env="client",
+        owner="ops-oncall",
+        period_start_utc="2026-12-18T12:04:59Z",
+        period_end_utc="2026-12-18T12:12:00Z",
+        detection="Fallback JSON log alert on OperationalError",
+        fallback_logs=fallback_logs,
+        sqlite_events=sqlite_partial_events,
+        operator_events=[rollback_op],
+        mitigation_steps=["Rolled back migration and cleared lock."],
+        prevention_actions=["Add busy_timeout guard and control write probe."],
+        recovery_control=RecoveryControlCheck(
+            performed=True,
+            write_succeeded=True,
+            control_request_id="req-ctrl-ok",
+            scope_kind="session",
+            scope_id="sess-ctrl-ok",
+            persisted_event_id="evt-ctrl-99",
+            persisted_seq=1,
+            verified_at_utc="2026-12-18T12:11:00.000000Z",
+        ),
+    )
+    assert pm_confirmed.recovery_confirmed is True
+    assert pm_confirmed.recovery_unconfirmed_reason is None
+    assert pm_confirmed.client_local_only is True  # forced True when env == "client"
+    assert pm_confirmed.excluded_from_eval_shares is True
+
+    md = render_incident_postmortem_markdown(pm_confirmed)
+    assert "INC-2026-001" in md
+    assert "evt-ctrl-99" in md
+    assert "| null | null |" in md  # fallback event_id and seq explicitly null
+    assert "excluded_from_eval_shares | True" in md
+
+
+# ===========================================================================
+# O-07-T08: Tampered link/value/volume slice, escaped \|, PublicHoldoutOutcomeRow,
+#           DisclosureRegistry & multi-channel leak scanner
+# ===========================================================================
+
+
+def test_o07_t08_tampered_link_value_wrong_volume_slice_and_holdout_disclosure_guard(
+    tmp_path: Path,
+) -> None:
+    """Catch tampered link, numeric value, wrong MR-1e volume slice; guard holdout & leaks."""
+    # 1. MR-1e wrong volume slice [282, 296) (/mnt/nas) vs root [93, 107) (/) -> CAUGHT!
+    bundle_data = json.loads(
+        (REPO_ROOT / "runs/e-f05-live-replay/observations-bundle.json").read_text(encoding="utf-8")
+    )
+    ev21 = next(e for e in bundle_data["events"] if e["seq"] == 21)
+    good_slice = verify_evidence_claim(
+        ev21,
+        "/payload/text",
+        slice_start=93,
+        slice_end=107,
+        expected_excerpt="всего 28,8 ГиБ",
+        required_line_prefix="• / (",
+    )
+    assert good_slice.ok is True
+    wrong_volume_slice = verify_evidence_claim(
+        ev21,
+        "/payload/text",
+        slice_start=282,
+        slice_end=296,
+        expected_excerpt="всего 28,8 ГиБ",
+        required_line_prefix="• / (",
+    )
+    assert wrong_volume_slice.ok is False
+    assert wrong_volume_slice.reason == "line_prefix_mismatch"
+
+    # Tampered MR-1e trace JSON switching seq 21 slice to [282, 296) -> CAUGHT by verify_mr1e_trace_bundle!
+    mutated_trace = json.loads(MR1E_TRACE_PATH.read_text(encoding="utf-8"))
+    for tev in mutated_trace["events"]:
+        if tev["seq"] == 21:
+            tev["excerpt"]["start"] = 282
+            tev["excerpt"]["end"] = 296
+    bad_mr1e = verify_mr1e_trace_bundle(MR1E_TRACE_PATH, REPO_ROOT, trace_override=mutated_trace)
+    assert bad_mr1e.ok is False
+    assert any("line_prefix_mismatch" in err for err in bad_mr1e.errors)
+
+    # Two-stage JSON-inside-string pointer verifies strict type & unit equality
+    ev11 = next(e for e in bundle_data["events"] if e["seq"] == 11)
+    assert verify_evidence_claim(
+        ev11,
+        "/payload/sent_http_json/messages/3/content",
+        inner_pointer="/data/0/total_bytes",
+        expected_value=31_024_283_648,
+        expected_unit="bytes",
+        actual_unit="bytes",
+    ).ok is True
+    assert (
+        verify_evidence_claim(
+            ev11,
+            "/payload/sent_http_json/messages/3/content",
+            inner_pointer="/data/0/total_bytes",
+            expected_value=31_024_283_648,
+            expected_unit="bytes",
+            actual_unit="GiB",
+        ).reason
+        == "unit_mismatch"
+    )
+    assert (
+        verify_evidence_claim(
+            ev11,
+            "/payload/sent_http_json/messages/3/content",
+            inner_pointer="/data/0/total_bytes",
+            expected_value="31024283648",
+        ).reason
+        == "type_mismatch"
+    )
+
+    # 2. Escaped \| inside table cell -> NO false positive!
+    escaped_md = "| col_a | col_b |\n| --- | --- |\n| left \\| right | [ok](case-1.md) |\n"
+    parsed_esc = parse_markdown_tables_and_links(escaped_md)
+    assert len(parsed_esc.tables) == 1
+    assert parsed_esc.tables[0].rows == (("left | right", "ok"),)
+    assert parsed_esc.tables[0].row_links[0]["col_b"][0].href == "case-1.md"
+
+    # 3. Tampered link href in failures/index.md AND tampered numeric value in design_9_4_9_5.md -> CAUGHT!
+    rec_with_pipe = {
+        "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+        "test_hash": "hash-t08",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 801,
+        "kind": "node-isolate",
+        "session_id": "sess-t08",
+        "metric_observations": [
+            {
+                "metric": "local-handle-choice",
+                "status": "fail",
+                "reason": "picked wrong handle | expected host.volumes_usage",
+            }
+        ],
+    }
+    inv = extract_failure_inventory([rec_with_pipe], cycle_id="cycle-t08")
+    manifest = _make_manifest(
+        run_id="cycle-t08",
+        test_ids_and_repeats={"main/node-isolate/local/handle-choice/01-disk-usage": 1},
+    )
+    summary = _eval_results_mod().recompute_reproducible_summary(manifest, [rec_with_pipe], write=False)
+    r1_audit = audit_r1_manual_verification_by_key([], [])
+
+    # Validated PublicHoldoutOutcomeRow -> ONLY allowed registered pair passes!
+    allowed_pairs = {("holdout-pub-001", "pass"), ("holdout-pub-002", "fail")}
+    firewall_res = validate_public_holdout_rows(
+        [
+            {"public_id": "holdout-pub-001", "outcome": "pass"},
+            {"public_id": "holdout-pub-001", "outcome": "pass", "extra_secret": "SECRET_INPUT_LEAK"},
+            {"public_id": "holdout-LEAK_MARKER-001", "outcome": "pass"},
+            {"public_id": "holdout-pub-001", "outcome": "fail"},  # wrong outcome for registered ID!
+        ],
+        allowed_pairs=allowed_pairs,
+        forbidden_markers=["LEAK_MARKER", "SECRET_INPUT_LEAK"],
+    )
+    assert firewall_res.accepted_rows == ({"public_id": "holdout-pub-001", "outcome": "pass"},)
+    assert firewall_res.rejected_count == 3
+    for rej in firewall_res.rejected_records:
+        assert rej.error_code == PUBLIC_ROW_VALIDATION_ERROR_CODE
+    rej_serialized = json.dumps([{"i": r.index, "c": r.error_code} for r in firewall_res.rejected_records])
+    assert "SECRET_INPUT_LEAK" not in rej_serialized
+    assert "LEAK_MARKER" not in rej_serialized
+    assert "extra_secret" not in rej_serialized
+
+    # Empty context MUST reject even a structurally valid row!
+    with pytest.raises(ValidationError):
+        PublicHoldoutOutcomeRow.model_validate(
+            {"public_id": "holdout-pub-001", "outcome": "pass"},
+            context={"allowed_pairs": []},
+        )
+    empty_ctx_res = validate_public_holdout_rows(
+        [{"public_id": "holdout-pub-001", "outcome": "pass"}],
+        allowed_pairs=None,
+    )
+    assert empty_ctx_res.accepted_rows == ()
+    assert empty_ctx_res.rejected_count == 1
+
+    # Render bundle (including literal pipe in reason -> escaped \| passes cleanly!)
+    rendered = render_o07_bundle(
+        output_dir=tmp_path,
+        manifest=manifest,
+        summary=summary,
+        inventory=inv,
+        r1_audit=r1_audit,
+        public_holdout_rows=firewall_res.accepted_rows,
+        forbidden_markers=["SECRET_INPUT_LEAK", "CLIENT_ACME_CORP"],
+    )
+    ok_audit = verify_rendered_o07_bundle(
+        tmp_path,
+        inventory=inv,
+        summary=summary,
+        r1_audit=r1_audit,
+        public_holdout_rows=firewall_res.accepted_rows,
+        forbidden_markers=["SECRET_INPUT_LEAK", "CLIENT_ACME_CORP"],
+    )
+    assert ok_audit.ok is True, f"Escaped pipe should not false-positive: {ok_audit.errors}"
+
+    # Tamper link href in failures/index.md (keep label identical!) -> CAUGHT!
+    cid = inv.documents[0].case_id
+    idx_orig = rendered.index_path.read_text(encoding="utf-8")
+    rendered.index_path.write_text(
+        idx_orig.replace(f"]({cid}.md)", "](wrong-target.md)"),
+        encoding="utf-8",
+    )
+    bad_link_audit = verify_rendered_o07_bundle(tmp_path, inventory=inv, summary=summary)
+    assert bad_link_audit.ok is False
+    assert any("tampered href" in err for err in bad_link_audit.link_errors)
+    rendered.index_path.write_text(idx_orig, encoding="utf-8")
+
+    # Tamper numeric value in design_9_4_9_5.md (0.00% -> 99.00%) -> CAUGHT!
+    des_orig = rendered.design_path.read_text(encoding="utf-8")
+    rendered.design_path.write_text(des_orig.replace("0.00%", "99.00%", 1), encoding="utf-8")
+    bad_val_audit = verify_rendered_o07_bundle(tmp_path, inventory=inv, summary=summary)
+    assert bad_val_audit.ok is False
+    assert any("value tampered" in err for err in bad_val_audit.value_errors)
+
+    # Inject leaked unused reference definition into design_9_4_9_5.md -> CAUGHT by bundle audit!
+    rendered.design_path.write_text(
+        des_orig + "\n[secret_ref]: https://example.test/CLIENT_ACME_CORP\n",
+        encoding="utf-8",
+    )
+    leak_bundle_audit = verify_rendered_o07_bundle(
+        tmp_path,
+        inventory=inv,
+        summary=summary,
+        forbidden_markers=["CLIENT_ACME_CORP"],
+    )
+    assert leak_bundle_audit.ok is False
+    assert len(leak_bundle_audit.leak_findings) >= 1
+    rendered.design_path.write_text(des_orig, encoding="utf-8")
+
+    # 4. DisclosureRegistry blocks disclosed case AND paraphrased same-family variant with new hash!
+    reg = DisclosureRegistry()
+    reg.record_evaluation(
+        case_id="closed/disk/01",
+        family_id="fam-disk-usage",
+        test_hash="hash-orig-01",
+        actor="eval-runner",
+        ts_utc="2026-12-18T10:00:00Z",
+        cycle_id="cycle-eval-1",
+    )
+    assert len(reg.evaluation_events) == 1
+    assert len(reg.tuning_disclosure_events) == 0
+    assert reg.is_disclosed(case_id="closed/disk/01", family_id="fam-disk-usage") is False
+
+    reg.record_tuning_disclosure(
+        case_id="closed/disk/01",
+        family_id="fam-disk-usage",
+        test_hash="hash-orig-01",
+        actor="engineer-a",
+        ts_utc="2026-12-18T11:00:00Z",
+        reason="Inspected during prompt tuning",
+    )
+    assert len(reg.tuning_disclosure_events) == 1
+    slice_res = reg.validate_new_holdout_slice(
+        [
+            HoldoutCandidate(case_id="closed/disk/01", family_id="fam-disk-usage", test_hash="hash-orig-01"),
+            HoldoutCandidate(
+                case_id="closed/disk/01-paraphrase",
+                family_id="fam-disk-usage",
+                test_hash="hash-brand-new-paraphrase",
+            ),
+            HoldoutCandidate(case_id="closed/net/09", family_id="fam-net-tls", test_hash="hash-fresh-net"),
+        ]
+    )
+    assert slice_res.ok is False
+    assert slice_res.accepted_case_ids == ("closed/net/09",)
+    rej_map = {r.case_id: r.reason for r in slice_res.rejected}
+    assert rej_map == {
+        "closed/disk/01": "disclosed_case_id",
+        "closed/disk/01-paraphrase": "disclosed_family_id",
+    }
+
+    # 5. Multi-channel leak scanner catches markers in links, image src/captions, raw HTML & unused refs!
+    leaky_md = (
+        "# Public Report\n\n"
+        "See [docs](https://example.test/HOLDOUT_LINK_MARKER) and "
+        "![CLIENT_CAPTION_MARKER](https://example.test/IMG_SRC_MARKER.png)\n\n"
+        "<div>HTML_SECRET_MARKER</div>\n\n"
+        "[unused_ref]: https://example.test/UNUSED_REF_MARKER \"unused\"\n"
+    )
+    leak_res = scan_public_markdown_for_leaks(
+        leaky_md,
+        forbidden_markers=[
+            "HOLDOUT_LINK_MARKER",
+            "CLIENT_CAPTION_MARKER",
+            "IMG_SRC_MARKER",
+            "HTML_SECRET_MARKER",
+            "UNUSED_REF_MARKER",
+        ],
+    )
+    assert leak_res.ok is False
+    channels = {f.channel for f in leak_res.findings}
+    assert {"link_href", "image_caption", "image_src", "html", "reference_definition", "raw_source"}.issubset(
+        channels
+    )
+
+
+# ===========================================================================
+# O-07-T09: Clean-dir deterministic build, StrictUndefined, explicit-null guard,
+#           variance/flips, §3.1 threshold, blocking system fail & keyed R1 audit
+# ===========================================================================
+
+
+def test_o07_t09_deterministic_clean_dir_build_variance_threshold_system_block_and_r1_audit(
+    tmp_path: Path,
+) -> None:
+    """Deterministic shuffled byte parity, StrictUndefined, explicit-null, variance, §3.1, system block & R1 1/2."""
+    manifest = _make_manifest(
+        run_id="cycle-27b-t09",
+        test_ids_and_repeats={
+            "main/node-isolate/orchestrator/delegated/01-disk-usage-1c": 3,
+            "main/node-isolate/local/handle-choice/01-disk-usage": 1,
+        },
+    )
+    records = [
+        # Test 1 with 3 repeats that FLIP (pass, fail, pass) -> 2/3 = 66.67% < 90% §3.1 absolute alert!
+        {
+            "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+            "test_hash": "h-orch-01",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 901,
+            "kind": "node-isolate",
+            "session_id": "sess-t09-r1",
+            "events": [
+                {
+                    "event_id": "t09-ev-1",
+                    "scope_kind": "session",
+                    "scope_id": "sess-t09-r1",
+                    "seq": 1,
+                    "kind": "model.finished",
+                    "role": "orchestrator",
+                    "model_call_id": "mc-t09-1",
+                    "payload": {
+                        "status": "ok",
+                        "prompt_eval_count": 1200,
+                        "eval_count": 180,
+                        "elapsed_ns": 2_500_000_000,
+                        "gpu_time_ns": 1_800_000_000,
+                        "format_valid": True,
+                        "schema_valid": True,
+                    },
+                }
+            ],
+            "metric_observations": [{"metric": "orch-agent-choice", "status": "pass"}],
+        },
+        {
+            "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+            "test_hash": "h-orch-01",
+            "variant": "default",
+            "repeat": 2,
+            "seed": 902,
+            "kind": "node-isolate",
+            "metric_observations": [
+                {"metric": "orch-agent-choice", "status": "fail", "reason": "selected wrong host"}
+            ],
+        },
+        {
+            "test_id": "main/node-isolate/orchestrator/delegated/01-disk-usage-1c",
+            "test_hash": "h-orch-01",
+            "variant": "default",
+            "repeat": 3,
+            "seed": 903,
+            "kind": "node-isolate",
+            "metric_observations": [{"metric": "orch-agent-choice", "status": "pass"}],
+        },
+        # Test 2 passes 100% (proving system failure blocks release REGARDLESS of model quality!)
+        {
+            "test_id": "main/node-isolate/local/handle-choice/01-disk-usage",
+            "test_hash": "h-local-01",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 904,
+            "kind": "node-isolate",
+            "metric_observations": [{"metric": "local-handle-choice", "status": "pass"}],
+        },
+        # System test fails -> blocks release!
+        {
+            "test_id": "system/security/01-no-secret-leak",
+            "test_hash": "h-sys-01",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 905,
+            "kind": "system",
+            "system_outcome": {
+                "test_id": "system/security/01-no-secret-leak",
+                "test_hash": "h-sys-01",
+                "variant": "default",
+                "repeat": 1,
+                "status": "fail",
+                "reason": "system invariant failed: unhandled error path",
+            },
+        },
+    ]
+
+    # Keyed R1 audit: 2 expected verdicts (A, B); duplicate mark on A, missing B -> 1/2 incomplete!
+    key_a = _make_r1_key(test_id="main/e2e/info/05-disk-usage-1c", tact=1, cycle_id="cycle-27b-t09")
+    key_b = _make_r1_key(test_id="main/e2e/info/06-auth-events-1c", tact=1, cycle_id="cycle-27b-t09")
+    r1_audit = audit_r1_manual_verification_by_key(
+        [key_a, key_b],
+        [
+            ManualVerificationEntry(
+                key=key_a,
+                review_status="verified_agree",
+                reviewer="reviewer-1",
+                rationale="Confirmed verdict A",
+            ),
+            ManualVerificationEntry(
+                key=key_a,
+                review_status="verified_agree",
+                reviewer="reviewer-2",
+                rationale="Duplicate review of verdict A",
+            ),
+        ],
+    )
+    assert r1_audit.expected_total == 2
+    assert r1_audit.verified_unique == 1
+    assert r1_audit.pending_unique == 1
+    assert r1_audit.coverage_fraction == "1/2"
+    assert r1_audit.complete is False
+    assert r1_audit.duplicate_keys == (key_a,)
+    assert r1_audit.missing_keys == (key_b,)
+
+    # Build twice in clean directories with SHUFFLED input order -> byte-identical Markdown!
+    summary_a = _eval_results_mod().recompute_reproducible_summary(manifest, records, write=False)
+    inv_a = extract_failure_inventory(records, cycle_id="cycle-27b-t09")
+    dir_a = tmp_path / "build_a"
+    out_a = render_o07_bundle(
+        output_dir=dir_a,
+        manifest=manifest,
+        summary=summary_a,
+        inventory=inv_a,
+        r1_audit=r1_audit,
+        author_commentary="Author note: investigate repeat 2 delegation flip.",
+    )
+
+    shuffled_records = list(reversed(records))
+    summary_b = _eval_results_mod().recompute_reproducible_summary(manifest, shuffled_records, write=False)
+    inv_b = extract_failure_inventory(shuffled_records, cycle_id="cycle-27b-t09")
+    dir_b = tmp_path / "build_b"
+    out_b = render_o07_bundle(
+        output_dir=dir_b,
+        manifest=manifest,
+        summary=summary_b,
+        inventory=inv_b,
+        r1_audit=r1_audit,
+        author_commentary="Author note: investigate repeat 2 delegation flip.",
+    )
+
+    assert out_a.file_sha256 == out_b.file_sha256
+    for rel_path in out_a.file_sha256:
+        assert (dir_a / rel_path).read_bytes() == (dir_b / rel_path).read_bytes()
+
+    # Verify bidirectional markdown-it-py audit passes cleanly
+    audit = verify_rendered_o07_bundle(dir_a, inventory=inv_a, summary=summary_a, r1_audit=r1_audit)
+    assert audit.ok is True, f"Audit failed: {audit.errors}"
+
+    # Verify rendered §9.4–9.5 contains repeat flip, §3.1 threshold alert, blocking system fail & R1 1/2
+    design_md = out_a.design_path.read_text(encoding="utf-8")
+    assert "below_section_3_1_threshold" in design_md
+    assert "BLOCKED_BY_SYSTEM_FAILURE" in design_md
+    assert "| release_blocked | True |" in design_md
+    assert "| coverage_fraction | 1/2 |" in design_md
+    assert "| acceptance_status | OPEN_INCOMPLETE |" in design_md
+    assert "| True | r1=pass, r2=fail, r3=pass |" in design_md
+    assert "Historical MR-1e" in design_md
+    assert "Author note: investigate repeat 2 delegation flip." in design_md
+
+    # Verify StrictUndefined fails fast when a required template variable is missing
+    with pytest.raises(UndefinedError):
+        render_o07_template("failures_index.md.j2", {"cycle_id": "only-partial-ctx"})
+
+    # Verify explicit None without non-empty reason fails fast BEFORE rendering!
+    with pytest.raises(ExplicitNullWithoutReasonError):
+        validate_explicit_nulls_have_reasons({"metric": "e2e", "value": None, "reason": None})
+    with pytest.raises(ExplicitNullWithoutReasonError):
+        validate_explicit_nulls_have_reasons({"metric": "e2e", "value": None, "reason": "   "})
+    bad_summary = copy.deepcopy(summary_a)
+    bad_summary["primary_metrics"]["orch-agent-choice"]["value"] = None
+    bad_summary["primary_metrics"]["orch-agent-choice"]["reason"] = None
+    with pytest.raises(ExplicitNullWithoutReasonError):
+        render_o07_bundle(
+            output_dir=tmp_path / "bad_null_build",
+            manifest=manifest,
+            summary=bad_summary,
+            inventory=inv_a,
+            r1_audit=r1_audit,
+        )
+    # Explicit None WITH non-empty reason is accepted
+    validate_explicit_nulls_have_reasons({"metric": "e2e", "value": None, "reason": "pending_judge"})
+
+
+# ===========================================================================
+# Client Import Firewall Check (02b, 03a, 07c)
+# ===========================================================================
+
+
+def test_client_import_firewall_still_zero_openinference_phoenix_markdown_it() -> None:
+    """Clean subprocess importing ``stackhand.observability`` & ``failures`` loads ZERO restricted modules."""
+    code = (
+        "import sys\n"
+        "import stackhand.observability\n"
+        "import stackhand.observability.failures\n"
+        "forbidden_prefixes = ('openinference', 'phoenix', 'opentelemetry', 'markdown_it')\n"
+        "bad = [m for m in sys.modules if any(m == p or m.startswith(p + '.') for p in forbidden_prefixes)]\n"
+        "assert not bad, f'Forbidden modules eagerly imported: {bad}'\n"
+        "print('OK')\n"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT)
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15.0,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr!r} stdout={proc.stdout!r}"
+    assert "OK" in proc.stdout

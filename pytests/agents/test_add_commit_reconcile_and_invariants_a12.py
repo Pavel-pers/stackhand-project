@@ -499,14 +499,30 @@ async def test_row11c_sqlite_outage_zero_compensation_and_json_app_log(tmp_path:
                     fallback_records.append(json.loads(outer["message"]))
                 else:
                     fallback_records.append(outer)
-            assert any(
-                rec.get("event") == "system.error.fallback"
-                and rec.get("needs_reconciliation") is True
-                and rec.get("context", {}).get("operation_id") == "op-row11c"
-                and rec.get("context", {}).get("server_id") == "srv-row11c"
-                and rec.get("context", {}).get("reconcile_status") == "storage_unavailable"
-                for rec in fallback_records
-            )
+            def _is_commit_reconcile_fallback(rec: dict[str, Any]) -> bool:
+                if rec.get("event") != "system.error.fallback":
+                    return False
+                if rec.get("needs_reconciliation") is not True:
+                    return False
+                if rec.get("step") != "commit_reconcile":
+                    return False
+                if rec.get("fallback") is True:
+                    # O-01/U strict SafeLogRecord schema (no arbitrary `context` dict)
+                    return (
+                        rec.get("seq") is None
+                        and rec.get("scope_kind") == "session"
+                        and rec.get("scope_id") == sid
+                        and bool(rec.get("reason_code"))
+                    )
+                ctx = rec.get("context", {})
+                return (
+                    isinstance(ctx, dict)
+                    and ctx.get("operation_id") == "op-row11c"
+                    and ctx.get("server_id") == "srv-row11c"
+                    and ctx.get("reconcile_status") == "storage_unavailable"
+                )
+
+            assert any(_is_commit_reconcile_fallback(rec) for rec in fallback_records)
             assert_no_ssh_key_in_observability(raw_key, log_file=log_file)
         finally:
             await mgr.shutdown()

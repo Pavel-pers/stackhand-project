@@ -87,6 +87,34 @@ if TYPE_CHECKING:
         validate_series_integrity,
         write_i12_adr008_artifacts,
     )
+    from stackhand.inference.o02_t09_live import (
+        DEFAULT_O02_T09_JSON_FILENAME,
+        DEFAULT_O02_T09_MD_FILENAME,
+        EXPECTED_QWEN38_TAG_DIGEST,
+        FAULT_INCOMPATIBLE_CLOCK,
+        FAULT_INJECTION_SPECS,
+        FAULT_MISMATCHED_ATTEMPT_ID,
+        FOUR_ROLE_KEYS,
+        O02_T09_README_END_MARKER,
+        O02_T09_README_MARKER,
+        CapturedWireExchange,
+        FaultAction,
+        FaultInjectionSpec,
+        FaultInterceptObservation,
+        FaultMode,
+        O02T09LiveConfig,
+        PhoenixVerifier,
+        TtftFaultInjectingTransport,
+        WireCaptureTransport,
+        collect_forbidden_public_ips,
+        extract_tool_call_arg_type_map,
+        render_o02_t09_markdown_report,
+        render_o02_t09_readme_section,
+        run_o02_t09_live_verification,
+        verify_phoenix_spans_with_retry,
+        verify_stand_identity_and_vram,
+        write_o02_t09_artifacts,
+    )
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.codec import (
     build_chat_ollama,
@@ -284,6 +312,8 @@ __all__ = [
     "DEFAULT_MAX_SAMPLE_GAP_NS",
     "DEFAULT_NUM_CTX",
     "DEFAULT_NUM_PREDICT",
+    "DEFAULT_O02_T09_JSON_FILENAME",
+    "DEFAULT_O02_T09_MD_FILENAME",
     "DEFAULT_SAMPLE_INTERVAL_MS",
     "DEFAULT_SCRIPTED_FIXTURE_REF",
     "DEFAULT_SCRIPTED_LEAF_VERSION",
@@ -296,14 +326,21 @@ __all__ = [
     "E19_A10_ADR008_JSON_FILENAME",
     "E19_A10_ADR008_MD_FILENAME",
     "ENGINE_DURATION_KEYS",
+    "EXPECTED_QWEN38_TAG_DIGEST",
     "EXPECTED_TTFT_CLOCK",
     "EXPECTED_TTFT_MEASURER_PREFIX",
+    "FAULT_INCOMPATIBLE_CLOCK",
+    "FAULT_INJECTION_SPECS",
+    "FAULT_MISMATCHED_ATTEMPT_ID",
+    "FOUR_ROLE_KEYS",
     "GPU_MEASUREMENT_SOURCE",
     "I12_E19_A10_README_MARKER",
     "I12_README_MARKER",
     "LOCAL_TOOL_CALL_IDS_KEY",
     "MINIMAL_PATH_LOGICAL_CALLS",
     "MINIMAL_PATH_P95_BUDGET_S",
+    "O02_T09_README_END_MARKER",
+    "O02_T09_README_MARKER",
     "OLLAMA_TARGET_VERSION",
     "PERCENTILE_METHOD",
     "PERCENTILE_METHOD_DESCRIPTION",
@@ -341,6 +378,7 @@ __all__ = [
     "BuildProfile",
     "CandidateBaselineSummary",
     "CandidateId",
+    "CapturedWireExchange",
     "ComparableKey",
     "ComparisonExclusion",
     "ContextBudgetGate",
@@ -355,6 +393,10 @@ __all__ = [
     "EvalCycleData",
     "Failure",
     "FailureKind",
+    "FaultAction",
+    "FaultInjectionSpec",
+    "FaultInterceptObservation",
+    "FaultMode",
     "FormatValiditySummary",
     "GGUFTokenizerMetadata",
     "GpuCostReport",
@@ -385,8 +427,10 @@ __all__ = [
     "NotSent",
     "NotSentReason",
     "NullTurnObserver",
+    "O02T09LiveConfig",
     "OllamaAttempt",
     "ParserName",
+    "PhoenixVerifier",
     "PreflightStep",
     "PreparedRequest",
     "Qwen35Renderer",
@@ -421,6 +465,7 @@ __all__ = [
     "ThinkingSpec",
     "TokenUsageSummary",
     "TokenizationError",
+    "TtftFaultInjectingTransport",
     "TtftMeasurement",
     "TurnContext",
     "TurnEvent",
@@ -429,6 +474,7 @@ __all__ = [
     "TurnRole",
     "TurnRunner",
     "VerifiedGGUFTokenizer",
+    "WireCaptureTransport",
     "analyze_eval_cycle",
     "assert_adr008_artifact_clean",
     "bind_scripted_context",
@@ -442,6 +488,7 @@ __all__ = [
     "check_eval_variant_ready",
     "check_scripted_fixtures",
     "clear_tokenizer_cache",
+    "collect_forbidden_public_ips",
     "compare_eval_cycles",
     "compute_attempt_gpu_cost_usd",
     "compute_baseline_latency",
@@ -457,6 +504,7 @@ __all__ = [
     "extract_engine_metrics",
     "extract_manifest_repeat_schedule",
     "extract_raw_ollama_tool_calls_json",
+    "extract_tool_call_arg_type_map",
     "format_tool_call_argument",
     "get_build_profile",
     "get_renderer",
@@ -490,8 +538,11 @@ __all__ = [
     "render_baseline_table_markdown",
     "render_i12_adr008_markdown",
     "render_i12_readme_section",
+    "render_o02_t09_markdown_report",
+    "render_o02_t09_readme_section",
     "render_prepared_request",
     "require_scripted_fixture",
+    "run_o02_t09_live_verification",
     "run_turn",
     "serialize_ai_output",
     "serialize_model_input",
@@ -501,7 +552,10 @@ __all__ = [
     "summarize_latency_series",
     "summarize_model_calls",
     "validate_series_integrity",
+    "verify_phoenix_spans_with_retry",
+    "verify_stand_identity_and_vram",
     "write_i12_adr008_artifacts",
+    "write_o02_t09_artifacts",
 ]
 
 _BASELINE_LAZY_EXPORTS: frozenset[str] = frozenset(
@@ -591,9 +645,46 @@ _BASELINE_LAZY_EXPORTS: frozenset[str] = frozenset(
 )
 
 
+_O02_T09_LAZY_EXPORTS: frozenset[str] = frozenset(
+    {
+        "DEFAULT_O02_T09_JSON_FILENAME",
+        "DEFAULT_O02_T09_MD_FILENAME",
+        "EXPECTED_QWEN38_TAG_DIGEST",
+        "FAULT_INCOMPATIBLE_CLOCK",
+        "FAULT_INJECTION_SPECS",
+        "FAULT_MISMATCHED_ATTEMPT_ID",
+        "FOUR_ROLE_KEYS",
+        "O02_T09_README_END_MARKER",
+        "O02_T09_README_MARKER",
+        "CapturedWireExchange",
+        "FaultAction",
+        "FaultInjectionSpec",
+        "FaultInterceptObservation",
+        "FaultMode",
+        "O02T09LiveConfig",
+        "PhoenixVerifier",
+        "TtftFaultInjectingTransport",
+        "WireCaptureTransport",
+        "collect_forbidden_public_ips",
+        "extract_tool_call_arg_type_map",
+        "render_o02_t09_markdown_report",
+        "render_o02_t09_readme_section",
+        "run_o02_t09_live_verification",
+        "verify_phoenix_spans_with_retry",
+        "verify_stand_identity_and_vram",
+        "write_o02_t09_artifacts",
+    }
+)
+
+
 def __getattr__(name: str) -> Any:
     if name in _BASELINE_LAZY_EXPORTS:
         module = import_module("stackhand.inference.baseline")
+        value = getattr(module, name)
+        globals()[name] = value
+        return value
+    if name in _O02_T09_LAZY_EXPORTS:
+        module = import_module("stackhand.inference.o02_t09_live")
         value = getattr(module, name)
         globals()[name] = value
         return value

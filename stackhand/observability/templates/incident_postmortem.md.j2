@@ -1,0 +1,92 @@
+{% import "_macros.md.j2" as m -%}
+# Incident Postmortem — {{ incident.incident_id | md_cell }}: {{ incident.title | md_cell }}
+
+## Summary & Boundaries
+
+| field | value |
+| --- | --- |
+| incident_id | `{{ incident.incident_id | md_cell }}` |
+| env | {{ incident.env | md_cell }} |
+| owner | {{ incident.owner | md_cell }} |
+| is_training_drill | {{ incident.is_training_drill }} |
+| client_local_only | {{ incident.client_local_only }} |
+| excluded_from_eval_shares | {{ incident.excluded_from_eval_shares }} |
+| period_start_utc | {{ incident.period_start_utc | md_cell }} |
+| period_end_utc | {{ incident.period_end_utc | md_cell }} |
+| recovery_confirmed | {{ incident.recovery_confirmed }} |
+
+## Signal & Detection
+
+- **Signal:** {{ incident.signal | md_cell }}
+- **Detection:** {{ incident.detection | md_cell }}
+
+## Impact Window (O-05)
+
+| metric | value |
+| --- | --- |
+| window_start_utc | {{ incident.impact.window_start_utc | md_cell }} |
+| window_end_utc | {{ incident.impact.window_end_utc | md_cell }} |
+| confirmed_minimum_affected | {{ incident.impact.confirmed_minimum_affected }} |
+| unknown_gap_count | {{ m.format_metric_value(incident.impact.unknown_gap_count, incident.impact.unknown_gap_reason, "raw") }} |
+| unknown_gap_reason | {{ m.format_optional(incident.impact.unknown_gap_reason) }} |
+| lost_outcome_fabricated | {{ incident.impact.lost_outcome_fabricated }} |
+
+- **Affected request IDs:** {% if incident.impact.affected_request_ids %}{{ incident.impact.affected_request_ids | join(", ") | md_cell }}{% else %}none{% endif %}
+- **Affected scope IDs:** {% if incident.impact.affected_scope_ids %}{{ incident.impact.affected_scope_ids | join(", ") | md_cell }}{% else %}none{% endif %}
+- **Unclosed session IDs:** {% if incident.impact.unclosed_session_ids %}{{ incident.impact.unclosed_session_ids | join(", ") | md_cell }}{% else %}none{% endif %}
+
+## Timeline
+
+| ts_utc | source | step | request_id | trace_id | scope | event_id | seq | summary |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+{% for item in incident.timeline -%}
+| {{ item.ts_utc | md_cell }} | {{ item.source | md_cell }} | {{ item.step | md_cell }} | {{ m.format_optional(item.request_id) }} | {{ m.format_optional(item.trace_id) }} | {{ m.format_optional(item.scope_label) }} | {{ m.format_optional(item.event_id, "null") }} | {{ m.format_optional(item.seq, "null") }} | {{ item.summary | md_cell }} |
+{% endfor %}
+
+## Root Cause
+
+- **Status:** {{ incident.root_cause_status | md_cell }}
+- **Analysis:** {{ incident.root_cause_summary | md_cell }}
+
+## Mitigation & Recovery Control Verification
+
+{% if incident.mitigation_steps -%}
+{% for step in incident.mitigation_steps -%}
+- {{ step | md_cell }}
+{% endfor -%}
+{% else -%}
+- _No mitigation steps recorded._
+{% endif %}
+
+| control_field | value |
+| --- | --- |
+| performed | {{ incident.recovery_check.performed }} |
+| write_succeeded | {{ incident.recovery_check.write_succeeded }} |
+| control_request_id | {{ m.format_optional(incident.recovery_check.control_request_id) }} |
+| persisted_event_id | {{ m.format_optional(incident.recovery_check.persisted_event_id, "null") }} |
+| persisted_seq | {{ m.format_optional(incident.recovery_check.persisted_seq, "null") }} |
+| verified_at_utc | {{ m.format_optional(incident.recovery_check.verified_at_utc) }} |
+| recovery_confirmed | {{ incident.recovery_confirmed }} |
+| recovery_unconfirmed_reason | {{ m.format_optional(incident.recovery_unconfirmed_reason) }} |
+
+## Prevention & Related Defects
+
+{% if incident.prevention_actions -%}
+{% for act in incident.prevention_actions -%}
+- {{ act | md_cell }}
+{% endfor -%}
+{% else -%}
+- _No prevention actions recorded._
+{% endif %}
+
+- **Related defect case IDs:** {% if incident.related_defect_case_ids %}{{ incident.related_defect_case_ids | join(", ") | md_cell }}{% else %}none{% endif %}
+
+### Open Gaps
+
+{% if incident.open_gaps -%}
+{% for g in incident.open_gaps -%}
+- {{ g | md_cell }}
+{% endfor -%}
+{% else -%}
+- _None._
+{% endif %}
