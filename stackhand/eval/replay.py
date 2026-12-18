@@ -2610,6 +2610,23 @@ async def run_live_e2e_disk_usage_and_replay(
     }
 
 
+from stackhand.eval.strict_replay import (
+    StrictBundleExportResult,
+    StrictHandleReplayAdapter,
+    StrictReplayAttemptClient,
+    StrictReplayContextGate,
+    StrictReplayDivergenceError,
+    StrictReplayHostReader,
+    StrictReplayInstaller,
+    StrictReplayInsufficientDataError,
+    StrictReplayReport,
+    StrictReplayRightsRechecker,
+    StrictReplayStatus,
+    areplay_trace_strict,
+    export_strict_v2_replay_bundle_from_journal,
+    replay_trace_strict,
+)
+
 __all__ = [
     "MR1E_WARNING_2",
     "MR1E_WINDOW_1",
@@ -2618,11 +2635,25 @@ __all__ = [
     "HandoffStep",
     "ReplayManifestCompatibility",
     "StandFreeReplayResult",
+    "StrictBundleExportResult",
+    "StrictHandleReplayAdapter",
+    "StrictReplayAttemptClient",
+    "StrictReplayContextGate",
+    "StrictReplayDivergenceError",
+    "StrictReplayHostReader",
+    "StrictReplayInstaller",
+    "StrictReplayInsufficientDataError",
+    "StrictReplayReport",
+    "StrictReplayRightsRechecker",
+    "StrictReplayStatus",
+    "areplay_trace_strict",
     "build_mr1e_work01_bundle",
     "check_replay_manifest_compatibility",
+    "export_strict_v2_replay_bundle_from_journal",
     "localize_first_divergence",
     "replay_handle_call_stand_free",
     "replay_local_agent_turn_stand_free",
+    "replay_trace_strict",
     "resolve_node_isolate_leaves",
     "run_live_e2e_disk_usage_and_replay",
 ]

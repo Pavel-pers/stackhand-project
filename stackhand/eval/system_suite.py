@@ -2053,6 +2053,11 @@ def _make_sqlite_env(
     name: str = "eval.sqlite",
     *,
     fallback_log_path: Path | None = None,
+    telemetry: Any | None = None,
+    series_id: str | None = None,
+    event_logger: Any | None = None,
+    monotonic_ns_fn: Callable[[], int] | None = None,
+    env: str = "eval",
 ) -> tuple[Engine, ServerRepository, JournalStore, Path, Any]:
     tmp_dir.mkdir(parents=True, exist_ok=True)
     db_path = tmp_dir / name
@@ -2065,7 +2070,15 @@ def _make_sqlite_env(
             fallback_log_path,
             logger_name=f"stackhand.eval.sys.{uuid4().hex[:8]}",
         )
-    journal = JournalStore(engine, env="eval", fallback_logger=logger)
+    journal = JournalStore(
+        engine,
+        env=env,
+        series_id=series_id,
+        fallback_logger=logger,
+        event_logger=event_logger,
+        telemetry=telemetry,
+        monotonic_ns_fn=monotonic_ns_fn,
+    )
     return engine, repo, journal, db_path, logger
 
 

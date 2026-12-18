@@ -59,6 +59,7 @@ from stackhand.eval.repeat_schedule import (
 from stackhand.eval.replay import (
     localize_first_divergence,
     replay_handle_call_stand_free,
+    replay_trace_strict,
 )
 from stackhand.eval.results import (
     DEFAULT_GPU_HOURLY_RATE_USD,
@@ -93,6 +94,7 @@ from stackhand.eval.system_suite import (
     run_system_variant,
     verify_model_shares_exclude_system_fixtures,
 )
+from stackhand.observability.replay_bundle import BundleRegistryAnchor
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -268,6 +270,49 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Expected JSON object of tool arguments including exact window.start and window.end.",
     )
     p_replay.add_argument("--replay-manifest", type=Path, default=None, help="Optional replay manifest.json to diff.")
+
+    p_replay_trace = sub.add_parser(
+        "replay-trace",
+        help="Strict full-task offline replay of one saved trace_id from a strict v2 O-04 bundle (O-04).",
+    )
+    p_replay_trace.add_argument(
+        "--bundle-dir",
+        type=Path,
+        required=True,
+        help="Path to strict v2 O-04 replay bundle directory.",
+    )
+    p_replay_trace.add_argument(
+        "--trace-id",
+        required=True,
+        help="Target trace_id to verify and replay offline.",
+    )
+    p_replay_trace.add_argument(
+        "--expected-inventory-sha256",
+        default=None,
+        help="Optional external BundleRegistryAnchor SHA-256 of bundle_inventory.json.",
+    )
+    p_replay_trace.add_argument(
+        "--anchors-file",
+        type=Path,
+        default=None,
+        help="Optional bundle_anchors.json path mapping bundle_id -> inventory_sha256.",
+    )
+    p_replay_trace.add_argument(
+        "--runtime-manifest",
+        type=Path,
+        default=None,
+        help="Optional runtime manifest.json for 12-axis compatibility verification.",
+    )
+    p_replay_trace.add_argument(
+        "--allow-partial-dispatch-validations",
+        action="store_true",
+        help="Still run control replay when original model_dispatch_validations has missing rows (marks full_replay_verified=False).",
+    )
+    p_replay_trace.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit machine-readable JSON output.",
+    )
 
     # 3. Live Codex CLI control-pair verification subcommand
     p_ctrl = sub.add_parser(
@@ -759,6 +804,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
         return 0 if res.ok else 1
+
+    if args.command == "replay-trace":
+        rt_manifest = (
+            json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
+            if args.runtime_manifest is not None
+            else None
+        )
+        anchor_obj: BundleRegistryAnchor | None = None
+        if args.anchors_file is not None:
+            raw_anc = json.loads(args.anchors_file.read_text(encoding="utf-8"))
+            anchors_map = (
+                dict(raw_anc.get("anchors") or {})
+                if isinstance(raw_anc, dict) and isinstance(raw_anc.get("anchors"), dict)
+                else (dict(raw_anc) if isinstance(raw_anc, dict) else {})
+            )
+            anchor_obj = BundleRegistryAnchor(anchors_map)
+        report = replay_trace_strict(
+            args.bundle_dir,
+            trace_id=args.trace_id,
+            expected_inventory_sha256=args.expected_inventory_sha256,
+            registry_anchor=anchor_obj,
+            runtime_manifest=rt_manifest,
+            allow_partial_dispatch_validations=bool(args.allow_partial_dispatch_validations),
+        )
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+        return 0 if report.status == "matched" else 1
 
     if args.command == "judge-control-pair":
         client = CodexJudgeClient(codex_bin=args.codex_bin)

@@ -1620,6 +1620,14 @@ class GpuCallMeasurement:
     hourly_rate_usd: float | None
     peak_vram_mib: int | None = None
     missing_reason: str | None = None
+    gpu_source: str | None = None
+    gpu_sample_count: int | None = None
+    gpu_complete: bool | None = None
+    gpu_missing_reason: str | None = None
+    active_gpu_time_ns: int | None = None
+    util_weighted_gpu_time_ns: int | None = None
+    gpu_rate_usd_per_hour: float | None = None
+    gpu_rate_source: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1645,12 +1653,20 @@ def create_turn_runner_with_optional_gpu_sampler(
     context_gate: Any,
     *,
     gpu_sampler: GpuSamplerProtocol | None = None,
+    gpu_rate_usd_per_hour: float | None = None,
+    gpu_rate_source: str | None = None,
     **kwargs: Any,
 ) -> TurnRunner:
-    """Instantiate ``TurnRunner`` forwarding ``gpu_sampler`` automatically when supported."""
-    if gpu_sampler is not None and turn_runner_supports_gpu_sampler():
-        return TurnRunner(attempt_client, context_gate, gpu_sampler=gpu_sampler, **kwargs)
-    return TurnRunner(attempt_client, context_gate, **kwargs)
+    """Instantiate ``TurnRunner`` forwarding ``gpu_sampler`` & GPU rate provenance when supported."""
+    tr_params = inspect.signature(TurnRunner.__init__).parameters
+    call_kwargs = dict(kwargs)
+    if gpu_sampler is not None and "gpu_sampler" in tr_params:
+        call_kwargs["gpu_sampler"] = gpu_sampler
+    if gpu_rate_usd_per_hour is not None and "gpu_rate_usd_per_hour" in tr_params:
+        call_kwargs["gpu_rate_usd_per_hour"] = gpu_rate_usd_per_hour
+    if gpu_rate_source is not None and "gpu_rate_source" in tr_params:
+        call_kwargs["gpu_rate_source"] = gpu_rate_source
+    return TurnRunner(attempt_client, context_gate, **call_kwargs)
 
 
 def _normalize_interval_result(
@@ -1672,15 +1688,21 @@ def _normalize_interval_result(
             gpu_time_status="unknown",
             hourly_rate_usd=hourly_rate_usd,
             missing_reason="gpu_sampler_not_attached",
+            gpu_complete=False,
+            gpu_missing_reason="gpu_sampler_not_attached",
+            gpu_rate_usd_per_hour=hourly_rate_usd,
+            gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
         )
 
     if isinstance(raw, Mapping):
         complete = bool(raw.get("complete", False))
         active_ns = raw.get("active_gpu_time_ns")
         active_s = raw.get("active_gpu_seconds")
-        source = raw.get("source") or raw.get("gpu_measurement_source")
+        source = raw.get("source") or raw.get("gpu_measurement_source") or raw.get("gpu_source")
         peak_vram = raw.get("peak_vram_mib")
-        miss = raw.get("missing_reason")
+        miss = raw.get("missing_reason") or raw.get("gpu_missing_reason")
+        sample_count = raw.get("sample_count", raw.get("gpu_sample_count"))
+        util_weighted_ns = raw.get("util_weighted_gpu_time_ns")
     else:
         complete = bool(getattr(raw, "complete", False))
         active_ns = getattr(raw, "active_gpu_time_ns", None)
@@ -1688,17 +1710,29 @@ def _normalize_interval_result(
         source = getattr(raw, "source", None)
         peak_vram = getattr(raw, "peak_vram_mib", None)
         miss = getattr(raw, "missing_reason", None)
+        sample_count = getattr(raw, "sample_count", None)
+        util_weighted_ns = getattr(raw, "util_weighted_gpu_time_ns", None)
 
     if not complete or (not _is_non_neg_int(active_ns) and not _is_non_neg_number(active_s)):
+        miss_str = str(miss or "incomplete_gpu_interval_measurement")
+        src_opt = str(source) if isinstance(source, str) and source else None
         return GpuCallMeasurement(
             gpu_time_ns=None,
             gpu_seconds=None,
             gpu_cost_usd=None,
-            gpu_measurement_source=str(source) if isinstance(source, str) and source else None,
+            gpu_measurement_source=src_opt,
             gpu_time_status="unknown",
             hourly_rate_usd=hourly_rate_usd,
             peak_vram_mib=int(peak_vram) if _is_non_neg_int(peak_vram) else None,
-            missing_reason=str(miss or "incomplete_gpu_interval_measurement"),
+            missing_reason=miss_str,
+            gpu_source=src_opt,
+            gpu_sample_count=int(sample_count) if _is_non_neg_int(sample_count) else None,
+            gpu_complete=False,
+            gpu_missing_reason=miss_str,
+            active_gpu_time_ns=None,
+            util_weighted_gpu_time_ns=int(util_weighted_ns) if _is_non_neg_int(util_weighted_ns) else None,
+            gpu_rate_usd_per_hour=hourly_rate_usd,
+            gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
         )
 
     gpu_ns = int(active_ns) if _is_non_neg_int(active_ns) else round(float(active_s) * 1e9)
@@ -1725,6 +1759,14 @@ def _normalize_interval_result(
         hourly_rate_usd=hourly_rate_usd,
         peak_vram_mib=int(peak_vram) if _is_non_neg_int(peak_vram) else None,
         missing_reason=None,
+        gpu_source=src_str,
+        gpu_sample_count=int(sample_count) if _is_non_neg_int(sample_count) else None,
+        gpu_complete=True,
+        gpu_missing_reason=None,
+        active_gpu_time_ns=gpu_ns,
+        util_weighted_gpu_time_ns=int(util_weighted_ns) if _is_non_neg_int(util_weighted_ns) else None,
+        gpu_rate_usd_per_hour=hourly_rate_usd,
+        gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
     )
 
 
@@ -1823,6 +1865,21 @@ class GpuSamplerHook:
             total_ns = sum(native_ns_list)
             src = next(iter(native_sources)) if len(native_sources) == 1 else None
             total_s = total_ns / 1e9
+            total_samples = 0
+            has_samples = False
+            total_util_ns = 0
+            has_util = False
+            rate_sources: set[str] = set()
+            for idx in candidate_finished_indices:
+                p_i = out_events[idx].get("payload") or {}
+                if _is_non_neg_int(p_i.get("gpu_sample_count")):
+                    total_samples += int(p_i["gpu_sample_count"])
+                    has_samples = True
+                if _is_non_neg_int(p_i.get("util_weighted_gpu_time_ns")):
+                    total_util_ns += int(p_i["util_weighted_gpu_time_ns"])
+                    has_util = True
+                if isinstance(p_i.get("gpu_rate_source"), str) and p_i["gpu_rate_source"].strip():
+                    rate_sources.add(str(p_i["gpu_rate_source"]).strip())
             cost_rep = compute_gpu_cost(
                 [
                     GpuMeasurementObservation(
@@ -1833,6 +1890,7 @@ class GpuSamplerHook:
                 ],
                 hourly_rate_usd=self.hourly_rate_usd,
             )
+            eff_rate_src = next(iter(rate_sources)) if len(rate_sources) == 1 else DEFAULT_GPU_RATE_SOURCE
             return out_events, GpuCallMeasurement(
                 gpu_time_ns=total_ns,
                 gpu_seconds=total_s,
@@ -1841,6 +1899,14 @@ class GpuSamplerHook:
                 gpu_time_status="measured" if len(native_sources) <= 1 else "unknown",
                 hourly_rate_usd=self.hourly_rate_usd,
                 missing_reason=None if len(native_sources) <= 1 else "mixed_gpu_sources",
+                gpu_source=src,
+                gpu_sample_count=total_samples if has_samples else None,
+                gpu_complete=(len(native_sources) <= 1),
+                gpu_missing_reason=None if len(native_sources) <= 1 else "mixed_gpu_sources",
+                active_gpu_time_ns=total_ns if len(native_sources) <= 1 else None,
+                util_weighted_gpu_time_ns=total_util_ns if has_util else None,
+                gpu_rate_usd_per_hour=self.hourly_rate_usd,
+                gpu_rate_source=eff_rate_src,
             )
 
         # Case 2: Fallback interval measurement from GpuSamplerHook (e.g. offline on main@b11bd0e)
@@ -1859,13 +1925,27 @@ class GpuSamplerHook:
                 share_ns = base_share + (1 if pos == 0 else 0) * rem
                 payload["gpu_ns"] = share_ns
                 payload["gpu_time_ns"] = share_ns
+                payload["active_gpu_time_ns"] = share_ns
                 payload["gpu_time_source"] = interval_measurement.gpu_measurement_source
                 payload["gpu_measurement_source"] = interval_measurement.gpu_measurement_source
+                payload["gpu_source"] = interval_measurement.gpu_source or interval_measurement.gpu_measurement_source
+                payload["gpu_complete"] = True
+                payload["gpu_missing_reason"] = None
+                if interval_measurement.gpu_sample_count is not None and payload.get("gpu_sample_count") is None:
+                    payload["gpu_sample_count"] = interval_measurement.gpu_sample_count
+                if self.hourly_rate_usd is not None:
+                    payload.setdefault("gpu_rate_usd_per_hour", self.hourly_rate_usd)
+                    payload.setdefault("gpu_rate_source", DEFAULT_GPU_RATE_SOURCE)
                 ev["payload"] = payload
                 out_events[idx] = ev
             return out_events, interval_measurement
 
         # Case 3: No measured hardware GPU time available -> strictly unknown (NEVER elapsed_ns!)
+        miss_r = (
+            interval_measurement.missing_reason
+            if interval_measurement is not None
+            else "gpu_sampler_not_attached"
+        )
         return out_events, GpuCallMeasurement(
             gpu_time_ns=None,
             gpu_seconds=None,
@@ -1873,11 +1953,15 @@ class GpuSamplerHook:
             gpu_measurement_source=None,
             gpu_time_status="unknown",
             hourly_rate_usd=self.hourly_rate_usd,
-            missing_reason=(
-                interval_measurement.missing_reason
-                if interval_measurement is not None
-                else "gpu_sampler_not_attached"
-            ),
+            missing_reason=miss_r,
+            gpu_source=None,
+            gpu_sample_count=interval_measurement.gpu_sample_count if interval_measurement is not None else None,
+            gpu_complete=False,
+            gpu_missing_reason=miss_r,
+            active_gpu_time_ns=None,
+            util_weighted_gpu_time_ns=None,
+            gpu_rate_usd_per_hour=self.hourly_rate_usd,
+            gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
         )
 
 
@@ -3487,13 +3571,26 @@ def build_node_isolate_executor(
     gpu_sampler: GpuSamplerProtocol | None = None,
     max_steps: int = 8,
     is_scripted_model: bool = False,
+    telemetry_recorder: Any | None = None,
+    run_id: str = "baseline",
+    bundle_export_root: Path | None = None,
+    export_bundles: bool = True,
+    gpu_rate_usd_per_hour: float | None = None,
+    gpu_rate_source: str | None = None,
+    journal_store_factory: Callable[[BaselineExecutionItem], Any] | None = None,
 ) -> ItemExecutorFn:
     """Build a production ``node-isolate`` ``ItemExecutorFn`` ready for both offline & Stage 2 L40 runs.
 
-    Runs inference + RB + format checks via ``run_node_isolate_variant`` with ``judge_client=None``
-    and emits sanitized ``pending_judge_tasks`` (with compact non-secret ``available_servers``
-    passport for ``judge-orch-report``) so ``--phase judge`` can run in parallel off-GPU!
+    - Injects a configured ``JournalStore(env="eval", series_id=run_id, telemetry=telemetry_recorder)``
+      (01.3 / ``O-01-T09``) instead of letting ``run_node_isolate_variant`` create an unconfigured store.
+    - Exports a strict v2 ``O-04`` bundle BEFORE disposing SQLite when ``bundle_export_root`` is set.
+    - Runs inference + RB + format checks via ``run_node_isolate_variant`` with ``judge_client=None``
+      and emits sanitized ``pending_judge_tasks`` (with compact non-secret ``available_servers``
+      passport for ``judge-orch-report``) so ``--phase judge`` can run in parallel off-GPU!
     """
+    from stackhand.app.db import create_schema, create_sqlite_engine
+    from stackhand.app.journal import JournalStore
+
     root = Path(tests_dir).resolve()
     inv_hashes = load_inventory_hashes(root)
     gate = context_gate if context_gate is not None else PermissiveContextGate()
@@ -3507,20 +3604,60 @@ def build_node_isolate_executor(
         pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
         lv = pkg.variants[item.variant]
         client = attempt_client_factory(item, build_id)
-        res = await run_node_isolate_variant(
-            pkg=pkg,
-            variant=lv,
-            repeat=item.repeat,
-            attempt_client=client,
-            context_gate=gate,
-            role_prompts=role_prompts,
-            role_prompt_hashes=role_prompt_hashes,
-            build_identity=build_id,
-            judge_client=None,
-            is_scripted_model=is_scripted_model,
-            max_steps=max_steps,
-            gpu_sampler=gpu_sampler,
+
+        slug_raw = f"{item.stage}__{item.test_id}__{item.variant}__r{item.repeat}"
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "_", slug_raw).strip("._-")[:128] or "node_isolate_unit"
+        bundle_dir = (
+            (bundle_export_root / slug)
+            if (export_bundles and bundle_export_root is not None)
+            else None
         )
+        rel_bundle_path = f"bundles/{slug}" if bundle_dir is not None else None
+
+        owned_engine: Any | None = None
+        if journal_store_factory is not None:
+            j_store = journal_store_factory(item)
+        else:
+            owned_engine = create_sqlite_engine("sqlite:///:memory:")
+            create_schema(owned_engine)
+            j_store = JournalStore(
+                owned_engine,
+                env="eval",
+                series_id=run_id,
+                telemetry=telemetry_recorder,
+            )
+
+        try:
+            res = await run_node_isolate_variant(
+                pkg=pkg,
+                variant=lv,
+                repeat=item.repeat,
+                attempt_client=client,
+                context_gate=gate,
+                role_prompts=role_prompts,
+                role_prompt_hashes=role_prompt_hashes,
+                build_identity=build_id,
+                judge_client=None,
+                is_scripted_model=is_scripted_model,
+                max_steps=max_steps,
+                journal_store=j_store,
+                gpu_sampler=gpu_sampler,
+                gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
+                gpu_rate_source=gpu_rate_source,
+                bundle_export_dir=bundle_dir,
+                bundle_manifest_extra={
+                    "run_id": run_id,
+                    "test_id": item.test_id,
+                    "test_hash": item.test_hash,
+                    "variant": item.variant,
+                    "repeat": item.repeat,
+                    "seed": item.seed,
+                    "stage": item.stage,
+                },
+            )
+        finally:
+            if owned_engine is not None:
+                owned_engine.dispose()
 
         # Convert RB metric observations (drop judge_not_configured placeholders -> move into pending_judge_tasks)
         metric_obs: list[dict[str, Any]] = []
@@ -3635,8 +3772,17 @@ def build_node_isolate_executor(
                 d["session_id"] = res.session_id
                 metric_obs.append(d)
 
+        trace_ids_out: list[str] = []
+        if res.trace_id:
+            trace_ids_out.append(res.trace_id)
+        for ev in res.new_events:
+            if ev.trace_id and ev.trace_id not in trace_ids_out:
+                trace_ids_out.append(ev.trace_id)
+
         return {
             "session_id": res.session_id,
+            "request_id": res.request_id,
+            "trace_ids": trace_ids_out,
             "new_events": [asdict(e) for e in res.new_events],
             "completeness": {
                 "complete": res.completeness.complete,
@@ -3651,6 +3797,9 @@ def build_node_isolate_executor(
             "rb_results": {k: asdict(v) for k, v in res.rb_results.items()},
             "pending_judge_tasks": pending_tasks,
             "available_servers": passport,
+            "model_dispatch_validations": list(res.model_dispatch_validations),
+            "replay_bundle_path": rel_bundle_path if res.replay_bundle_path is not None else None,
+            "replay_bundle_inventory_sha256": res.replay_bundle_inventory_sha256,
         }
 
     return _exec
@@ -3954,6 +4103,21 @@ class BaselineCycleOrchestrator:
             stand_cfg = (
                 replace(
                     self.config.stand_config,
+                    bundle_export_root=(
+                        self.config.stand_config.bundle_export_root
+                        if self.config.stand_config.bundle_export_root is not None
+                        else ((run_dir / "bundles") if self.config.stand_config.export_bundles else None)
+                    ),
+                    gpu_rate_usd_per_hour=(
+                        self.config.stand_config.gpu_rate_usd_per_hour
+                        if self.config.stand_config.gpu_rate_usd_per_hour is not None
+                        else self.config.gpu_hourly_rate_usd
+                    ),
+                    gpu_rate_source=(
+                        self.config.stand_config.gpu_rate_source
+                        if self.config.stand_config.gpu_rate_source is not None
+                        else DEFAULT_GPU_RATE_SOURCE
+                    ),
                     prompt_candidate=(
                         self.config.stand_config.prompt_candidate
                         if self.config.stand_config.prompt_candidate is not None
@@ -4242,6 +4406,20 @@ class BaselineCycleOrchestrator:
                         }
                         if raw_res.get("session_ids") is not None:
                             obs_record["session_ids"] = list(raw_res["session_ids"])
+                        if raw_res.get("request_id") is not None:
+                            obs_record["request_id"] = str(raw_res["request_id"])
+                        if raw_res.get("trace_ids") is not None:
+                            obs_record["trace_ids"] = [str(t) for t in raw_res["trace_ids"] if t]
+                        if raw_res.get("model_dispatch_validations") is not None:
+                            obs_record["model_dispatch_validations"] = [
+                                dict(v) for v in raw_res["model_dispatch_validations"] if isinstance(v, Mapping)
+                            ]
+                        if raw_res.get("replay_bundle_path") is not None:
+                            obs_record["replay_bundle_path"] = str(raw_res["replay_bundle_path"])
+                        if raw_res.get("replay_bundle_inventory_sha256") is not None:
+                            obs_record["replay_bundle_inventory_sha256"] = str(
+                                raw_res["replay_bundle_inventory_sha256"]
+                            )
                         if raw_res.get("pre_cleanup_export_dir") is not None:
                             obs_record["pre_cleanup_export_dir"] = str(raw_res["pre_cleanup_export_dir"])
                         if raw_res.get("runtime_error") is not None:
@@ -4251,6 +4429,24 @@ class BaselineCycleOrchestrator:
 
                         async with write_lock:
                             _append_jsonl_crash_safe(obs_path, obs_record)
+                            if (
+                                obs_record.get("replay_bundle_path")
+                                and obs_record.get("replay_bundle_inventory_sha256")
+                            ):
+                                anchors_path = run_dir / "bundle_anchors.json"
+                                anchors_data: dict[str, Any] = {"anchors": {}, "by_path": {}}
+                                if anchors_path.is_file():
+                                    with contextlib.suppress(Exception):
+                                        loaded_a = json.loads(anchors_path.read_text(encoding="utf-8"))
+                                        if isinstance(loaded_a, Mapping):
+                                            anchors_data["anchors"] = dict(loaded_a.get("anchors") or {})
+                                            anchors_data["by_path"] = dict(loaded_a.get("by_path") or {})
+                                rel_bp = str(obs_record["replay_bundle_path"])
+                                inv_sha = str(obs_record["replay_bundle_inventory_sha256"])
+                                anchors_data["by_path"][rel_bp] = inv_sha
+                                b_slug = Path(rel_bp).name
+                                anchors_data["anchors"][b_slug] = inv_sha
+                                _atomic_write_json(anchors_path, anchors_data)
                             existing_records.append(obs_record)
                             completed_keys.add(item.unit_key)
                             executed_this_run.append(

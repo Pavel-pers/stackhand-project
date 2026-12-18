@@ -396,6 +396,15 @@ class NormalizedEvent:
     ts: str | None = None
     observed_at_utc: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
+    request_id: str | None = None
+    trace_id: str | None = None
+    span_id: str | None = None
+    parent_span_id: str | None = None
+    trace_mode: str | None = None
+    clock_source: str | None = None
+    duration_ns: int | None = None
+    duration_reason: str | None = None
+    sli_excluded: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -442,6 +451,15 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
                 raw.payload.get("observed_at_utc") if isinstance(raw.payload, Mapping) else None
             ),
             payload=dict(raw.payload),
+            request_id=getattr(raw, "request_id", None),
+            trace_id=getattr(raw, "trace_id", None),
+            span_id=getattr(raw, "span_id", None),
+            parent_span_id=getattr(raw, "parent_span_id", None),
+            trace_mode=getattr(raw, "trace_mode", None),
+            clock_source=getattr(raw, "clock_source", None),
+            duration_ns=getattr(raw, "duration_ns", None),
+            duration_reason=getattr(raw, "duration_reason", None),
+            sli_excluded=bool(getattr(raw, "sli_excluded", False)),
         )
     if isinstance(raw, Mapping):
         payload = raw.get("payload")
@@ -451,6 +469,7 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             raw_obs_utc = payload_dict.get("observed_at_utc")
         if raw_obs_utc is None and isinstance(payload_dict.get("original_timing"), Mapping):
             raw_obs_utc = payload_dict["original_timing"].get("observed_at_utc")
+        raw_dur = raw.get("duration_ns")
         return NormalizedEvent(
             event_id=str(raw.get("event_id") or f"ev-{idx}"),
             scope_kind=str(raw.get("scope_kind") or "session"),
@@ -470,6 +489,27 @@ def _to_normalized_event(raw: NormalizedEvent | StoredJournalEvent | Mapping[str
             ts=raw.get("ts"),
             observed_at_utc=str(raw_obs_utc) if isinstance(raw_obs_utc, str) and raw_obs_utc.strip() else None,
             payload=payload_dict,
+            request_id=str(raw["request_id"]) if isinstance(raw.get("request_id"), str) and raw["request_id"] else None,
+            trace_id=str(raw["trace_id"]) if isinstance(raw.get("trace_id"), str) and raw["trace_id"] else None,
+            span_id=str(raw["span_id"]) if isinstance(raw.get("span_id"), str) and raw["span_id"] else None,
+            parent_span_id=(
+                str(raw["parent_span_id"])
+                if isinstance(raw.get("parent_span_id"), str) and raw["parent_span_id"]
+                else None
+            ),
+            trace_mode=str(raw["trace_mode"]) if isinstance(raw.get("trace_mode"), str) and raw["trace_mode"] else None,
+            clock_source=(
+                str(raw["clock_source"])
+                if isinstance(raw.get("clock_source"), str) and raw["clock_source"]
+                else None
+            ),
+            duration_ns=int(raw_dur) if type(raw_dur) is int else None,
+            duration_reason=(
+                str(raw["duration_reason"])
+                if isinstance(raw.get("duration_reason"), str) and raw["duration_reason"]
+                else None
+            ),
+            sli_excluded=bool(raw.get("sli_excluded", False)),
         )
     raise TypeError(f"Unsupported event record type: {type(raw).__name__}")
 

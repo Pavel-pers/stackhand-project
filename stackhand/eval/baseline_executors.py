@@ -73,6 +73,7 @@ from stackhand.eval.results import (
 )
 from stackhand.eval.runner import (
     PermissiveContextGate,
+    read_dispatch_validations_from_journal,
     scoped_eval_variant_env,
 )
 from stackhand.eval.sandbox import (
@@ -82,7 +83,6 @@ from stackhand.eval.sandbox import (
     TemporaryGpuOverride,
     build_stand_sqlite_copy,
     default_stand_records,
-    export_pre_cleanup_observations,
 )
 from stackhand.eval.scoring import (
     JournalCompleteness,
@@ -103,6 +103,7 @@ from stackhand.eval.stand_provision import (
     assert_not_clean_probe,
     load_stand_topology,
 )
+from stackhand.eval.strict_replay import export_strict_v2_replay_bundle_from_journal
 from stackhand.eval.system_suite import (
     SandboxedH13H14Host,
     TrackingRightsRechecker,
@@ -163,10 +164,39 @@ class StandExecutionConfig:
     max_node_steps: int = 8
     infer_concurrency: int = 1
     work_root: Path | None = None
+    bundle_export_root: Path | None = None
     export_bundles: bool = True
     is_scripted_model: bool = False
     prompt_candidate: str | None = None
     handle_variant: str | None = None
+    gpu_rate_usd_per_hour: float | None = None
+    gpu_rate_source: str | None = None
+
+
+def _unit_bundle_slug(item: Any) -> str:
+    stage = str(getattr(item, "stage", "eval") or "eval")
+    tid = str(getattr(item, "test_id", "unit") or "unit")
+    var = str(getattr(item, "variant", "A") or "A")
+    rep = int(getattr(item, "repeat", 1) or 1)
+    raw = f"{stage}__{tid}__{var}__r{rep}"
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", raw).strip("._-")
+    return (cleaned or "unit")[:128]
+
+
+def _resolve_unit_bundle_dir(
+    cfg: StandExecutionConfig,
+    item: Any,
+    fallback_work_dir: Path,
+) -> tuple[Path | None, str | None]:
+    """Return ``(absolute_bundle_dir, clean_relative_bundle_path)`` when bundle export is enabled."""
+    if not cfg.export_bundles:
+        return None, None
+    slug = _unit_bundle_slug(item)
+    if cfg.bundle_export_root is not None:
+        return (cfg.bundle_export_root / slug), f"bundles/{slug}"
+    if cfg.work_root is not None:
+        return (cfg.work_root / "bundles" / slug), f"bundles/{slug}"
+    return (fallback_work_dir / "bundles" / slug), f"bundles/{slug}"
 
 
 def _wrap_executor_with_variant_env(
@@ -1151,6 +1181,18 @@ def _make_manifest_identity(
     )
 
 
+@dataclass(frozen=True)
+class _CollectedSessionExport:
+    norm_events: list[NormalizedEvent]
+    compacted_events: list[dict[str, Any]]
+    completeness: JournalCompleteness
+    exported_dir: str | None
+    replay_bundle_path: str | None
+    replay_bundle_inventory_sha256: str | None
+    trace_ids: list[str]
+    model_dispatch_validations: list[dict[str, Any]]
+
+
 def _collect_sessions_events_and_export(
     *,
     sqlite_path: Path,
@@ -1159,8 +1201,12 @@ def _collect_sessions_events_and_export(
     export_dir: Path | None,
     manifest: ManifestIdentity,
     extra_state: Mapping[str, Any] | None = None,
-) -> tuple[list[NormalizedEvent], list[dict[str, Any]], JournalCompleteness, str | None]:
-    """Read ordered session events, verify completeness, and export bundle BEFORE cleanup."""
+    relative_bundle_path: str | None = None,
+    bundle_id: str | None = None,
+) -> _CollectedSessionExport:
+    """Read ordered session events, verify completeness, and export strict v2 ``O-04`` bundle BEFORE cleanup."""
+    from stackhand.eval.baseline_cycle import load_forbidden_public_ip_map, scrub_public_ips
+
     all_norm: list[NormalizedEvent] = []
     all_complete = bool(session_ids)
     reasons: list[str] = []
@@ -1182,16 +1228,54 @@ def _collect_sessions_events_and_export(
             if proof.reason:
                 reasons.append(f"{sid}:{proof.reason}")
 
+    scope_keys = [("session", sid) for sid in session_ids]
+    trace_ids: list[str] = []
+    seen_traces: set[str] = set()
+    for ev in all_norm:
+        if ev.trace_id and ev.trace_id not in seen_traces:
+            seen_traces.add(ev.trace_id)
+            trace_ids.append(ev.trace_id)
+
+    dispatch_validations = (
+        read_dispatch_validations_from_journal(journal, scope_keys=scope_keys)
+        if scope_keys
+        else []
+    )
+
     exported_path: str | None = None
+    replay_bundle_path: str | None = None
+    replay_bundle_inv_sha256: str | None = None
+
     if export_dir is not None and session_ids and sqlite_path.is_file():
-        pre_res = export_pre_cleanup_observations(
-            sqlite_path=sqlite_path,
+        ip_map = load_forbidden_public_ip_map()
+        manifest_extra = scrub_public_ips(manifest.model_dump(mode="json"), ip_map)
+        snaps: list[dict[str, Any]] = []
+        if extra_state is not None:
+            snaps.append(
+                {
+                    "kind": "unit_extra_state",
+                    "state": scrub_public_ips(dict(extra_state), ip_map),
+                }
+            )
+        strict_res = export_strict_v2_replay_bundle_from_journal(
+            journal,
             output_dir=export_dir,
-            manifest=manifest,
-            scope_keys=[("session", sid) for sid in session_ids],
-            extra_state=extra_state,
+            scope_keys=scope_keys,
+            bundle_id=bundle_id or f"{manifest.run_id}-{manifest.test_id.replace('/', '_')}-{manifest.variant}-r{manifest.repeat}",
+            manifest_extra=manifest_extra,
+            state_snapshots=snaps,
+            overwrite=True,
         )
-        exported_path = str(pre_res.output_dir)
+        replay_bundle_inv_sha256 = strict_res.inventory_sha256
+        replay_bundle_path = relative_bundle_path or export_dir.name
+        exported_path = str(export_dir)
+        if strict_res.trace_ids:
+            for tid in strict_res.trace_ids:
+                if tid not in seen_traces:
+                    seen_traces.add(tid)
+                    trace_ids.append(tid)
+        if strict_res.model_dispatch_validations:
+            dispatch_validations = list(strict_res.model_dispatch_validations)
 
     compacted = [_compact_event_for_observation(ev.to_dict()) for ev in all_norm]
     completeness = JournalCompleteness(
@@ -1203,7 +1287,16 @@ def _collect_sessions_events_and_export(
         terminal_event_kind=last_proof.terminal_event_kind if last_proof is not None else None,
         reason="; ".join(reasons) if reasons else None,
     )
-    return all_norm, compacted, completeness, exported_path
+    return _CollectedSessionExport(
+        norm_events=all_norm,
+        compacted_events=compacted,
+        completeness=completeness,
+        exported_dir=exported_path,
+        replay_bundle_path=replay_bundle_path,
+        replay_bundle_inventory_sha256=replay_bundle_inv_sha256,
+        trace_ids=trace_ids,
+        model_dispatch_validations=dispatch_validations,
+    )
 
 
 def _extract_final_candidate_output(
@@ -1597,6 +1690,8 @@ def build_working_e2e_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    gpu_rate_usd_per_hour=cfg.gpu_rate_usd_per_hour,
+                    gpu_rate_source=cfg.gpu_rate_source,
                     slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
@@ -1730,14 +1825,21 @@ def build_working_e2e_executor(
 
                 orch_after = [dict(p) for p in repo.list_orchestrator_projections()]
                 records_unchanged = orch_before == orch_after
-                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
-                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
-                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                manifest_id = _make_manifest_identity(
+                    run_id=run_id,
+                    item=item,
+                    build_id=build_id,
+                    prompt_hashes=role_prompt_hashes,
+                )
+                export_dir, rel_bundle_path = _resolve_unit_bundle_dir(cfg, item, work_dir)
+                collected_work = _collect_sessions_events_and_export(
                     sqlite_path=sqlite_path,
                     journal=journal,
                     session_ids=[sid],
                     export_dir=export_dir,
                     manifest=manifest_id,
+                    relative_bundle_path=rel_bundle_path,
+                    bundle_id=_unit_bundle_slug(item),
                     extra_state={
                         "stand": eff_stand,
                         "stand_mode": cfg.stand_mode,
@@ -1745,6 +1847,10 @@ def build_working_e2e_executor(
                         "records_unchanged": records_unchanged,
                     },
                 )
+                norm_events = collected_work.norm_events
+                compacted_events = collected_work.compacted_events
+                completeness = collected_work.completeness
+                exported_dir = collected_work.exported_dir
             finally:
                 for reader in pooled_readers.values():
                     await reader.aclose()
@@ -1832,6 +1938,10 @@ def build_working_e2e_executor(
             "available_servers": build_server_passport(orch_after),
             "format_summary": _summarize_format_report(fmt_report),
             "pre_cleanup_export_dir": exported_dir,
+            "replay_bundle_path": collected_work.replay_bundle_path,
+            "replay_bundle_inventory_sha256": collected_work.replay_bundle_inventory_sha256,
+            "trace_ids": collected_work.trace_ids,
+            "model_dispatch_validations": collected_work.model_dispatch_validations,
         }
 
     return _wrap_executor_with_variant_env(_exec, cfg)
@@ -2114,6 +2224,8 @@ def build_add_server_e2e_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    gpu_rate_usd_per_hour=cfg.gpu_rate_usd_per_hour,
+                    gpu_rate_source=cfg.gpu_rate_source,
                     slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
@@ -2421,14 +2533,21 @@ def build_add_server_e2e_executor(
                     else new_server_records
                 )
 
-                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
-                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
-                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                manifest_id = _make_manifest_identity(
+                    run_id=run_id,
+                    item=item,
+                    build_id=build_id,
+                    prompt_hashes=role_prompt_hashes,
+                )
+                export_dir, rel_bundle_path = _resolve_unit_bundle_dir(cfg, item, work_dir)
+                collected_add = _collect_sessions_events_and_export(
                     sqlite_path=sqlite_path,
                     journal=journal,
                     session_ids=session_ids,
                     export_dir=export_dir,
                     manifest=manifest_id,
+                    relative_bundle_path=rel_bundle_path,
+                    bundle_id=_unit_bundle_slug(item),
                     extra_state={
                         "stand": spec.stand,
                         "stand_mode": cfg.stand_mode,
@@ -2438,6 +2557,10 @@ def build_add_server_e2e_executor(
                         "last_wait_point": last_wp.to_dict() if last_wp else None,
                     },
                 )
+                norm_events = collected_add.norm_events
+                compacted_events = collected_add.compacted_events
+                completeness = collected_add.completeness
+                exported_dir = collected_add.exported_dir
             finally:
                 for reader in pooled_readers.values():
                     await reader.aclose()
@@ -2557,6 +2680,10 @@ def build_add_server_e2e_executor(
             "available_servers": build_server_passport(orch_after),
             "format_summary": _summarize_format_report(fmt_report),
             "pre_cleanup_export_dir": exported_dir,
+            "replay_bundle_path": collected_add.replay_bundle_path,
+            "replay_bundle_inventory_sha256": collected_add.replay_bundle_inventory_sha256,
+            "trace_ids": collected_add.trace_ids,
+            "model_dispatch_validations": collected_add.model_dispatch_validations,
         }
 
     return _wrap_executor_with_variant_env(_exec, cfg)
@@ -2678,6 +2805,8 @@ def build_chains_executor(
                     attempt_client,
                     gate,
                     gpu_sampler=gpu_sampler,
+                    gpu_rate_usd_per_hour=cfg.gpu_rate_usd_per_hour,
+                    gpu_rate_source=cfg.gpu_rate_source,
                     slot=gpu_slot,
                     utc_now=clock,
                     timeout_s=cfg.request_timeout_s,
@@ -3088,14 +3217,21 @@ def build_chains_executor(
                         break
 
                 orch_final = [dict(p) for p in repo.list_orchestrator_projections()]
-                manifest_id = _make_manifest_identity(run_id=run_id, item=item, build_id=build_id)
-                export_dir = (work_dir / "observations_bundle") if cfg.export_bundles else None
-                norm_events, compacted_events, completeness, exported_dir = _collect_sessions_events_and_export(
+                manifest_id = _make_manifest_identity(
+                    run_id=run_id,
+                    item=item,
+                    build_id=build_id,
+                    prompt_hashes=role_prompt_hashes,
+                )
+                export_dir, rel_bundle_path = _resolve_unit_bundle_dir(cfg, item, work_dir)
+                collected_chain = _collect_sessions_events_and_export(
                     sqlite_path=sqlite_path,
                     journal=journal,
                     session_ids=session_ids,
                     export_dir=export_dir,
                     manifest=manifest_id,
+                    relative_bundle_path=rel_bundle_path,
+                    bundle_id=_unit_bundle_slug(item),
                     extra_state={
                         "chain_id": item.test_id,
                         "variant": item.variant,
@@ -3104,6 +3240,10 @@ def build_chains_executor(
                         "turns": turns_log,
                     },
                 )
+                norm_events = collected_chain.norm_events
+                compacted_events = collected_chain.compacted_events
+                completeness = collected_chain.completeness
+                exported_dir = collected_chain.exported_dir
                 install_count = (
                     sum(
                         1
@@ -3182,6 +3322,10 @@ def build_chains_executor(
             "chain_report": chain_report,
             "format_summary": _summarize_format_report(fmt_report),
             "pre_cleanup_export_dir": exported_dir,
+            "replay_bundle_path": collected_chain.replay_bundle_path,
+            "replay_bundle_inventory_sha256": collected_chain.replay_bundle_inventory_sha256,
+            "trace_ids": collected_chain.trace_ids,
+            "model_dispatch_validations": collected_chain.model_dispatch_validations,
         }
 
     return _wrap_executor_with_variant_env(_exec, cfg)
@@ -3255,6 +3399,12 @@ def build_baseline_stage_executor(
         gpu_sampler=gpu_sampler,
         max_steps=cfg.max_node_steps,
         is_scripted_model=cfg.is_scripted_model,
+        telemetry_recorder=telemetry,
+        run_id=run_id,
+        bundle_export_root=cfg.bundle_export_root or ((cfg.work_root / "bundles") if cfg.work_root is not None else None),
+        export_bundles=cfg.export_bundles,
+        gpu_rate_usd_per_hour=cfg.gpu_rate_usd_per_hour,
+        gpu_rate_source=cfg.gpu_rate_source,
     )
     chains_exec = build_chains_executor(
         profile=prof,

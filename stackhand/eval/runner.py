@@ -31,13 +31,15 @@ import os
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from stackhand.agents import (
     AddGraphState,
@@ -46,12 +48,16 @@ from stackhand.agents import (
     DeliveredReplyEvent,
     DispatchDecision,
     ExecutedActionEvent,
+    HandleExecutionOutput,
     InspectorQuotas,
     JournalStoreDispatchSink,
     LocalAgentQuotas,
     LocalAgentRunState,
     OrchestratorQuotas,
     RoleName,
+    RoleTurnEventSink,
+    RoleTurnHandle,
+    TelemetryParentContext,
     TurnMetadata,
     WaitResolutionEvent,
     WorkGraphState,
@@ -60,12 +66,16 @@ from stackhand.agents import (
     assemble_inspector_input,
     assemble_local_agent_input,
     assemble_orchestrator_input,
+    begin_role_turn,
+    compose_turn_event_sinks,
+    make_journal_turn_event_sink,
     project_curator_others,
     project_inspector_artifact,
     project_inspector_form,
     project_local_agent_server,
     project_orchestrator_servers,
 )
+from stackhand.agents.observability import extract_telemetry_meta_dict
 from stackhand.agents.prompts import (
     PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
 )
@@ -73,7 +83,7 @@ from stackhand.agents.prompts import (
     load_instruction_file,
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.app.journal import JournalStore, assert_no_secrets
+from stackhand.app.journal import JournalStore, ModelDispatchValidationRow, assert_no_secrets
 from stackhand.app.servers import TransportCredentials
 from stackhand.app.sessions import SessionManager
 from stackhand.eval.inventory import (
@@ -134,6 +144,7 @@ from stackhand.handles import (
     get_handle,
     validate_handle_arguments,
 )
+from stackhand.handles.telemetry import build_validation_error_meta
 from stackhand.inference import (
     AttemptClient,
     BuildProfile,
@@ -163,6 +174,7 @@ from stackhand.inference import (
     make_scripted_raw_reply,
     make_scripted_tool_reply,
 )
+from stackhand.observability.contracts import ToolClass
 
 EvalMode = Literal["node-isolate", "e2e", "system", "chain", "all"]
 EvalPortion = Literal["minimum", "1c-db", "system", "all"]
@@ -922,9 +934,105 @@ class PermissiveContextGate:
 # ---------------------------------------------------------------------------
 
 
+def read_dispatch_validations_from_journal(
+    journal: JournalStore,
+    *,
+    scope_keys: Sequence[tuple[str, str]] | None = None,
+) -> list[dict[str, Any]]:
+    """Read exact ``model_dispatch_validations`` rows from SQLite preserving ``None`` values (04.2).
+
+    Maps ``linked_event_id`` to the corresponding received ``model.finished(status='ok')`` event ID
+    (matching the ``O-04`` / ``scoring.py`` contract) while preserving any distinct tool/rejection
+    event ID from SQLite under ``dispatch_event_id``.
+    """
+    from stackhand.app.journal import JournalEventRow
+
+    scope_set = set(scope_keys) if scope_keys is not None else None
+    rows_out: list[dict[str, Any]] = []
+    with Session(journal.engine) as db_session:
+        # Index received model.finished(status='ok') event_ids by (scope_kind, scope_id, model_call_id)
+        reply_event_by_key: dict[tuple[str, str, str], str] = {}
+        ev_stmt = select(JournalEventRow).where(JournalEventRow.kind == "model.finished").order_by(
+            JournalEventRow.seq.asc()
+        )
+        for ev_row in db_session.scalars(ev_stmt).all():
+            if scope_set is not None and (ev_row.scope_kind, ev_row.scope_id) not in scope_set:
+                continue
+            if not ev_row.model_call_id:
+                continue
+            raw_p = ev_row.payload
+            p_dict = json.loads(raw_p) if isinstance(raw_p, str) and raw_p else (dict(raw_p) if isinstance(raw_p, Mapping) else {})
+            if p_dict.get("status") == "ok":
+                reply_event_by_key[(ev_row.scope_kind, ev_row.scope_id, ev_row.model_call_id)] = ev_row.event_id
+
+        stmt = select(ModelDispatchValidationRow).order_by(
+            ModelDispatchValidationRow.scope_kind.asc(),
+            ModelDispatchValidationRow.scope_id.asc(),
+            ModelDispatchValidationRow.ts.asc(),
+            ModelDispatchValidationRow.model_call_id.asc(),
+        )
+        for row in db_session.scalars(stmt).all():
+            if scope_set is not None and (row.scope_kind, row.scope_id) not in scope_set:
+                continue
+            rkey = (row.scope_kind, row.scope_id, row.model_call_id)
+            reply_ev_id = reply_event_by_key.get(rkey)
+            entry: dict[str, Any] = {
+                "scope_kind": row.scope_kind,
+                "scope_id": row.scope_id,
+                "model_call_id": row.model_call_id,
+                "format_valid": row.format_valid,
+                "fmt_json": row.fmt_json,
+                "fmt_schema": row.fmt_schema,
+                "executed": row.executed,
+                "first_problem": row.first_problem,
+                "linked_event_id": reply_ev_id if reply_ev_id is not None else row.linked_event_id,
+                "ts": row.ts,
+            }
+            if row.linked_event_id is not None and reply_ev_id is not None and row.linked_event_id != reply_ev_id:
+                entry["dispatch_event_id"] = row.linked_event_id
+            rows_out.append(entry)
+    return rows_out
+
+
+def _snapshot_direct_quotas(
+    state: WorkGraphState | LocalAgentRunState | AddGraphState,
+    role: RoleName,
+) -> dict[str, Any]:
+    if isinstance(state, WorkGraphState):
+        return {
+            **state.quotas.to_prompt_limits(),
+            "delivered_final_replies": state.quotas.delivered_final_replies,
+        }
+    if isinstance(state, LocalAgentRunState):
+        return dict(state.quotas.to_prompt_limits())
+    if role == "inspector":
+        return dict(state.inspector_quotas.to_prompt_limits())
+    return {
+        **state.curator_quotas.to_prompt_limits(),
+        "shown_cards": state.curator_quotas.shown_cards,
+    }
+
+
+def _safe_eval_unit_ref(prefix: str, test_id: str, variant: str) -> str:
+    raw = f"{prefix}:{test_id}:{variant}"
+    cleaned = re.sub(r"[^A-Za-z0-9._:/-]", "_", raw).strip("._:/-")
+    if not cleaned:
+        cleaned = f"{prefix}:unit"
+    if not cleaned[0].isalnum():
+        cleaned = f"u-{cleaned}"
+    return cleaned[:128]
+
+
 class EvalJournalDispatchSink(JournalStoreDispatchSink):
-    """Wraps ``JournalStoreDispatchSink`` so fixture handle returns carry ``is_fixture=True``
-    while candidate role actions retain ``is_fixture=False``."""
+    """Wraps ``JournalStoreDispatchSink`` with full ``OD-002`` kwargs parity and honest fixture tagging.
+
+    - Forwards all ``OD-002`` fields (``tool_class``, ``safe_input``, ``duration_ns``,
+      ``duration_reason``, ``wire_str``, ``telemetry_meta``, ``safe_output``, ``parent_context``)
+      cleanly to ``JournalStoreDispatchSink``.
+    - Strictly respects ``is_fixture`` and ``fixture_ref`` supplied by the dispatcher/executor
+      (03.5 / ``O-03-T05``): never forces ``is_fixture=True`` on early ``invalid-param`` rejections
+      or genuine non-fixture executions just because ``"." in name``.
+    """
 
     def __init__(
         self,
@@ -935,6 +1043,92 @@ class EvalJournalDispatchSink(JournalStoreDispatchSink):
     ) -> None:
         super().__init__(store, close_session_on_system_error=close_session_on_system_error)
         self._fixture_handle_ref = fixture_handle_ref
+
+    def on_tool_started(
+        self,
+        *,
+        session_id: str,
+        role: RoleName,
+        turn_id: str,
+        model_call_id: str,
+        call_id: str,
+        name: str,
+        args: Mapping[str, Any],
+        run_id: str | None = None,
+        parent_call_id: str | None = None,
+        server_id: str | None = None,
+        meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
+    ) -> None:
+        super().on_tool_started(
+            session_id=session_id,
+            role=role,
+            turn_id=turn_id,
+            model_call_id=model_call_id,
+            call_id=call_id,
+            name=name,
+            args=args,
+            run_id=run_id,
+            parent_call_id=parent_call_id,
+            server_id=server_id,
+            meta=meta,
+            tool_class=tool_class,
+            safe_input=safe_input,
+            parent_context=parent_context,
+        )
+
+    def on_tool_rejected(
+        self,
+        *,
+        session_id: str,
+        role: RoleName,
+        turn_id: str,
+        model_call_id: str,
+        reason: str,
+        format_valid: bool,
+        fmt_json: bool,
+        fmt_schema: bool,
+        name: str | None = None,
+        args: Any = None,
+        first_problem: Mapping[str, Any] | None = None,
+        schema: Mapping[str, Any] | None = None,
+        used: int | None = None,
+        limit: int | None = None,
+        call_id: str | None = None,
+        run_id: str | None = None,
+        parent_call_id: str | None = None,
+        server_id: str | None = None,
+        meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
+    ) -> None:
+        super().on_tool_rejected(
+            session_id=session_id,
+            role=role,
+            turn_id=turn_id,
+            model_call_id=model_call_id,
+            reason=reason,
+            format_valid=format_valid,
+            fmt_json=fmt_json,
+            fmt_schema=fmt_schema,
+            name=name,
+            args=args,
+            first_problem=first_problem,
+            schema=schema,
+            used=used,
+            limit=limit,
+            call_id=call_id,
+            run_id=run_id,
+            parent_call_id=parent_call_id,
+            server_id=server_id,
+            meta=meta,
+            tool_class=tool_class,
+            safe_input=safe_input,
+            parent_context=parent_context,
+        )
 
     def on_tool_finished(
         self,
@@ -953,23 +1147,34 @@ class EvalJournalDispatchSink(JournalStoreDispatchSink):
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        wire_str: str | None = None,
+        telemetry_meta: Mapping[str, Any] | None = None,
+        safe_output: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        is_handle_fixture = "." in name and self._fixture_handle_ref is not None
+        is_early_invalid_param = (
+            outcome == "error"
+            and isinstance(error, Mapping)
+            and error.get("code") == "invalid-param"
+        ) or (
+            isinstance(telemetry_meta, Mapping)
+            and telemetry_meta.get("pre_execution_invalid_param") is True
+        )
         effective_meta = meta
         if meta is not None:
-            effective_meta = TurnMetadata(
-                session_id=meta.session_id,
-                turn_id=meta.turn_id,
-                model_call_id=meta.model_call_id,
-                run_id=meta.run_id,
-                parent_call_id=meta.parent_call_id,
-                server_id=meta.server_id,
-                ts=meta.ts,
-                is_fixture=is_handle_fixture or meta.is_fixture,
-                fixture_ref=self._fixture_handle_ref if is_handle_fixture else meta.fixture_ref,
-                trace_id=meta.trace_id,
-                span_id=meta.span_id,
-            )
+            if is_early_invalid_param and not meta.is_fixture:
+                effective_meta = replace(meta, is_fixture=False, fixture_ref=None)
+            elif meta.is_fixture:
+                effective_meta = replace(
+                    meta,
+                    is_fixture=True,
+                    fixture_ref=meta.fixture_ref or self._fixture_handle_ref,
+                )
+            else:
+                effective_meta = replace(meta, is_fixture=False, fixture_ref=None)
         super().on_tool_finished(
             session_id=session_id,
             role=role,
@@ -985,6 +1190,13 @@ class EvalJournalDispatchSink(JournalStoreDispatchSink):
             parent_call_id=parent_call_id,
             server_id=server_id,
             meta=effective_meta,
+            tool_class=tool_class,
+            duration_ns=duration_ns,
+            duration_reason=duration_reason,
+            wire_str=wire_str,
+            telemetry_meta=telemetry_meta,
+            safe_output=safe_output,
+            parent_context=parent_context,
         )
 
 
@@ -1013,6 +1225,9 @@ def _build_local_agent_state(
     run_id: str,
     journal: JournalStore,
     fixture_ref: str,
+    ts_fn: Callable[[], datetime] | None = None,
+    clock_source: str | None = None,
+    sli_excluded: bool = True,
 ) -> tuple[LocalAgentRunState, int]:
     """Construct production ``LocalAgentRunState`` and record pre-seeded handle fixtures in JournalStore."""
     server_name = str(input_data.get("server_name") or "srv-1c")
@@ -1058,6 +1273,10 @@ def _build_local_agent_state(
             server_id=server_name,
             is_fixture=True,
             fixture_ref=fixture_ref,
+            wire_str=wire_str,
+            ts=ts_fn() if ts_fn is not None else None,
+            clock_source=clock_source,
+            sli_excluded=sli_excluded,
             env="eval",
         )
 
@@ -1084,6 +1303,9 @@ def _build_orchestrator_state(
     session_id: str,
     journal: JournalStore,
     fixture_ref: str,
+    ts_fn: Callable[[], datetime] | None = None,
+    clock_source: str | None = None,
+    sli_excluded: bool = True,
 ) -> tuple[WorkGraphState, int]:
     """Construct production ``WorkGraphState`` from ``orchestrator`` node-isolate input fixture."""
     records_raw = list(input_data.get("records") or ())
@@ -1094,7 +1316,7 @@ def _build_orchestrator_state(
         ask_user_remaining=int(quotas_raw.get("ask-user", 7)),
         final_reply_remaining=int(quotas_raw.get("answer-user+reject", 3)),
     )
-    now_str = str(input_data.get("now") or datetime.now(UTC).isoformat())
+    now_str = str(input_data.get("now") or (ts_fn().isoformat() if ts_fn is not None else datetime.now(UTC).isoformat()))
     question = str(input_data.get("question") or "")
 
     history: list[Any] = []
@@ -1155,6 +1377,10 @@ def _build_orchestrator_state(
                 server_id=srv or None,
                 is_fixture=True,
                 fixture_ref=fixture_ref,
+                wire_str=res_str,
+                ts=ts_fn() if ts_fn is not None else None,
+                clock_source=clock_source,
+                sli_excluded=sli_excluded,
                 env="eval",
             )
         elif kind == "ask-user" and "reply" in item:
@@ -1232,6 +1458,9 @@ def _build_inspector_state(
     session_id: str,
     journal: JournalStore,
     fixture_ref: str,
+    ts_fn: Callable[[], datetime] | None = None,
+    clock_source: str | None = None,
+    sli_excluded: bool = True,
 ) -> tuple[AddGraphState, int]:
     """Construct production ``AddGraphState(active_role='inspector')`` from inspector input fixture."""
     form_raw = dict(input_data.get("form") or {})
@@ -1269,10 +1498,14 @@ def _build_inspector_state(
             turn_id=f"pre-turn-{idx + 1}",
             is_fixture=True,
             fixture_ref=fixture_ref,
+            wire_str=wire_str,
+            ts=ts_fn() if ts_fn is not None else None,
+            clock_source=clock_source,
+            sli_excluded=sli_excluded,
             env="eval",
         )
 
-    now_str = str(input_data.get("now") or datetime.now(UTC).isoformat())
+    now_str = str(input_data.get("now") or (ts_fn().isoformat() if ts_fn is not None else datetime.now(UTC).isoformat()))
     for idx, item in enumerate(input_data.get("history") or ()):
         if not isinstance(item, Mapping):
             continue
@@ -1315,6 +1548,7 @@ def _build_curator_state(
     *,
     session_id: str,
     journal: JournalStore,
+    ts_fn: Callable[[], datetime] | None = None,
 ) -> tuple[AddGraphState, int]:
     """Construct production ``AddGraphState(active_role='curator')`` from curator input fixture."""
     art_raw = dict(input_data.get("artifact") or {})
@@ -1332,7 +1566,7 @@ def _build_curator_state(
     if branch not in ("initial", "after_third_card_remark"):
         branch = "initial"
 
-    now_str = str(input_data.get("now") or datetime.now(UTC).isoformat())
+    now_str = str(input_data.get("now") or (ts_fn().isoformat() if ts_fn is not None else datetime.now(UTC).isoformat()))
     curator_history: list[Any] = []
     for idx, item in enumerate(input_data.get("history") or ()):
         if not isinstance(item, Mapping):
@@ -1389,8 +1623,17 @@ def _make_fixture_handle_executor(
     input_data: Mapping[str, Any],
     *,
     reference_now: str,
-) -> Callable[[Any], Observation | HandleError]:
-    """Build a strictly isolated handle executor returning ``Observation`` / ``HandleError`` with ZERO SSH."""
+    fixture_ref: str | None = None,
+    on_override_called: Callable[[str, Mapping[str, Any]], None] | None = None,
+) -> Callable[[Any], HandleExecutionOutput]:
+    """Build a strictly isolated handle executor returning ``HandleExecutionOutput`` with ZERO SSH.
+
+    Per ``O-03`` (03.5 / ``O-03-T05``):
+    - Runs REAL ``stackhand.handles`` semantic validation FIRST.
+    - Early ``invalid-param`` rejections NEVER invoke fixture overrides (0 override calls!) and
+      explicitly return ``is_fixture=False, fixture_ref=None`` with ``build_validation_error_meta``.
+    - Genuine fixture responses explicitly return ``is_fixture=True, fixture_ref=fixture_ref``.
+    """
     fixtures_by_handle: dict[str, list[tuple[dict[str, Any] | None, Mapping[str, Any]]]] = defaultdict(list)
 
     raw_hf = input_data.get("handle_fixtures")
@@ -1418,16 +1661,25 @@ def _make_fixture_handle_executor(
         if isinstance(h, str) and isinstance(res, Mapping) and h not in fixtures_by_handle:
             fixtures_by_handle[h].append((dict(fargs) if isinstance(fargs, Mapping) else None, res))
 
-    def _exec(req: Any) -> Observation | HandleError:
+    def _exec(req: Any) -> HandleExecutionOutput:
         hname = str(req.name)
         args = dict(req.arguments)
-        # Validate arguments through REAL stackhand.handles semantic validation!
+        # Validate arguments through REAL stackhand.handles semantic validation BEFORE any fixture override!
         if hname in HANDLES_BY_NAME:
             spec = get_handle(hname)
             parsed = spec.arguments.model_validate(args)
             sem_err = validate_handle_arguments(hname, parsed)
             if sem_err is not None:
-                return sem_err
+                err_meta = build_validation_error_meta(hname, args, sem_err)
+                return HandleExecutionOutput(
+                    result=sem_err,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=err_meta.to_safe_dict(),
+                )
+
+        if on_override_called is not None:
+            on_override_called(hname, args)
 
         candidates = fixtures_by_handle.get(hname) or []
         raw: Mapping[str, Any] | None = None
@@ -1439,7 +1691,12 @@ def _make_fixture_handle_executor(
             raw = candidates[0][1]
         if isinstance(raw, Mapping):
             _, _, typed = _wire_handle_fixture_result(raw)
-            return typed
+            return HandleExecutionOutput(
+                result=typed,
+                is_fixture=True,
+                fixture_ref=fixture_ref,
+                telemetry_meta=extract_telemetry_meta_dict(typed),
+            )
 
         # Safe valid default Observation matching handle kind (A -> period, B -> observed_at)
         if hname in HANDLES_BY_NAME and get_handle(hname).kind == "A":
@@ -1448,11 +1705,23 @@ def _make_fixture_handle_executor(
                 period = {"start": win["start"], "end": win["end"]}
             else:
                 period = {"start": "2026-10-26T10:00:00+03:00", "end": reference_now}
-            return Observation.model_validate(
+            obs_a = Observation.model_validate(
                 {"data": [], "period": period, "warnings": [], "truncated": False}
             )
-        return Observation.model_validate(
+            return HandleExecutionOutput(
+                result=obs_a,
+                is_fixture=True,
+                fixture_ref=fixture_ref,
+                telemetry_meta=extract_telemetry_meta_dict(obs_a),
+            )
+        obs_b = Observation.model_validate(
             {"data": [], "observed_at": reference_now, "warnings": [], "truncated": False}
+        )
+        return HandleExecutionOutput(
+            result=obs_b,
+            is_fixture=True,
+            fixture_ref=fixture_ref,
+            telemetry_meta=extract_telemetry_meta_dict(obs_b),
         )
 
     return _exec
@@ -1481,6 +1750,11 @@ class NodeIsolateRunResult:
     observations: list[MetricObservation]
     diagnostics: list[dict[str, Any]]
     is_fixture_sources: list[str]
+    request_id: str | None = None
+    trace_id: str | None = None
+    model_dispatch_validations: list[dict[str, Any]] = field(default_factory=list)
+    replay_bundle_path: str | None = None
+    replay_bundle_inventory_sha256: str | None = None
 
 
 async def run_node_isolate_variant(
@@ -1499,14 +1773,37 @@ async def run_node_isolate_variant(
     max_steps: int = 8,
     journal_store: JournalStore | None = None,
     gpu_sampler: Any | None = None,
+    parent_context: TelemetryParentContext | None = None,
+    eval_unit_ref: str | None = None,
+    utc_now: Callable[[], datetime] | None = None,
+    id_generator: Callable[[str], str] | None = None,
+    clock_source: str = "scenario_clock",
+    turn_sink: RoleTurnEventSink | None = None,
+    handle_executor_override: Callable[[Any], Any] | None = None,
+    on_handle_override_called: Callable[[str, Mapping[str, Any]], None] | None = None,
+    gpu_rate_usd_per_hour: float | None = None,
+    gpu_rate_source: str | None = None,
+    bundle_export_dir: Path | None = None,
+    bundle_manifest_extra: Mapping[str, Any] | None = None,
+    session_id_override: str | None = None,
+    run_id_override: str | None = None,
+    request_id_override: str | None = None,
 ) -> NodeIsolateRunResult:
-    """Execute one ``node-isolate`` variant through production Group A/H/I/U boundaries (``F03-T03``)."""
+    """Execute one ``node-isolate`` variant through production Group A/H/I/U boundaries (``F03-T03``, ``O-01-T09``, ``O-02-T13``)."""
     test_id = pkg.test_id
     effective_hash = pkg.expected_test_hash or pkg.computed_test_hash
     seed = compute_seed(test_id, repeat)
     role = str(pkg.role or "local")
-    session_id = f"eval-{uuid4().hex[:12]}"
-    run_id = f"run-{uuid4().hex[:8]}"
+
+    clock_fn = utc_now if utc_now is not None else (lambda: datetime.now(UTC))
+
+    def _next_id(prefix: str, hex_len: int = 12) -> str:
+        if id_generator is not None:
+            return id_generator(prefix)
+        return f"{prefix}-{uuid4().hex[:hex_len]}"
+
+    session_id = session_id_override or _next_id("eval", 12)
+    run_id = run_id_override or _next_id("run", 8)
 
     if journal_store is None:
         engine = create_sqlite_engine("sqlite:///:memory:")
@@ -1514,11 +1811,19 @@ async def run_node_isolate_variant(
         journal_store = JournalStore(engine, env="eval")
 
     mode = "add" if role in ("inspector", "curator") else "work"
-    journal_store.open_session(session_id, mode=mode, env="eval")
+    journal_store.open_session(
+        session_id,
+        mode=mode,
+        ts=clock_fn(),
+        clock_source=clock_source,
+        sli_excluded=True,
+        env="eval",
+    )
 
     input_data = dict(variant.input_data or {})
     fixture_ref = f"{test_id}:{variant.variant}:{variant.input_path or 'input.json'}"
     reference_now = str(input_data.get("now") or "2026-10-27T10:00:00+03:00")
+    resolved_eval_unit_ref = eval_unit_ref or _safe_eval_unit_ref("node-isolate", test_id, variant.variant)
 
     state: WorkGraphState | LocalAgentRunState | AddGraphState
     if role == "local":
@@ -1528,6 +1833,9 @@ async def run_node_isolate_variant(
             run_id=run_id,
             journal=journal_store,
             fixture_ref=fixture_ref,
+            ts_fn=clock_fn,
+            clock_source=clock_source,
+            sli_excluded=True,
         )
     elif role == "orchestrator":
         state, baseline_seq = _build_orchestrator_state(
@@ -1535,6 +1843,9 @@ async def run_node_isolate_variant(
             session_id=session_id,
             journal=journal_store,
             fixture_ref=fixture_ref,
+            ts_fn=clock_fn,
+            clock_source=clock_source,
+            sli_excluded=True,
         )
     elif role == "inspector":
         state, baseline_seq = _build_inspector_state(
@@ -1542,12 +1853,16 @@ async def run_node_isolate_variant(
             session_id=session_id,
             journal=journal_store,
             fixture_ref=fixture_ref,
+            ts_fn=clock_fn,
+            clock_source=clock_source,
+            sli_excluded=True,
         )
     elif role == "curator":
         state, baseline_seq = _build_curator_state(
             input_data,
             session_id=session_id,
             journal=journal_store,
+            ts_fn=clock_fn,
         )
     else:
         raise ValueError(f"Unsupported node-isolate role: {role!r}")
@@ -1564,14 +1879,24 @@ async def run_node_isolate_variant(
     )
 
     budget = SessionCallBudget.for_mode("add" if mode == "add" else "work")
-    turn_observer = JournalStoreTurnObserver(journal_store)
+    turn_observer = JournalStoreTurnObserver(
+        journal_store,
+        gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
+        gpu_rate_source=gpu_rate_source,
+    )
     turn_runner_kwargs: dict[str, Any] = {
         "build_identity": build_identity,
         "admission": budget,
         "observer": turn_observer,
+        "utc_now": clock_fn,
     }
-    if gpu_sampler is not None and "gpu_sampler" in inspect.signature(TurnRunner.__init__).parameters:
+    tr_params = inspect.signature(TurnRunner.__init__).parameters
+    if gpu_sampler is not None and "gpu_sampler" in tr_params:
         turn_runner_kwargs["gpu_sampler"] = gpu_sampler
+    if gpu_rate_usd_per_hour is not None and "gpu_rate_usd_per_hour" in tr_params:
+        turn_runner_kwargs["gpu_rate_usd_per_hour"] = gpu_rate_usd_per_hour
+    if gpu_rate_source is not None and "gpu_rate_source" in tr_params:
+        turn_runner_kwargs["gpu_rate_source"] = gpu_rate_source
     turn_runner = TurnRunner(
         attempt_client,
         context_gate,
@@ -1581,109 +1906,233 @@ async def run_node_isolate_variant(
         journal_store,
         fixture_handle_ref=fixture_ref,
     )
-    handle_executor = _make_fixture_handle_executor(input_data, reference_now=reference_now)
+    effective_turn_sink = compose_turn_event_sinks(
+        make_journal_turn_event_sink(journal_store),
+        turn_sink,
+    )
+    handle_executor = (
+        handle_executor_override
+        if handle_executor_override is not None
+        else _make_fixture_handle_executor(
+            input_data,
+            reference_now=reference_now,
+            fixture_ref=fixture_ref,
+            on_override_called=on_handle_override_called,
+        )
+    )
     handle_catalog_fn = lambda r, tags: available("local" if r == "local_agent" else r, list(tags))
 
     model_inputs: list[ModelInput] = []
     decisions: list[DispatchDecision] = []
     eff_max_steps = max(max_steps, 25) if role == "inspector" else max_steps
 
-    for step_idx in range(1, eff_max_steps + 1):
-        # Assemble ModelInput via REAL production Group A context assembly!
-        if role == "local":
-            assert isinstance(state, LocalAgentRunState)
-            minput = assemble_local_agent_input(
-                state,
-                instruction=prompt_text,
-                handle_catalog=handle_catalog_fn,
-            )
-            turn_role = "local_agent"
-            server_id = state.server_id
-        elif role == "orchestrator":
-            assert isinstance(state, WorkGraphState)
-            minput = assemble_orchestrator_input(state, instruction=prompt_text)
-            turn_role = "orchestrator"
-            server_id = None
-        elif role == "inspector":
-            assert isinstance(state, AddGraphState)
-            minput = assemble_inspector_input(
-                state,
-                instruction=prompt_text,
-                handle_catalog=handle_catalog_fn,
-            )
-            turn_role = "inspector"
-            server_id = None
-        else:
-            assert isinstance(state, AddGraphState)
-            minput = assemble_curator_input(state, instruction=prompt_text)
-            turn_role = "curator"
-            server_id = None
+    observed_request_id: str | None = parent_context.request_id if parent_context is not None else None
+    observed_trace_id: str | None = parent_context.trace_id if parent_context is not None else None
 
-        _assert_no_eval_leakage(minput)
-        model_inputs.append(minput)
-
-        turn_id = f"turn-{step_idx}"
-        mc_id = f"mc-{step_idx}-{uuid4().hex[:8]}"
-        tctx = TurnContext(
-            session_id=session_id,
-            role=turn_role,  # type: ignore[arg-type]
-            turn_id=turn_id,
-            model_call_id=mc_id,
-            prompt_hash=prompt_hash,
-            expected_tool=True,
-            run_id=run_id if role == "local" else None,
-            server_id=server_id,
+    req_cm: Any
+    if parent_context is None:
+        req_cm = journal_store.open_technical_request(
+            scope_kind="session",
+            scope_id=session_id,
+            request_kind="eval_node_isolate",
+            eval_unit_ref=resolved_eval_unit_ref,
+            repeat_no=repeat,
+            request_id=request_id_override or (id_generator("req") if id_generator is not None else None),
+            ts=clock_fn(),
+            clock_source=clock_source,
             env="eval",
-            is_fixture=is_scripted_model,
-            fixture_ref=scripted_fixture_ref if is_scripted_model else None,
         )
+    else:
+        req_cm = contextlib.nullcontext(None)
 
-        outcome = await turn_runner.run_turn(minput, context=tctx)
-        meta = TurnMetadata(
-            session_id=session_id,
-            turn_id=turn_id,
-            model_call_id=mc_id,
-            run_id=run_id if role == "local" else None,
-            server_id=server_id,
-            is_fixture=False,
-            fixture_ref=None,
-        )
+    with req_cm as tech_req:
+        if tech_req is not None:
+            active_parent_context: TelemetryParentContext | None = tech_req.telemetry_parent
+            observed_request_id = tech_req.request_id
+            observed_trace_id = tech_req.trace_id
+        else:
+            active_parent_context = parent_context
 
-        def _orch_isolate_delegate_executor(req: Any) -> dict[str, Any]:
-            return {
-                "status": "isolated_delegate_accepted",
-                "server-name": req.arguments.get("server-name"),
-                "prompt": req.arguments.get("prompt"),
-            }
+        observed_close_reason: str | None = None
+        for step_idx in range(1, eff_max_steps + 1):
+            # Open-session guard BEFORE begin_role_turn (02.1)
+            if isinstance(state, (WorkGraphState, AddGraphState)) and state.closed_reason is not None:
+                observed_close_reason = state.closed_reason
+                break
 
-        role_executor = (
-            handle_executor
-            if role in ("local", "inspector")
-            else (_orch_isolate_delegate_executor if role == "orchestrator" else None)
-        )
+            turn_id = f"turn-{step_idx}"
+            mc_id = _next_id(f"mc-{step_idx}", 8)
 
-        decision = await adispatch_turn(
-            outcome,
-            state=state,
-            tools=minput.tools,
-            executor=role_executor,
-            servers=state.servers if isinstance(state, WorkGraphState) else None,
-            artifact=state.artifact if isinstance(state, AddGraphState) else None,
-            event_sink=dispatch_sink,
-            meta=meta,
-        )
-        decisions.append(decision)
+            turn_handle: RoleTurnHandle = begin_role_turn(
+                state=state,
+                session_id=session_id,
+                turn_id=turn_id,
+                model_call_id=mc_id,
+                journal=journal_store,
+                turn_sink=turn_sink,
+                parent_context=active_parent_context,
+                utc_now=clock_fn,
+            )
+            with turn_handle:
+                # Assemble ModelInput via REAL production Group A context assembly!
+                if role == "local":
+                    assert isinstance(state, LocalAgentRunState)
+                    minput = assemble_local_agent_input(
+                        state,
+                        instruction=prompt_text,
+                        handle_catalog=handle_catalog_fn,
+                    )
+                    turn_role: RoleName = "local_agent"
+                    server_id: str | None = state.server_id
+                elif role == "orchestrator":
+                    assert isinstance(state, WorkGraphState)
+                    minput = assemble_orchestrator_input(state, instruction=prompt_text)
+                    turn_role = "orchestrator"
+                    server_id = None
+                elif role == "inspector":
+                    assert isinstance(state, AddGraphState)
+                    minput = assemble_inspector_input(
+                        state,
+                        instruction=prompt_text,
+                        handle_catalog=handle_catalog_fn,
+                    )
+                    turn_role = "inspector"
+                    server_id = None
+                else:
+                    assert isinstance(state, AddGraphState)
+                    minput = assemble_curator_input(state, instruction=prompt_text)
+                    turn_role = "curator"
+                    server_id = None
 
-        # Stop node-isolate loop once node reaches a terminal/wait/delegate/handoff/close decision
-        if decision.kind in ("finish_run", "wait", "delegate", "handoff", "close") or (
-            role == "orchestrator" and decision.action_name == "delegate" and decision.executed
-        ):
-            break
+                _assert_no_eval_leakage(minput)
+                model_inputs.append(minput)
+                turn_handle.record_state_reads_for_state(state)
+                before_quotas = _snapshot_direct_quotas(state, turn_role)
+
+                tctx = TurnContext(
+                    session_id=session_id,
+                    role=turn_role,
+                    turn_id=turn_id,
+                    model_call_id=mc_id,
+                    prompt_hash=prompt_hash,
+                    expected_tool=True,
+                    run_id=run_id if role == "local" else None,
+                    server_id=server_id,
+                    env="eval",
+                    is_fixture=is_scripted_model,
+                    fixture_ref=scripted_fixture_ref if is_scripted_model else None,
+                    trace_id=None,
+                    span_id=None,
+                )
+
+                outcome = await turn_runner.run_turn(minput, context=tctx)
+                meta = TurnMetadata(
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    model_call_id=mc_id,
+                    run_id=run_id if role == "local" else None,
+                    server_id=server_id,
+                    ts=clock_fn(),
+                    is_fixture=False,
+                    fixture_ref=None,
+                    trace_id=None,
+                    span_id=None,
+                    parent_context=turn_handle.child_parent_context,
+                )
+
+                def _orch_isolate_delegate_executor(req: Any) -> dict[str, Any]:
+                    return {
+                        "status": "isolated_delegate_accepted",
+                        "server-name": req.arguments.get("server-name"),
+                        "prompt": req.arguments.get("prompt"),
+                    }
+
+                role_executor = (
+                    handle_executor
+                    if role in ("local", "inspector")
+                    else (_orch_isolate_delegate_executor if role == "orchestrator" else None)
+                )
+
+                decision = await adispatch_turn(
+                    outcome,
+                    state=state,
+                    tools=minput.tools,
+                    executor=role_executor,
+                    servers=state.servers if isinstance(state, WorkGraphState) else None,
+                    artifact=state.artifact if isinstance(state, AddGraphState) else None,
+                    event_sink=dispatch_sink,
+                    meta=meta,
+                    turn_sink=effective_turn_sink,
+                )
+                decisions.append(decision)
+
+                after_quotas = _snapshot_direct_quotas(state, turn_role)
+                if after_quotas != before_quotas:
+                    turn_handle.record_state_write(
+                        field_name="quotas",
+                        phase="applied",
+                        call_id=decision.call_id,
+                        before_safe=before_quotas,
+                        after_safe=after_quotas,
+                    )
+                if decision.close_reason is not None:
+                    observed_close_reason = decision.close_reason
+                    turn_handle.record_state_write(
+                        field_name="closed_reason",
+                        phase="applied",
+                        call_id=decision.call_id,
+                        after_safe={"closed_reason": decision.close_reason},
+                        close_reason=decision.close_reason,
+                    )
+                turn_outcome = (
+                    "ok"
+                    if decision.executed
+                    else ("rejected" if not decision.format_valid else decision.kind)
+                )
+                first_problem_dict = (
+                    decision.problem.to_journal_first_problem()
+                    if decision.problem is not None
+                    else None
+                )
+                first_problem_path = (
+                    str(first_problem_dict["path"])
+                    if isinstance(first_problem_dict, Mapping) and isinstance(first_problem_dict.get("path"), str)
+                    else None
+                )
+                turn_handle.finish(
+                    outcome=turn_outcome,
+                    model_call_id=mc_id,
+                    call_id=decision.call_id,
+                    action_name=decision.action_name,
+                    close_reason=decision.close_reason,
+                    first_problem=first_problem_dict,
+                    first_problem_path=first_problem_path,
+                )
+
+            # Stop node-isolate loop once node reaches a terminal/wait/delegate/handoff/close decision
+            if decision.kind in ("finish_run", "wait", "delegate", "handoff", "close") or (
+                role == "orchestrator" and decision.action_name == "delegate" and decision.executed
+            ):
+                break
+
+        if tech_req is not None:
+            req_outcome: str = "closed" if observed_close_reason is not None else "completed"
+            journal_store.finish_request(
+                tech_req.request_id,
+                outcome=req_outcome,
+                close_reason=observed_close_reason,
+                ts=clock_fn(),
+                clock_source=clock_source,
+            )
 
     # Extract ordered events & completeness proof
     all_events = normalize_journal_events(journal_store, scope_kind="session", scope_id=session_id)
     prior_events = [e for e in all_events if e.seq <= baseline_seq]
     new_events = [e for e in all_events if e.seq > baseline_seq]
+    dispatch_validations = read_dispatch_validations_from_journal(
+        journal_store,
+        scope_keys=[("session", session_id)],
+    )
     completeness = JournalCompleteness(
         complete=True,
         scope_kind="session",
@@ -1867,6 +2316,48 @@ async def run_node_isolate_variant(
                 )
             )
 
+    bundle_path_str: str | None = None
+    bundle_inv_sha256: str | None = None
+    if bundle_export_dir is not None:
+        from stackhand.eval.replay import export_strict_v2_replay_bundle_from_journal
+
+        extra_manifest = dict(bundle_manifest_extra or {})
+        extra_manifest.setdefault("role_prompt_hashes", dict(role_prompt_hashes))
+        extra_manifest.setdefault("seed", seed)
+        if build_identity is not None:
+            extra_manifest.setdefault("model_tag", build_identity.model_tag)
+            extra_manifest.setdefault("model_hash", build_identity.model_hash)
+            extra_manifest.setdefault("runtime_tag_digest", build_identity.runtime_tag_digest)
+            extra_manifest.setdefault("build_hash", build_identity.build_hash)
+            extra_manifest.setdefault("parameters", dict(build_identity.parameters))
+        export_res = export_strict_v2_replay_bundle_from_journal(
+            journal_store,
+            output_dir=bundle_export_dir,
+            scope_keys=[("session", session_id)],
+            bundle_id=f"ni-{test_id.replace('/', '_')}-{variant.variant}-r{repeat}",
+            manifest_extra=extra_manifest,
+            direct_entry_snapshot={
+                "entry_kind": "eval_node_isolate",
+                "test_id": test_id,
+                "variant": variant.variant,
+                "repeat": repeat,
+                "role": role,
+                "session_id": session_id,
+                "run_id": run_id,
+                "baseline_seq": baseline_seq,
+                "request_id": observed_request_id,
+                "trace_id": observed_trace_id,
+                "eval_unit_ref": resolved_eval_unit_ref,
+                "input_data": dict(input_data),
+                "prompt_text": prompt_text,
+                "prompt_hash": prompt_hash,
+                "fixture_ref": fixture_ref,
+                "reference_now": reference_now,
+            },
+        )
+        bundle_path_str = str(bundle_export_dir)
+        bundle_inv_sha256 = export_res.write_result.inventory_sha256
+
     fixture_sources = sorted({e.fixture_ref for e in all_events if e.is_fixture and e.fixture_ref})
     return NodeIsolateRunResult(
         test_id=test_id,
@@ -1888,6 +2379,11 @@ async def run_node_isolate_variant(
         observations=observations,
         diagnostics=diags,
         is_fixture_sources=fixture_sources,
+        request_id=observed_request_id,
+        trace_id=observed_trace_id,
+        model_dispatch_validations=dispatch_validations,
+        replay_bundle_path=bundle_path_str,
+        replay_bundle_inventory_sha256=bundle_inv_sha256,
     )
 
 
@@ -1937,11 +2433,22 @@ async def run_system_i06_scenario(
     handle_executor: Callable[[Any], Any] | None = None,
     loaded_package: LoadedPackage | None = None,
     session_state: WorkGraphState | None = None,
+    parent_context: TelemetryParentContext | None = None,
+    eval_unit_ref: str | None = None,
+    utc_now: Callable[[], datetime] | None = None,
+    id_generator: Callable[[str], str] | None = None,
+    clock_source: str = "scenario_clock",
+    turn_sink: RoleTurnEventSink | None = None,
+    bundle_export_dir: Path | None = None,
+    request_id_override: str | None = None,
 ) -> tuple[SystemOutcomeRecord, list[NormalizedEvent], FormatScoreReport]:
-    """Execute a ``system`` scenario directly over Group I's ``ScriptedAttemptClient`` (I06 / ``F03-T03``).
+    """Execute a ``system`` scenario directly over Group I's ``ScriptedAttemptClient`` (I06 / ``F03-T03``, ``O-02-T13``).
 
     - Runs pre-start ``check_eval_variant_ready`` when ``loaded_package`` is provided (0 calls,
       ``incomplete`` if mandatory input fixture is missing).
+    - Opens one technical request root (``request_kind="eval_system"``, ``sli_excluded=True``)
+      and invokes Group A's shared ``begin_role_turn`` for every executed role turn, with zero
+      fabricated ``delegate`` events and zero real HTTP POSTs.
     - Uses ``scripted_client.bind_context(...)`` so ``TurnRunner`` enforces ``is_fixture=True``,
       lossless ``ScriptedProvenance`` ``fixture_ref``, and scrubs real-generation fields.
     - FAILS ``SystemOutcomeRecord`` on BOTH ``ScriptedQueueExhaustedError`` (extra attempt past
@@ -1965,14 +2472,31 @@ async def run_system_i06_scenario(
                 FormatScoreReport(),
             )
 
+    clock_fn = utc_now if utc_now is not None else (lambda: datetime.now(UTC))
+
     if journal_store is None:
         engine = create_sqlite_engine("sqlite:///:memory:")
         create_schema(engine)
         journal_store = JournalStore(engine, env="eval")
 
-    session_id = getattr(state, "thread_id", f"sys-{uuid4().hex[:8]}")
+    session_id = getattr(
+        state,
+        "thread_id",
+        id_generator("sys") if id_generator is not None else f"sys-{uuid4().hex[:8]}",
+    )
     mode = "add" if role in ("inspector", "curator") else "work"
-    journal_store.open_session(session_id, mode=mode, env="eval")
+    existing_events = journal_store.list_events(scope_kind="session", scope_id=session_id)
+    if not existing_events:
+        journal_store.open_session(
+            session_id,
+            mode=mode,
+            ts=clock_fn(),
+            clock_source=clock_source,
+            sli_excluded=True,
+            env="eval",
+        )
+        existing_events = journal_store.list_events(scope_kind="session", scope_id=session_id)
+    baseline_seq = existing_events[-1].seq if existing_events else 0
 
     observer = JournalStoreTurnObserver(journal_store)
     runner = TurnRunner(
@@ -1980,8 +2504,13 @@ async def run_system_i06_scenario(
         context_gate,
         admission=budget,
         observer=observer,
+        utc_now=clock_fn,
     )
     sink = EvalJournalDispatchSink(journal_store)
+    effective_turn_sink = compose_turn_event_sinks(
+        make_journal_turn_event_sink(journal_store),
+        turn_sink,
+    )
     handle_catalog_fn = lambda r, tags: available("local" if r == "local_agent" else r, list(tags))
 
     queue_error: str | None = None
@@ -1991,62 +2520,209 @@ async def run_system_i06_scenario(
         effective_session_state = WorkGraphState(
             thread_id=session_id,
             initial_prompt=state.prompt,
-            initial_prompt_received_at=datetime.now(UTC).isoformat(),
+            initial_prompt_received_at=clock_fn().isoformat(),
             servers=(),
         )
     fixture_ref_str = scripted_client.provenance.to_fixture_ref()
-    for step_idx in range(1, steps + 1):
-        if role == "local_agent":
-            assert isinstance(state, LocalAgentRunState)
-            minput = assemble_local_agent_input(state, instruction=instruction, handle_catalog=handle_catalog_fn)
-        elif role == "orchestrator":
-            assert isinstance(state, WorkGraphState)
-            minput = assemble_orchestrator_input(state, instruction=instruction)
-        elif role == "inspector":
-            assert isinstance(state, AddGraphState)
-            minput = assemble_inspector_input(state, instruction=instruction, handle_catalog=handle_catalog_fn)
-        else:
-            assert isinstance(state, AddGraphState)
-            minput = assemble_curator_input(state, instruction=instruction)
+    resolved_eval_unit_ref = eval_unit_ref or _safe_eval_unit_ref("system", test_id, variant)
+    observed_request_id: str | None = parent_context.request_id if parent_context is not None else None
+    observed_trace_id: str | None = parent_context.trace_id if parent_context is not None else None
 
-        mc_id = f"sys-mc-{step_idx}"
-        tctx = scripted_client.bind_context(
-            session_id=session_id,
-            role=role,
-            turn_id=f"sys-turn-{step_idx}",
-            model_call_id=mc_id,
-            expected_tool=True,
+    from stackhand.agents.work_graph import work_state_to_dict
+
+    initial_state_snapshot: dict[str, Any] | None = (
+        work_state_to_dict(state) if isinstance(state, WorkGraphState) else None
+    )
+
+    req_cm: Any
+    if parent_context is None:
+        req_cm = journal_store.open_technical_request(
+            scope_kind="session",
+            scope_id=session_id,
+            request_kind="eval_system",
+            eval_unit_ref=resolved_eval_unit_ref,
+            repeat_no=repeat,
+            request_id=request_id_override or (id_generator("req") if id_generator is not None else None),
+            ts=clock_fn(),
+            clock_source=clock_source,
             env="eval",
         )
-        try:
-            outcome = await runner.run_turn(minput, context=tctx)
-        except ScriptedQueueExhaustedError as exc:
-            queue_error = f"scripted_queue_exhausted: {exc}"
-            break
+    else:
+        req_cm = contextlib.nullcontext(None)
 
-        meta = TurnMetadata(
-            session_id=session_id,
-            turn_id=tctx.turn_id,
-            model_call_id=mc_id,
-            is_fixture=True,
-            fixture_ref=fixture_ref_str,
-        )
-        decision = await adispatch_turn(
-            outcome,
-            state=state,
-            session_state=effective_session_state,
-            tools=minput.tools,
-            executor=handle_executor,
-            servers=state.servers if isinstance(state, WorkGraphState) else None,
-            artifact=state.artifact if isinstance(state, AddGraphState) else None,
-            event_sink=sink,
-            meta=meta,
-        )
-        if decision.kind == "close":
-            last_close_reason = decision.close_reason
-            if isinstance(decision.close_reason, str) and decision.close_reason:
-                journal_store.close_session(session_id, reason=decision.close_reason)
-            break
+    with req_cm as tech_req:
+        if tech_req is not None:
+            active_parent_context: TelemetryParentContext | None = tech_req.telemetry_parent
+            observed_request_id = tech_req.request_id
+            observed_trace_id = tech_req.trace_id
+        else:
+            active_parent_context = parent_context
+
+        for step_idx in range(1, steps + 1):
+            if isinstance(state, (WorkGraphState, AddGraphState)) and state.closed_reason is not None:
+                last_close_reason = state.closed_reason
+                break
+            if (
+                isinstance(state, LocalAgentRunState)
+                and effective_session_state is not None
+                and effective_session_state.closed_reason is not None
+            ):
+                last_close_reason = effective_session_state.closed_reason
+                break
+
+            turn_id = f"sys-turn-{step_idx}"
+            mc_id = id_generator(f"sys-mc-{step_idx}") if id_generator is not None else f"sys-mc-{step_idx}"
+
+            turn_handle = begin_role_turn(
+                state=state,
+                session_id=session_id,
+                turn_id=turn_id,
+                model_call_id=mc_id,
+                session_state=effective_session_state,
+                journal=journal_store,
+                turn_sink=turn_sink,
+                parent_context=active_parent_context,
+                utc_now=clock_fn,
+            )
+            with turn_handle:
+                if role == "local_agent":
+                    assert isinstance(state, LocalAgentRunState)
+                    minput = assemble_local_agent_input(
+                        state,
+                        instruction=instruction,
+                        handle_catalog=handle_catalog_fn,
+                    )
+                elif role == "orchestrator":
+                    assert isinstance(state, WorkGraphState)
+                    minput = assemble_orchestrator_input(state, instruction=instruction)
+                elif role == "inspector":
+                    assert isinstance(state, AddGraphState)
+                    minput = assemble_inspector_input(
+                        state,
+                        instruction=instruction,
+                        handle_catalog=handle_catalog_fn,
+                    )
+                else:
+                    assert isinstance(state, AddGraphState)
+                    minput = assemble_curator_input(state, instruction=instruction)
+
+                turn_handle.record_state_reads_for_state(state)
+                before_quotas = _snapshot_direct_quotas(state, role)
+
+                tctx = scripted_client.bind_context(
+                    session_id=session_id,
+                    role=role,
+                    turn_id=turn_id,
+                    model_call_id=mc_id,
+                    run_id=state.run_id if isinstance(state, LocalAgentRunState) else None,
+                    server_id=state.server_id if isinstance(state, LocalAgentRunState) else None,
+                    expected_tool=True,
+                    env="eval",
+                    trace_id=None,
+                    span_id=None,
+                )
+                try:
+                    outcome = await runner.run_turn(minput, context=tctx)
+                except ScriptedQueueExhaustedError as exc:
+                    queue_error = f"scripted_queue_exhausted: {exc}"
+                    turn_handle.finish(
+                        outcome="error",
+                        model_call_id=mc_id,
+                        error_code="scripted_queue_exhausted",
+                    )
+                    break
+
+                meta = TurnMetadata(
+                    session_id=session_id,
+                    turn_id=tctx.turn_id,
+                    model_call_id=mc_id,
+                    run_id=state.run_id if isinstance(state, LocalAgentRunState) else None,
+                    server_id=state.server_id if isinstance(state, LocalAgentRunState) else None,
+                    ts=clock_fn(),
+                    is_fixture=True,
+                    fixture_ref=fixture_ref_str,
+                    trace_id=None,
+                    span_id=None,
+                    parent_context=turn_handle.child_parent_context,
+                )
+                decision = await adispatch_turn(
+                    outcome,
+                    state=state,
+                    session_state=effective_session_state,
+                    tools=minput.tools,
+                    executor=handle_executor,
+                    servers=state.servers if isinstance(state, WorkGraphState) else None,
+                    artifact=state.artifact if isinstance(state, AddGraphState) else None,
+                    event_sink=sink,
+                    meta=meta,
+                    turn_sink=effective_turn_sink,
+                )
+                after_quotas = _snapshot_direct_quotas(state, role)
+                if after_quotas != before_quotas:
+                    turn_handle.record_state_write(
+                        field_name="quotas",
+                        phase="applied",
+                        call_id=decision.call_id,
+                        before_safe=before_quotas,
+                        after_safe=after_quotas,
+                    )
+                if decision.kind == "close":
+                    last_close_reason = decision.close_reason
+                    if isinstance(decision.close_reason, str) and decision.close_reason:
+                        turn_handle.record_state_write(
+                            field_name="closed_reason",
+                            phase="applied",
+                            call_id=decision.call_id,
+                            after_safe={"closed_reason": decision.close_reason},
+                            close_reason=decision.close_reason,
+                        )
+                        journal_store.close_session(
+                            session_id,
+                            reason=decision.close_reason,
+                            ts=clock_fn(),
+                            clock_source=clock_source,
+                            sli_excluded=True,
+                        )
+                    turn_handle.finish(
+                        outcome="closed",
+                        model_call_id=mc_id,
+                        call_id=decision.call_id,
+                        action_name=decision.action_name,
+                        close_reason=decision.close_reason,
+                    )
+                    break
+                first_problem_dict = (
+                    decision.problem.to_journal_first_problem()
+                    if decision.problem is not None
+                    else None
+                )
+                first_problem_path = (
+                    str(first_problem_dict["path"])
+                    if isinstance(first_problem_dict, Mapping) and isinstance(first_problem_dict.get("path"), str)
+                    else None
+                )
+                turn_handle.finish(
+                    outcome="ok" if decision.executed else ("rejected" if not decision.format_valid else decision.kind),
+                    model_call_id=mc_id,
+                    call_id=decision.call_id,
+                    action_name=decision.action_name,
+                    first_problem=first_problem_dict,
+                    first_problem_path=first_problem_path,
+                )
+
+        if tech_req is not None:
+            sys_req_outcome = (
+                "failed"
+                if queue_error is not None
+                else ("closed" if last_close_reason is not None else "completed")
+            )
+            journal_store.finish_request(
+                tech_req.request_id,
+                outcome=sys_req_outcome,
+                close_reason=last_close_reason,
+                ts=clock_fn(),
+                clock_source=clock_source,
+            )
 
     events = normalize_journal_events(journal_store, scope_kind="session", scope_id=session_id)
     fmt_report = score_format_events(events, mode="system")
@@ -2060,6 +2736,51 @@ async def run_system_i06_scenario(
         except ScriptedQueueLeftoverError as exc:
             complete_error = f"scripted_queue_unconsumed: {exc}"
 
+    bundle_path_str: str | None = None
+    bundle_inv_sha256: str | None = None
+    if bundle_export_dir is not None:
+        from stackhand.eval.replay import export_strict_v2_replay_bundle_from_journal
+
+        export_res = export_strict_v2_replay_bundle_from_journal(
+            journal_store,
+            output_dir=bundle_export_dir,
+            scope_keys=[("session", session_id)],
+            bundle_id=f"sys-{test_id.replace('/', '_')}-{variant}-r{repeat}",
+            direct_entry_snapshot={
+                "entry_kind": "eval_system",
+                "test_id": test_id,
+                "variant": variant,
+                "repeat": repeat,
+                "role": role,
+                "session_id": session_id,
+                "baseline_seq": baseline_seq,
+                "request_id": observed_request_id,
+                "trace_id": observed_trace_id,
+                "eval_unit_ref": resolved_eval_unit_ref,
+                "instruction": instruction,
+                "fixture_ref": fixture_ref_str,
+                "steps": steps,
+                "state": initial_state_snapshot,
+            },
+        )
+        bundle_path_str = str(bundle_export_dir)
+        bundle_inv_sha256 = export_res.write_result.inventory_sha256
+
+    common_details: dict[str, Any] = {
+        "consumed": scripted_client.consumed_count,
+        "total_steps": scripted_client.total_steps,
+        "remaining": scripted_client.remaining,
+        "http_requests_count": scripted_client.http_requests_count,
+        "close_reason": last_close_reason,
+        "request_id": observed_request_id,
+        "trace_id": observed_trace_id,
+        "baseline_seq": baseline_seq,
+        "fixture_ref": fixture_ref_str,
+    }
+    if bundle_path_str is not None:
+        common_details["replay_bundle_path"] = bundle_path_str
+        common_details["replay_bundle_inventory_sha256"] = bundle_inv_sha256
+
     if complete_error is not None:
         sys_outcome = SystemOutcomeRecord(
             test_id=test_id,
@@ -2069,12 +2790,8 @@ async def run_system_i06_scenario(
             status="fail",
             reason=complete_error,
             details={
-                "consumed": scripted_client.consumed_count,
-                "total_steps": scripted_client.total_steps,
-                "remaining": scripted_client.remaining,
+                **common_details,
                 "exhausted_calls": scripted_client.exhausted_calls,
-                "http_requests_count": scripted_client.http_requests_count,
-                "close_reason": last_close_reason,
             },
         )
     else:
@@ -2085,13 +2802,7 @@ async def run_system_i06_scenario(
             repeat=repeat,
             status="pass",
             reason="Scripted I06 queue consumed cleanly with zero violations",
-            details={
-                "consumed": scripted_client.consumed_count,
-                "total_steps": scripted_client.total_steps,
-                "remaining": 0,
-                "http_requests_count": scripted_client.http_requests_count,
-                "close_reason": last_close_reason,
-            },
+            details=common_details,
         )
     return sys_outcome, events, fmt_report
 
@@ -3107,6 +3818,7 @@ __all__ = [
     "make_scripted_raw_reply",
     "make_scripted_tool_reply",
     "merge_node_isolate_tool_calls",
+    "read_dispatch_validations_from_journal",
     "recompute_run_summary",
     "resolve_handle_variant",
     "resolve_prompt_candidate",
