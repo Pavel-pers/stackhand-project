@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -643,3 +644,54 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
     )
     assert same_key_rep["ok"] is False
     assert same_key_rep["keys_distinct"] is False
+
+
+@pytest.mark.parametrize(
+    ("os_release_body", "expected_rc"),
+    [
+        ('PRETTY_NAME="Ubuntu 22.04.5 LTS"\nID=ubuntu\nVERSION_ID="22.04"\n', 0),
+        ('PRETTY_NAME="Ubuntu 24.04.5 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n', 0),
+        ('PRETTY_NAME="Ubuntu 20.04.6 LTS"\nID=ubuntu\nVERSION_ID="20.04"\n', 1),
+        ('PRETTY_NAME="Debian GNU/Linux 12"\nID=debian\nVERSION_ID="12"\n', 1),
+    ],
+)
+def test_ef13_clean_probe_provision_accepts_ubuntu_22_04_and_24_04_and_rejects_others(
+    tmp_path: Path,
+    os_release_body: str,
+    expected_rc: int,
+) -> None:
+    """E-F13: clean-probe provisioning script accepts Ubuntu 22.04 & 24.04, rejects other OSes, passes bash -n."""
+    key_a = asyncssh.generate_private_key("ssh-ed25519").export_public_key().decode("utf-8").strip()
+    key_b = asyncssh.generate_private_key("ssh-ed25519").export_public_key().decode("utf-8").strip()
+    script = render_provision_script(evalbot_pubkey=key_a, eval_seed_pubkey=key_b)
+
+    assert 'VERSION_ID="22.04"' in script
+    assert 'VERSION_ID="24.04"' in script
+    assert "if [ -f /etc/ssh/sshd_config.d/50-cloud-init.conf ]; then chmod 0644 /etc/ssh/sshd_config.d/50-cloud-init.conf; fi" in script
+    bash_chk = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True, check=False)
+    assert bash_chk.returncode == 0, f"bash -n failed: {bash_chk.stderr}"
+
+    os_release_file = tmp_path / "os-release"
+    os_release_file.write_text(os_release_body, encoding="utf-8")
+    gate_match = re.search(r"(if ! grep -qE .*?^fi)", script, flags=re.MULTILINE | re.DOTALL)
+    assert gate_match is not None
+    gate_snippet = "set -euo pipefail\n" + gate_match.group(1).replace("/etc/os-release", str(os_release_file))
+    proc = subprocess.run(["bash", "-c", gate_snippet], capture_output=True, text=True, check=False)
+    assert proc.returncode == expected_rc
+
+    # Dynamic host_address in render_handoff_markdown reflects custom clean-probe IP
+    before = _make_baseline_sandbox(tmp_path / "sandbox")
+    before["host_address"] = "198.51.100.88"
+    before["os_release"] = "Ubuntu 24.04.5 LTS"
+    manifest = build_probe_manifest(before, vpc_ip="10.100.0.8", stand_ip="10.0.1.50")
+    diff = compare_inventories(before, before)
+    handoff = render_handoff_markdown(
+        manifest=manifest,
+        before_path="runs/e07-clean-probe/before.json",
+        cleanup_diff=diff,
+        restore_diff=diff,
+        access_report={"ok": True, "keys_distinct": True},
+    )
+    assert "198.51.100.88" in handoff
+    assert "10.100.0.8" in handoff
+    assert "164.92.107.75" not in handoff

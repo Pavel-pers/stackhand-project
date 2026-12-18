@@ -71,11 +71,16 @@ from stackhand.eval.stand_provision import (
     FORBIDDEN_STAND_IPS,
     STAND_HOST_NAMES,
     STAND_M_CORE_HOSTS,
+    SUPPORTED_UBUNTU_VERSIONS,
     ForbiddenStandHostError,
     RemoteExecResult,
+    StandHostSpec,
+    _role_verification_script,
     assert_not_clean_probe,
     capture_stand_baselines,
     check_tcp_port_refused,
+    derive_vpc_cidr,
+    extract_clean_probe_ips,
     generate_wireguard_overlay,
     load_stand_topology,
     render_all_host_provision_scripts,
@@ -83,6 +88,7 @@ from stackhand.eval.stand_provision import (
     render_stand_provision_plan,
     render_wireguard_config,
     verify_all_stand_hosts,
+    verify_stand_host,
 )
 from stackhand.handles import (
     Arguments,
@@ -228,7 +234,7 @@ def test_f04_t01_provision_scripts_auditable_idempotent_no_telegraf_no_secrets()
 
     expected_markers = {
         "bastion-svc": ("nfs-kernel-server", "/srv/nas/pg", BAD_SSH_CLOSED_STAND_IP, BAD_SSH_KEY_STAND_IP),
-        "web-01": ("nginx", "php8.1-fpm", "mariadb-server", "example-trade.ru", "import_price.sh"),
+        "web-01": ("nginx", "php-fpm", "php-mysql", "mariadb-server", "example-trade.ru", "import_price.sh"),
         "srv-1c": ("8.3.24.1548", "postgresql", "pg_dump", "apache2", "/mnt/nas", "CRON_TZ=Europe/Moscow"),
         "acc-01": ("docker.io", "acc-api", "acc-worker", "acc-ocr", "nvidia-smi"),
         "gw-01": ("wireguard-tools", "nftables", "wg0.conf", "10.20.0.0/24"),
@@ -245,6 +251,7 @@ def test_f04_t01_provision_scripts_auditable_idempotent_no_telegraf_no_secrets()
         )
         assert_no_secrets(script)
         assert 'VERSION_ID="22.04"' in script
+        assert 'VERSION_ID="24.04"' in script
         assert "telegraf" in script and "Stand I baseline requires telegraf absent" in script
         assert "visudo -cf /etc/sudoers.d/stackhand-evalbot.tmp" in script
         assert "visudo -cf /etc/sudoers.d/stackhand-eval-seed.tmp" in script
@@ -271,7 +278,7 @@ def test_f04_t01_provision_scripts_auditable_idempotent_no_telegraf_no_secrets()
             for dq in re.findall(r'"(?:\\.|[^"\\])*"', stripped):
                 assert "$$" not in dq, f"Unescaped $$ inside double-quoted bash string on {host_name}: {dq}"
 
-    # Regression (bastion-svc Ubuntu 22.04): /etc/exports.d created BEFORE writing stackhand-nas.exports
+    # Regression (bastion-svc Ubuntu 22.04/24.04): /etc/exports.d created BEFORE writing stackhand-nas.exports
     bastion_script = render_host_provision_script(
         "bastion-svc",
         topo,
@@ -283,7 +290,7 @@ def test_f04_t01_provision_scripts_auditable_idempotent_no_telegraf_no_secrets()
     write_idx = bastion_script.index("> /etc/exports.d/stackhand-nas.exports")
     assert mkdir_idx < write_idx
 
-    # Regression (web-01 Ubuntu 22.04): nginx MUST be restarted after replacing sites-enabled/default so HTTPS 443 binds
+    # Regression (web-01 Ubuntu 22.04/24.04): nginx + dynamic php-fpm MUST be restarted after replacing sites-enabled/default so HTTPS 443 binds
     web_script = render_host_provision_script(
         "web-01",
         topo,
@@ -291,7 +298,9 @@ def test_f04_t01_provision_scripts_auditable_idempotent_no_telegraf_no_secrets()
         eval_seed_pubkey=DUMMY_SEED_PUBKEY,
         overlay=overlay,
     )
-    assert "systemctl restart php8.1-fpm nginx" in web_script
+    assert "php8.1-fpm" not in web_script
+    assert 'systemctl enable --now "${PHP_FPM_SVC}" nginx' in web_script
+    assert 'systemctl restart "${PHP_FPM_SVC}" nginx' in web_script
 
 
 def test_f04_t01_wireguard_overlay_topology_and_bad_ssh_routes() -> None:
@@ -1722,3 +1731,304 @@ async def test_runner_and_cli_sandbox_integration_preserves_offline_ef01_ef03(
     assert seen_counts == [20]
     assert "sandbox_images" in res["manifest"]
     assert res["manifest"]["sandbox_images"]["srv-1c"]["vm_id"] == "do-srv1c"
+
+
+# ===========================================================================
+# E-F13 — Ubuntu 24.04 Compatibility, Dynamic VPC NFS & Dynamic clean-probe Guard
+# ===========================================================================
+
+
+def _write_synthetic_vpc_topology(
+    path: Path,
+    *,
+    vpc_prefix: str = "10.100.0",
+    clean_probe_public_ip: str = "198.51.100.88",
+    clean_probe_vpc_ip: str | None = None,
+    clean_probe_stand_ip: str = "10.0.1.55",
+    override_web01_public_ip: str | None = None,
+    override_web01_vpc_ip: str | None = None,
+) -> Path:
+    cp_vpc = clean_probe_vpc_ip if clean_probe_vpc_ip is not None else f"{vpc_prefix}.8"
+    raw = {
+        "gpu_host": {
+            "name": "gpu-l40",
+            "public_ip": "198.51.100.50",
+            "ssh_user": "ubuntu",
+        },
+        "vps_hosts": {
+            "web-01": {
+                "public_ip": override_web01_public_ip or "198.51.100.11",
+                "vpc_ip": override_web01_vpc_ip or f"{vpc_prefix}.2",
+                "stand_ip": "10.0.1.11",
+                "admin_user": "root",
+                "role": "Stand M/I web host",
+            },
+            "srv-1c": {
+                "public_ip": "198.51.100.12",
+                "vpc_ip": f"{vpc_prefix}.3",
+                "stand_ip": "10.0.1.12",
+                "admin_user": "root",
+                "role": "Stand M/I 1C host",
+            },
+            "acc-01": {
+                "public_ip": "198.51.100.13",
+                "vpc_ip": f"{vpc_prefix}.4",
+                "stand_ip": "10.0.1.13",
+                "admin_user": "root",
+                "role": "Stand M/I Docker host",
+            },
+            "gw-01": {
+                "public_ip": "198.51.100.14",
+                "vpc_ip": f"{vpc_prefix}.5",
+                "stand_ip": "10.0.1.1",
+                "admin_user": "root",
+                "role": "Stand M/I WireGuard gateway",
+            },
+            "cafe-05": {
+                "public_ip": "198.51.100.15",
+                "vpc_ip": f"{vpc_prefix}.6",
+                "stand_ip": "10.30.5.10",
+                "admin_user": "root",
+                "role": "Stand K cafe host",
+            },
+            "bastion-svc": {
+                "public_ip": "198.51.100.16",
+                "vpc_ip": f"{vpc_prefix}.7",
+                "stand_ip": "10.0.1.40",
+                "admin_user": "root",
+                "role": "Utility VM: WireGuard hub & NFS",
+            },
+            "clean-probe": {
+                "public_ip": clean_probe_public_ip,
+                "vpc_ip": cp_vpc,
+                "stand_ip": clean_probe_stand_ip,
+                "admin_user": "root",
+                "role": "Dedicated clean reference VM for E07/H05",
+            },
+        },
+    }
+    path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("os_release_body", "expected_rc"),
+    [
+        ('PRETTY_NAME="Ubuntu 22.04.5 LTS"\nID=ubuntu\nVERSION_ID="22.04"\n', 0),
+        ('PRETTY_NAME="Ubuntu 24.04.5 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n', 0),
+        ('PRETTY_NAME="Ubuntu 20.04.6 LTS"\nID=ubuntu\nVERSION_ID="20.04"\n', 1),
+        ('PRETTY_NAME="Ubuntu 24.10"\nID=ubuntu\nVERSION_ID="24.10"\n', 1),
+        ('PRETTY_NAME="Debian GNU/Linux 12"\nID=debian\nVERSION_ID="12"\n', 1),
+        ('PRETTY_NAME="FakeOS 22.04"\nID=debian\nVERSION_ID="22.04"\n', 1),
+    ],
+)
+def test_ef13_ubuntu_22_04_and_24_04_os_gate_accepts_both_and_rejects_others(
+    tmp_path: Path,
+    os_release_body: str,
+    expected_rc: int,
+) -> None:
+    assert SUPPORTED_UBUNTU_VERSIONS == ("22.04", "24.04")
+    topo = load_stand_topology()
+    script = render_host_provision_script(
+        "web-01",
+        topo,
+        evalbot_pubkey=DUMMY_BOT_PUBKEY,
+        eval_seed_pubkey=DUMMY_SEED_PUBKEY,
+    )
+    os_release_file = tmp_path / "os-release"
+    os_release_file.write_text(os_release_body, encoding="utf-8")
+
+    # Extract exact OS gate block from rendered script and execute it against synthetic os-release
+    gate_match = re.search(
+        r"(if ! grep -qE .*?^fi)",
+        script,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert gate_match is not None
+    gate_snippet = "set -euo pipefail\n" + gate_match.group(1).replace("/etc/os-release", str(os_release_file))
+    proc = subprocess.run(["bash", "-c", gate_snippet], capture_output=True, text=True, check=False)
+    assert proc.returncode == expected_rc, f"Unexpected rc={proc.returncode} stderr={proc.stderr!r}"
+
+
+def test_ef13_dynamic_vpc_nfs_exports_and_wg_endpoints(tmp_path: Path) -> None:
+    assert derive_vpc_cidr("10.100.0.7") == "10.100.0.0/20"
+    assert derive_vpc_cidr("10.124.0.7") == "10.124.0.0/20"
+    assert derive_vpc_cidr("10.100.15.240") == "10.100.0.0/20"
+
+    # 1. Committed infra/topology.json (10.124.0.7 -> 10.124.0.0/20 + 10.0.1.0/24)
+    default_topo = load_stand_topology()
+    default_bastion = render_host_provision_script(
+        "bastion-svc",
+        default_topo,
+        evalbot_pubkey=DUMMY_BOT_PUBKEY,
+        eval_seed_pubkey=DUMMY_SEED_PUBKEY,
+    )
+    assert (
+        "/srv/nas 10.124.0.0/20(rw,sync,no_subtree_check,no_root_squash) "
+        "10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    ) in default_bastion
+    assert (
+        "/srv/nas/pg 10.124.0.0/20(rw,sync,no_subtree_check,no_root_squash) "
+        "10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    ) in default_bastion
+
+    # 2. Live-style 10.100.0.0/20 VPC topology (10.100.0.7 -> 10.100.0.0/20 + 10.0.1.0/24, zero stale 10.124)
+    custom_path = _write_synthetic_vpc_topology(tmp_path / "topology-10-100.json", vpc_prefix="10.100.0")
+    custom_topo = load_stand_topology(custom_path)
+    custom_overlay = generate_wireguard_overlay(custom_topo)
+    custom_bastion = render_host_provision_script(
+        "bastion-svc",
+        custom_topo,
+        evalbot_pubkey=DUMMY_BOT_PUBKEY,
+        eval_seed_pubkey=DUMMY_SEED_PUBKEY,
+        overlay=custom_overlay,
+    )
+    assert (
+        "/srv/nas 10.100.0.0/20(rw,sync,no_subtree_check,no_root_squash) "
+        "10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    ) in custom_bastion
+    assert (
+        "/srv/nas/pg 10.100.0.0/20(rw,sync,no_subtree_check,no_root_squash) "
+        "10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)"
+    ) in custom_bastion
+    assert "10.124.0.0/20" not in custom_bastion
+
+    custom_srv1c = render_host_provision_script(
+        "srv-1c",
+        custom_topo,
+        evalbot_pubkey=DUMMY_BOT_PUBKEY,
+        eval_seed_pubkey=DUMMY_SEED_PUBKEY,
+        overlay=custom_overlay,
+    )
+    assert "10.100.0.7:/srv/nas" in custom_srv1c
+    assert "Endpoint = 10.100.0.7:51820" in custom_srv1c
+    assert "10.124." not in custom_srv1c
+
+
+@pytest.mark.parametrize("php_ver", ["8.1", "8.3"])
+def test_ef13_web01_dynamic_php_fpm_for_ubuntu_22_and_24(tmp_path: Path, php_ver: str) -> None:
+    topo = load_stand_topology()
+    web_script = render_host_provision_script(
+        "web-01",
+        topo,
+        evalbot_pubkey=DUMMY_BOT_PUBKEY,
+        eval_seed_pubkey=DUMMY_SEED_PUBKEY,
+    )
+    # Meta-packages installed, zero hardcoded php8.1-fpm install or socket
+    assert "php-fpm php-mysql php-cli" in web_script
+    assert "php8.1-fpm" not in web_script
+    assert "php8.1-mysql" not in web_script
+    assert "PHP_VER=" in web_script
+    assert 'PHP_FPM_SVC="php${PHP_VER}-fpm"' in web_script
+    assert 'PHP_FPM_SOCK="/run/php/php${PHP_VER}-fpm.sock"' in web_script
+    assert "fastcgi_pass unix:${PHP_FPM_SOCK};" in web_script
+    assert 'systemctl enable --now "${PHP_FPM_SVC}" nginx' in web_script
+    assert 'systemctl restart "${PHP_FPM_SVC}" nginx' in web_script
+
+    # Actually execute the rendered nginx heredoc under bash -euo pipefail to prove $uri/$args stay literal
+    heredoc_match = re.search(
+        r"(cat <<EOF_NGINX_SITE > /etc/nginx/sites-available/example-trade\.ru\n.*?^EOF_NGINX_SITE)",
+        web_script,
+        flags=re.MULTILINE | re.DOTALL,
+    )
+    assert heredoc_match is not None
+    rendered_site = tmp_path / f"example-trade-{php_ver}.conf"
+    snippet = (
+        "set -euo pipefail\n"
+        f"PHP_VER={php_ver!r}\n"
+        'PHP_FPM_SVC="php${PHP_VER}-fpm"\n'
+        'PHP_FPM_SOCK="/run/php/php${PHP_VER}-fpm.sock"\n'
+        + heredoc_match.group(1).replace("/etc/nginx/sites-available/example-trade.ru", str(rendered_site))
+    )
+    proc = subprocess.run(["bash", "-c", snippet], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"nginx heredoc expansion failed: {proc.stderr}"
+    nginx_conf = rendered_site.read_text(encoding="utf-8")
+    assert "try_files $uri $uri/ /index.php?$args;" in nginx_conf
+    assert r"location ~ \.php$ {" in nginx_conf
+    assert f"fastcgi_pass unix:/run/php/php{php_ver}-fpm.sock;" in nginx_conf
+
+    # Role verification probe also dynamically detects PHP-FPM instead of hardcoding php8.1-fpm only
+    probe_py = _role_verification_script(topo.get_host("web-01"), expect_telegraf_installed=False)
+    compile(probe_py, "<web01_role_probe>", "exec")
+    assert 'svc_active("php8.1-fpm")' not in probe_py
+    assert 'PHP_MAJOR_VERSION' in probe_py
+
+
+async def test_ef13_dynamic_clean_probe_ip_guard_blocks_custom_topology_ips_without_global_leak(
+    tmp_path: Path,
+) -> None:
+    custom_pub = "198.51.100.88"
+    custom_vpc = "10.100.0.8"
+    custom_stand = "10.0.1.55"
+
+    custom_path = _write_synthetic_vpc_topology(
+        tmp_path / "topology-live-synthetic.json",
+        vpc_prefix="10.100.0",
+        clean_probe_public_ip=custom_pub,
+        clean_probe_vpc_ip=custom_vpc,
+        clean_probe_stand_ip=custom_stand,
+    )
+    raw = json.loads(custom_path.read_text(encoding="utf-8"))
+    extracted = extract_clean_probe_ips(raw)
+    assert {custom_pub, custom_vpc, custom_stand}.issubset(extracted)
+    assert FORBIDDEN_STAND_IPS.issubset(extracted)
+
+    topo = load_stand_topology(custom_path)
+    assert {custom_pub, custom_vpc, custom_stand}.issubset(topo.forbidden_clean_probe_ips)
+    assert {custom_pub, custom_vpc, custom_stand}.issubset(set(topo.to_sanitized_dict()["forbidden_ips"]))
+
+    plan = render_stand_provision_plan(topo)
+    assert {custom_pub, custom_vpc, custom_stand}.issubset(set(plan["forbidden_ips"]))
+
+    overlay = generate_wireguard_overlay(topo)
+
+    # Targeting custom clean-probe by name OR ANY of its public/vpc/stand IPs raises ForbiddenStandHostError
+    for target in ("clean-probe", custom_pub, custom_vpc, custom_stand):
+        with pytest.raises(ForbiddenStandHostError):
+            assert_not_clean_probe(target, topology=topo)
+        with pytest.raises(ForbiddenStandHostError):
+            assert_not_clean_probe("web-01", target, topology=topo)
+        with pytest.raises(ForbiddenStandHostError):
+            load_stand_topology(custom_path, requested_hosts=["web-01", target])
+        with pytest.raises(ForbiddenStandHostError):
+            topo.get_host(target)
+        with pytest.raises(ForbiddenStandHostError):
+            render_host_provision_script(target, topo)
+        with pytest.raises(ForbiddenStandHostError):
+            render_wireguard_config(target, overlay)
+        with pytest.raises(ForbiddenStandHostError):
+            await check_tcp_port_refused(target, extra_forbidden_ips=topo.forbidden_clean_probe_ips)
+
+    # Poisoned stand host reusing custom clean-probe public_ip or vpc_ip MUST fail load_stand_topology
+    bad_pub_path = _write_synthetic_vpc_topology(
+        tmp_path / "topology-poisoned-pub.json",
+        override_web01_public_ip=custom_pub,
+        clean_probe_public_ip=custom_pub,
+    )
+    with pytest.raises(ForbiddenStandHostError):
+        load_stand_topology(bad_pub_path)
+
+    bad_vpc_path = _write_synthetic_vpc_topology(
+        tmp_path / "topology-poisoned-vpc.json",
+        override_web01_vpc_ip=custom_vpc,
+        clean_probe_vpc_ip=custom_vpc,
+    )
+    with pytest.raises(ForbiddenStandHostError):
+        load_stand_topology(bad_vpc_path)
+
+    # verify_stand_host rejects a host carrying the custom clean-probe IP when topology is supplied
+    spoof_host = StandHostSpec(
+        name="web-01",
+        public_ip=custom_pub,
+        vpc_ip="10.100.0.2",
+        stand_ip="10.0.1.11",
+        admin_user="root",
+        role="spoof",
+    )
+    with pytest.raises(ForbiddenStandHostError):
+        await verify_stand_host(spoof_host, topology=topo)
+
+    # Zero global state pollution: static FORBIDDEN_STAND_IPS remains immutable & clean
+    assert custom_pub not in FORBIDDEN_STAND_IPS
+    assert custom_vpc not in FORBIDDEN_STAND_IPS
+    assert_not_clean_probe("web-01", custom_pub)

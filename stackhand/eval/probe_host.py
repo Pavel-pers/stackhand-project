@@ -2,7 +2,7 @@
 
 Supports:
 - Local hermetic inventory capture (including sandboxed ``root_dir`` for ``F01-T05``)
-- Remote Ubuntu 22.04 inventory capture over ``asyncssh`` with mandatory ``known_hosts`` verification
+- Remote Ubuntu 22.04/24.04 inventory capture over ``asyncssh`` with mandatory ``known_hosts`` verification
 - Live privilege & key-separation verification matching H04/H05 preflight (``sudo -n -l``,
   ``sudo -n`` execution of all 12 exact argv commands, and negative checks)
 - Strict identity-bound & completeness-checked comparison (rejecting foreign VM, image,
@@ -1331,7 +1331,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("render-sudoers", help="Print generated /etc/sudoers.d/stackhand-evalbot.")
     sub.add_parser("render-stub", help="Print generated /usr/local/libexec/stackhand-h05-probe stub.")
-    sub.add_parser("render-provision", help="Print auditable Ubuntu 22.04 provisioning script.")
+    sub.add_parser("render-provision", help="Print auditable Ubuntu 22.04/24.04 provisioning script.")
 
     args = parser.parse_args(argv)
 

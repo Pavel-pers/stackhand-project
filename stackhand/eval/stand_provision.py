@@ -1,12 +1,12 @@
 """Stand M/I/K/K-20 topology, WireGuard overlay, idempotent provisioning, baselines & verification (E08).
 
 Implements ``docs/plans/E/E-F04.md`` (E08 / F04-T01) and ``docs/canon/design/sandbox.md``:
-- Loads the 6 dedicated Ubuntu 22.04 stand VPSes (``bastion-svc``, ``web-01``, ``srv-1c``,
-  ``acc-01``, ``gw-01``, ``cafe-05``) from ``infra/topology.json``.
-- **CRITICAL GUARDRAIL:** Strictly forbids touching ``clean-probe`` (``164.92.107.75`` /
-  ``10.124.0.8`` / ``10.0.1.50``), which is reserved for Group H's live ``H05``/``H07`` trials.
+- Loads the 6 dedicated Ubuntu 22.04/24.04 stand VPSes (``bastion-svc``, ``web-01``, ``srv-1c``,
+  ``acc-01``, ``gw-01``, ``cafe-05``) from ``infra/topology.json`` (or a custom live topology path).
+- **CRITICAL GUARDRAIL:** Strictly forbids touching ``clean-probe`` by name or by ANY static or
+  topology-defined ``public_ip`` / ``vpc_ip`` / ``stand_ip`` (reserved for Group H ``H05``/``H07`` trials).
 - Generates Curve25519 WireGuard overlay keys/configs (``wg-stand``) bridging ``10.0.1.x`` and
-  ``10.30.5.10`` over VPC ``10.124.0.0/20`` without leaking private keys into rendered artifacts.
+  ``10.30.5.10`` over the topology's VPC ``/20`` subnet without leaking private keys into rendered artifacts.
 - Renders auditable, idempotent Stand ``I`` ("before-add") provisioning scripts per host role with
   separate ``evalbot`` and ``eval-seed`` accounts, exact-argv ``visudo -cf`` sudoers, and
   ``telegraf`` strictly absent.
@@ -20,10 +20,11 @@ import asyncio
 import base64
 import copy
 import hashlib
+import ipaddress
 import json
 import os
 import shlex
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -72,6 +73,7 @@ STAND_HOST_NAMES: tuple[str, ...] = (
     "cafe-05",
 )
 STAND_M_CORE_HOSTS: tuple[str, ...] = ("web-01", "srv-1c", "acc-01", "gw-01")
+SUPPORTED_UBUNTU_VERSIONS: tuple[str, ...] = ("22.04", "24.04")
 FORBIDDEN_STAND_HOSTS: frozenset[str] = frozenset({"clean-probe"})
 FORBIDDEN_STAND_IPS: frozenset[str] = frozenset({"164.92.107.75", "10.124.0.8", "10.0.1.50"})
 
@@ -109,20 +111,56 @@ class StandTopologyError(ValueError):
     """Raised when ``infra/topology.json`` is missing required stand host definitions."""
 
 
-def assert_not_clean_probe(host_name: str | None = None, *ips: str | None) -> None:
-    """Enforce hard guardrail forbidding any operation against ``clean-probe`` (``164.92.107.75``)."""
+def derive_vpc_cidr(vpc_ip: str, *, prefixlen: int = 20) -> str:
+    """Derive the canonical VPC network CIDR (default ``/20``) containing ``vpc_ip``."""
+    return str(ipaddress.ip_network(f"{vpc_ip.strip()}/{prefixlen}", strict=False))
+
+
+def extract_clean_probe_ips(raw_topology: Mapping[str, Any]) -> frozenset[str]:
+    """Extract static ``FORBIDDEN_STAND_IPS`` plus any ``clean-probe`` IPs from a raw topology dict."""
+    ips: set[str] = set(FORBIDDEN_STAND_IPS)
+    vps_hosts = raw_topology.get("vps_hosts")
+    if isinstance(vps_hosts, Mapping):
+        for host_key, entry in vps_hosts.items():
+            if str(host_key).strip().lower() not in FORBIDDEN_STAND_HOSTS:
+                continue
+            if isinstance(entry, Mapping):
+                for ip_field in ("public_ip", "vpc_ip", "stand_ip"):
+                    val = entry.get(ip_field)
+                    if isinstance(val, str) and val.strip():
+                        ips.add(val.strip())
+    return frozenset(ips)
+
+
+def assert_not_clean_probe(
+    host_name: str | None = None,
+    *ips: str | None,
+    extra_forbidden_ips: Iterable[str] | None = None,
+    topology: StandTopology | None = None,
+) -> None:
+    """Enforce hard guardrail forbidding any operation against ``clean-probe`` (static + topology IPs)."""
+    forbidden_ips: set[str] = set(FORBIDDEN_STAND_IPS)
+    if topology is not None:
+        forbidden_ips.update(topology.forbidden_clean_probe_ips)
+    if extra_forbidden_ips is not None:
+        for raw_forbidden in extra_forbidden_ips:
+            cleaned_forbidden = str(raw_forbidden).strip()
+            if cleaned_forbidden:
+                forbidden_ips.add(cleaned_forbidden)
+
     if host_name is not None:
-        normalized = host_name.strip().lower()
-        if normalized in FORBIDDEN_STAND_HOSTS or normalized in FORBIDDEN_STAND_IPS:
+        cleaned_name = host_name.strip()
+        normalized = cleaned_name.lower()
+        if normalized in FORBIDDEN_STAND_HOSTS or cleaned_name in forbidden_ips or normalized in forbidden_ips:
             raise ForbiddenStandHostError(
                 f"Target {host_name!r} is strictly forbidden for Group E stand operations: "
-                "clean-probe (164.92.107.75) is reserved for Group H H05/H07 probes."
+                "clean-probe is reserved for Group H H05/H07 probes."
             )
     for raw_ip in ips:
         if raw_ip is None:
             continue
         cleaned = raw_ip.strip()
-        if cleaned in FORBIDDEN_STAND_IPS or cleaned.lower() in FORBIDDEN_STAND_HOSTS:
+        if cleaned in forbidden_ips or cleaned.lower() in FORBIDDEN_STAND_HOSTS:
             raise ForbiddenStandHostError(
                 f"Address {cleaned!r} belongs to clean-probe and is strictly forbidden "
                 "for Group E 6-VPS stand provisioning/verification."
@@ -131,7 +169,7 @@ def assert_not_clean_probe(host_name: str | None = None, *ips: str | None) -> No
 
 @dataclass(frozen=True)
 class StandHostSpec:
-    """One of the 6 Ubuntu 22.04 stand VPSes from ``infra/topology.json``."""
+    """One of the 6 Ubuntu 22.04/24.04 stand VPSes from a stand topology JSON file."""
 
     name: StandHostRole
     public_ip: str
@@ -165,14 +203,35 @@ class StandTopology:
     gpu_client: GpuClientSpec
     source_path: Path
     excluded_hosts: tuple[str, ...] = ("clean-probe",)
+    forbidden_clean_probe_ips: frozenset[str] = FORBIDDEN_STAND_IPS
+
+    def __post_init__(self) -> None:
+        combined_forbidden = FORBIDDEN_STAND_IPS | frozenset(self.forbidden_clean_probe_ips)
+        object.__setattr__(self, "forbidden_clean_probe_ips", combined_forbidden)
+        for host in self.hosts.values():
+            assert_not_clean_probe(
+                host.name,
+                host.public_ip,
+                host.vpc_ip,
+                host.stand_ip,
+                extra_forbidden_ips=combined_forbidden,
+            )
 
     def get_host(self, name: str) -> StandHostSpec:
-        assert_not_clean_probe(name)
+        assert_not_clean_probe(name, extra_forbidden_ips=self.forbidden_clean_probe_ips)
         if name not in self.hosts:
             raise StandTopologyError(
                 f"Unknown stand host {name!r}; available 6 stand hosts: {list(self.hosts)}"
             )
-        return self.hosts[name]
+        host = self.hosts[name]
+        assert_not_clean_probe(
+            host.name,
+            host.public_ip,
+            host.vpc_ip,
+            host.stand_ip,
+            extra_forbidden_ips=self.forbidden_clean_probe_ips,
+        )
+        return host
 
     def ordered_hosts(self) -> tuple[StandHostSpec, ...]:
         return tuple(self.hosts[name] for name in STAND_HOST_NAMES)
@@ -184,7 +243,7 @@ class StandTopology:
         doc: dict[str, Any] = {
             "source_path": str(self.source_path),
             "excluded_hosts": list(self.excluded_hosts),
-            "forbidden_ips": sorted(FORBIDDEN_STAND_IPS),
+            "forbidden_ips": sorted(FORBIDDEN_STAND_IPS | self.forbidden_clean_probe_ips),
             "gpu_client": {
                 "name": self.gpu_client.name,
                 "public_ip": self.gpu_client.public_ip,
@@ -218,7 +277,7 @@ def load_stand_topology(
     *,
     requested_hosts: Sequence[str] | None = None,
 ) -> StandTopology:
-    """Load the 6 stand VPSes from ``infra/topology.json`` and strictly reject ``clean-probe``."""
+    """Load the 6 stand VPSes from a topology JSON file and strictly reject ``clean-probe``."""
     if requested_hosts is not None:
         for req in requested_hosts:
             assert_not_clean_probe(req)
@@ -232,16 +291,25 @@ def load_stand_topology(
     if not isinstance(vps_hosts, dict):
         raise StandTopologyError(f"Topology file {topo_path} missing 'vps_hosts' mapping")
 
+    forbidden_ips = extract_clean_probe_ips(raw)
+    if requested_hosts is not None:
+        for req in requested_hosts:
+            assert_not_clean_probe(req, extra_forbidden_ips=forbidden_ips)
+
     hosts: dict[str, StandHostSpec] = {}
     for name in STAND_HOST_NAMES:
         entry = vps_hosts.get(name)
         if not isinstance(entry, dict):
             raise StandTopologyError(f"Topology file {topo_path} missing required stand host {name!r}")
+        pub_ip = str(entry["public_ip"])
+        vpc_ip = str(entry["vpc_ip"])
+        stand_ip = str(entry["stand_ip"])
+        assert_not_clean_probe(name, pub_ip, vpc_ip, stand_ip, extra_forbidden_ips=forbidden_ips)
         spec = StandHostSpec(
             name=name,  # type: ignore[arg-type]
-            public_ip=str(entry["public_ip"]),
-            vpc_ip=str(entry["vpc_ip"]),
-            stand_ip=str(entry["stand_ip"]),
+            public_ip=pub_ip,
+            vpc_ip=vpc_ip,
+            stand_ip=stand_ip,
             admin_user=str(entry.get("admin_user", "root")),
             role=str(entry.get("role", "")),
             tags=HOST_TAGS_BY_NAME.get(name, ("host",)),
@@ -255,7 +323,18 @@ def load_stand_topology(
         ssh_user=str(gpu_raw.get("ssh_user", "ubuntu")),
         stand_ip=STAND_GPU_WG_IP,
     )
-    return StandTopology(hosts=hosts, gpu_client=gpu_client, source_path=topo_path)
+    assert_not_clean_probe(
+        gpu_client.name,
+        gpu_client.public_ip,
+        gpu_client.stand_ip,
+        extra_forbidden_ips=forbidden_ips,
+    )
+    return StandTopology(
+        hosts=hosts,
+        gpu_client=gpu_client,
+        source_path=topo_path,
+        forbidden_clean_probe_ips=forbidden_ips,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +379,7 @@ class WireGuardOverlayConfig:
     listen_port: int
     hub: WireGuardPeerSpec
     peers: dict[str, WireGuardPeerSpec]
+    forbidden_clean_probe_ips: frozenset[str] = FORBIDDEN_STAND_IPS
 
     def public_summary(self) -> dict[str, Any]:
         """Return secret-free public key and routing summary for manifests and plans."""
@@ -382,6 +462,7 @@ def generate_wireguard_overlay(
         listen_port=listen_port,
         hub=hub,
         peers=peers,
+        forbidden_clean_probe_ips=topology.forbidden_clean_probe_ips,
     )
 
 
@@ -396,7 +477,7 @@ def render_wireguard_config(
     By default ``include_private_key=False`` emits ``${WG_PRIVATE_KEY}`` so auditable/logged
     configs NEVER contain private key material.
     """
-    assert_not_clean_probe(peer_name)
+    assert_not_clean_probe(peer_name, extra_forbidden_ips=overlay.forbidden_clean_probe_ips)
     if peer_name not in overlay.peers:
         raise StandTopologyError(f"Unknown WireGuard peer {peer_name!r}")
     peer = overlay.peers[peer_name]
@@ -531,7 +612,7 @@ fi
     return f"""#!/usr/bin/env bash
 # Stackhand E08 Stand Provisioning Script — {host.name} ({host.stand_ip} / VPC {host.vpc_ip})
 # Role: {host.role}
-# Target baseline: Stand I ("before-add") — Ubuntu 22.04, telegraf STRICTLY ABSENT,
+# Target baseline: Stand I ("before-add") — Ubuntu 22.04/24.04, telegraf STRICTLY ABSENT,
 # distinct evalbot & eval-seed SSH keys, exact-argv visudo-validated sudoers.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -541,8 +622,8 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-if ! grep -q 'VERSION_ID="22.04"' /etc/os-release; then
-  echo "ERROR: Expected Ubuntu 22.04 target host" >&2
+if ! grep -qE '^ID="?ubuntu"?$' /etc/os-release || ! {{ grep -q '^VERSION_ID="22.04"$' /etc/os-release || grep -q '^VERSION_ID="24.04"$' /etc/os-release; }}; then
+  echo "ERROR: Expected Ubuntu 22.04 or 24.04 target host" >&2
   cat /etc/os-release >&2
   exit 1
 fi
@@ -636,6 +717,18 @@ def _render_role_body(host: StandHostSpec, topology: StandTopology) -> str:
     srv_1c = topology.get_host("srv-1c")
 
     if host.name == "bastion-svc":
+        nfs_cidrs = list(
+            dict.fromkeys(
+                [
+                    derive_vpc_cidr(bastion.vpc_ip),
+                    derive_vpc_cidr(srv_1c.vpc_ip),
+                    "10.0.1.0/24",
+                ]
+            )
+        )
+        nfs_export_specs = " ".join(
+            f"{cidr}(rw,sync,no_subtree_check,no_root_squash)" for cidr in nfs_cidrs
+        )
         return f"""
 # --- Role: bastion-svc (WireGuard hub, NFS server /srv/nas, bad-ssh failure endpoints) ---
 apt-get install -y --no-install-recommends \\
@@ -645,8 +738,8 @@ apt-get install -y --no-install-recommends \\
 install -d -m 0755 -o root -g root /etc/exports.d {NFS_EXPORT_ROOT} {NFS_EXPORT_PG_DIR}
 chmod 0777 {NFS_EXPORT_PG_DIR}
 cat <<'EOF_EXPORTS' > /etc/exports.d/stackhand-nas.exports
-{NFS_EXPORT_ROOT} 10.124.0.0/20(rw,sync,no_subtree_check,no_root_squash) 10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)
-{NFS_EXPORT_PG_DIR} 10.124.0.0/20(rw,sync,no_subtree_check,no_root_squash) 10.0.1.0/24(rw,sync,no_subtree_check,no_root_squash)
+{NFS_EXPORT_ROOT} {nfs_export_specs}
+{NFS_EXPORT_PG_DIR} {nfs_export_specs}
 EOF_EXPORTS
 exportfs -ra
 systemctl enable --now nfs-kernel-server
@@ -654,7 +747,7 @@ systemctl enable --now nfs-kernel-server
 # 2. Bad-SSH failure endpoints:
 #    - {BAD_SSH_CLOSED_STAND_IP}:22 (and public :{BAD_SSH_CLOSED_PUBLIC_PORT}): closed TCP port (connection refused)
 #    - {BAD_SSH_KEY_STAND_IP}:22 (and public :{BAD_SSH_KEY_PUBLIC_PORT}): real sshd rejecting evalbot key
-install -d -m 0755 -o root -g root /etc/stackhand-bad-ssh /run/sshd-bad-key
+install -d -m 0755 -o root -g root /run/sshd /etc/stackhand-bad-ssh /run/sshd-bad-key
 if [[ ! -f /etc/stackhand-bad-ssh/ssh_host_ed25519_key ]]; then
   ssh-keygen -t ed25519 -N "" -f /etc/stackhand-bad-ssh/ssh_host_ed25519_key >/dev/null
 fi
@@ -692,6 +785,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+ExecStartPre=/usr/bin/install -d -m 0755 -o root -g root /run/sshd
 ExecStart=/usr/sbin/sshd -D -f /etc/stackhand-bad-ssh/sshd_config
 Restart=always
 RestartSec=2
@@ -727,9 +821,13 @@ ensure_evalbot_groups
 
     if host.name == "web-01":
         return f"""
-# --- Role: web-01 (nginx 80/443 + self-signed TLS, php8.1-fpm, MariaDB 10.6, hourly import_price cron) ---
+# --- Role: web-01 (nginx 80/443 + self-signed TLS, php-fpm, MariaDB, hourly import_price cron) ---
 apt-get install -y --no-install-recommends \\
-  nginx php8.1-fpm php8.1-mysql mariadb-server openssl cron curl ca-certificates
+  nginx php-fpm php-mysql php-cli mariadb-server openssl cron curl ca-certificates
+
+PHP_VER="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')"
+PHP_FPM_SVC="php${{PHP_VER}}-fpm"
+PHP_FPM_SOCK="/run/php/php${{PHP_VER}}-fpm.sock"
 
 # 1. Self-signed TLS cert for example-trade.ru (valid 365 days for web.cert_expiry inspection)
 install -d -m 0755 -o root -g root /etc/nginx/ssl /var/www/site
@@ -750,7 +848,7 @@ echo "example-trade.ru OK\\n";
 EOF_INDEX_PHP
 chown -R www-data:www-data /var/www/site
 
-cat <<'EOF_NGINX_SITE' > /etc/nginx/sites-available/example-trade.ru
+cat <<EOF_NGINX_SITE > /etc/nginx/sites-available/example-trade.ru
 server {{
     listen 80 default_server;
     listen 443 ssl default_server;
@@ -766,12 +864,12 @@ server {{
     error_log /var/log/nginx/example-trade.error.log warn;
 
     location / {{
-        try_files $uri $uri/ /index.php?$args;
+        try_files \\$uri \\$uri/ /index.php?\\$args;
     }}
 
     location ~ \\.php$ {{
         include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/run/php/php8.1-fpm.sock;
+        fastcgi_pass unix:${{PHP_FPM_SOCK}};
     }}
 }}
 EOF_NGINX_SITE
@@ -782,8 +880,8 @@ chown www-data:adm /var/log/nginx/example-trade.access.log /var/log/nginx/exampl
 chmod 0640 /var/log/nginx/example-trade.access.log /var/log/nginx/example-trade.error.log
 
 nginx -t
-systemctl enable --now php8.1-fpm nginx
-systemctl restart php8.1-fpm nginx
+systemctl enable --now "${{PHP_FPM_SVC}}" nginx
+systemctl restart "${{PHP_FPM_SVC}}" nginx
 
 # 2. MariaDB listening locally on 127.0.0.1:3306 with database 'site'
 systemctl enable --now mariadb
@@ -1110,8 +1208,9 @@ def render_host_provision_script(
 
     Strictly rejects ``clean-probe`` and refuses any private keys or shadow hashes.
     """
-    assert_not_clean_probe(host_name)
+    assert_not_clean_probe(host_name, topology=topology)
     topo = topology if topology is not None else load_stand_topology()
+    assert_not_clean_probe(host_name, topology=topo)
     host = topo.get_host(host_name)
 
     extra_groups: tuple[str, ...] = ()
@@ -1160,7 +1259,13 @@ def render_all_host_provision_scripts(
     resolved_overlay = overlay if overlay is not None else generate_wireguard_overlay(topo)
     scripts: dict[str, str] = {}
     for host in topo.ordered_hosts():
-        assert_not_clean_probe(host.name, host.public_ip, host.vpc_ip, host.stand_ip)
+        assert_not_clean_probe(
+            host.name,
+            host.public_ip,
+            host.vpc_ip,
+            host.stand_ip,
+            topology=topo,
+        )
         scripts[host.name] = render_host_provision_script(
             host.name,
             topo,
@@ -1202,7 +1307,7 @@ def render_stand_provision_plan(
         "schema_version": "e08-provision-plan-v1",
         "generated_at": datetime.now(UTC).isoformat(),
         "excluded_hosts": ["clean-probe"],
-        "forbidden_ips": sorted(FORBIDDEN_STAND_IPS),
+        "forbidden_ips": sorted(FORBIDDEN_STAND_IPS | topo.forbidden_clean_probe_ips),
         "key_paths": {
             "evalbot": str(DEFAULT_EVALBOT_KEY_PATH),
             "eval_seed": str(DEFAULT_EVAL_SEED_KEY_PATH),
@@ -1236,6 +1341,7 @@ async def check_tcp_port_refused(
     port: int = 22,
     *,
     timeout_s: float = 3.0,
+    extra_forbidden_ips: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Actively probe TCP connectivity to verify an intended closed port (``ConnectionRefusedError``).
 
@@ -1244,7 +1350,7 @@ async def check_tcp_port_refused(
     - ``status == "open"``: port unexpectedly accepted TCP connection.
     - ``status == "timeout"`` / ``"unreachable"``: packet dropped or network unreachable.
     """
-    assert_not_clean_probe(host, host)
+    assert_not_clean_probe(host, host, extra_forbidden_ips=extra_forbidden_ips)
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout_s)
         _ = reader
@@ -1267,9 +1373,10 @@ async def check_ssh_key_rejected(
     key_path: Path | str,
     known_hosts: Path | str | None = None,
     timeout_s: float = 10.0,
+    extra_forbidden_ips: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Verify an SSH endpoint actively rejects authentication with ``key_path`` (bad-key endpoint)."""
-    assert_not_clean_probe(host, host)
+    assert_not_clean_probe(host, host, extra_forbidden_ips=extra_forbidden_ips)
     kh_arg: Any = str(known_hosts) if known_hosts is not None else None
     try:
         async with asyncssh.connect(
@@ -1352,7 +1459,13 @@ checks["wg_stand_present"] = (rc_ip == 0 and SPEC["expected_stand_ip"] in out_ip
 
 if host == "web-01":
     checks["nginx_active"] = svc_active("nginx")
-    checks["php_fpm_active"] = svc_active("php8.1-fpm")
+    rc_php, out_php, _ = run(["php", "-r", 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;'])
+    if rc_php == 0 and out_php:
+        checks["php_fpm_active"] = svc_active(f"php{{out_php}}-fpm")
+    else:
+        checks["php_fpm_active"] = any(
+            svc_active(f"php{{ver}}-fpm") for ver in ("8.3", "8.1", "8.2", "8.4")
+        )
     checks["mariadb_active"] = svc_active("mariadb")
     checks["http_80_listening"] = tcp_listening("127.0.0.1", 80)
     checks["https_443_listening"] = tcp_listening("127.0.0.1", 443)
@@ -1436,9 +1549,18 @@ async def verify_stand_host(
     expect_telegraf_installed: bool = False,
     connect_timeout: float = 15.0,
     remote_exec: RemoteCommandFn | None = None,
+    extra_forbidden_ips: Iterable[str] | None = None,
+    topology: StandTopology | None = None,
 ) -> dict[str, Any]:
     """Verify one stand host over SSH (``evalbot`` + ``eval-seed``) and validate all role services."""
-    assert_not_clean_probe(host.name, host.public_ip, host.vpc_ip, host.stand_ip)
+    assert_not_clean_probe(
+        host.name,
+        host.public_ip,
+        host.vpc_ip,
+        host.stand_ip,
+        extra_forbidden_ips=extra_forbidden_ips,
+        topology=topology,
+    )
     errors: list[str] = []
     probe_script = _role_verification_script(host, expect_telegraf_installed=expect_telegraf_installed)
 
@@ -1555,6 +1677,7 @@ async def verify_all_stand_hosts(
             known_hosts=known_hosts,
             expect_telegraf_installed=expect_tg,
             remote_exec=remote_exec,
+            topology=topo,
         )
 
     bad_ssh_report: dict[str, Any] = {"skipped": not verify_bad_ssh_endpoints}
@@ -1563,7 +1686,11 @@ async def verify_all_stand_hosts(
         if tcp_refused_probe is not None:
             closed_res = await tcp_refused_probe(bastion.public_ip, BAD_SSH_CLOSED_PUBLIC_PORT)
         else:
-            closed_res = await check_tcp_port_refused(bastion.public_ip, BAD_SSH_CLOSED_PUBLIC_PORT)
+            closed_res = await check_tcp_port_refused(
+                bastion.public_ip,
+                BAD_SSH_CLOSED_PUBLIC_PORT,
+                extra_forbidden_ips=topo.forbidden_clean_probe_ips,
+            )
 
         if bad_key_probe is not None:
             key_res = await bad_key_probe(bastion.public_ip, BAD_SSH_KEY_PUBLIC_PORT)
@@ -1574,6 +1701,7 @@ async def verify_all_stand_hosts(
                 username="evalbot",
                 key_path=evalbot_key_path,
                 known_hosts=None,
+                extra_forbidden_ips=topo.forbidden_clean_probe_ips,
             )
         bad_ssh_report = {
             "skipped": False,
@@ -1645,7 +1773,13 @@ async def capture_stand_baselines(
     baseline_paths: dict[str, str] = {}
 
     for host in topo.ordered_hosts():
-        assert_not_clean_probe(host.name, host.public_ip, host.vpc_ip, host.stand_ip)
+        assert_not_clean_probe(
+            host.name,
+            host.public_ip,
+            host.vpc_ip,
+            host.stand_ip,
+            topology=topo,
+        )
         host_scope = _scope_for_stand_host(host, resolved_scope)
         inv = await inv_fn(
             host=host.public_ip,
@@ -1715,6 +1849,7 @@ __all__ = [
     "STAND_M_CORE_HOSTS",
     "STAND_WG_INTERFACE",
     "STAND_WG_PORT",
+    "SUPPORTED_UBUNTU_VERSIONS",
     "ForbiddenStandHostError",
     "GpuClientSpec",
     "RemoteCommandFn",
@@ -1729,6 +1864,8 @@ __all__ = [
     "capture_stand_baselines",
     "check_ssh_key_rejected",
     "check_tcp_port_refused",
+    "derive_vpc_cidr",
+    "extract_clean_probe_ips",
     "generate_wireguard_keypair",
     "generate_wireguard_overlay",
     "load_stand_topology",

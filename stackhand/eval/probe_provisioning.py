@@ -215,7 +215,7 @@ def render_provision_script(
     eval_seed_pubkey: str | None = None,
     spec: dict[str, Any] | None = None,
 ) -> str:
-    """Render an auditable, idempotent Ubuntu 22.04 provisioning script for ``clean-probe``.
+    """Render an auditable, idempotent Ubuntu 22.04/24.04 provisioning script for ``clean-probe``.
 
     Public keys may be passed directly (public key lines only — NEVER private keys!)
     or supplied at runtime via ``EVALBOT_PUBKEY`` / ``EVAL_SEED_PUBKEY`` environment variables.
@@ -242,7 +242,7 @@ def render_provision_script(
         raise ValueError("evalbot and eval-seed MUST use distinct SSH keys")
 
     script = f"""#!/usr/bin/env bash
-# Stackhand E07 clean-probe provisioning script (Ubuntu 22.04, RD-002)
+# Stackhand E07 clean-probe provisioning script (Ubuntu 22.04/24.04, RD-002)
 # Idempotent setup: creates separate evalbot & eval-seed accounts with distinct SSH keys,
 # installs root-owned /usr/local/libexec/stackhand-h05-probe stub, and configures exact
 # 12-argv NOPASSWD sudoers validated via visudo -cf. Leaves telegraf/toolkit strictly absent.
@@ -253,8 +253,8 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-if ! grep -q 'VERSION_ID="22.04"' /etc/os-release; then
-  echo "ERROR: Expected Ubuntu 22.04 target profile" >&2
+if ! grep -qE '^ID="?ubuntu"?$' /etc/os-release || ! {{ grep -q '^VERSION_ID="22.04"$' /etc/os-release || grep -q '^VERSION_ID="24.04"$' /etc/os-release; }}; then
+  echo "ERROR: Expected Ubuntu 22.04 or 24.04 target profile" >&2
   cat /etc/os-release >&2
   exit 1
 fi
@@ -296,7 +296,10 @@ ensure_account() {{
 ensure_account "evalbot" "$EVALBOT_KEY"
 ensure_account "eval-seed" "$EVAL_SEED_KEY"
 
-# Grant evalbot read-only log groups for H05/H07 where present on Ubuntu 22.04
+# Ensure non-root evalbot can read DigitalOcean cloud-init sshd drop-in for host.ssh_access
+if [ -f /etc/ssh/sshd_config.d/50-cloud-init.conf ]; then chmod 0644 /etc/ssh/sshd_config.d/50-cloud-init.conf; fi
+
+# Grant evalbot read-only log groups for H05/H07 where present on Ubuntu 22.04/24.04
 for grp in adm systemd-journal; do
   if getent group "$grp" >/dev/null 2>&1; then
     usermod -aG "$grp" evalbot
@@ -535,7 +538,9 @@ def render_handoff_markdown(
     docker_installed = prereqs.get("docker", {}).get("package_installed", False)
     post_ok = post_restore_access_report.get("ok") if post_restore_access_report else access_report.get("ok")
     hk_line = f" (SHA-256 fingerprint: `{host_key_fingerprint}`)" if host_key_fingerprint else ""
-    md = f"""# E07 Clean Probe Host Handoff — `clean-probe` (`164.92.107.75`)
+    host_name = manifest.get("host_name", "clean-probe")
+    host_address = manifest.get("host_address") or "164.92.107.75"
+    md = f"""# E07 Clean Probe Host Handoff — `{host_name}` (`{host_address}`)
 
 > **Audience:** Group H (`H05` install/rollback timeout probe & `H07` Telegraf profile verification) and Group E (`E-F04`).
 > **Security:** ZERO private keys or password hashes are included in this document or git. All runtime SSH keys live strictly under git-ignored `infra/keys/`.
@@ -593,7 +598,7 @@ def render_handoff_markdown(
    - For `host-web`, `host-docker`, and `host-web-docker` trials, Group H may use `eval-seed` to install/configure the target profile prerequisites (e.g., `nginx` with 2 distinct sites and/or `docker` Engine — keeping `telegraf` absent), then capture a profile-specific `before.json` via:
      ```bash
      .venv/bin/python -m stackhand.eval.probe_host capture-remote \\
-       --host 164.92.107.75 --user eval-seed \\
+       --host {host_address} --user eval-seed \\
        --key {eval_seed_key_relpath} --known-hosts {known_hosts_relpath} \\
        --snapshot-id <profile-snapshot-id> --out runs/h05-<profile>/before.json
      ```
@@ -606,7 +611,7 @@ def render_handoff_markdown(
 3. **Deterministic restoration back to baseline:**
    ```bash
    .venv/bin/python -m stackhand.eval.probe_host restore-remote \\
-     --host 164.92.107.75 --user eval-seed \\
+     --host {host_address} --user eval-seed \\
      --key {eval_seed_key_relpath} --known-hosts {known_hosts_relpath} \\
      --before runs/e07-clean-probe/before.json
    ```
