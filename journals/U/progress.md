@@ -2,12 +2,12 @@
 
 **Owner:** Senior Agent U (`848e266a-f518-46d9-a396-1b56b8155b2b`)
 **Scope:** Interface, Storage, Session API & Observability (`stackhand/app/`, `frontend/`, `pytests/app/`)
-**Latest `main` synced:** `83fa4ab` (includes `U-P1..U-P10`, `A-01..A-12`, `H-P1..H-P14`, `I-1..I-11`, `E-F01..E-F13`, `S-P1..S-P5`, `O-01` helpers & `O-07` generator)
+**Latest `main` synced:** `12dcc19` (includes `U-P1..U-P11`, `A-01..A-13`, `H-P1..H-P14`, `I-1..I-12`, `E-F01..E-F14`, `S-P1..S-P5`, `O-01`/`O-04` Part 1/`O-07`)
 
 ## Current Status
-- **ALL GROUP U PHASES (`U-P1` .. `U-P11` / `O-01` + `O-03` Group U) COMPLETE!**
-- **Wave `U-P11` (`O-01` Request Correlation, Dual Clocks, Safe Logs, Trace Lookup + `O-03` Group U):** **Complete (awaiting Root merge into `main`)**
-- **`group-U-code` HEAD:** `88f593544c0b92f90465947720cbc2bb80a82b72` (`88f5935`, cleanly merged with `main@83fa4ab`)
+- **ALL GROUP U PHASES (`U-P1` .. `U-P12` / `O-01`, `O-03` U, `O-05`) COMPLETE!**
+- **Wave `U-P12` (`O-05` Metrics/SLI Engine, Read-Only Operator API, Local Apache ECharts SVG Dashboard & CP-O1 Span Links):** **Complete (awaiting Root merge into `main`)**
+- **`group-U-code` HEAD:** `5fc85a31b1877328e781cf3f31da32909e9addf3` (`5fc85a3`, merged on `main@0a4c91a`, conflict-free with `main@12dcc19`)
 
 ## Completed Phases
 
@@ -42,18 +42,26 @@
 - **Merged on `main`:** code `f37ac88`, docs `827fe3c` (`GET /internal/sandbox/status`, `POST /internal/sandbox/reset`, all 4 public cache resets, 30 new tests, OpenAPI byte-identical).
 
 ### Wave `U-P11` (`O-01` + `O-03` Group U) — Request Root Correlation, Dual Clocks, Safe JSON Logs, OTel Firewall, Trace Lookup & `O-03` App Hooks (`RD-008` / `OD-002`)
-- **Code commit (`group-U-code`):** `88f5935` (`8f9cf71` + merge `bd41857` with `main@83fa4ab` + `install.py` absent-source `new_write=None` fix)
-- **Delivered (strictly `stackhand/app/` + `pytests/app/`, 0 bytes changed in `frontend/`):**
-  - **SQLite v2 & `VIEW ev` (`db.py`, `journal.py`, `replay.py`):** Bumped `SCHEMA_VERSION = 2` (`OBSERVABILITY_SCHEMA_VERSION`), added 9 v2 columns on `journal_events` (`request_id`, `parent_span_id`, `trace_mode`, `observed_at_utc`, `clock_source`, `duration_ns`, `duration_reason`, `content_hash_version`, `sli_excluded`), new `request_records` and `request_waits` tables, idempotent `ensure_schema(engine)` (refusing `mode=ro`), v2 `VIEW ev` (`COALESCE(je.sli_excluded, 0) = 0`, strict v2 `mdv` projection), and 7 new `OD-002` event kinds (23 total: `request.started`, `request.finished`, `turn.started`, `turn.finished`, `state.read`, `state.write`, `ssh.attempt`).
-  - **Idempotency v2, Explicit Parent Context & Re-keyed Spans (`journal.py`, `telemetry.py`):** Checked `event_id` + v2 semantic fingerprint (distinguishing `ts_explicit: true/false`, excluding auto-IDs/`observed_at_utc`) inside `BEGIN IMMEDIATE` BEFORE `_prepare_telemetry_for_append` & `tool.finished` enrichment (uniform across `append`, `record_feedback`, `record_system_error_safe`); decoupled `TelemetryParentContext` from child `span_id`; re-keyed all 5 active span registries (tool by `(scope_kind, scope_id, run_id or "", call_id)`, model by `(scope_kind, scope_id, model_call_id, attempt_no)`); added locked Group A peer methods (`record_turn_*`, `record_state_*`, `record_ssh_attempt`, `close_interrupted_tool_span`), `open_technical_request` (`O-01-T09`), `record_minimal_e2e_measurement`, and `reset_runtime_state`.
-  - **OTel `1.46.1` Env Firewall, Client Isolation & Eval-Only OpenInference (`telemetry.py`, `graph_adapter.py`, `api.py`, `sessions.py`):** Switched to `Resource({...})`, `_IsolatedOtlpSession(trust_env=False, redirects=False)` with env OTLP header stripping, explicit empty `Context()` for request roots + `session.id`, `langsmith.tracing_context(enabled=False)` around `LangGraphSessionRunner.start`/`resume`, injected `JournalStore` guard in `create_app(env="client")`, lazy eval-only `stackhand.observability.openinference` (`LLM`/`TOOL`/`CHAIN`/`AGENT` attributes, zero import in `client`), exact `work`/`add`/Stop/replace/wait/feedback request lifecycle & single-process `time.monotonic_ns()` durations.
-  - **Strict Safe JSON Logs, Uvicorn Logging & Trace Lookup (`config.py`, `__main__.py`, `telemetry.py`, `removal.py`, `OPERATIONS.md`):** Wired `SafeJsonLoggingFilter` + `SafeJsonPassthroughFormatter` + `SafeLogRecord(strict=True, extra="forbid")` across app JSON file logs, fallback logs (without `seq`), `app.started`, and `build_uvicorn_log_config(...)`; implemented `lookup_trace(...) -> TraceLookupReport` combining SQLite + JSON logs + Phoenix (`phoenix_client` + `httpx` dual `01c` paths, `trust_env=False`, `follow_redirects=False`); added `InstallReceiptValidationResult.mandatory_inputs`, enriched `server.deleted`, `ReplaySentinelCredentials` production guards (`servers.py`, `preflight.py`, `install.py`), and `OPERATIONS.md` §1.4/§2.1 data-governance & archive boundaries.
-  - **Tests (`pytests/app/test_o01_observability.py` + 10 updated app suites):** Full coverage of `O-01-T01..T09` + Group U `O-03` checks.
-- **Verified checks on `88f5935` (ALL PASS):**
-  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: `Success: no issues found in 39 source files`.
-  - `pytest pytests/app pytests/agents pytests/observability pytests/handles pytests/inference -q`: **`988 passed, 5 skipped, 0 failed`** (incl. `162 passed, 1 skipped` in `pytests/app` — offline Phoenix tunnel skip — and 100% of Group A `A-12` `test_observability_o02_o03.py` & `test_row11c`!).
-  - `python -m stackhand.app.examples`: PASS; `git diff frontend/`: empty (0 bytes).
-  - *Cross-group note:* `pytests/eval` has 1 pre-O-01 line at `stackhand/eval/system_suite.py:3984` (`r.get("cause")` on `system.error.fallback`), already coordinated with Senior E for `E-F14` (`bool(r.get("reason_code") or r.get("cause"))`).
+- **Merged on `main`:** `6a185f3` (code `88f5935`, docs `b7046ea`; `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` across 5 groups).
+
+### Wave `U-P12` (`O-05` + CP-O1 Finding 2) — Request/Session SLI Engine, Read-Only Operator API, Local Apache ECharts SVG Dashboard & Terminal Span Links
+- **Code commit (`group-U-code`):** `5fc85a3` (merged on `main@0a4c91a`, conflict-free with `main@12dcc19`; strictly `stackhand/app/`, `frontend/src/`, `pytests/app/`; `frontend/openapi.json`, `generated.ts`, `package*.json`, `App.tsx` untouched)
+- **Delivered:**
+  - **Consistent Read-Only Snapshot & Pure Metrics Engine (`stackhand/app/{db,metrics,replay}.py`):**
+    - `open_readonly_sqlite_engine(db_path)` (`mode=ro&uri=true`, `PRAGMA query_only = ON`, zero WAL/schema side effects).
+    - `Engine | Connection` single-transaction snapshot support on `compute_sli_report`, `compute_latency_stats`, `compute_resource_stats`, `compute_operator_overview`, and `list_operator_requests`.
+    - Shared pure `compute_operator_overview_from_events(...)` and `compute_operator_overview_from_bundle(...)` (1-to-1 compatible with Group O's `O-04` strict v2 bundle, `VerifiedReplayBundle`, and U14 `ObservationsBundle`): whole-task/session contamination exclusion before `VIEW ev`, strict `observed_at_utc` `[from, to)` slicing, strict v2 `model_dispatch_validations` (0 `COALESCE`/tool fallback) with overlapping `fmt_json`/`fmt_schema` failures, `LEFT JOIN` physical send denominators for TTFT (R-7 ms, never substituting full latency) & single-source GPU cost (`RD-003` `$0.50/h`, zero `session.closed` double-count, visible lower bound on partial coverage), pre-join tool aggregation by `(scope_kind, scope_id, run_id, call_id)` (incl. `O-03-T11` interrupted `delegate`), deduplicated work escalations/rejects & separate `add` `deny` denominator, R-7 step stats & unrounded `>= p95` tail exemplars, and strictly monotonic latencies (`duration_ns`, `wait_ns`, sender `minimal_e2e_ns <= 120s`).
+    - Backward-compatible `ObservationsBundle` optional fields (`dispatch_validations`, `request_records`, `request_waits`).
+  - **Read-Only Operator API (`stackhand/app/operator_api.py` + `api.py` + `__init__.py`):**
+    - Strict Pydantic v2 `response_model` (`extra="forbid"`), `Cache-Control: no-store`, `include_in_schema=False`: `GET /api/operator/overview`, `GET /api/operator/requests`, `GET /api/operator/traces/{trace_id}` (reusing `lookup_trace` + `stackhand.observability.phoenix` with `trust_env=False`, `follow_redirects=False` in `eval`; local-only with zero outbound requests in `client`), plus `GET /operator` / `GET /operator/{subpath:path}` SPA routes before `StaticFiles`.
+  - **Isolated Local Read-Only Operator Dashboard (`frontend/src/operator/` + `frontend/src/main.tsx`):**
+    - Pathname-isolated lazy `<OperatorDashboardApp />` on `/operator` (`/` renders `<App />` untouched); tree-shaken local `echarts/core` + `SVGRenderer` (`EChartSvg.tsx`, zero CDN URLs in `frontend/dist/`, clean `ResizeObserver`/`dispose()`, `params.data` click -> trace drill-down without `trace_id` on axis labels); SLI cards (`н/д` + coverage/gap reasons), 3 interactive SVG charts, sortable/filterable requests table (display-only filtering), trace drill-down drawer, and explicit snapshot Refresh button.
+  - **CP-O1 Finding 2 (`O-03 #1` / `O-03-T13`):** Added `turn_id: str | None = None` (`stackhand.turn_id`) to `TelemetryRecorder.start_tool_span`, forwarded `norm.turn_id` in `JournalStore._prepare_telemetry_for_new_event`, and wrote terminal `"stackhand.event_id": event_id` in `_finalize_telemetry_after_append` across finished `tool`, `model`, `turn`, `agent`, and `request` spans.
+  - **Tests:** `pytests/app/test_o05_metrics_dashboard.py` (13 tests: `O-05-T01..T12` + CP-O1 span links) + `frontend/src/__tests__/operator_dashboard.test.tsx` (5 tests).
+- **Verified checks on `5fc85a3` (ALL PASS):**
+  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: `Success: no issues found in 41 source files`.
+  - `pytest pytests/app -v`: **`175 passed, 1 skipped`** (0 failed); full repo `pytest pytests -q`: **`1345 passed, 6 skipped, 0 failed`**.
+  - Frontend: `tsc --noEmit` 0 errors, `npm run build` 0 errors (`OperatorDashboardApp` code-split into separate chunk, `ZERO_CDN_URLS` in `frontend/dist/`), `vitest run` **`8 files / 53 passed (53)`**.
 
 ## Complete Phase Roadmap
 | Phase | Tasks | Status | Code Commit | Docs Commit | Notes |
@@ -68,4 +76,5 @@
 | U-P8 | UX `**bold**` & `replay.py` flake | **Merged** | `5b01f77` | `ddd9ea4` | 45/45 Vitest, 50/50 stress, 905 passed full pytest |
 | U-P9 | Audit refactor & cleanliness | **Merged** | `4639f06` | `a2cc660` | 48/48 Vitest, 123/123 `pytests/app`, 927 passed full pytest |
 | U-P10 | Eval-only sandbox status & reset | **Merged** | `f37ac88` | `827fe3c` | 30 new tests, 153/153 `pytests/app`, OpenAPI byte-identical |
-| U-P11 | `O-01` + `O-03` Group U (`RD-008` / `OD-002`) | **Complete (pending Root merge)** | `88f5935` | *(this commit)* | `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` across 5 groups; ruff+mypy clean |
+| U-P11 | `O-01` + `O-03` Group U (`RD-008` / `OD-002`) | **Merged** | `88f5935` | `b7046ea` | `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` |
+| U-P12 | `O-05` SLI/Dashboard + CP-O1 span links | **Complete (pending Root merge)** | `5fc85a3` | *(this commit)* | `O-05-T01..T12` + CP-O1 PASS; `1345 passed` full pytest, 53/53 Vitest, 0 CDN |
