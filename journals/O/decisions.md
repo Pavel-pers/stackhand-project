@@ -140,3 +140,12 @@ Exported by `stackhand/observability/` (pure, zero side effects, directly import
    - `verify_phoenix_span_exists(base_url, *, project_identifier="default", trace_id, span_id, timeout_s=5.0, headers=None, mode="auto", transport=None)` (`05.7` drill-down).
 6. **`stackhand.observability.ttft`** (`02.6` / `02e`):
    - `make_attempt_correlation_id() -> str` (opaque `att-<32hex>`), `build_ttft_request_headers(attempt_id) -> dict[str, str]`, `parse_ttft_response_headers(response_headers, *, expected_attempt_id, ...) -> TtftMeasurement`.
+
+---
+
+## OD-003 · Prototype `01c` (`arize-phoenix-client==5.1.0`) Accepted with Hermetic `httpx` Dual-Path Fallback (2026-12-18)
+- **Verification:** `pytests/observability/test_o01_helpers.py` (`31 passed`, `ruff` & `mypy` 0 errors, commit `f0c556a`).
+- **Findings:**
+  1. `arize-phoenix-client==5.1.0` (`Client(http_client=http)` + `spans.get_spans(project_identifier=..., trace_ids=[tid], limit=N+1, timeout=...)`) passes the 101-span 2-page parity test, catches page-2 parent tampering and excess spans, respects `trust_env=False` & `follow_redirects=False` when given an explicit `httpx.Client`, and leaks 0 requests/headers to env proxies or env `PHOENIX_CLIENT_HEADERS`/`PHOENIX_API_KEY`/`OTEL_EXPORTER_OTLP_HEADERS`.
+  2. Two constraints handled in `stackhand/observability/phoenix.py`: (a) `arize-phoenix-client` lives in `[project.optional-dependencies].dev`, so it is imported lazily inside `_fetch_via_phoenix_client` (never at package top-level or in `client` mode); (b) `ServerVersionGuard` queries `GET /arize_phoenix_version` (`>= 13.9.0` for `trace_ids`) and `Spans.get_spans` requires a finite integer `limit`, so `mode="auto"` falls back seamlessly to `mode="httpx"` when the package is absent, server version is older, or `limit=None` full-cursor excess draining is requested.
+  3. All three readers (`phoenix_client`, `httpx` `/spans`, `httpx_otlpv1` `/spans/otlpv1`) normalize to identical `SpanTriple(trace_id, span_id, parent_span_id)` verified by one shared `verify_span_tree(...)`.
