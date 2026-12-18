@@ -3646,7 +3646,10 @@ def validate_strict_manifest_schedule_and_params(
     - Rejects ``bool`` or ``float`` (e.g. ``11.0``, ``True``, ``False``) in ``manifest["seeds"]``,
       ``selection.selected_leaves`` seeds, and sampling/options ``seed`` fields.
     - Rejects non-bool ``stream`` / ``truncate`` values (e.g. ``0`` instead of ``False``).
-    - Validates exact ``expected_model_tag``, ``expected_digest``, and ``expected_candidate_id`` when provided.
+    - Validates exact ``expected_model_tag``, ``expected_digest``, and ``expected_candidate_id`` when provided
+      (when ``model.model_tag`` is present and matches, non-tag quantization metadata in ``model.version``
+      such as ``"Q8_0"`` emitted by ``stackhand.eval.results.normalize_model_manifest_block`` is accepted
+      while conflicting tag strings in ``model.version`` are still rejected).
     """
     spec = extract_manifest_repeat_schedule(
         manifest,
@@ -3661,20 +3664,39 @@ def validate_strict_manifest_schedule_and_params(
     prov_gate = _as_mapping(manifest.get("provenance_gate"))
 
     if expected_model_tag is not None:
-        actual_tag = _optional_str(
-            model_block.get("model_tag") or model_block.get("model") or manifest.get("model_tag")
+        actual_tag = (
+            _optional_str(model_block.get("model_tag"))
+            or _optional_str(model_block.get("model"))
+            or _optional_str(manifest.get("model_tag"))
         )
-        if actual_tag != expected_model_tag:
-            raise ValueError(
-                "Strict manifest parameter validation failed: model_tag mismatch "
-                f"(expected={expected_model_tag!r}, observed={actual_tag!r})"
-            )
         ver_tag = _optional_str(model_block.get("version"))
-        if ver_tag is not None and ver_tag != expected_model_tag:
-            raise ValueError(
-                "Strict manifest parameter validation failed: model.version mismatch "
-                f"(expected={expected_model_tag!r}, observed={ver_tag!r})"
-            )
+        if actual_tag is not None:
+            if actual_tag != expected_model_tag:
+                raise ValueError(
+                    "Strict manifest parameter validation failed: model_tag mismatch "
+                    f"(expected={expected_model_tag!r}, observed={actual_tag!r})"
+                )
+            if ver_tag is not None:
+                quant_val = _optional_str(model_block.get("quantization"))
+                is_quant_metadata = (":" not in ver_tag) or (
+                    quant_val is not None and ver_tag == quant_val
+                )
+                if not is_quant_metadata and ver_tag != expected_model_tag:
+                    raise ValueError(
+                        "Strict manifest parameter validation failed: model.version mismatch "
+                        f"(expected={expected_model_tag!r}, observed={ver_tag!r})"
+                    )
+        else:
+            if ver_tag is None:
+                raise ValueError(
+                    "Strict manifest parameter validation failed: model_tag mismatch "
+                    f"(expected={expected_model_tag!r}, observed=None)"
+                )
+            if ver_tag != expected_model_tag:
+                raise ValueError(
+                    "Strict manifest parameter validation failed: model.version mismatch "
+                    f"(expected={expected_model_tag!r}, observed={ver_tag!r})"
+                )
         prov_tag = _optional_str(prov_gate.get("model_tag"))
         if prov_tag is not None and prov_tag != expected_model_tag:
             raise ValueError(

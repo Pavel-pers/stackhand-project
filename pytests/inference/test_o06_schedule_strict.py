@@ -29,6 +29,7 @@ import pytest
 
 import stackhand.inference as inference_pkg
 import stackhand.inference.baseline as baseline_mod
+from stackhand.eval.judge import JudgeManifestConfig
 from stackhand.eval.repeat_schedule import (
     SCHEDULE_321_REMAINING_ADD_E2E_1X,
     resolve_repeat_schedule,
@@ -36,17 +37,24 @@ from stackhand.eval.repeat_schedule import (
 from stackhand.eval.repeat_schedule import (
     compute_repeat_schedule_hash as eval_compute_repeat_schedule_hash,
 )
+from stackhand.eval.results import (
+    build_reproducible_manifest,
+    load_model_identity_from_stand_report,
+    validate_reproducible_manifest,
+)
 from stackhand.inference import (
     DEFAULT_GPU_HOURLY_RATE_USD,
     GPU_MEASUREMENT_SOURCE,
     STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS,
     GpuMeasurementObservation,
     RepeatScheduleSpec,
+    RunBuildIdentity,
     assert_adr008_artifact_clean,
     build_gpu_observations_from_model_events,
     compute_gpu_cost,
     compute_repeat_schedule_hash,
     extract_manifest_repeat_schedule,
+    get_build_profile,
     summarize_cycle_gpu_costs,
     validate_strict_manifest_schedule_and_params,
 )
@@ -675,6 +683,197 @@ def test_validate_strict_manifest_params_rejects_bad_temp_stream_seed_tag_digest
             base,
             expected_candidate_id="qwen36-35b-a3b-r38",
         )
+
+
+def _build_real_eval_321_manifest(
+    *,
+    model_override: dict[str, Any] | None = None,
+    use_build_identity: bool = False,
+) -> dict[str, Any]:
+    """Build a genuine cross-group manifest via Group E ``build_reproducible_manifest`` + Group I ``get_build_profile``."""
+    leaves = _load_v05_selected_leaves()
+    applicable_variants = {
+        str(leaf["test_id"]): len(leaf.get("applicable_variants") or ["default"])
+        for leaf in leaves
+    }
+    eval_spec = resolve_repeat_schedule("3-2-1", applicable_test_variants=applicable_variants)
+    seeds: dict[str, dict[str, int]] = {}
+    for idx, leaf in enumerate(leaves, start=1):
+        tid = str(leaf["test_id"])
+        k_i = eval_spec.planned_repeats_for(tid)
+        seeds[tid] = {str(r): idx * 100 + r for r in range(1, k_i + 1)}
+
+    profile = get_build_profile(LEADER_CANDIDATE_ID)
+    profile_with_digest = profile.with_runtime_tag_digest(LEADER_DIGEST)
+    build_identity = (
+        RunBuildIdentity.from_profile(profile, seed=11, runtime_tag_digest=LEADER_DIGEST)
+        if use_build_identity
+        else None
+    )
+    return build_reproducible_manifest(
+        run_id="o06-cp02-cross-group-regression",
+        portion="minimum",
+        modes=("node-isolate", "e2e", "chain"),
+        selected_leaves=leaves,
+        repeats=eval_spec.max_planned_repeats,
+        seeds=seeds,
+        dataset_hash="a" * 64,
+        role_prompt_hashes={
+            "orchestrator": "1" * 64,
+            "local_agent": "2" * 64,
+            "inspector": "3" * 64,
+            "curator": "4" * 64,
+        },
+        model=model_override,
+        build_identity=build_identity,
+        build_profile=profile if use_build_identity else profile_with_digest,
+        judge_config=JudgeManifestConfig(codex_cli_version="0.172.0"),
+        repeat_schedule_spec=eval_spec,
+    )
+
+
+def test_real_build_reproducible_manifest_passes_strict_validator_with_quantization_version() -> None:
+    """Wave I-13b / CP-O2 Peer Bug #1: real ``build_reproducible_manifest`` (version='Q8_0') passes strict gate cleanly."""
+    # 1. Default build_reproducible_manifest(..., build_profile=get_build_profile("qwen38-27b"))
+    manifest_default = _build_real_eval_321_manifest()
+    assert validate_reproducible_manifest(manifest_default, require_live_model_digest=True).ok is True
+    assert manifest_default["model"]["model_tag"] == LEADER_MODEL_TAG
+    assert manifest_default["model"]["version"] == "Q8_0"
+    assert "quantization" not in manifest_default["model"]
+
+    spec_default = validate_strict_manifest_schedule_and_params(
+        manifest_default,
+        expected_model_tag=LEADER_MODEL_TAG,
+        expected_digest=LEADER_DIGEST,
+        expected_candidate_id=LEADER_CANDIDATE_ID,
+        expected_repeat_schedule="3-2-1",
+    )
+    assert spec_default.planned_units_total == 489
+    assert spec_default.planned_runs_by_repeat == {"1": 215, "2": 199, "3": 75}
+    assert spec_default.repeat_schedule_hash is not None
+    assert spec_default.repeat_schedule_hash.startswith(EXPECTED_CANONICAL_321_HASH_PREFIX)
+
+    # 2. Explicit quantization="Q8_0" alongside version="Q8_0" and model_tag="stackhand-qwen38-27b:q8"
+    manifest_quant = _build_real_eval_321_manifest(model_override={"quantization": "Q8_0"})
+    assert manifest_quant["model"]["model_tag"] == LEADER_MODEL_TAG
+    assert manifest_quant["model"]["version"] == "Q8_0"
+    assert manifest_quant["model"]["quantization"] == "Q8_0"
+    spec_quant = validate_strict_manifest_schedule_and_params(
+        manifest_quant,
+        expected_model_tag=LEADER_MODEL_TAG,
+        expected_digest=LEADER_DIGEST,
+        expected_candidate_id=LEADER_CANDIDATE_ID,
+        expected_repeat_schedule="3-2-1",
+    )
+    assert spec_quant.planned_units_total == 489
+
+    # 3. With RunBuildIdentity + BuildProfile (matches admission / replay / test_o06_strict_eval)
+    manifest_with_bid = _build_real_eval_321_manifest(use_build_identity=True)
+    assert manifest_with_bid["model"]["model_tag"] == LEADER_MODEL_TAG
+    assert manifest_with_bid["model"]["version"] == "Q8_0"
+    spec_bid = validate_strict_manifest_schedule_and_params(
+        manifest_with_bid,
+        expected_model_tag=LEADER_MODEL_TAG,
+        expected_digest=LEADER_DIGEST,
+        expected_candidate_id=LEADER_CANDIDATE_ID,
+        expected_repeat_schedule="3-2-1",
+    )
+    assert spec_bid.planned_units_total == 489
+
+    # 4. With real stand report model identity overlay
+    stand_model = load_model_identity_from_stand_report(
+        REPO_ROOT / "models" / "inference" / "stand_reports" / "qwen38-27b.json",
+        profile=get_build_profile(LEADER_CANDIDATE_ID),
+    )
+    assert stand_model["model_tag"] == LEADER_MODEL_TAG
+    manifest_stand = _build_real_eval_321_manifest(model_override=stand_model)
+    assert manifest_stand["model"]["version"] == "Q8_0"
+    spec_stand = validate_strict_manifest_schedule_and_params(
+        manifest_stand,
+        expected_model_tag=LEADER_MODEL_TAG,
+        expected_digest=str(manifest_stand["model"]["runtime_tag_digest"]),
+        expected_candidate_id=LEADER_CANDIDATE_ID,
+        expected_repeat_schedule="3-2-1",
+    )
+    assert spec_stand.planned_units_total == 489
+
+
+def test_real_build_reproducible_manifest_rejects_conflicting_version_tag_and_missing_model_tag() -> None:
+    """Wave I-13b / CP-O2 Peer Bug #1: reject conflicting tag in version, missing model_tag with Q8_0/wrong tag, and wrong model_tag."""
+    base = _build_real_eval_321_manifest(model_override={"quantization": "Q8_0"})
+    wrong_tag = "stackhand-qwen36-35b-a3b:q8-r38"
+
+    # 1. Conflicting Ollama tag string in model.version MUST still be rejected!
+    m_conflict_ver = copy.deepcopy(base)
+    m_conflict_ver["model"]["version"] = wrong_tag
+    with pytest.raises(ValueError, match="model.version mismatch"):
+        validate_strict_manifest_schedule_and_params(
+            m_conflict_ver,
+            expected_model_tag=LEADER_MODEL_TAG,
+            expected_digest=LEADER_DIGEST,
+            expected_repeat_schedule="3-2-1",
+        )
+
+    # 2. Missing model_tag + model.version="Q8_0" MUST be rejected!
+    m_no_tag_quant = copy.deepcopy(base)
+    del m_no_tag_quant["model"]["model_tag"]
+    assert m_no_tag_quant["model"]["version"] == "Q8_0"
+    with pytest.raises(ValueError, match="model.version mismatch"):
+        validate_strict_manifest_schedule_and_params(
+            m_no_tag_quant,
+            expected_model_tag=LEADER_MODEL_TAG,
+            expected_digest=LEADER_DIGEST,
+            expected_repeat_schedule="3-2-1",
+        )
+
+    # 3. Missing model_tag + wrong tag in model.version MUST be rejected!
+    m_no_tag_wrong_ver = copy.deepcopy(base)
+    del m_no_tag_wrong_ver["model"]["model_tag"]
+    m_no_tag_wrong_ver["model"]["version"] = wrong_tag
+    with pytest.raises(ValueError, match="model.version mismatch"):
+        validate_strict_manifest_schedule_and_params(
+            m_no_tag_wrong_ver,
+            expected_model_tag=LEADER_MODEL_TAG,
+            expected_digest=LEADER_DIGEST,
+            expected_repeat_schedule="3-2-1",
+        )
+
+    # 4. Missing BOTH model_tag and model.version MUST be rejected!
+    m_no_tag_no_ver = copy.deepcopy(base)
+    del m_no_tag_no_ver["model"]["model_tag"]
+    del m_no_tag_no_ver["model"]["version"]
+    with pytest.raises(ValueError, match="model_tag mismatch"):
+        validate_strict_manifest_schedule_and_params(
+            m_no_tag_no_ver,
+            expected_model_tag=LEADER_MODEL_TAG,
+            expected_digest=LEADER_DIGEST,
+            expected_repeat_schedule="3-2-1",
+        )
+
+    # 5. Wrong model_tag MUST be rejected (even when version="Q8_0" or version==expected_model_tag)!
+    for ver_value in ("Q8_0", LEADER_MODEL_TAG):
+        m_wrong_tag = copy.deepcopy(base)
+        m_wrong_tag["model"]["model_tag"] = wrong_tag
+        m_wrong_tag["model"]["version"] = ver_value
+        with pytest.raises(ValueError, match="model_tag mismatch"):
+            validate_strict_manifest_schedule_and_params(
+                m_wrong_tag,
+                expected_model_tag=LEADER_MODEL_TAG,
+                expected_digest=LEADER_DIGEST,
+                expected_repeat_schedule="3-2-1",
+            )
+
+    # 6. Missing model_tag with exact matching model.version == expected_model_tag passes cleanly.
+    m_no_tag_exact_ver = copy.deepcopy(base)
+    del m_no_tag_exact_ver["model"]["model_tag"]
+    m_no_tag_exact_ver["model"]["version"] = LEADER_MODEL_TAG
+    spec_fallback = validate_strict_manifest_schedule_and_params(
+        m_no_tag_exact_ver,
+        expected_model_tag=LEADER_MODEL_TAG,
+        expected_digest=LEADER_DIGEST,
+        expected_repeat_schedule="3-2-1",
+    )
+    assert spec_fallback.planned_units_total == 489
 
 
 # ---------------------------------------------------------------------------
