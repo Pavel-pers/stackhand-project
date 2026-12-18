@@ -226,6 +226,15 @@
   - Added 18-case 3-way parity + recompute + `GpuSamplerHook` regression test (`pytests/eval/test_o06_strict_eval.py::test_e_f16_gpu_3way_parity_and_recompute_honesty`) verifying 100% agreement across Group E, Group U, and Group I (`329 passed, 1 skipped` in `pytests/eval pytests/observability`, `40/40` in `test_o05_metrics_dashboard.py` + `test_o06_schedule_strict.py`, `ruff` clean).
 - **Rationale:** Closes CP-O2 Peer Bug #2 surfaced by Senior O's 3-way pre-flight and guarantees bit-for-bit GPU time/cost parity across Group E, Group U, and Group I before launching the live 489-run `O-06` leader evaluation.
 
+## ED-021 · Wave `E-F17` (`CP-O2 Final Bug #6`): `ModelConfig` `manifest_extra` Propagation & Non-42/Zero-Seed Replay Parity
+- **Date:** 2026-12-18
+- **Phase:** `E-F17` (`2626a37` code, synced with `main@cc2dd3a`)
+- **Decision:**
+  - Added canonical `_model_config_to_sampling_params` / `_manifest_has_sampling_params` helpers and optional `bundle_manifest_extra: Mapping[str, Any] | None = None` to `stackhand/eval/runner.py::run_system_i06_scenario`, propagating `seed`, `model_tag`, and `sampling_params` from `scripted_client.config` into `export_strict_v2_replay_bundle_from_journal(..., manifest_extra=...)` (and mirrored across `run_node_isolate_variant` and `baseline_executors.py::_collect_sessions_events_and_export` so all 3 v2 bundle export sites preserve `seed`, `model_tag`, and `sampling_params`).
+  - Hardened `stackhand/eval/strict_replay.py::_make_model_config_from_manifest` to resolve `seed` with strict non-bool `int` checks across `model.*`, top-level, and `build.*` layouts (preserving `seed=0` without falsy fallback to `42`), honor falsy sampling parameters (`temperature=0.0`, `think=False`, `truncate=None`), and remove the latent `stream=base_cfg.stream` crash on custom `model_tag`.
+  - Added `test_e_f17_eval_system_non42_and_zero_seed_manifest_and_strict_replay` (`seed=9`, `seed=0` + `bundle_manifest_extra`, custom `ModelConfig` `seed=17`) and `test_e_f17_make_model_config_from_manifest_edge_cases` in `pytests/eval/test_o04_strict_replay.py` (`227/227` `pytests/eval`, `121 passed, 1 skipped` `test_o04_strict_replay.py` + `pytests/observability`, `ruff` clean).
+- **Rationale:** Closes the final CP-O2 seam (`eval_system` non-42 seed divergence at step 0) and eliminates latent `seed=0` / custom-model replay edge cases ahead of CP-O2 sign-off and live 489-run `O-06` execution.
+
 
 
 
