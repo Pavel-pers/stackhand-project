@@ -6,11 +6,12 @@ or any unauthorized attribute (also preserving SQLAlchemy deferred_raiseload saf
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from .serialization import count_words
+from .serialization import count_words, dumps_model_json
 from .types import InvalidStateError
 
 
@@ -162,6 +163,8 @@ class InspectorArtifact:
     full_desc: str
     tags: tuple[str, ...]
     tags_full_desc: Mapping[str, str]
+    artifact_version: str = ""
+    submit_call_id: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.full_desc, "full-desc")
@@ -173,6 +176,17 @@ class InspectorArtifact:
             )
         object.__setattr__(self, "tags", tags)
         object.__setattr__(self, "tags_full_desc", tags_full_desc)
+        if not isinstance(self.artifact_version, str):
+            raise InvalidStateError("InspectorArtifact.artifact_version must be a string")
+        if not self.artifact_version:
+            digest = hashlib.sha256(
+                dumps_model_json(self.to_wire_dict()).encode("utf-8")
+            ).hexdigest()[:16]
+            object.__setattr__(self, "artifact_version", f"v1:{digest}")
+        if self.submit_call_id is not None and (
+            not isinstance(self.submit_call_id, str) or not self.submit_call_id.strip()
+        ):
+            raise InvalidStateError("InspectorArtifact.submit_call_id must be a non-empty string or None")
 
     def to_wire_dict(self) -> dict[str, Any]:
         return {
@@ -320,15 +334,31 @@ def project_inspector_form(form: Any) -> InspectorFormProjection:
 
 
 def project_inspector_artifact(artifact: Any) -> InspectorArtifact:
-    """Project and validate an inspector submit artifact strictly to its 3 fields."""
+    """Project and validate an inspector submit artifact strictly to its 3 fields (+ version metadata)."""
     if isinstance(artifact, InspectorArtifact):
         return artifact
+    raw_version = (
+        artifact.get("artifact_version", "")
+        if isinstance(artifact, Mapping)
+        else getattr(artifact, "artifact_version", "")
+    )
+    raw_submit_call_id = (
+        artifact.get("submit_call_id")
+        if isinstance(artifact, Mapping)
+        else getattr(artifact, "submit_call_id", None)
+    )
     return InspectorArtifact(
         full_desc=_read_field(artifact, "full-desc", "full_desc"),
         tags=_require_tags(_read_field(artifact, "tags"), require_host=True),
         tags_full_desc=_require_str_map(
             _read_field(artifact, "tags-full-desc", "tags_full_desc"),
             "tags-full-desc",
+        ),
+        artifact_version=str(raw_version) if isinstance(raw_version, str) else "",
+        submit_call_id=(
+            str(raw_submit_call_id)
+            if isinstance(raw_submit_call_id, str) and raw_submit_call_id.strip()
+            else None
         ),
     )
 

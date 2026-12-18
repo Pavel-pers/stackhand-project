@@ -333,6 +333,8 @@ def _serialize_stored_event(ev: StoredJournalEvent) -> dict[str, Any]:
         "seq": ev.seq,
         "public_seq": ev.public_seq,
         "ts": ev.ts,
+        "observed_at_utc": ev.observed_at_utc,
+        "clock_source": ev.clock_source,
         "kind": ev.kind,
         "session_id": ev.session_id,
         "operation_id": ev.operation_id,
@@ -345,10 +347,17 @@ def _serialize_stored_event(ev: StoredJournalEvent) -> dict[str, Any]:
         "model_call_id": ev.model_call_id,
         "attempt_no": ev.attempt_no,
         "message_id": ev.message_id,
+        "request_id": ev.request_id,
         "is_fixture": ev.is_fixture,
         "fixture_ref": ev.fixture_ref,
         "trace_id": ev.trace_id,
         "span_id": ev.span_id,
+        "parent_span_id": ev.parent_span_id,
+        "trace_mode": ev.trace_mode,
+        "duration_ns": ev.duration_ns,
+        "duration_reason": ev.duration_reason,
+        "sli_excluded": ev.sli_excluded,
+        "correlation_status": ev.correlation_status,
         "payload": ev.payload,
     }
 
@@ -366,9 +375,22 @@ def _deserialize_stored_event(data: Mapping[str, Any]) -> StoredJournalEvent:
             f"Client or non-eval event (env={ev_env!r}) is forbidden in stand observations bundle."
         )
     assert_no_secrets(data)
+    schema_v = int(data["schema_version"])
+    req_id = str(data["request_id"]) if data.get("request_id") is not None else None
+    t_id = str(data["trace_id"]) if data.get("trace_id") is not None else None
+    corr = data.get("correlation_status")
+    if not isinstance(corr, str):
+        if schema_v < 2 and req_id is None:
+            corr = "legacy_uncorrelated"
+        elif req_id is not None and t_id is not None:
+            corr = "correlated"
+        elif req_id is None and t_id is None:
+            corr = "unbound"
+        else:
+            corr = "incomplete"
     return StoredJournalEvent(
         event_id=str(data["event_id"]),
-        schema_version=int(data["schema_version"]),
+        schema_version=schema_v,
         env=ev_env,
         scope_kind=str(data["scope_kind"]),
         scope_id=str(data["scope_id"]),
@@ -391,8 +413,17 @@ def _deserialize_stored_event(data: Mapping[str, Any]) -> StoredJournalEvent:
         message_id=str(data["message_id"]) if data.get("message_id") is not None else None,
         is_fixture=bool(data.get("is_fixture", False)),
         fixture_ref=str(data["fixture_ref"]) if data.get("fixture_ref") is not None else None,
-        trace_id=str(data["trace_id"]) if data.get("trace_id") is not None else None,
+        trace_id=t_id,
         span_id=str(data["span_id"]) if data.get("span_id") is not None else None,
+        request_id=req_id,
+        parent_span_id=str(data["parent_span_id"]) if data.get("parent_span_id") is not None else None,
+        trace_mode=str(data["trace_mode"]) if data.get("trace_mode") is not None else None,
+        observed_at_utc=str(data["observed_at_utc"]) if data.get("observed_at_utc") is not None else None,
+        clock_source=str(data["clock_source"]) if data.get("clock_source") is not None else None,
+        duration_ns=int(data["duration_ns"]) if data.get("duration_ns") is not None else None,
+        duration_reason=str(data["duration_reason"]) if data.get("duration_reason") is not None else None,
+        sli_excluded=bool(data.get("sli_excluded", False)),
+        correlation_status=corr,  # type: ignore[arg-type]
     )
 
 

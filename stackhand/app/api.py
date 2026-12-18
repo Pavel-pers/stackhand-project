@@ -33,6 +33,7 @@ from stackhand.app.db import (
     create_sqlite_engine,
     immediate_transaction,
     normalize_utc_timestamp,
+    utc_now_iso,
 )
 from stackhand.app.graph_adapter import (
     AllowAllPreflightChecker,
@@ -47,6 +48,7 @@ from stackhand.app.graph_adapter import (
 from stackhand.app.install import DEFAULT_UNINSTALL_TIMEOUT_S
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
+    ActiveRequestHandle,
     FeedbackConflictError,
     FeedbackRecordRow,
     JournalEventRow,
@@ -56,6 +58,8 @@ from stackhand.app.journal import (
     JournalValidationError,
     ModelDispatchValidationRow,
     PublicStreamEvent,
+    RequestRecordRow,
+    RequestWaitRow,
     scrub_secret_text,
 )
 from stackhand.app.removal import ServerDeletionService
@@ -106,6 +110,7 @@ from stackhand.app.sessions import (
     SessionNotFoundError,
 )
 from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.observability.safe_log import SafeLogRecord, emit_safe_log
 
 _NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _SSE_HEADERS = {
@@ -118,6 +123,8 @@ _SERVER_LIST_ADAPTER = TypeAdapter(list[ServerListItem])
 _SANDBOX_RESET_BODY: Any = Body(default_factory=SandboxResetRequest)
 
 _SANDBOX_RESET_TABLES: tuple[type[Any], ...] = (
+    RequestWaitRow,
+    RequestRecordRow,
     FeedbackRecordRow,
     ModelDispatchValidationRow,
     JournalEventRow,
@@ -382,12 +389,33 @@ def create_app(
             env="eval" if effective_env == "eval" else "client"
         )
 
+    if effective_env == "client":
+        explicit_client = env == "client" or (config is not None and config.env == "client")
+        injected_journals: list[JournalStore] = []
+        if journal is not None:
+            injected_journals.append(journal)
+        if session_manager is not None:
+            mgr_journal = getattr(session_manager, "_journal", None)
+            if isinstance(mgr_journal, JournalStore) and mgr_journal not in injected_journals:
+                injected_journals.append(mgr_journal)
+        for inj_j in injected_journals:
+            inj_tel = inj_j.telemetry
+            if inj_tel is not None and (inj_tel.is_enabled or inj_tel.exporter_count > 0):
+                raise ValueError(
+                    "Client environment forbids an injected JournalStore with an enabled TelemetryRecorder or exporters."
+                )
+            if explicit_client and inj_j.env != "client":
+                raise ValueError(
+                    "Client environment forbids an injected JournalStore configured for a non-client env."
+                )
+
     owns_logger = False
     resolved_logger: logging.Logger | None = app_logger
     if resolved_logger is None and config is not None and config.log_file is not None:
         resolved_logger = configure_json_file_logger(
             config.log_file,
             logger_name=f"stackhand.app.runtime.{uuid4().hex}",
+            env="eval" if effective_env == "eval" else "client",
         )
         owns_logger = True
 
@@ -408,6 +436,7 @@ def create_app(
         engine,
         env=effective_env,
         fallback_logger=resolved_logger,
+        event_logger=resolved_logger,
         telemetry=effective_telemetry if effective_telemetry.is_enabled else None,
     )
     checker: PreflightChecker = preflight_checker or AllowAllPreflightChecker()
@@ -639,7 +668,14 @@ def create_app(
 
         if is_dup:
             dup_msg = "Сервер с таким IP-адресом уже добавлен в список."
+            dup_req: ActiveRequestHandle | None = None
             try:
+                dup_req = services.journal.start_request(
+                    scope_kind="operation",
+                    scope_id=operation_id,
+                    request_kind="preflight",
+                    operation_id=operation_id,
+                )
                 services.journal.record_add_step(
                     scope_kind="operation",
                     scope_id=operation_id,
@@ -647,14 +683,35 @@ def create_app(
                     outcome="rejected",
                     details={"code": "duplicate_ip", "ip": form.ip, "user": form.user},
                     operation_id=operation_id,
+                    parent_context=dup_req.telemetry_parent,
                 )
+                services.journal.finish_request(dup_req.request_id, outcome="rejected")
             except JournalStorageError:
-                pass
+                if dup_req is not None:
+                    services.journal.release_request_spans(
+                        dup_req.request_id,
+                        error_code="journal_storage_error",
+                    )
             return JSONResponse(
                 status_code=409,
                 content=ErrorDetailResponse(code="duplicate_ip", message=dup_msg).model_dump(),
             )
 
+        pf_start_mono = services.journal.now_monotonic_ns()
+        pf_req: ActiveRequestHandle | None = None
+        pf_start_storage_failed = False
+        try:
+            pf_req = services.journal.start_request(
+                scope_kind="operation",
+                scope_id=operation_id,
+                request_kind="preflight",
+                operation_id=operation_id,
+                started_mono_ns=pf_start_mono,
+            )
+        except JournalStorageError:
+            pf_start_storage_failed = True
+
+        pf_parent = pf_req.telemetry_parent if pf_req is not None else None
         creds = form_to_transport_credentials(form, operation_id=operation_id)
         try:
             check_result = await services.preflight_checker.check(
@@ -663,6 +720,7 @@ def create_app(
             )
         except Exception as exc:  # noqa: BLE001 — boundary isolates arbitrary H04 preflight failures
             safe_exc = scrub_secret_text(str(exc) or type(exc).__name__, raw_secret=raw_key)
+            pf_dur = max(0, services.journal.now_monotonic_ns() - pf_start_mono)
             try:
                 services.journal.record_add_step(
                     scope_kind="operation",
@@ -671,9 +729,17 @@ def create_app(
                     outcome="failed",
                     details={"code": "preflight_failed", "reason": safe_exc, "ip": form.ip, "user": form.user},
                     operation_id=operation_id,
+                    duration_ns=pf_dur,
+                    parent_context=pf_parent,
                 )
+                if pf_req is not None:
+                    services.journal.finish_request(pf_req.request_id, outcome="failed")
             except JournalStorageError:
-                pass
+                if pf_req is not None:
+                    services.journal.release_request_spans(
+                        pf_req.request_id,
+                        error_code="journal_storage_error",
+                    )
             return JSONResponse(
                 status_code=422,
                 content=ErrorDetailResponse(
@@ -682,6 +748,7 @@ def create_app(
                 ).model_dump(),
             )
 
+        pf_dur = max(0, services.journal.now_monotonic_ns() - pf_start_mono)
         if not check_result.ok:
             safe_msg = scrub_secret_text(
                 check_result.message or "Не удалось подтвердить доступ по SSH или права установки.",
@@ -701,13 +768,28 @@ def create_app(
                         "user": form.user,
                     },
                     operation_id=operation_id,
+                    duration_ns=pf_dur,
+                    parent_context=pf_parent,
                 )
+                if pf_req is not None:
+                    services.journal.finish_request(pf_req.request_id, outcome="failed")
             except JournalStorageError:
-                pass
+                if pf_req is not None:
+                    services.journal.release_request_spans(
+                        pf_req.request_id,
+                        error_code="journal_storage_error",
+                    )
             return JSONResponse(
                 status_code=422,
                 content=ErrorDetailResponse(code="preflight_failed", message=safe_msg).model_dump(),
             )
+
+        if pf_start_storage_failed:
+            err_500 = ErrorDetailResponse(
+                code="storage_unavailable",
+                message=INTERNAL_ERROR_USER_MESSAGE,
+            )
+            return JSONResponse(status_code=500, content=err_500.model_dump())
 
         try:
             services.journal.record_add_step(
@@ -721,8 +803,17 @@ def create_app(
                     "applicable_profiles": list(check_result.applicable_profiles),
                 },
                 operation_id=operation_id,
+                duration_ns=pf_dur,
+                parent_context=pf_parent,
             )
+            if pf_req is not None:
+                services.journal.finish_request(pf_req.request_id, outcome="passed")
         except JournalStorageError:
+            if pf_req is not None:
+                services.journal.release_request_spans(
+                    pf_req.request_id,
+                    error_code="journal_storage_error",
+                )
             err_500 = ErrorDetailResponse(
                 code="storage_unavailable",
                 message=INTERNAL_ERROR_USER_MESSAGE,
@@ -1069,8 +1160,9 @@ def create_app(
                 )
 
             async with services.session_manager.reset_guard():
-                # 1. Cancel active background tasks, terminate SSE queues, clear SessionManager state.
+                # 1. Cancel active background tasks, terminate SSE queues, clear SessionManager & JournalStore state.
                 await services.session_manager.reset_runtime_state()
+                services.journal.reset_runtime_state()
 
                 # 2. Reset runner, toolkit installer, and budget registry via PUBLIC methods ONLY.
                 reset_runner = getattr(services.session_manager.runner, "reset_runtime_state", None)
@@ -1134,38 +1226,46 @@ def create_app(
                         content=ErrorDetailResponse(code=exc.code, message=safe_msg).model_dump(),
                         headers=_NO_STORE_HEADERS,
                     )
-                except (SQLAlchemyError, OSError, StorageUnavailableError) as exc:
+                except (SQLAlchemyError, OSError, StorageUnavailableError):
                     if services.app_logger is not None:
-                        safe_detail = _scrub_with_secrets(str(exc) or type(exc).__name__, raw_secrets)
-                        services.app_logger.error(
-                            json.dumps(
-                                {
-                                    "event": "sandbox.reset.failed",
-                                    "env": "eval",
-                                    "error_type": type(exc).__name__,
-                                    "detail": safe_detail,
-                                },
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            )
+                        emit_safe_log(
+                            services.app_logger,
+                            logging.ERROR,
+                            SafeLogRecord(
+                                observed_at_utc=utc_now_iso(),
+                                level="ERROR",
+                                env="eval",
+                                logger=services.app_logger.name,
+                                event="sandbox.reset.failed",
+                                scope_kind="process",
+                                unbound=True,
+                                step="sandbox.reset",
+                                outcome="failed",
+                                reason_code="storage_unavailable",
+                                seq=None,
+                                fallback=True,
+                            ),
                         )
                     raise StorageUnavailableError() from None
-                except Exception as exc:  # noqa: BLE001 — never expose secrets in 500 response/logs
+                except Exception:  # noqa: BLE001 — never expose secrets in 500 response/logs
                     if services.app_logger is not None:
-                        safe_detail = _scrub_with_secrets(str(exc) or type(exc).__name__, raw_secrets)
-                        services.app_logger.error(
-                            json.dumps(
-                                {
-                                    "event": "sandbox.reset.failed",
-                                    "env": "eval",
-                                    "error_type": type(exc).__name__,
-                                    "detail": safe_detail,
-                                },
-                                ensure_ascii=False,
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            )
+                        emit_safe_log(
+                            services.app_logger,
+                            logging.ERROR,
+                            SafeLogRecord(
+                                observed_at_utc=utc_now_iso(),
+                                level="ERROR",
+                                env="eval",
+                                logger=services.app_logger.name,
+                                event="sandbox.reset.failed",
+                                scope_kind="process",
+                                unbound=True,
+                                step="sandbox.reset",
+                                outcome="failed",
+                                reason_code="internal_error",
+                                seq=None,
+                                fallback=True,
+                            ),
                         )
                     return JSONResponse(
                         status_code=500,
@@ -1177,19 +1277,20 @@ def create_app(
                     )
 
             if services.app_logger is not None:
-                services.app_logger.info(
-                    json.dumps(
-                        {
-                            "event": "sandbox.reset",
-                            "env": "eval",
-                            "cleared_tables": len(_SANDBOX_RESET_TABLES),
-                            "server_count": len(seeded_ids),
-                            "server_ids": seeded_ids,
-                        },
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                    )
+                emit_safe_log(
+                    services.app_logger,
+                    logging.INFO,
+                    SafeLogRecord(
+                        observed_at_utc=utc_now_iso(),
+                        level="INFO",
+                        env="eval",
+                        logger=services.app_logger.name,
+                        event="sandbox.reset",
+                        scope_kind="process",
+                        unbound=True,
+                        step="sandbox.reset",
+                        outcome="ok",
+                    ),
                 )
 
             response.headers["Cache-Control"] = "no-store"

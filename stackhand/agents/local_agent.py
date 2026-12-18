@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -60,6 +61,19 @@ from .executor import (
     ActionExecutionRequest,
     DispatchEventSink,
     HandleExecutionOutput,
+)
+from .observability import (
+    PROCESS_INSTANCE_ID,
+    RoleTurnEventSink,
+    TelemetryParentContext,
+    build_validation_error_meta,
+    call_method_with_supported_kwargs,
+    call_with_supported_kwargs,
+    collect_ssh_attempts_compat,
+    compose_turn_event_sinks,
+    extract_telemetry_meta_dict,
+    make_journal_turn_event_sink,
+    normalize_ssh_attempt_record,
 )
 from .projections import project_local_agent_server
 from .prompts import load_local_agent_prompt
@@ -138,6 +152,7 @@ class AgentRunEventSink(Protocol):
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None: ...
 
     def on_agent_finished(
@@ -153,6 +168,13 @@ class AgentRunEventSink(Protocol):
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        outcome: LocalAgentOutcomeKind | None = None,
+        escalation_kind: str | None = None,
+        close_reason: str | None = None,
+        closed_event_id: str | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None: ...
 
 
@@ -177,8 +199,9 @@ class InMemoryAgentRunSink:
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        _ = (ts, env, is_fixture, fixture_ref)
+        _ = (ts, env, is_fixture, fixture_ref, parent_context)
         rec = AgentRunEventRecord(
             kind="agent.started",
             session_id=session_id,
@@ -204,15 +227,35 @@ class InMemoryAgentRunSink:
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        outcome: LocalAgentOutcomeKind | None = None,
+        escalation_kind: str | None = None,
+        close_reason: str | None = None,
+        closed_event_id: str | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        _ = (ts, env, is_fixture, fixture_ref)
+        _ = (ts, env, is_fixture, fixture_ref, parent_context)
+        payload: dict[str, Any] = {"result": redact_secrets(dict(result))}
+        if outcome is not None:
+            payload["outcome"] = outcome
+        if escalation_kind is not None:
+            payload["escalation_kind"] = escalation_kind
+        if close_reason is not None:
+            payload["close_reason"] = close_reason
+        if closed_event_id is not None:
+            payload["closed_event_id"] = closed_event_id
+        if duration_ns is not None:
+            payload["duration_ns"] = duration_ns
+        if duration_reason is not None:
+            payload["duration_reason"] = duration_reason
         rec = AgentRunEventRecord(
             kind="agent.finished",
             session_id=session_id,
             run_id=run_id,
             parent_call_id=parent_call_id,
             server_id=server_id,
-            payload={"result": redact_secrets(dict(result))},
+            payload=payload,
             turn_id=turn_id,
         )
         self.events.append(rec)
@@ -242,8 +285,11 @@ class JournalStoreAgentRunSink:
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        self._store.record_agent_started(
+        call_method_with_supported_kwargs(
+            self._store,
+            "record_agent_started",
             session_id,
             run_id=run_id,
             parent_call_id=parent_call_id,
@@ -255,6 +301,7 @@ class JournalStoreAgentRunSink:
             env=env,
             is_fixture=is_fixture,
             fixture_ref=fixture_ref,
+            parent_context=parent_context,
         )
 
     def on_agent_finished(
@@ -270,8 +317,17 @@ class JournalStoreAgentRunSink:
         env: JournalEnv | None = None,
         is_fixture: bool = False,
         fixture_ref: str | None = None,
+        outcome: LocalAgentOutcomeKind | None = None,
+        escalation_kind: str | None = None,
+        close_reason: str | None = None,
+        closed_event_id: str | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        self._store.record_agent_finished(
+        call_method_with_supported_kwargs(
+            self._store,
+            "record_agent_finished",
             session_id,
             run_id=run_id,
             parent_call_id=parent_call_id,
@@ -283,6 +339,13 @@ class JournalStoreAgentRunSink:
             env=env,
             is_fixture=is_fixture,
             fixture_ref=fixture_ref,
+            outcome=outcome,
+            escalation_kind=escalation_kind,
+            close_reason=close_reason,
+            closed_event_id=closed_event_id,
+            duration_ns=duration_ns,
+            duration_reason=duration_reason,
+            parent_context=parent_context,
         )
 
 
@@ -294,11 +357,11 @@ class CompositeAgentRunSink:
 
     def on_agent_started(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            sink.on_agent_started(**kwargs)
+            call_with_supported_kwargs(sink.on_agent_started, **kwargs)
 
     def on_agent_finished(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            sink.on_agent_finished(**kwargs)
+            call_with_supported_kwargs(sink.on_agent_finished, **kwargs)
 
 
 def make_journal_agent_run_sink(journal: JournalStore | None) -> AgentRunEventSink | None:
@@ -309,18 +372,31 @@ def make_journal_agent_run_sink(journal: JournalStore | None) -> AgentRunEventSi
 
 
 def compose_agent_run_sinks(*sinks: AgentRunEventSink | None) -> AgentRunEventSink | None:
-    """Combine non-None agent run sinks while deduplicating identical `JournalStore` adapters."""
+    """Combine non-None agent run sinks while flattening composites and deduplicating identical sinks/stores."""
     unique: list[AgentRunEventSink] = []
+    seen_ids: set[int] = set()
     seen_stores: set[int] = set()
-    for sink in sinks:
-        if sink is None:
-            continue
-        if isinstance(sink, JournalStoreAgentRunSink):
-            store_key = id(sink.store)
+
+    def _add(item: AgentRunEventSink | None) -> None:
+        if item is None:
+            return
+        if isinstance(item, CompositeAgentRunSink):
+            for child in item._sinks:
+                _add(child)
+            return
+        if isinstance(item, JournalStoreAgentRunSink):
+            store_key = id(item.store)
             if store_key in seen_stores:
-                continue
+                return
             seen_stores.add(store_key)
-        unique.append(sink)
+        obj_key = id(item)
+        if obj_key in seen_ids:
+            return
+        seen_ids.add(obj_key)
+        unique.append(item)
+
+    for sink in sinks:
+        _add(sink)
     if not unique:
         return None
     if len(unique) == 1:
@@ -422,22 +498,33 @@ class LocalHandleDispatcher:
         if override is not None:
             pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
             if pre_err is not None:
-                return HandleExecutionOutput(result=pre_err, is_fixture=False, fixture_ref=None)
-            res = await self._run_with_timeout_and_budget(
-                handle_name=handle_name,
-                timeout_s=effective_timeout,
-                context=context,
-                coro_factory=lambda: override.handler(
-                    typed_args,
-                    cast(HostReader, reader),
-                    context,
-                    effective_timeout,
-                ),
-            )
+                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
+                annotated_err = pre_err.with_telemetry_meta(err_meta)
+                return HandleExecutionOutput(
+                    result=annotated_err,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=err_meta.to_safe_dict(),
+                    ssh_attempts=(),
+                )
+            with collect_ssh_attempts_compat() as ssh_attempts:
+                res = await self._run_with_timeout_and_budget(
+                    handle_name=handle_name,
+                    timeout_s=effective_timeout,
+                    context=context,
+                    coro_factory=lambda: override.handler(
+                        typed_args,
+                        cast(HostReader, reader),
+                        context,
+                        effective_timeout,
+                    ),
+                )
             return HandleExecutionOutput(
                 result=res,
                 is_fixture=True,
                 fixture_ref=override.fixture_ref,
+                telemetry_meta=extract_telemetry_meta_dict(res),
+                ssh_attempts=tuple(ssh_attempts),
             )
 
         # 2. Explicit Type A fixture hook (only for kind == "A"; runs real validate_handle_arguments
@@ -445,7 +532,15 @@ class LocalHandleDispatcher:
         if self._type_a_handler is not None and handle.kind == "A":
             pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
             if pre_err is not None:
-                return HandleExecutionOutput(result=pre_err, is_fixture=False, fixture_ref=None)
+                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
+                annotated_err = pre_err.with_telemetry_meta(err_meta)
+                return HandleExecutionOutput(
+                    result=annotated_err,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=err_meta.to_safe_dict(),
+                    ssh_attempts=(),
+                )
 
             async def _invoke_hook() -> HandleResult:
                 assert self._type_a_handler is not None
@@ -463,16 +558,19 @@ class LocalHandleDispatcher:
                     )
                 return out
 
-            hook_res = await self._run_with_timeout_and_budget(
-                handle_name=handle_name,
-                timeout_s=effective_timeout,
-                context=context,
-                coro_factory=_invoke_hook,
-            )
+            with collect_ssh_attempts_compat() as ssh_attempts:
+                hook_res = await self._run_with_timeout_and_budget(
+                    handle_name=handle_name,
+                    timeout_s=effective_timeout,
+                    context=context,
+                    coro_factory=_invoke_hook,
+                )
             return HandleExecutionOutput(
                 result=hook_res,
                 is_fixture=True,
                 fixture_ref=f"{self._default_fixture_ref}/{handle_name}",
+                telemetry_meta=extract_telemetry_meta_dict(hook_res),
+                ssh_attempts=tuple(ssh_attempts),
             )
 
         # 3. Real HandleExecutor (all 10 Type B handles, plus H-P5 Type A handles when type_a_handler is None)
@@ -481,16 +579,43 @@ class LocalHandleDispatcher:
                 raise InvalidStateError(
                     f"Real HandleExecutor requires a HostReader to execute {handle_name!r}"
                 )
-            real_res = await self._executor.execute(
-                handle_name,
-                typed_args,
-                reader,
-                context,
-                role="local",
-                tags=server_tags,
-                timeout_s=effective_timeout,
+            exec_with_tel = getattr(self._executor, "execute_with_telemetry", None)
+            if callable(exec_with_tel):
+                outcome = await exec_with_tel(
+                    handle_name,
+                    typed_args,
+                    reader,
+                    context,
+                    role="local",
+                    tags=server_tags,
+                    timeout_s=effective_timeout,
+                )
+                return HandleExecutionOutput(
+                    result=outcome.result,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=outcome.meta.to_safe_dict(),
+                    ssh_attempts=tuple(
+                        normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
+                    ),
+                )
+            with collect_ssh_attempts_compat() as ssh_attempts:
+                real_res = await self._executor.execute(
+                    handle_name,
+                    typed_args,
+                    reader,
+                    context,
+                    role="local",
+                    tags=server_tags,
+                    timeout_s=effective_timeout,
+                )
+            return HandleExecutionOutput(
+                result=real_res,
+                is_fixture=False,
+                fixture_ref=None,
+                telemetry_meta=extract_telemetry_meta_dict(real_res),
+                ssh_attempts=tuple(ssh_attempts),
             )
-            return HandleExecutionOutput(result=real_res, is_fixture=False, fixture_ref=None)
 
         raise NotImplementedError(
             f"Реализация ручки {handle_name!r} не зарегистрирована в исполнителе."
@@ -636,6 +761,8 @@ class LocalAgentExecutionContext:
     observer: TurnObserver | None = None
     event_sink: DispatchEventSink | None = None
     agent_run_sink: AgentRunEventSink | None = None
+    turn_sink: RoleTurnEventSink | None = None
+    parent_context: TelemetryParentContext | None = None
     handle_dispatcher: LocalHandleDispatcher | None = None
 
 
@@ -653,6 +780,8 @@ class LocalAgentSubgraphDeps:
     observer: TurnObserver | None = None
     event_sink: DispatchEventSink | None = None
     agent_run_sink: AgentRunEventSink | None = None
+    turn_sink: RoleTurnEventSink | None = None
+    parent_context: TelemetryParentContext | None = None
     env: JournalEnv = "client"
     is_fixture: bool = False
     fixture_ref: str | None = None
@@ -731,6 +860,8 @@ class LocalAgentLangGraphState(TypedDict, total=False):
     run_state: dict[str, Any]
     turn_counter: int
     next_route: LocalAgentRoute
+    run_started_mono_ns: int
+    run_process_instance_id: str
 
     # Terminal outcome fields
     outcome_kind: LocalAgentOutcomeKind | None
@@ -904,7 +1035,13 @@ def build_local_agent_subgraph(
 
     def _resolve_sinks(
         exec_ctx: LocalAgentExecutionContext | None,
-    ) -> tuple[TurnObserver | None, DispatchEventSink | None, AgentRunEventSink | None]:
+    ) -> tuple[
+        TurnObserver | None,
+        DispatchEventSink | None,
+        AgentRunEventSink | None,
+        RoleTurnEventSink | None,
+        TelemetryParentContext | None,
+    ]:
         observer = compose_turn_observers(
             exec_ctx.observer if exec_ctx is not None else None,
             make_journal_turn_observer(deps.journal),
@@ -920,7 +1057,17 @@ def build_local_agent_subgraph(
             make_journal_agent_run_sink(deps.journal),
             deps.agent_run_sink,
         )
-        return observer, event_sink, agent_sink
+        turn_sink = compose_turn_event_sinks(
+            exec_ctx.turn_sink if exec_ctx is not None else None,
+            make_journal_turn_event_sink(deps.journal),
+            deps.turn_sink,
+        )
+        parent_context = (
+            exec_ctx.parent_context
+            if exec_ctx is not None and exec_ctx.parent_context is not None
+            else deps.parent_context
+        )
+        return observer, event_sink, agent_sink, turn_sink, parent_context
 
     async def init_run(
         state: LocalAgentLangGraphState,
@@ -946,9 +1093,11 @@ def build_local_agent_subgraph(
         )
 
         exec_ctx = _extract_exec_ctx(config)
-        _, _, agent_sink = _resolve_sinks(exec_ctx)
+        _, _, agent_sink, _, parent_context = _resolve_sinks(exec_ctx)
+        run_started_mono_ns = time.monotonic_ns()
         if agent_sink is not None:
-            agent_sink.on_agent_started(
+            call_with_supported_kwargs(
+                agent_sink.on_agent_started,
                 session_id=session_id,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
@@ -959,6 +1108,7 @@ def build_local_agent_subgraph(
                 env=deps.env,
                 is_fixture=deps.is_fixture,
                 fixture_ref=deps.fixture_ref,
+                parent_context=parent_context,
             )
 
         return {
@@ -966,6 +1116,8 @@ def build_local_agent_subgraph(
             "run_state": local_agent_state_to_dict(run_state),
             "turn_counter": 0,
             "next_route": "agent_turn",
+            "run_started_mono_ns": run_started_mono_ns,
+            "run_process_instance_id": PROCESS_INSTANCE_ID,
             "outcome_kind": None,
             "terminal_call_id": None,
             "answer_text": None,
@@ -998,7 +1150,7 @@ def build_local_agent_subgraph(
         model_call_id = deps.id_factory("mc")
 
         exec_ctx = _extract_exec_ctx(config)
-        observer, event_sink, _ = _resolve_sinks(exec_ctx)
+        observer, event_sink, _, turn_sink, parent_context = _resolve_sinks(exec_ctx)
         admission = (
             exec_ctx.admission
             if exec_ctx is not None and exec_ctx.admission is not None
@@ -1038,6 +1190,9 @@ def build_local_agent_subgraph(
             executor=_execute_handle,
             observer=observer,
             event_sink=event_sink,
+            turn_sink=turn_sink,
+            parent_context=parent_context,
+            node_name="agent_turn",
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
@@ -1122,23 +1277,48 @@ def build_local_agent_subgraph(
                 "text": str(state.get("answer_text") or ""),
                 "call_id": state.get("terminal_call_id"),
             }
+            esc_kind: str | None = None
+            close_reason_val: str | None = None
         elif outcome == "escalate":
+            esc_kind = (
+                str(state.get("escalation_kind"))
+                if state.get("escalation_kind") is not None
+                else None
+            )
+            close_reason_val = None
             result_payload = {
                 "action": "escalate",
-                "kind": state.get("escalation_kind"),
+                "kind": esc_kind,
                 "text": str(state.get("escalation_text") or ""),
                 "call_id": state.get("terminal_call_id"),
             }
         else:
+            esc_kind = None
+            close_reason_val = str(state.get("closed_reason") or "internal_error")
             result_payload = {
                 "action": "closed",
-                "close_reason": state.get("closed_reason") or "internal_error",
+                "close_reason": close_reason_val,
             }
 
+        raw_started_mono = state.get("run_started_mono_ns")
+        raw_proc_id = state.get("run_process_instance_id")
+        duration_ns: int | None
+        duration_reason: str | None = None
+        if (
+            isinstance(raw_started_mono, int)
+            and not isinstance(raw_started_mono, bool)
+            and raw_proc_id == PROCESS_INSTANCE_ID
+        ):
+            duration_ns = max(0, time.monotonic_ns() - raw_started_mono)
+        else:
+            duration_ns = None
+            duration_reason = "missing_monotonic_start"
+
         exec_ctx = _extract_exec_ctx(config)
-        _, _, agent_sink = _resolve_sinks(exec_ctx)
+        _, _, agent_sink, _, parent_context = _resolve_sinks(exec_ctx)
         if agent_sink is not None:
-            agent_sink.on_agent_finished(
+            call_with_supported_kwargs(
+                agent_sink.on_agent_finished,
                 session_id=session_id,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
@@ -1149,6 +1329,13 @@ def build_local_agent_subgraph(
                 env=deps.env,
                 is_fixture=deps.is_fixture,
                 fixture_ref=deps.fixture_ref,
+                outcome=outcome,
+                escalation_kind=esc_kind,
+                close_reason=close_reason_val,
+                closed_event_id=None,
+                duration_ns=duration_ns,
+                duration_reason=duration_reason,
+                parent_context=parent_context,
             )
 
         return {"next_route": "end"}

@@ -7,9 +7,10 @@
 - Senior I (Inference): `6f5202fa-d593-43ad-b178-c29e9bc2c642`
 - Senior E (Evaluation): `2a8a7af9-cb50-49e1-8d56-0dad1e73db67`
 - Senior S (Sandbox): `4cc3291c-98ed-45d3-b891-4a22e84e9218`
+- Senior O (Observability): `3ce46d6a-45c1-49ca-bbdd-d809845c8d6d`
 
 ## Group U Completion Status
-All Group U phases (`U-P1` .. `U-P10`, requirements `U01` .. `U15` + UX, flake, audit-cleanliness & eval-only sandbox reset waves) are implemented, tested, and verified:
+All Group U phases (`U-P1` .. `U-P11`, requirements `U01` .. `U15` + UX, flake, audit-cleanliness, eval-only sandbox reset & `O-01`/`O-03` Observability waves) are implemented, tested, and verified:
 - **Production launcher:** `python -m stackhand.app` (`stackhand/app/__main__.py`) + `create_production_app(...)` / `build_production_services(...)` (`stackhand/app/production.py`).
 - **Operator Runbook & Pilot Plan:** `stackhand/app/OPERATIONS.md` (validated by `test_u_p7_t17_and_t18_operations_runbook_completeness_and_triage_sql`).
 - **Browser / Frontend Polish:** Built React 19 + TS + Vite 6 SPA (`frontend/dist`), safe pure-React inline `**bold**` assistant text rendering (`AssistantText.tsx`, zero `dangerouslySetInnerHTML`), inline SVG `<link rel="icon">` + `/favicon.ico` `200`, 48/48 Vitest passing, OpenAPI & `frontend/src/api/generated.ts` drift-free (`api_typecheck.ts` cleanly under `frontend/src/__tests__/`).
@@ -28,4 +29,5 @@ All Group U phases (`U-P1` .. `U-P10`, requirements `U01` .. `U15` + UX, flake, 
 | Full multi-group stand baseline e2e `F05-T08..T11` / `E-F06` | U-P3 | **HANDED OFF TO CP3/CP4** (`E-F05`/`E-F06` + `I-6` Part 2 using merged `U12`/`U13`/`U14` + `create_production_app`) | Group E + Group I + Root |
 | Live Chromium `**bold**` rendering in `.an-copy` & `test_u_p7_t16` / `replay.py` random UUID collision flake | CP3 / Senior I | **CLOSED** in `U-P8` (`5b01f77`: `AssistantText.tsx`, `replay.py` `_strip_transport_ids_for_search`, 45/45 Vitest, 50/50 stress check, 905 passed full pytest) | — |
 | Independent Group U audit refactoring wave (unified `scrub_secret_text`, `materialize_known_hosts`, `api_typecheck.ts` relocation, `requestJson<T, E>`, `_open_reader_from_hooks`, dead-code cleanup) | Independent Audit / Root | **CLOSED** in `U-P9` (`4639f06`: `-425` net production LOC, 48/48 Vitest, 123/123 `pytests/app`, 927 passed full pytest, `ruff 0.17.6` + `mypy` clean) | — |
-| Eval-only `GET /internal/sandbox/status` & `POST /internal/sandbox/reset` (`U-P10`, prerequisite for Group S `S-P2`) | Group S (`docs/plans/S/README.md` §3) | **CLOSED** in `U-P10` (`f37ac88`: 30 new tests, 153/153 `pytests/app`, full `pytests/` 100% green, OpenAPI byte-identical, all 4 public cache resets wired) | Hand off to Senior S (`S-P2`) upon Root merge |
+| Eval-only `GET /internal/sandbox/status` & `POST /internal/sandbox/reset` (`U-P10`, prerequisite for Group S `S-P2`) | Group S (`docs/plans/S/README.md` §3) | **CLOSED** (`U-P10`, merged `f37ac88` / `827fe3c`) | — |
+| `O-01` Request Correlation, Dual Clocks, Safe Logs, OTel Firewall, Trace Lookup & `O-03` Group U Hooks (`U-P11`) | `RD-008` / `OD-002` | **CLOSED (local & 5-group integration)** in `U-P11` (`88f5935`: `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` across `app/agents/observability/handles/inference`, `ruff`/`mypy` 39 files clean, 0 OpenAPI drift) | Live Phoenix stand check (`O-01-T04`) runs in `CP-O1` once stand tunnel `127.0.0.1:6006` is active; Group E `E-F14` updates `system_suite.py:3984` for `SafeLogRecord` `reason_code`; upcoming `O-04`/`O-05` (`/operator` + `/api/operator/...`) ready to start on Root go-ahead! |

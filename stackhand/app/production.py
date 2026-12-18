@@ -395,6 +395,7 @@ def build_production_services(
         app_logger = configure_json_file_logger(
             runtime_cfg.log_file,
             logger_name=f"stackhand.app.prod.{uuid4().hex}",
+            env=runtime_cfg.env,
         )
 
     # 3. TelemetryRecorder (strictly 0 exporters in env="client"; OTLP -> Phoenix in env="eval")
@@ -419,6 +420,7 @@ def build_production_services(
         env=runtime_cfg.env,
         series_id=series_id,
         fallback_logger=app_logger,
+        event_logger=app_logger,
         telemetry=resolved_telemetry if resolved_telemetry.is_enabled else None,
     )
 

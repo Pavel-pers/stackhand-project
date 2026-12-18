@@ -68,7 +68,19 @@ python -m stackhand.app.telemetry --phoenix-smoke --endpoint http://127.0.0.1:60
 | Логи Telegraf | Остаются на обслуживаемых Linux-хостах (`/var/log/stackhand/*.jsonl`) | Остаются на тестовых ВМ стенда |
 | Наблюдаемость | SQLite-журнал + файловый JSON-лог (`--log-file`) + история чатов. **Трассировка, Phoenix и внешний экспорт строго выключены (`0` экспортёров)** | Тот же журнал + OpenTelemetry → Arize Phoenix (`trace_id`/`span_id`) |
 | Внешний судья (LLM-judge) | **Запрещён** (`external_judge_allowed=false`) | Разрешён **только** для стендовых данных; фикстуры помечены `is_fixture=true` |
-| Приватные SSH-ключи | Используются **только** SSH-транспортом; исключены из HTTP-ответов, промптов модели, SQLite-журнала, JSON-логов, OTel-спанов и обращений в поддержку | Те же гарантии; дополнительно исключены из `observations`-экспорта |
+| Приватные SSH-ключи | Используются **только** SSH-транспортом; исключены из HTTP-ответов, промптов модели, SQLite-журнала, безопасных JSON/Uvicorn-логов, OTel-спанов и обращений в поддержку | Те же гарантии; дополнительно исключены из `observations`-экспорта |
+
+### 1.4 Правила хранения, доступа и рисков диагностических каналов (`O-01`)
+
+- **Бессрочный локальный SQLite-журнал (`--db`):** таблицы `journal_events`, `request_records`, `request_waits`, `model_dispatch_validations` и `feedback_records` хранятся бессрочно и по контракту содержат **полные входы и выходы** шагов (реплики, аргументы и результаты инструментов, выводы и thinking модели, описания серверов). Доступ к файлу SQLite должен быть ограничен правами ОС исключительно для уполномоченных операторов контура, поскольку журнал содержит чувствительные пользовательские и инфраструктурные данные компании.
+- **Исключение приватного SSH-ключа (`conn-ssh-key`):** содержимое приватного SSH-ключа **никогда** не попадает ни в один диагностический или аналитический канал — включая SQLite-журнал (`journal_events`), промпты и сообщения модели, `observations`-экспорт, файловый JSON-лог, логи Uvicorn, спаны OpenTelemetry, HTTP-ответы и обращения в поддержку.
+- **Исходные логи обслуживаемых хостов:** локальные файлы логгеров на целевых Linux-хостах (`/var/log/stackhand/*.jsonl`, системные журналы) рассматриваются отдельно от безопасного журнала приложения — в исходных записях хоста могут оставаться IP-адреса и имена учётных записей, поэтому доступ к ним регулируется политикой самого хоста.
+- **Публичный архив чатов (`GET /sessions/{sid}`):** сохраняет только показанные инженеру реплики (`message`), вопросы (`question`), карточки подтверждения (`card`) и известный исход закрытия (`closed`). Технические идентификаторы корреляции (`trace_id`, `request_id`, `span_id`, внутренние аргументы/результаты инструментов и промпты) в публичный архив и поток SSE не попадают.
+- **Безопасные JSON-логи, Uvicorn и спаны OpenTelemetry:** до сериализации применяется строгая минимизация данных (`SafeJsonLoggingFilter` + `SafeLogRecord` / `SafeSpanAttributes` со строгой схемой `extra="forbid"`). В JSON-логи, HTTP-логи Uvicorn и спаны Phoenix выводятся только проверенные технические ID, фиксированные коды событий/шагов/ошибок и безопасные агрегаты (без IP, имён хостов/пользователей, текстов реплик, описаний, комментариев, промптов, thinking, сырых `wire_str`/`raw_ollama_tool_calls_json`, текстов исключений, `error_detail` и `fixture_ref`).
+- **Правило стендовых наблюдений для E:** экспорт наблюдений (`export_observations_bundle` / `save_observations_bundle`) и внешний разбор разрешены **исключительно** для стендовых прогонов (`env=eval`). Выгрузка данных клиентского контура (`env=client`) программно запрещена (`ClientDataExportForbiddenError`).
+- **Восстановление запроса по `trace_id` (`lookup_trace`):**
+  - В `env=client` каждому запросу присваивается локальный непрозрачный `trace_id` (`local-<32hex>`, `trace_mode="local_client"`, `span_id=null`); `lookup_trace(...)` сводит события SQLite и JSON-лога полностью локально без спанов и сетевых вызовов.
+  - В `env=eval` с трассировкой `lookup_trace(..., phoenix_base_url=...)` дополнительно сверяет тройки `(trace_id, span_id, parent_span_id)` с Arize Phoenix и явно сообщает о любых пропусках или недоступности Phoenix, не скрывая доступные данные SQLite и JSON-логов. Старые записи `schema_version=1` без привязки к запросу помечаются `legacy_uncorrelated` и не склеиваются эвристиками.
 
 ---
 
@@ -78,11 +90,12 @@ python -m stackhand.app.telemetry --phoenix-smoke --endpoint http://127.0.0.1:60
 
 - **SQLite (`--db`)**:
   - `servers` и `install_intents` — текущие записи серверов и журнал намерений установки.
-  - `journal_events` — бессрочный append-only технический и публичный журнал (сессии, реплики, вызовы модели/тулз, запуски локального агента, шаги добавления `add.step`, `server.deleted`, `system.error`).
+  - `journal_events` — бессрочный append-only технический и публичный журнал (`schema_version=2`, с обратной совместимостью для записей `schema_version=1`): сессии, реплики, границы запросов (`request.started`/`request.finished`), ходы ролей (`turn.started`/`turn.finished`), чтения/записи состояния (`state.read`/`state.write`), попытки SSH (`ssh.attempt`), вызовы модели/тулз, запуски локального агента, шаги добавления `add.step`, `server.deleted`, `system.error`.
+  - `request_records` и `request_waits` — учёт корней запросов (`request_id`, `trace_id`, `trace_mode`, `preflight_operation_id`), однопроцессных монотонных длительностей (`duration_ns`, неперекрывающихся `wait_ns`, `minimal_e2e_ns`) и явных причин отсутствия замеров (`duration_reason`, `wait_reason`).
   - `model_dispatch_validations` — связка `model_call_id` с результатом валидации формата `format_valid`, `fmt_json`, `fmt_schema`, `executed`.
-  - `feedback_records` — оценки инженера 👍/👎 (`up`/`down`) и необязательный комментарий, привязанные к `message_id`.
-  - `ev` — логическое представление SQLite над `journal_events` для расчёта SLI (исключает фикстуры `is_fixture=1`, объединяет `model.finished` с `model_dispatch_validations`, нормализует неизвестные статусы в `NULL`).
-- **Файловый JSON-лог приложения (`--log-file`)**: однострочный UTF-8 JSON-lines с автоматической очисткой секретов (`SecretScrubbingJsonFormatter`); принимает события запуска и резервные записи `system.error` / `server.deleted` при недоступности SQLite.
+  - `feedback_records` — оценки инженера 👍/👎 (`up`/`down`) и необязательный комментарий, привязанные к `message_id` и исходному `request_id` без продления его длительности.
+  - `ev` — логическое представление SQLite над `journal_events` для расчёта SLI (исключает фикстуры `is_fixture=1` и технические стендовые прогоны `sli_excluded=1`, объединяет `model.finished` с `model_dispatch_validations`, нормализует неизвестные статусы в `NULL`).
+- **Файловый JSON-лог приложения (`--log-file`) и логи Uvicorn**: однострочный UTF-8 JSON-lines, проходящий до форматирования через фильтр Python 3.12 (`SafeJsonLoggingFilter` + `SafeLogRecord` + `SecretScrubbingJsonFormatter`); принимает безопасные события запуска, зафиксированные шаги журнала (с `seq`) и резервные записи `system.error.fallback` / `server.deleted.fallback` / `journal.write.fallback` без вымышленного `seq` при недоступности SQLite.
 
 ### 2.2 Целевые показатели SLI, SLO и бюджеты (§3.2, §3.3, §3.5, §9.6)
 
