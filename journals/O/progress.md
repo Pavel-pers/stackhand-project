@@ -4,9 +4,14 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **CP-O2 (`O-04 || O-05 -> O-06 -> O-07` JOINT CROSS-GROUP RECONCILIATION) COMPLETE (`group-O-code@bce1fe3` atop `main@4157622`) — ALL 6 CP-O2 cross-group bugs resolved & verified (`113 passed, 1 live-stand gated skip`; `187 passed, 1 skipped` across 9-file cross-group CP-O2 matrix)! READY FOR LIVE STAND VERIFICATION + 489-RUN 27B `O-06` -> `O-07`!**
+- Active status: **`O-Hotfix-1` COMPLETE (`group-O-code@0fb9e23` atop `main@17e011a`) — unblocking live 489-run `O-06` 27B evaluation!**
 
-## 2026-12-18 20:46 UTC — Checkpoint CP-O2 Joint Cross-Group Reconciliation (`O-04 || O-05 -> O-06 -> O-07`)
+## 2026-12-18 22:06 UTC — Live Hotfix `O-Hotfix-1` (Auth-Scheme Secret Detector False Positive Fix)
+- **Code commit (`group-O-code`):** `0fb9e23` (`0fb9e2306e5379f77131bb3e0c97234d4d67b58c`) — `fix(O): tighten auth-scheme secret detector to avoid natural-language false positives (O-Hotfix-1)`.
+- **Delivered:** Single shared `has_auth_scheme_secret` in `stackhand/observability/safe_log.py` (re-exported in `__init__.py`, reused in `replay_bundle.py`, 0 duplicate `_AUTH_SCHEME_RE` remaining) + 33 prose & real-credential regression tests in `test_o01_helpers.py` & `test_o04_bundle.py` (`OD-008`).
+- **Verified checks:** `ruff format --check` (`5 files already formatted`), `ruff check` (`All checks passed!`), `mypy --follow-imports=silent stackhand/observability pytests/observability` (`Success: no issues found in 16 source files`), `pytest pytests/observability/ pytests/app/test_o01_observability.py pytests/app/test_secret_scrubbing.py` (`162 passed, 1 skipped in 15.26s`).
+
+## 2026-12-18 20:46 UTC — Checkpoint CP-O2 Joint Cross-Group Reconciliation (`O-04 || O-05 -> O-06 -> O-07`) — MERGED (`main@511f6d7`)
 - **Code commit (`group-O-code`):** `bce1fe3` (`bce1fe362569964023b1e8c12625f13c99e147d2`) — `test(O): close CP-O2 joint reconciliation suite (O-04 || O-05 -> O-06 -> O-07) and O-07 E-F14 adapter fixes` (atop `main@4157622` with `I-14`, `E-F16`, `E-F17`).
 - **Delivered:** `pytests/observability/test_cp_o2_acceptance.py` (all 4 real cross-group reconciliation scenarios), `stackhand/observability/failures.py` (Group O Bugs #3, #4, #5 fixed with 100% backward compat & clean client import firewall), `pytests/observability/test_o07_failures.py` (+3 targeted seam regression tests).
 - **Verified checks:**
