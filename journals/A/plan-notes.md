@@ -1,9 +1,9 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
 ## Phase Completion Summary
-- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt`, `A-09`, `A-10` are MERGED on `main`!**
-  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`), `A-10` (`bd0c79a`).
-- **Wave `A-11` (Public `SessionBudgetRegistry.clear()`, `group-A-code@6350c7c` on `main@b6ab3aa`):** Completed CPU-only (283/283 Group A + 26/26 cross-group consumers, `ruff`/`mypy` clean) and ready for merge to unblock `U-P10` & Group S Sandbox.
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt`, `A-09`, `A-10`, `A-11` are MERGED on `main`!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`), `A-10` (`bd0c79a`), `A-11` (`6350c7c`).
+- **Wave `A-12` (Observability Batch `O-02`/`O-03` + `04.6` Replay Sentinel per `RD-008`/`OD-002`, `group-A-code@3bc503e` on `main@8dfd00b`):** Completed CPU-only (**296/296 Group A**, **1235/1235 full repo**, `ruff`/`mypy` clean across 59 files) and awaiting merge into `main`.
 
 ## Closure Ledger of All Group A Promises & Deferred Checks
 
@@ -24,8 +24,12 @@
 | `DC-AOpt-01` | Live L40 A/B/C screening (`baseline` vs `cand_1_bookended` vs `cand_2_grounded` vs `cand_3_compact_zeroshot`) + live verification of `context.py` non-JSON rejection fix on `qwen38-27b` & `qwen36-35b-a3b-r38` | **CLOSED (`E-F08` Stage 2, `17a1452`)** | `cand_3_compact_zeroshot` decisive winner: RB `20/21 = 95.2%` (+23.8 pp), Combined `60.5%`, `-13.9%` prompt tokens, `3/3` on MoE (`runs/exp-screening-comparison.md`) |
 | `DC-AOpt-02` | Promote screening-winning candidate into default `stackhand/agents/prompts/{orchestrator,local_agent,inspector,curator}.md` (and update any prompt-structure tests if needed) | **CLOSED (`A-10`, `bd0c79a`)** | Promoted `cand_3_compact_zeroshot` + 3 `cand_2_grounded` cherry-picks (`6,023 → 4,479` GGUF raw tokens, `-25.6%`); `candidates/**` untouched |
 | `DC-AOpt-03` | Sync Group A-owned canon `docs/canon/design/context-assembly.md` (L58, L62–64, L79–84) to document non-JSON `RejectedAttemptEvent` summary & tail diagnostic marker (`AD-018`) | **OPEN (post-release housekeeping)** | Trigger: whenever Root schedules a formal canon-sync pass (`canon-A-rejection-format` → `canon-reviewer` → Senior I agreement → Root approval) |
+| `DC-AObs-01` | Live SQLite `JournalStore` + `TelemetryRecorder` end-to-end verification of `turn.started`/`turn.finished`/`state.read`/`state.write`/`ssh.attempt`/`close_interrupted_tool_span`/`wire_str` once Group U's `O-01..O-03` `stackhand/app/` changes merge | **DEFERRED TO POST-U MERGE / CP-O1** | Trigger: right after Group U merges `O-01`–`O-03` onto `main`; verified in Group O's CP-O1 suite (`O-02-T01..T13`, `O-03-T01..T13`) and Group A integration check if requested |
+| `DC-AObs-02` | Live stand Phoenix span-tree parity & TTFT (`O-02-T09`, `O-01-T04`, `O-03-T12`) with real `stackhand-qwen38-27b:q8` | **DEFERRED TO STAND CP-O1** | Trigger: Group O / Root stand verification on GPU L40 + Phoenix |
 
-## Handoffs Ready for Downstream / E17 Screening & CP4 Consumers
+## Handoffs Ready for Downstream (`O`, `U`, `E`, `I`)
+- **Group E (`O-02` item 6 / `O-02-T13`, `O-04`):** `stackhand.agents.begin_role_turn(...) -> RoleTurnHandle` (with `.record_state_read(...)`, `.record_state_reads_for_state(...)`, `.record_state_write(...)`, `.finish(...)`, `.child_parent_context`) ready for direct calls in `run_node_isolate_variant` and `run_system_i06_scenario`; `on_tool_started`/`on_tool_finished` new `OD-002` kwargs are optional (`None` default), preserving `EvalJournalDispatchSink` compatibility; `ReplaySentinelCredentials` (`04.6`) ready in `add_graph.py` for offline O-04 replay.
+- **Group O & Group U (`CP-O1` / `O-02` / `O-03`):** `JournalStoreRoleTurnEventSink`, `JournalStoreDispatchSink`, `JournalStoreAgentRunSink`, `work_graph.py`, `local_agent.py`, and `add_graph.py` already call Group U's exact locked `OD-002` `JournalStore` signatures via `call_method_with_supported_kwargs` and `runtime.telemetry_parent`, activating automatically upon Group U merge.
 - **Group E (`E17` Live A/B/C Screening):** Set `STACKHAND_PROMPT_CANDIDATE=cand_1_bookended` / `cand_2_grounded` / `cand_3_compact_zeroshot` (or unset / `"baseline"` for untouched baseline), or call `stackhand.agents.load_prompt_set(candidate=...)` / `load_role_prompt(role, candidate=...)`. `WorkGraphDeps` and `AddGraphDeps` automatically pick up `STACKHAND_PROMPT_CANDIDATE` and record distinct per-file SHA-256 `version_hash` in `JournalStore` and eval manifests.
 - **Group E (`E11`, `E13`, `E14`, `E-F06`):** `stackhand.agents.acceptance` (`WaitPointSnapshot`, `WaitMismatchError`, `extract_wait_point`, `assert_expected_wait`, `ScriptedInputStep`, `drive_wait_step`, `summarize_wait_points`) + `U14` replay verification.
 - **Group I (`I10`, `I11`, `I-6`):** `build_i10_four_role_reference_inputs(...)` + backwards-compatible `REJECTED_ACTION_MARKER` prefix contract (`AD-018`).
