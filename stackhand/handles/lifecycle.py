@@ -68,6 +68,7 @@ from .ssh import (
     ProfileInstallPolicies,
     TransportFailure,
 )
+from .telemetry import _reject_replay_sentinel
 
 if TYPE_CHECKING:
     from stackhand.app.graph_adapter import InstallReceipt, ServerRemovalResult
@@ -573,6 +574,7 @@ class AsyncSSHScriptExecutor:
         *,
         timeout_s: float,
     ) -> dict[str, Any]:
+        _reject_replay_sentinel(connection)
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError("Таймаут выполнения скрипта должен быть положительным числом.")
         reader = HostReader(connection, retry_delay_s=min(self.retry_delay_s, max(0.0, timeout_s / 4.0)))
@@ -1062,6 +1064,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> InstallReceipt:
         """Install toolkit at most once for ``(operation_id, server_id)`` with strict readiness checks."""
+        _reject_replay_sentinel(credentials)
         op_key = (intent.operation_id, intent.server_id)
         lock = self._lock_for(intent.operation_id, intent.server_id)
         async with lock:
@@ -1474,6 +1477,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> InstallReceipt:
         """Read-only reconciliation for ``(operation_id, server_id)`` (NEVER runs ``install``)."""
+        _reject_replay_sentinel(credentials)
         op_key = (intent.operation_id, intent.server_id)
         cached = self._confirmed_receipts.get(op_key)
         if cached is not None and cached.outcome in ("ready", "failed_clean", "failed_residual"):
@@ -1671,6 +1675,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> CompensationReceipt:
         """Roll back ONLY the host changes owned by ``(intent.operation_id, intent.server_id)``."""
+        _reject_replay_sentinel(credentials)
         raw_key = credentials.get_ssh_key()
         try:
             with self._resolve_connections(credentials) as (priv_conn, _sftp_conn):
@@ -1834,6 +1839,7 @@ class SystemServerRemover:
         tags: tuple[str, ...] = ("host",),
     ) -> ServerRemovalResult:
         """Remove toolkit resources owned by ``server_id`` using ``manifest_version`` instructions."""
+        _reject_replay_sentinel(credentials)
         raw_key = credentials.get_ssh_key()
         req = {
             "command": "uninstall",

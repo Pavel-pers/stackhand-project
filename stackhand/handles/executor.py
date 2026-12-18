@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
@@ -53,6 +54,15 @@ from .oneshot import (
 )
 from .results import HandleResult, Observation, infra_error
 from .ssh import HostReader, TransportFailure
+from .telemetry import (
+    HandleExecutionOutcome,
+    SshAttemptObserver,
+    _reject_replay_sentinel,
+    build_handle_telemetry_meta,
+    build_validation_error_meta,
+    classify_handle,
+    collect_ssh_attempts,
+)
 from .validation import ValidationContext, validate_handle_arguments
 
 HandleImpl = Callable[[Arguments, HostReader, HostRuntimeContext, float], Awaitable[HandleResult]]
@@ -144,7 +154,7 @@ class HandleExecutor:
     def is_implemented(self, handle_name: str) -> bool:
         return handle_name in self._handlers
 
-    async def execute(
+    async def execute_with_telemetry(
         self,
         handle_name: str,
         arguments: Arguments | Mapping[str, Any],
@@ -154,8 +164,10 @@ class HandleExecutor:
         role: RoleName | None = None,
         tags: Iterable[str] = (),
         timeout_s: float | None = None,
-    ) -> HandleResult:
-        """Execute one catalog handle and return ``Observation`` or ``HandleError``."""
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> HandleExecutionOutcome:
+        """Execute one catalog handle and return ``HandleExecutionOutcome`` with secret-free telemetry."""
+        exec_t0 = time.monotonic_ns()
         handle = get_handle(handle_name)
 
         if role is not None:
@@ -196,31 +208,91 @@ class HandleExecutor:
         )
         pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
         if pre_err is not None:
-            return pre_err
+            meta = build_validation_error_meta(handle_name, typed_args, pre_err)
+            annotated_err = pre_err.with_telemetry_meta(meta)
+            return HandleExecutionOutcome(
+                result=annotated_err,
+                meta=meta,
+                ssh_attempts=(),
+                duration_ns=max(0, time.monotonic_ns() - exec_t0),
+            )
 
-        timeout_cm = asyncio.timeout(effective_timeout)
-        try:
-            async with timeout_cm:
-                result = await impl(typed_args, reader, ctx, effective_timeout)
-        except TransportFailure as exc:
-            return exc.error
-        except TimeoutError:
-            if timeout_cm.expired():
-                return infra_error(
-                    subcode="timeout",
-                    comment=f"Время выполнения ручки {handle_name} истекло ({effective_timeout:g} с).",
-                    example="Операция чтения не завершилась за отведённый таймаут.",
-                )
-            raise
+        with collect_ssh_attempts(observer=attempt_observer) as captured_attempts:
+            _reject_replay_sentinel(reader)
+            timeout_cm = asyncio.timeout(effective_timeout)
+            try:
+                async with timeout_cm:
+                    result = await impl(typed_args, reader, ctx, effective_timeout)
+            except TransportFailure as exc:
+                result = exc.error
+            except TimeoutError:
+                if timeout_cm.expired():
+                    result = infra_error(
+                        subcode="timeout",
+                        comment=f"Время выполнения ручки {handle_name} истекло ({effective_timeout:g} с).",
+                        example="Операция чтения не завершилась за отведённый таймаут.",
+                    )
+                else:
+                    raise
 
         if isinstance(result, Observation) and ctx.count_tokens is not None:
             result = result.bounded(ctx.count_tokens, limit=ctx.token_limit)
 
-        return result
+        attempts_tuple = tuple(captured_attempts)
+        existing_meta = result.telemetry_meta
+        coverage_bounds = existing_meta.coverage_bounds if existing_meta is not None else None
+        _handle_class, default_source = classify_handle(handle_name)
+        is_pre_exec_invalid = bool(
+            existing_meta is not None
+            and existing_meta.pre_execution_invalid_param
+            and not attempts_tuple
+        )
+        meta = build_handle_telemetry_meta(
+            handle_name,
+            result,
+            arguments=typed_args,
+            source_kind="validation" if is_pre_exec_invalid else default_source,
+            coverage_bounds=coverage_bounds,
+            ssh_attempts=attempts_tuple,
+            pre_execution_invalid_param=is_pre_exec_invalid,
+        )
+        annotated_result = result.with_telemetry_meta(meta)
+        return HandleExecutionOutcome(
+            result=annotated_result,
+            meta=meta,
+            ssh_attempts=attempts_tuple,
+            duration_ns=max(0, time.monotonic_ns() - exec_t0),
+        )
+
+    async def execute(
+        self,
+        handle_name: str,
+        arguments: Arguments | Mapping[str, Any],
+        reader: HostReader,
+        context: HostRuntimeContext | None = None,
+        *,
+        role: RoleName | None = None,
+        tags: Iterable[str] = (),
+        timeout_s: float | None = None,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> HandleResult:
+        """Execute one catalog handle and return ``Observation`` or ``HandleError``."""
+        outcome = await self.execute_with_telemetry(
+            handle_name,
+            arguments,
+            reader,
+            context,
+            role=role,
+            tags=tags,
+            timeout_s=timeout_s,
+            attempt_observer=attempt_observer,
+        )
+        return outcome.result
 
 
 __all__ = [
     "IMPLEMENTED_HANDLES",
+    "HandleExecutionOutcome",
     "HandleExecutor",
     "HandleImpl",
     "HostRuntimeContext",

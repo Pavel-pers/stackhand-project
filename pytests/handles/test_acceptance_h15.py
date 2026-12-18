@@ -1350,10 +1350,10 @@ async def test_joint_h_p7_t07_swapped_window_returns_invalid_param_zero_sftp_the
             base_reader = host.make_reader()
 
             class CountingReader(HostReader):
-                def open_session(self, timeout_s: float = 30.0) -> Any:
+                def open_session(self, timeout_s: float = 30.0, **kwargs: Any) -> Any:
                     nonlocal sftp_sessions_opened
                     sftp_sessions_opened += 1
-                    return super().open_session(timeout_s)
+                    return super().open_session(timeout_s, **kwargs)
 
             counting_reader = CountingReader(base_reader.connection, retry_delay_s=0.01)
             handle_exec_count = 0

@@ -38,9 +38,32 @@ from .inspection import (
     collect_packages,
     collect_web_configs,
 )
-from .results import HandleResult, Observation, excerpt_entry, invalid_param
+from .results import HandleError, HandleResult, Observation, excerpt_entry, invalid_param
 from .ssh import HostReader, HostSession, TransportFailure
+from .telemetry import build_handle_telemetry_meta, build_validation_error_meta
 from .validation import INVALID_PARAM_MESSAGES, ValidationContext, validate_handle_arguments
+
+
+def _attach_oneshot_meta(
+    handle_name: str,
+    arguments: Arguments,
+    result: HandleResult,
+) -> HandleResult:
+    meta = build_handle_telemetry_meta(
+        handle_name,
+        result,
+        arguments=arguments,
+        source_kind="oneshot_ssh",
+    )
+    return result.with_telemetry_meta(meta)
+
+
+def _attach_validation_meta(
+    handle_name: str,
+    arguments: Arguments,
+    error: HandleError,
+) -> HandleError:
+    return error.with_telemetry_meta(build_validation_error_meta(handle_name, arguments, error))
 
 # ---------------------------------------------------------------------------
 # Timestamp parsing for log excerpts (locale-independent)
@@ -406,7 +429,7 @@ async def host_path_size(
         raise TypeError(f"Для host.path_size ожидается PathSizeArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.path_size", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.path_size", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     root_path = arguments.path
@@ -519,7 +542,7 @@ async def host_log_excerpt(
         raise TypeError(f"Для host.log_excerpt ожидается HostLogExcerptArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.log_excerpt", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.log_excerpt", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     target_path = arguments.path
@@ -550,11 +573,15 @@ async def host_log_excerpt(
     kept_lines = [line for _, _, line in matched[: arguments.max_lines]]
     entry = excerpt_entry(source=target_path, window=arguments.window, lines=kept_lines)
 
-    return Observation(
-        data=[entry],
-        observed_at=ctx.now_iso(),
-        warnings=warnings,
-        truncated=truncated,
+    return _attach_oneshot_meta(
+        "host.log_excerpt",
+        arguments,
+        Observation(
+            data=[entry],
+            observed_at=ctx.now_iso(),
+            warnings=warnings,
+            truncated=truncated,
+        ),
     )
 
 
@@ -1002,7 +1029,7 @@ async def web_access_excerpt(
         )
     pre_err = validate_handle_arguments("web.access_excerpt", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("web.access_excerpt", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     warnings: list[str] = []
@@ -1092,11 +1119,15 @@ async def web_access_excerpt(
         for idx, log_cfg in enumerate(readable_logs)
     ]
 
-    return Observation(
-        data=entries,
-        observed_at=ctx.now_iso(),
-        warnings=warnings,
-        truncated=truncated,
+    return _attach_oneshot_meta(
+        "web.access_excerpt",
+        arguments,
+        Observation(
+            data=entries,
+            observed_at=ctx.now_iso(),
+            warnings=warnings,
+            truncated=truncated,
+        ),
     )
 
 
@@ -1194,7 +1225,7 @@ async def docker_log_excerpt(
         )
     pre_err = validate_handle_arguments("docker.log_excerpt", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("docker.log_excerpt", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     warnings: list[str] = []
@@ -1308,11 +1339,15 @@ async def docker_log_excerpt(
     kept_lines = [line for _, _, line in matched[: arguments.max_lines]]
     entry = excerpt_entry(source=source_label, window=arguments.window, lines=kept_lines)
 
-    return Observation(
-        data=[entry],
-        observed_at=ctx.now_iso(),
-        warnings=warnings,
-        truncated=truncated,
+    return _attach_oneshot_meta(
+        "docker.log_excerpt",
+        arguments,
+        Observation(
+            data=[entry],
+            observed_at=ctx.now_iso(),
+            warnings=warnings,
+            truncated=truncated,
+        ),
     )
 
 
@@ -1837,7 +1872,7 @@ async def web_cert_expiry(
             ValidationContext(configured_https_sites=frozenset(ctx.https_sites.keys())),
         )
         if pre_err is not None:
-            return pre_err
+            return _attach_validation_meta("web.cert_expiry", arguments, pre_err)
 
         effective_sites: Mapping[str, str] = ctx.https_sites
         target_sites = [arguments.site] if arguments.site is not None else sorted(effective_sites.keys())

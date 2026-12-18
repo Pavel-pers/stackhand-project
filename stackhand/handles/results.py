@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, JsonValue, StrictStr, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    StrictStr,
+    model_validator,
+)
 
 from .catalog import IsoDatetimeStr, Window, format_iso_datetime, parse_iso_datetime
+from .telemetry import HandleTelemetryMeta, is_observation_empty
 
 ErrorCode = Literal["invalid-param", "no-data-for-period", "infra"]
 InfraSubcode = Literal[
@@ -102,6 +113,23 @@ class Observation(WireModel):
     observed_at: IsoDatetimeStr | None = None
     warnings: list[StrictStr] = Field(default_factory=list)
     truncated: bool = False
+    _telemetry_meta: HandleTelemetryMeta | None = PrivateAttr(default=None)
+
+    @property
+    def telemetry_meta(self) -> HandleTelemetryMeta | None:
+        """Non-wire sidecar observability metadata (never included in ``wire()`` or ``model_dump()``)."""
+        return self._telemetry_meta
+
+    def with_telemetry_meta(self, meta: HandleTelemetryMeta | None) -> Self:
+        """Return a copy carrying ``meta`` as non-wire sidecar metadata without mutating ``self``."""
+        cloned = self.model_copy()
+        cloned._telemetry_meta = meta
+        return cloned
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, BaseModel):
+            return type(self) is type(other) and self.__dict__ == other.__dict__
+        return NotImplemented
 
     @model_validator(mode="after")
     def _validate_time(self) -> Self:
@@ -134,8 +162,20 @@ class Observation(WireModel):
             return self
 
         if _is_excerpt_data(self.data):
-            return self._bounded_excerpt(count_tokens, limit)
-        return self._bounded_tabular(count_tokens, limit)
+            return self._sync_bounded_telemetry(self._bounded_excerpt(count_tokens, limit))
+        return self._sync_bounded_telemetry(self._bounded_tabular(count_tokens, limit))
+
+    def _sync_bounded_telemetry(self, bounded_obs: Self) -> Self:
+        meta = bounded_obs._telemetry_meta
+        if meta is not None:
+            bounded_obs._telemetry_meta = replace(
+                meta,
+                truncated=bounded_obs.truncated,
+                has_warnings=bool(bounded_obs.warnings),
+                warnings_count=len(bounded_obs.warnings),
+                is_empty_result=is_observation_empty(bounded_obs),
+            )
+        return bounded_obs
 
     def _bounded_excerpt(self, count_tokens: Callable[[str], int], limit: int) -> Self:
         skeleton = _slice_excerpt_entries(self.data, 0)
@@ -201,6 +241,23 @@ class HandleError(WireModel):
     subcode: InfraSubcode | None = None
     comment: NonBlankStr
     example: NonBlankStr
+    _telemetry_meta: HandleTelemetryMeta | None = PrivateAttr(default=None)
+
+    @property
+    def telemetry_meta(self) -> HandleTelemetryMeta | None:
+        """Non-wire sidecar observability metadata (never included in ``wire()`` or ``model_dump()``)."""
+        return self._telemetry_meta
+
+    def with_telemetry_meta(self, meta: HandleTelemetryMeta | None) -> Self:
+        """Return a copy carrying ``meta`` as non-wire sidecar metadata without mutating ``self``."""
+        cloned = self.model_copy()
+        cloned._telemetry_meta = meta
+        return cloned
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, BaseModel):
+            return type(self) is type(other) and self.__dict__ == other.__dict__
+        return NotImplemented
 
     @model_validator(mode="after")
     def _validate_subcode(self) -> Self:

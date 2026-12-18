@@ -25,6 +25,7 @@ from .ssh import (
     TransportFailure,
     _normalize_policies_mapping,
 )
+from .telemetry import build_validation_error_meta
 from .validation import validate_handle_arguments
 
 # ---------------------------------------------------------------------------
@@ -1798,7 +1799,7 @@ async def insp_path_check(
         raise TypeError(f"Для insp.path_check ожидается InspectPathCheckArgs, получено {type(arguments).__name__}.")
     sem_err = validate_handle_arguments("insp.path_check", arguments)
     if sem_err is not None:
-        return sem_err
+        return sem_err.with_telemetry_meta(build_validation_error_meta("insp.path_check", arguments, sem_err))
 
     ctx = _ctx_or_default(context)
     target_path = arguments.path

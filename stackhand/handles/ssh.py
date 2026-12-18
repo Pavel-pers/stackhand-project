@@ -12,8 +12,9 @@ import asyncio
 import re
 import shlex
 import stat as stat_mod
+import time
 from collections.abc import AsyncIterator, Iterable, Mapping
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -23,6 +24,13 @@ import asyncssh
 
 from .catalog import LocalTagFamily, normalize_tags
 from .results import HandleError, InfraSubcode, infra_error
+from .telemetry import (
+    SshAttemptObserver,
+    SshConnectAttempt,
+    _reject_replay_sentinel,
+    collect_ssh_attempts,
+    emit_ssh_attempt,
+)
 from .validation import PathKind
 
 _ALLOWED_BIN_PREFIXES: tuple[str, ...] = ("/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/")
@@ -86,6 +94,7 @@ class Connection:
     port: int = 22
 
     def __post_init__(self) -> None:
+        _reject_replay_sentinel(self)
         if not isinstance(self.host, str) or not self.host.strip():
             raise ValueError("Адрес хоста подключения не может быть пустым.")
         if not isinstance(self.user, str) or not self.user.strip():
@@ -610,11 +619,13 @@ class HostReader:
         sources: Mapping[str, str] = MappingProxyType({}),
         *,
         retry_delay_s: float = 5.0,
+        attempt_observer: SshAttemptObserver | None = None,
     ) -> None:
         if isinstance(retry_delay_s, bool) or not isinstance(retry_delay_s, (int, float)) or retry_delay_s < 0:
             raise ValueError("Пауза между попытками SSH должна быть неотрицательным числом.")
         self.connection = connection
         self.retry_delay_s = float(retry_delay_s)
+        self._attempt_observer = attempt_observer
         self._sources: dict[str, str] = {}
         for source_id, remote_path in sources.items():
             if not isinstance(source_id, str) or not source_id:
@@ -623,23 +634,59 @@ class HostReader:
                 raise ValueError("Путь источника должен быть абсолютным путём Linux без U+0000.")
             self._sources[source_id] = remote_path
 
-    async def _connect(self, connect_timeout_s: float) -> asyncssh.SSHClientConnection:
+    def _emit_attempt(
+        self,
+        attempt: SshConnectAttempt,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> None:
+        emit_ssh_attempt(attempt, local_observers=(self._attempt_observer, attempt_observer))
+
+    async def _connect(
+        self,
+        connect_timeout_s: float,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> asyncssh.SSHClientConnection:
+        _reject_replay_sentinel(self.connection)
         target = self.connection
         key_bytes = (
             target.private_key.encode("utf-8")
             if isinstance(target.private_key, str)
             else target.private_key
         )
+        key_t0 = time.monotonic_ns()
         try:
             key = asyncssh.import_private_key(key_bytes)
         except asyncssh.KeyImportError:
+            self._emit_attempt(
+                SshConnectAttempt(
+                    attempt_no=0,
+                    duration_ns=max(0, time.monotonic_ns() - key_t0),
+                    outcome="key_parse_error",
+                    terminates_retry=True,
+                    error_code="key-parse-error",
+                ),
+                attempt_observer=attempt_observer,
+            )
             raise TransportFailure(
                 "auth-rejected",
                 "Формат ключа подключения не принят.",
                 "Проверьте приватный SSH-ключ, указанный в форме.",
             ) from None
 
+        kh_t0 = time.monotonic_ns()
         if not Path(target.known_hosts).is_file():
+            self._emit_attempt(
+                SshConnectAttempt(
+                    attempt_no=0,
+                    duration_ns=max(0, time.monotonic_ns() - kh_t0),
+                    outcome="host_key_rejected",
+                    terminates_retry=True,
+                    error_code="unreachable",
+                ),
+                attempt_observer=attempt_observer,
+            )
             raise TransportFailure(
                 "unreachable",
                 "Файл доверенных ключей хостов отсутствует или недоступен.",
@@ -647,8 +694,10 @@ class HostReader:
             )
 
         for attempt in (1, 2):
+            is_last = attempt == 2
+            attempt_t0 = time.monotonic_ns()
             try:
-                return await asyncssh.connect(
+                conn = await asyncssh.connect(
                     target.host,
                     port=target.port,
                     username=target.user,
@@ -660,14 +709,46 @@ class HostReader:
                     compression_algs=("zlib@openssh.com", "zlib", "none"),
                     connect_timeout=connect_timeout_s,
                 )
+            except asyncio.CancelledError:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="cancelled",
+                        terminates_retry=True,
+                        error_code="cancelled",
+                    ),
+                    attempt_observer=attempt_observer,
+                )
+                raise
             except asyncssh.HostKeyNotVerifiable:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="host_key_rejected",
+                        terminates_retry=True,
+                        error_code="unreachable",
+                    ),
+                    attempt_observer=attempt_observer,
+                )
                 raise TransportFailure(
                     "unreachable",
                     "Подлинность выбранного сервера не подтверждена по known_hosts.",
                     "Сверьте ключ сервера с доверенной записью known_hosts.",
                 ) from None
             except asyncssh.PermissionDenied:
-                if attempt == 2:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="auth_rejected",
+                        terminates_retry=is_last,
+                        error_code="auth-rejected",
+                    ),
+                    attempt_observer=attempt_observer,
+                )
+                if is_last:
                     raise TransportFailure(
                         "auth-rejected",
                         "Ключ или учётка отклонены сервером после двух попыток.",
@@ -676,7 +757,17 @@ class HostReader:
                 if self.retry_delay_s > 0:
                     await asyncio.sleep(self.retry_delay_s)
             except TimeoutError:
-                if attempt == 2:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="timeout",
+                        terminates_retry=is_last,
+                        error_code="timeout",
+                    ),
+                    attempt_observer=attempt_observer,
+                )
+                if is_last:
                     raise TransportFailure(
                         "timeout",
                         "Время подключения по SSH истекло после двух попыток.",
@@ -685,7 +776,17 @@ class HostReader:
                 if self.retry_delay_s > 0:
                     await asyncio.sleep(self.retry_delay_s)
             except (OSError, asyncssh.DisconnectError, asyncssh.Error):
-                if attempt == 2:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="unreachable",
+                        terminates_retry=is_last,
+                        error_code="unreachable",
+                    ),
+                    attempt_observer=attempt_observer,
+                )
+                if is_last:
                     raise TransportFailure(
                         "unreachable",
                         "Не удалось установить SSH-соединение после двух попыток.",
@@ -693,16 +794,34 @@ class HostReader:
                     ) from None
                 if self.retry_delay_s > 0:
                     await asyncio.sleep(self.retry_delay_s)
+            else:
+                self._emit_attempt(
+                    SshConnectAttempt(
+                        attempt_no=attempt,
+                        duration_ns=max(0, time.monotonic_ns() - attempt_t0),
+                        outcome="ok",
+                        terminates_retry=True,
+                        error_code=None,
+                    ),
+                    attempt_observer=attempt_observer,
+                )
+                return conn
 
         raise AssertionError("Unreachable connect loop state.")  # pragma: no cover
 
     @asynccontextmanager
-    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[HostSession]:
+    async def open_session(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> AsyncIterator[HostSession]:
         """Open one SSH session sharing a single deadline across connect and read operations.
 
         After the session is established, transport/read failures raise ``TransportFailure``
         immediately without retrying.
         """
+        _reject_replay_sentinel(self.connection)
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError("Таймаут операции должен быть положительным числом.")
         timeout_val = float(timeout_s)
@@ -713,7 +832,7 @@ class HostReader:
                     connect_s = max(0.1, (timeout_val - self.retry_delay_s) / 2.0)
                 else:
                     connect_s = max(0.05, timeout_val)
-                conn = await self._connect(connect_s)
+                conn = await self._connect(connect_s, attempt_observer=attempt_observer)
                 session = HostSession(conn)
                 try:
                     yield session
@@ -733,10 +852,22 @@ class HostReader:
                 ) from None
             raise
 
-    async def before_delegate(self, timeout_s: float = 30.0) -> None:
+    async def before_delegate(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> None:
         """Verify SSH reachability and authentication ONLY (no sudo checks) before local-agent delegate."""
-        async with self.open_session(timeout_s):
-            pass
+        _reject_replay_sentinel(self.connection)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s):
+                pass
 
     async def _detect_applicable_profiles(
         self,
@@ -836,30 +967,38 @@ class HostReader:
         *,
         applicable_tags: Iterable[str] | None = None,
         timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
     ) -> None:
         """Verify SSH access and non-interactive install rights for all applicable profiles.
 
         Does NOT execute installation commands and leaves no changes on the host.
         """
-        async with self.open_session(timeout_s) as session:
-            if isinstance(policies, InstallPolicy):
-                selected_policies: list[InstallPolicy] = [policies]
-            else:
-                policies_map = _normalize_policies_mapping(policies)
-                if applicable_tags is not None:
-                    families = normalize_tags(applicable_tags)
-                    selected_families = [fam for fam in ("host", "web", "docker") if fam in families]
+        _reject_replay_sentinel(self.connection)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                if isinstance(policies, InstallPolicy):
+                    selected_policies: list[InstallPolicy] = [policies]
                 else:
-                    selected_families = await self._detect_applicable_profiles(
-                        session, set(policies_map.keys())
-                    )
-                selected_policies = []
-                for fam in selected_families:
-                    policy = policies_map.get(fam)
-                    if policy is None:
-                        raise ValueError(f"Отсутствует политика установки для применимого профиля {fam!r}.")
-                    selected_policies.append(policy)
-            await self._verify_policies_in_session(session, selected_policies)
+                    policies_map = _normalize_policies_mapping(policies)
+                    if applicable_tags is not None:
+                        families = normalize_tags(applicable_tags)
+                        selected_families = [fam for fam in ("host", "web", "docker") if fam in families]
+                    else:
+                        selected_families = await self._detect_applicable_profiles(
+                            session, set(policies_map.keys())
+                        )
+                    selected_policies = []
+                    for fam in selected_families:
+                        policy = policies_map.get(fam)
+                        if policy is None:
+                            raise ValueError(f"Отсутствует политика установки для применимого профиля {fam!r}.")
+                        selected_policies.append(policy)
+                await self._verify_policies_in_session(session, selected_policies)
 
     async def recheck_install_rights(
         self,
@@ -867,12 +1006,14 @@ class HostReader:
         policies_by_tag: ProfileInstallPolicies | Mapping[str, InstallPolicy],
         *,
         timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
     ) -> None:
         """Re-verify exact passwordless install rights after inspection for selected supported tags.
 
         Unsupported tags (e.g. ``unsupported:1c``, ``unsupported:db``) require no extra loggers and
         are ignored.
         """
+        _reject_replay_sentinel(self.connection)
         policies_map = _normalize_policies_mapping(policies_by_tag)
         families = normalize_tags(selected_tags)
         selected_policies: list[InstallPolicy] = []
@@ -882,13 +1023,31 @@ class HostReader:
                 if policy is None:
                     raise ValueError(f"Отсутствует политика установки для выбранного тега {fam!r}.")
                 selected_policies.append(policy)
-        async with self.open_session(timeout_s) as session:
-            await self._verify_policies_in_session(session, selected_policies)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                await self._verify_policies_in_session(session, selected_policies)
 
-    async def read_source(self, source_id: str, *, timeout_s: float = 30.0) -> bytes:
+    async def read_source(
+        self,
+        source_id: str,
+        *,
+        timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> bytes:
         path = self._sources[source_id]
-        async with self.open_session(timeout_s) as session:
-            return await session.read_file(path)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                return await session.read_file(path)
 
     async def read_file(
         self,
@@ -897,9 +1056,16 @@ class HostReader:
         max_bytes: int | None = None,
         known_size: int | None = None,
         timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
     ) -> bytes:
-        async with self.open_session(timeout_s) as session:
-            return await session.read_file(path, max_bytes=max_bytes, known_size=known_size)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                return await session.read_file(path, max_bytes=max_bytes, known_size=known_size)
 
     async def stat_path(
         self,
@@ -907,14 +1073,45 @@ class HostReader:
         *,
         follow_symlinks: bool = True,
         timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
     ) -> PathStat:
-        async with self.open_session(timeout_s) as session:
-            return await session.stat_path(path, follow_symlinks=follow_symlinks)
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                return await session.stat_path(path, follow_symlinks=follow_symlinks)
 
-    async def list_dir(self, path: str, *, timeout_s: float = 30.0) -> list[DirEntry]:
-        async with self.open_session(timeout_s) as session:
-            return await session.list_dir(path)
+    async def list_dir(
+        self,
+        path: str,
+        *,
+        timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> list[DirEntry]:
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                return await session.list_dir(path)
 
-    async def run_fixed(self, argv: tuple[str, ...], *, timeout_s: float = 30.0) -> CommandResult:
-        async with self.open_session(timeout_s) as session:
-            return await session.run_fixed(argv)
+    async def run_fixed(
+        self,
+        argv: tuple[str, ...],
+        *,
+        timeout_s: float = 30.0,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> CommandResult:
+        scope = (
+            collect_ssh_attempts(observer=attempt_observer)
+            if attempt_observer is not None and attempt_observer is not self._attempt_observer
+            else nullcontext()
+        )
+        with scope:
+            async with self.open_session(timeout_s) as session:
+                return await session.run_fixed(argv)

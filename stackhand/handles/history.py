@@ -62,8 +62,15 @@ from .profiles import (
     is_archive_filename_for_src,
     rotation_archives_for_source,
 )
-from .results import HandleResult, Observation, infra_error, no_data
+from .results import HandleError, HandleResult, Observation, infra_error, no_data
 from .ssh import DirEntry, HostReader, HostSession, TransportFailure
+from .telemetry import (
+    SafeCoverageBounds,
+    build_handle_telemetry_meta,
+    build_validation_error_meta,
+    safe_coverage_bounds_from_evaluations,
+    safe_snapshot_coverage_bounds,
+)
 from .validation import ValidationContext, validate_handle_arguments
 
 # ---------------------------------------------------------------------------
@@ -84,6 +91,30 @@ _SUFFIX_DIGITS_RE = re.compile(r"\.jsonl\.(\d+)\Z")
 
 def _ctx_or_default(ctx: HostRuntimeContext | None) -> HostRuntimeContext:
     return ctx if ctx is not None else HostRuntimeContext()
+
+
+def _attach_history_meta(
+    handle_name: str,
+    arguments: Arguments,
+    result: HandleResult,
+    coverage_bounds: SafeCoverageBounds | None,
+) -> HandleResult:
+    meta = build_handle_telemetry_meta(
+        handle_name,
+        result,
+        arguments=arguments,
+        source_kind="telegraf_history",
+        coverage_bounds=coverage_bounds,
+    )
+    return result.with_telemetry_meta(meta)
+
+
+def _attach_validation_meta(
+    handle_name: str,
+    arguments: Arguments,
+    error: HandleError,
+) -> HandleError:
+    return error.with_telemetry_meta(build_validation_error_meta(handle_name, arguments, error))
 
 
 def _is_finite_number(value: Any) -> TypeGuard[int | float]:
@@ -1276,7 +1307,7 @@ async def host_load_peaks(
         raise TypeError(f"Для host.load_peaks ожидается LoadPeaksArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.load_peaks", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.load_peaks", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -1307,12 +1338,22 @@ async def host_load_peaks(
 
         if not primary_loaded.exists:
             if primary_loaded.permission_denied:
-                return infra_error(
-                    subcode="permission-denied",
-                    comment=f"Нет прав на чтение источника {primary_src}.",
-                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                return _attach_history_meta(
+                    "host.load_peaks",
+                    arguments,
+                    infra_error(
+                        subcode="permission-denied",
+                        comment=f"Нет прав на чтение источника {primary_src}.",
+                        example="Проверьте права учётки на чтение каталога и файлов логов.",
+                    ),
+                    SafeCoverageBounds(coverage_status="no_data"),
                 )
-            return no_data(window, earliest=None)
+            return _attach_history_meta(
+                "host.load_peaks",
+                arguments,
+                no_data(window, earliest=None),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
         cov = evaluate_periodic_coverage(
             primary_loaded.observations,
@@ -1343,7 +1384,12 @@ async def host_load_peaks(
                         required=(resource != "gpu"),
                         dir_cache=dir_cache,
                     )
-                return no_data(window, earliest=primary_loaded.earliest_dt())
+                return _attach_history_meta(
+                    "host.load_peaks",
+                    arguments,
+                    no_data(window, earliest=primary_loaded.earliest_dt()),
+                    SafeCoverageBounds(coverage_status="no_data"),
+                )
             for dev, pairs in sorted(dev_series.items()):
                 cur_start: float | None = None
                 cur_end: float | None = None
@@ -1375,7 +1421,12 @@ async def host_load_peaks(
                         required=(resource != "gpu"),
                         dir_cache=dir_cache,
                     )
-                return no_data(window, earliest=primary_loaded.earliest_dt())
+                return _attach_history_meta(
+                    "host.load_peaks",
+                    arguments,
+                    no_data(window, earliest=primary_loaded.earliest_dt()),
+                    SafeCoverageBounds(coverage_status="no_data"),
+                )
             cur_start = None
             cur_end = None
             cur_vals = []
@@ -1397,11 +1448,16 @@ async def host_load_peaks(
                 peak_specs.append((cur_start, cur_end, None, cur_vals))
 
         if not peak_specs:
-            return Observation(
-                data=[],
-                period=window,
-                warnings=_dedup_warnings(warnings),
-                truncated=False,
+            return _attach_history_meta(
+                "host.load_peaks",
+                arguments,
+                Observation(
+                    data=[],
+                    period=window,
+                    warnings=_dedup_warnings(warnings),
+                    truncated=False,
+                ),
+                safe_coverage_bounds_from_evaluations((cov,)),
             )
 
         # Load auxiliary resources and process metrics concurrently over the narrow peak span
@@ -1537,11 +1593,16 @@ async def host_load_peaks(
             "За часть пиковых интервалов отсутствуют сопоставимые замеры процессов (process)."
         )
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.load_peaks",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -1627,7 +1688,7 @@ async def host_load_profile(
         raise TypeError(f"Для host.load_profile ожидается LoadProfileArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.load_profile", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.load_profile", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -1654,12 +1715,22 @@ async def host_load_profile(
 
         if not loaded.exists:
             if loaded.permission_denied:
-                return infra_error(
-                    subcode="permission-denied",
-                    comment=f"Нет прав на чтение источника {primary_src}.",
-                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                return _attach_history_meta(
+                    "host.load_profile",
+                    arguments,
+                    infra_error(
+                        subcode="permission-denied",
+                        comment=f"Нет прав на чтение источника {primary_src}.",
+                        example="Проверьте права учётки на чтение каталога и файлов логов.",
+                    ),
+                    SafeCoverageBounds(coverage_status="no_data"),
                 )
-            return no_data(window, earliest=None)
+            return _attach_history_meta(
+                "host.load_profile",
+                arguments,
+                no_data(window, earliest=None),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
         warnings: list[str] = list(loaded.read_warnings)
         warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
@@ -1695,7 +1766,12 @@ async def host_load_profile(
                         required=(resource != "gpu"),
                         dir_cache=dir_cache,
                     )
-                return no_data(window, earliest=loaded.earliest_dt())
+                return _attach_history_meta(
+                    "host.load_profile",
+                    arguments,
+                    no_data(window, earliest=loaded.earliest_dt()),
+                    SafeCoverageBounds(coverage_status="no_data"),
+                )
             for dev, pairs in sorted(dev_series.items()):
                 buckets: dict[str, list[float]] = defaultdict(list)
                 for t_start, _t_end, pct in pairs:
@@ -1723,7 +1799,12 @@ async def host_load_profile(
                         required=(resource != "gpu"),
                         dir_cache=dir_cache,
                     )
-                return no_data(window, earliest=loaded.earliest_dt())
+                return _attach_history_meta(
+                    "host.load_profile",
+                    arguments,
+                    no_data(window, earliest=loaded.earliest_dt()),
+                    SafeCoverageBounds(coverage_status="no_data"),
+                )
             buckets = defaultdict(list)
             for ts, pct in pts:
                 local_dt = datetime.fromtimestamp(ts, tz=UTC).astimezone(group_tz)
@@ -1744,11 +1825,16 @@ async def host_load_profile(
             f"Сравнение интервалов профиля {resource} ограничено пропусками или ошибками разбора в окне."
         )
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.load_profile",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -1777,7 +1863,7 @@ async def host_volumes_usage(
         raise TypeError(f"Для host.volumes_usage ожидается VolumesUsageArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.volumes_usage", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.volumes_usage", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -1825,7 +1911,12 @@ async def host_volumes_usage(
         )
 
     if not by_volume:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "host.volumes_usage",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            SafeCoverageBounds(coverage_status="no_data"),
+        )
 
     cov = evaluate_periodic_coverage(
         loaded.observations,
@@ -1906,11 +1997,16 @@ async def host_volumes_usage(
 
     rows.sort(key=lambda r: (-_json_float(r["used_pct"]), str(r["mountpoint"])))
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.volumes_usage",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -1947,10 +2043,15 @@ async def host_dir_sizes(
         valid_entries.append((obs.effective_ts, dir_path, obs, int(raw_size)))
 
     if not valid_entries:
-        return infra_error(
-            subcode="source-missing",
-            comment="В источнике dirs отсутствуют пригодные датированные снимки размеров каталогов.",
-            example="Проверьте наличие актуального снимка размеров каталогов на сервере.",
+        return _attach_history_meta(
+            "host.dir_sizes",
+            arguments,
+            infra_error(
+                subcode="source-missing",
+                comment="В источнике dirs отсутствуют пригодные датированные снимки размеров каталогов.",
+                example="Проверьте наличие актуального снимка размеров каталогов на сервере.",
+            ),
+            SafeCoverageBounds(coverage_status="no_data"),
         )
 
     latest_ts = max(item[0] for item in valid_entries)
@@ -2000,12 +2101,32 @@ async def host_dir_sizes(
         rows.append(row)
 
     rows.sort(key=lambda r: (-_json_int(r["size_bytes"]), str(r["path"])))
+    obs_at = _fmt_utc(latest_ts)
+    incomplete_count = sum(1 for r in rows if r.get("incomplete") is True)
+    has_snap_issues = (
+        bool(loaded.read_warnings)
+        or bool(loaded.all_issue_warnings())
+        or incomplete_count > 0
+    )
+    snap_bounds = safe_snapshot_coverage_bounds(
+        observed_at=obs_at,
+        has_issues=has_snap_issues,
+        gaps_count=incomplete_count,
+        segments_count=len(rows),
+        streams_total=len(rows),
+        streams_ok=len(rows),
+    )
 
-    return Observation(
-        data=rows,
-        observed_at=_fmt_utc(latest_ts),
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.dir_sizes",
+        arguments,
+        Observation(
+            data=rows,
+            observed_at=obs_at,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        snap_bounds,
     )
 
 
@@ -2032,7 +2153,7 @@ async def host_process_top(
         raise TypeError(f"Для host.process_top ожидается ProcessTopArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.process_top", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.process_top", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -2057,12 +2178,22 @@ async def host_process_top(
 
         if not loaded.exists:
             if loaded.permission_denied:
-                return infra_error(
-                    subcode="permission-denied",
-                    comment="Нет прав на чтение источника процессов (process).",
-                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                return _attach_history_meta(
+                    "host.process_top",
+                    arguments,
+                    infra_error(
+                        subcode="permission-denied",
+                        comment="Нет прав на чтение источника процессов (process).",
+                        example="Проверьте права учётки на чтение каталога и файлов логов.",
+                    ),
+                    SafeCoverageBounds(coverage_status="no_data"),
                 )
-            return no_data(window, earliest=None)
+            return _attach_history_meta(
+                "host.process_top",
+                arguments,
+                no_data(window, earliest=None),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
         warnings: list[str] = list(loaded.read_warnings)
         warnings.extend(loaded.issue_warnings_for_window(w_start, w_end))
@@ -2128,7 +2259,12 @@ async def host_process_top(
             earliest = _ts_to_dt(earliest_gpu_proc_ts) if resource == "gpu" and earliest_gpu_proc_ts else (
                 None if resource == "gpu" else loaded.earliest_dt()
             )
-            return no_data(window, earliest=earliest)
+            return _attach_history_meta(
+                "host.process_top",
+                arguments,
+                no_data(window, earliest=earliest),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
         rows: list[tuple[bool, float, dict[str, JsonValue]]] = []
         unknown_io_instances: list[str] = []
@@ -2287,8 +2423,18 @@ async def host_process_top(
                     loaded = full_loaded
             if resource == "gpu":
                 earliest_gpu = _ts_to_dt(earliest_gpu_proc_ts) if earliest_gpu_proc_ts is not None else None
-                return no_data(window, earliest=earliest_gpu)
-            return no_data(window, earliest=loaded.earliest_dt())
+                return _attach_history_meta(
+                    "host.process_top",
+                    arguments,
+                    no_data(window, earliest=earliest_gpu),
+                    SafeCoverageBounds(coverage_status="no_data"),
+                )
+            return _attach_history_meta(
+                "host.process_top",
+                arguments,
+                no_data(window, earliest=loaded.earliest_dt()),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
     if unknown_io_instances:
         sample_names = ", ".join(unknown_io_instances[:5])
@@ -2300,11 +2446,16 @@ async def host_process_top(
     # Known numeric values descending first, then unknown-speed rows
     rows.sort(key=lambda item: (0 if item[0] else 1, -item[1], str(item[2]["process_name"]), _json_int(item[2]["pid"])))
 
-    return Observation(
-        data=[item[2] for item in rows],
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.process_top",
+        arguments,
+        Observation(
+            data=[item[2] for item in rows],
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -2333,7 +2484,7 @@ async def host_service_events(
         raise TypeError(f"Для host.service_events ожидается Window24hArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.service_events", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.service_events", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -2361,7 +2512,12 @@ async def host_service_events(
     )
 
     if not cov.covered_intervals and not cov.domain_events:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "host.service_events",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            safe_coverage_bounds_from_evaluations((cov,), empty_status="no_data"),
+        )
 
     warnings: list[str] = list(loaded.read_warnings)
     warnings.extend(item.format_warning() for item in window_issues)
@@ -2406,11 +2562,16 @@ async def host_service_events(
             }
         )
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.service_events",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -2450,7 +2611,7 @@ async def host_auth_events(
         raise TypeError(f"Для host.auth_events ожидается AuthEventsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.auth_events", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.auth_events", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -2479,7 +2640,12 @@ async def host_auth_events(
     )
 
     if not cov.covered_intervals and not cov.domain_events:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "host.auth_events",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            safe_coverage_bounds_from_evaluations((cov,), empty_status="no_data"),
+        )
 
     warnings: list[str] = list(loaded.read_warnings)
     warnings.extend(item.format_warning() for item in window_issues)
@@ -2538,11 +2704,16 @@ async def host_auth_events(
     failed_rows.sort(key=lambda r: (-_json_int(r["count"]), str(r["remote_ip"]), str(r["user"])))
 
     rows = success_rows + failed_rows
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.auth_events",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -2644,7 +2815,7 @@ async def host_sched_jobs(
         raise TypeError(f"Для host.sched_jobs ожидается SchedJobsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.sched_jobs", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.sched_jobs", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -2692,15 +2863,25 @@ async def host_sched_jobs(
         not runs_loaded.exists or runs_loaded.permission_denied
     ):
         if jobs_loaded.permission_denied or runs_loaded.permission_denied:
-            return infra_error(
-                subcode="permission-denied",
-                comment="Нет прав на чтение источников расписания и запусков заданий (jobs, job_runs).",
-                example="Проверьте права учётки на чтение каталога и файлов логов.",
+            return _attach_history_meta(
+                "host.sched_jobs",
+                arguments,
+                infra_error(
+                    subcode="permission-denied",
+                    comment="Нет прав на чтение источников расписания и запусков заданий (jobs, job_runs).",
+                    example="Проверьте права учётки на чтение каталога и файлов логов.",
+                ),
+                SafeCoverageBounds(coverage_status="no_data"),
             )
-        return infra_error(
-            subcode="source-missing",
-            comment="Источники расписания (jobs) и запусков заданий (job_runs) отсутствуют на сервере.",
-            example="Проверьте наличие файлов jobs.jsonl и job_runs.jsonl в каталоге логов.",
+        return _attach_history_meta(
+            "host.sched_jobs",
+            arguments,
+            infra_error(
+                subcode="source-missing",
+                comment="Источники расписания (jobs) и запусков заданий (job_runs) отсутствуют на сервере.",
+                example="Проверьте наличие файлов jobs.jsonl и job_runs.jsonl в каталоге логов.",
+            ),
+            SafeCoverageBounds(coverage_status="no_data"),
         )
 
     warnings: list[str] = []
@@ -2751,7 +2932,12 @@ async def host_sched_jobs(
     if schedule_ts is None and not has_runs_data:
         candidates = [t for t in (jobs_loaded.earliest_available_ts, runs_loaded.earliest_available_ts) if t is not None]
         earliest = _ts_to_dt(min(candidates)) if candidates else None
-        return no_data(window, earliest=earliest)
+        return _attach_history_meta(
+            "host.sched_jobs",
+            arguments,
+            no_data(window, earliest=earliest),
+            SafeCoverageBounds(coverage_status="no_data"),
+        )
 
     # Filter BOTH schedule and historical runs by `job` independently
     if job_filter is not None:
@@ -2788,11 +2974,28 @@ async def host_sched_jobs(
         "runs_covered_intervals": _format_interval_list(runs_cov.covered_intervals) if runs_cov is not None else [],
     }
 
-    return Observation(
-        data=[payload],
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    sched_bounds = (
+        safe_coverage_bounds_from_evaluations((runs_cov,), empty_status="no_data")
+        if runs_cov is not None
+        else SafeCoverageBounds(
+            coverage_status="partial",
+            has_gap=True,
+            gaps_count=1,
+            streams_total=1,
+            streams_no_data=1,
+        )
+    )
+
+    return _attach_history_meta(
+        "host.sched_jobs",
+        arguments,
+        Observation(
+            data=[payload],
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        sched_bounds,
     )
 
 
@@ -2821,7 +3024,7 @@ async def host_backup_files(
         ValidationContext(backup_paths=ctx.backup_paths),
     )
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.backup_files", arguments, pre_err)
 
     explicit_path = arguments.path is not None
     target_dirs = (
@@ -2895,7 +3098,7 @@ async def host_backup_files(
                 ValidationContext(backup_paths=ctx.backup_paths, path_kind=non_dir_metadata[req_dir]),
             )
             assert type_err is not None
-            return type_err
+            return _attach_history_meta("host.backup_files", arguments, type_err, None)
         if req_dir not in batch_by_dir and req_dir in known_regular_file_paths:
             type_err = validate_handle_arguments(
                 "host.backup_files",
@@ -2903,7 +3106,7 @@ async def host_backup_files(
                 ValidationContext(backup_paths=ctx.backup_paths, path_kind="file"),
             )
             assert type_err is not None
-            return type_err
+            return _attach_history_meta("host.backup_files", arguments, type_err, None)
 
     rows: list[dict[str, JsonValue]] = []
     snapshot_timestamps: list[float] = []
@@ -3018,15 +3221,25 @@ async def host_backup_files(
 
     if not rows:
         if denied_dirs:
-            return infra_error(
-                subcode="permission-denied",
-                comment=f"Запрещено чтение каталога резервных копий {', '.join(denied_dirs)}.",
-                example="Проверьте права чтения указанного каталога резервных копий.",
+            return _attach_history_meta(
+                "host.backup_files",
+                arguments,
+                infra_error(
+                    subcode="permission-denied",
+                    comment=f"Запрещено чтение каталога резервных копий {', '.join(denied_dirs)}.",
+                    example="Проверьте права чтения указанного каталога резервных копий.",
+                ),
+                SafeCoverageBounds(coverage_status="no_data"),
             )
-        return infra_error(
-            subcode="source-missing",
-            comment=f"Для каталога резервных копий {', '.join(target_dirs)} отсутствует источник снимков backup_files.",
-            example="Убедитесь, что каталог включён в сборщик снимков резервных копий сервера.",
+        return _attach_history_meta(
+            "host.backup_files",
+            arguments,
+            infra_error(
+                subcode="source-missing",
+                comment=f"Для каталога резервных копий {', '.join(target_dirs)} отсутствует источник снимков backup_files.",
+                example="Убедитесь, что каталог включён в сборщик снимков резервных копий сервера.",
+            ),
+            SafeCoverageBounds(coverage_status="no_data"),
         )
 
     for d in denied_dirs:
@@ -3035,11 +3248,31 @@ async def host_backup_files(
         warnings.append(f"Для каталога резервных копий {d} отсутствует снимок в backup_files.")
 
     latest_overall = max(snapshot_timestamps)
-    return Observation(
-        data=rows,
-        observed_at=_fmt_utc(latest_overall),
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    obs_at = _fmt_utc(latest_overall)
+    has_backup_issues = (
+        bool(loaded.read_warnings)
+        or bool(loaded.all_issue_warnings())
+        or bool(denied_dirs)
+        or bool(missing_dirs)
+    )
+    backup_bounds = safe_snapshot_coverage_bounds(
+        observed_at=obs_at,
+        has_issues=has_backup_issues,
+        gaps_count=len(denied_dirs) + len(missing_dirs),
+        segments_count=len(rows),
+        streams_total=len(target_dirs),
+        streams_ok=len(rows),
+    )
+    return _attach_history_meta(
+        "host.backup_files",
+        arguments,
+        Observation(
+            data=rows,
+            observed_at=obs_at,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        backup_bounds,
     )
 
 
@@ -3063,7 +3296,7 @@ async def host_log_errors(
         ValidationContext(observed_units=ctx.observed_units),
     )
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("host.log_errors", arguments, pre_err)
 
     if arguments.window is not None:
         window = arguments.window
@@ -3096,7 +3329,12 @@ async def host_log_errors(
     )
 
     if not cov.covered_intervals and not cov.domain_events:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "host.log_errors",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            safe_coverage_bounds_from_evaluations((cov,), empty_status="no_data"),
+        )
 
     warnings: list[str] = list(loaded.read_warnings)
     warnings.extend(item.format_warning() for item in window_issues)
@@ -3141,11 +3379,16 @@ async def host_log_errors(
 
     rows.sort(key=lambda r: (_json_int(r["priority"]), -_json_int(r["count"]), str(r["unit"])))
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "host.log_errors",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -3164,7 +3407,7 @@ async def web_errors(
         raise TypeError(f"Для web.errors ожидается WebErrorsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("web.errors", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("web.errors", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -3194,13 +3437,21 @@ async def web_errors(
         sites = [None]
 
     if not sites:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "web.errors",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            SafeCoverageBounds(coverage_status="no_data"),
+        )
 
     any_site_usable = False
+    all_site_covs: list[CoverageEvaluation] = []
+    usable_site_covs: list[CoverageEvaluation] = []
     rows: list[dict[str, JsonValue]] = []
 
     for site in sites:
         site_label = site if site is not None else "default"
+        # Capture CoverageEvaluation BEFORE HTTP status filtering (O-03 03.3 / T03).
         site_cov = evaluate_event_coverage(
             loaded.observations,
             w_start,
@@ -3209,9 +3460,11 @@ async def web_errors(
             site=site,
             parse_issues=[i.issue for i in window_issues],
         )
+        all_site_covs.append(site_cov)
         if not site_cov.covered_intervals and not site_cov.domain_events:
             continue
         any_site_usable = True
+        usable_site_covs.append(site_cov)
 
         warnings.extend(_detect_uncertain_cross_file_repeats(loaded, w_start, w_end, site=site))
         if not site_cov.full_coverage:
@@ -3266,15 +3519,25 @@ async def web_errors(
             rows.append(row)
 
     if not any_site_usable:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "web.errors",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            safe_coverage_bounds_from_evaluations(all_site_covs, empty_status="no_data"),
+        )
 
     rows.sort(key=lambda r: (str(r["site"]), -_json_int(r["count"]), _json_int(r["status"])))
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "web.errors",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations(usable_site_covs, empty_status="no_data"),
     )
 
 
@@ -3324,7 +3587,7 @@ async def web_probes(
         raise TypeError(f"Для web.probes ожидается Window24hArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("web.probes", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("web.probes", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -3357,13 +3620,29 @@ async def web_probes(
         by_target[tgt].append(obs)
 
     if not by_target:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "web.probes",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            SafeCoverageBounds(coverage_status="no_data"),
+        )
 
+    target_covs: list[CoverageEvaluation] = []
     # Warn if any configured target in backend context had no observations in window
     for cfg_tgt in ctx.web_targets:
         if cfg_tgt.target_id not in by_target and (cfg_tgt.site is None or cfg_tgt.site not in by_target):
             warnings.append(
                 f"Цель пробы {cfg_tgt.target_id} ({cfg_tgt.url}): за окно наблюдений не зафиксировано."
+            )
+            target_covs.append(
+                evaluate_periodic_coverage(
+                    (),
+                    w_start,
+                    w_end,
+                    expected_step_s=step_s,
+                    src="web_probe",
+                    target=cfg_tgt.target_id,
+                )
             )
 
     rows: list[dict[str, JsonValue]] = []
@@ -3379,6 +3658,7 @@ async def web_probes(
             expected_step_s=step_s,
             src="web_probe",
         )
+        target_covs.append(cov)
         if not cov.full_coverage:
             for w in cov.warnings:
                 warnings.append(f"Цель {target_id}: {w}")
@@ -3459,11 +3739,16 @@ async def web_probes(
             row["url"] = url_val
         rows.append(row)
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "web.probes",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations(target_covs, empty_status="no_data"),
     )
 
 
@@ -3484,7 +3769,7 @@ async def docker_container_events(
         )
     pre_err = validate_handle_arguments("docker.container_events", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("docker.container_events", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -3512,7 +3797,12 @@ async def docker_container_events(
     )
 
     if not cov.covered_intervals and not cov.domain_events:
-        return no_data(window, earliest=loaded.earliest_dt())
+        return _attach_history_meta(
+            "docker.container_events",
+            arguments,
+            no_data(window, earliest=loaded.earliest_dt()),
+            safe_coverage_bounds_from_evaluations((cov,), empty_status="no_data"),
+        )
 
     warnings: list[str] = list(loaded.read_warnings)
     warnings.extend(item.format_warning() for item in window_issues)
@@ -3599,11 +3889,16 @@ async def docker_container_events(
 
     rows.sort(key=lambda r: (str(r["first_event_at"]), str(r["container_id"])))
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "docker.container_events",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
@@ -3647,7 +3942,7 @@ async def docker_container_resources(
         )
     pre_err = validate_handle_arguments("docker.container_resources", arguments)
     if pre_err is not None:
-        return pre_err
+        return _attach_validation_meta("docker.container_resources", arguments, pre_err)
 
     ctx = _ctx_or_default(context)
     window = arguments.window
@@ -3686,7 +3981,12 @@ async def docker_container_resources(
                     required=True,
                     dir_cache=dir_cache,
                 )
-            return no_data(window, earliest=loaded.earliest_dt())
+            return _attach_history_meta(
+                "docker.container_resources",
+                arguments,
+                no_data(window, earliest=loaded.earliest_dt()),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
         cov = evaluate_periodic_coverage(
             loaded.observations,
@@ -3728,11 +4028,16 @@ async def docker_container_resources(
 
         if not by_cid:
             if empty_engine_confirmed:
-                return Observation(
-                    data=[],
-                    period=window,
-                    warnings=_dedup_warnings(warnings),
-                    truncated=False,
+                return _attach_history_meta(
+                    "docker.container_resources",
+                    arguments,
+                    Observation(
+                        data=[],
+                        period=window,
+                        warnings=_dedup_warnings(warnings),
+                        truncated=False,
+                    ),
+                    safe_coverage_bounds_from_evaluations((cov,)),
                 )
             if not loaded.all_files_read:
                 loaded = await load_source_observations(
@@ -3742,7 +4047,12 @@ async def docker_container_resources(
                     required=True,
                     dir_cache=dir_cache,
                 )
-            return no_data(window, earliest=loaded.earliest_dt())
+            return _attach_history_meta(
+                "docker.container_resources",
+                arguments,
+                no_data(window, earliest=loaded.earliest_dt()),
+                SafeCoverageBounds(coverage_status="no_data"),
+            )
 
     rows: list[dict[str, JsonValue]] = []
     for cid, obs_list in by_cid.items():
@@ -3874,11 +4184,16 @@ async def docker_container_resources(
 
     rows.sort(key=lambda r: (str(r["name"]), str(r["observed_from"]), str(r["container_id"])))
 
-    return Observation(
-        data=rows,
-        period=window,
-        warnings=_dedup_warnings(warnings),
-        truncated=False,
+    return _attach_history_meta(
+        "docker.container_resources",
+        arguments,
+        Observation(
+            data=rows,
+            period=window,
+            warnings=_dedup_warnings(warnings),
+            truncated=False,
+        ),
+        safe_coverage_bounds_from_evaluations((cov,)),
     )
 
 
