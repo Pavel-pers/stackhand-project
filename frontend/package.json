@@ -11,6 +11,7 @@
     "gen:api": "openapi-typescript openapi.json -o src/api/generated.ts"
   },
   "dependencies": {
+    "echarts": "^6.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

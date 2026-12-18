@@ -1,0 +1,201 @@
+{
+  "description": "Выборка из стендового журнала. Поля fields взяты напрямую или прочитаны из вложенного JSON по стрелке. В excerpt оставлена непрерывная подстрока. Пропущенные поля и события не восстанавливались. Для полного replay выборки недостаточно. В excerpt позиции start и end задают полуоткрытый интервал в кодовых точках строки после декодирования JSON. Отсчёт с нуля, без нормализации.",
+  "sources": [
+    {
+      "path": "runs/e-f05-live-replay/observations-bundle.json",
+      "sha256": "9463daac17f2ec8f14e9f0cd183046c95906bb2c5d7437382f2c6c623733f918"
+    },
+    {
+      "path": "runs/e-f05-live-replay/replay-report.json",
+      "sha256": "d092fd412078883ca8dfd727d3e290033e7d98ac77242d6037c087b8ea9a309e"
+    }
+  ],
+  "commit": "1fef2958c5edef33e4422d2667ca755491ddd9cc",
+  "manifest": {
+    "run_id": "e-f05-live-replay",
+    "test_id": "main/e2e/info/05-disk-usage-1c",
+    "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+    "variant": "default",
+    "repeat": 1,
+    "seed": 1291792742,
+    "tact": null,
+    "scenario_code": "MR-1e"
+  },
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "session_id": "ef05-live-e2e-83c0068e",
+  "source_event_count": 22,
+  "events": [
+    {
+      "seq": 10,
+      "event_id": "evt-71e90938b0ea4b5198a8181d6c9449f4",
+      "kind": "tool.finished",
+      "role": "local",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "turn_id": "run-e769c98af74b4f2d8de533ba97425fc2:turn-1",
+      "call_id": "call_bnpr3lp2",
+      "parent_call_id": "call_ov7wyzql",
+      "model_call_id": "mc-e8361b2904644a369f4f516ebbb4849c",
+      "fields": {
+        "payload.name": "host.volumes_usage",
+        "payload.outcome": "ok",
+        "payload.is_fixture": false,
+        "payload.result.data[0].mount": "/",
+        "payload.result.data[0].total_bytes": 31024283648
+      }
+    },
+    {
+      "seq": 11,
+      "event_id": "evt-e552ecbb5ab24b5ca3b9de46c13610e0",
+      "kind": "model.started",
+      "role": "local",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "2aa48c14195e5428",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "turn_id": "run-e769c98af74b4f2d8de533ba97425fc2:turn-2",
+      "parent_call_id": "call_ov7wyzql",
+      "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+      "attempt_no": 1,
+      "fields": {
+        "payload.input.messages[3].tool_call_id": "call_bnpr3lp2",
+        "payload.input.messages[3].content → data[0].total_bytes": 31024283648,
+        "payload.sent_http_json.messages[3].tool_call_id": "call_bnpr3lp2",
+        "payload.sent_http_json.messages[3].content → data[0].total_bytes": 31024283648
+      }
+    },
+    {
+      "seq": 12,
+      "event_id": "evt-8178897c314c47f3982458899a11dcfe",
+      "kind": "model.finished",
+      "role": "local",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "e4d7e5c2c1a1f271",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "turn_id": "run-e769c98af74b4f2d8de533ba97425fc2:turn-2",
+      "parent_call_id": "call_ov7wyzql",
+      "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+      "attempt_no": 1,
+      "excerpt": {
+        "path": "payload.output.tool_calls[0].args.text",
+        "text": "31 024 283 648 байт (≈ 28,8 ГиБ)",
+        "start": 137,
+        "end": 169
+      }
+    },
+    {
+      "seq": 14,
+      "event_id": "evt-4ee78d960cc34e2d9e8d9e9b7e725215",
+      "kind": "tool.finished",
+      "role": "local",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "run_id": "run-e769c98af74b4f2d8de533ba97425fc2",
+      "turn_id": "run-e769c98af74b4f2d8de533ba97425fc2:turn-2",
+      "call_id": "call_7tp011a1",
+      "parent_call_id": "call_ov7wyzql",
+      "model_call_id": "mc-df342d74bb55487394c354e8bd945dd1",
+      "excerpt": {
+        "path": "payload.result.text",
+        "text": "31 024 283 648 байт (≈ 28,8 ГиБ)",
+        "start": 137,
+        "end": 169
+      }
+    },
+    {
+      "seq": 16,
+      "event_id": "evt-1fb638d5fae94e82a0dde7746a5608af",
+      "kind": "tool.finished",
+      "role": "orchestrator",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "turn_id": "turn-1",
+      "call_id": "call_ov7wyzql",
+      "model_call_id": "mc-702e956f4f3940c8ba0b5020b38ddd2d",
+      "excerpt": {
+        "path": "payload.result.text",
+        "text": "31 024 283 648 байт (≈ 28,8 ГиБ)",
+        "start": 137,
+        "end": 169
+      }
+    },
+    {
+      "seq": 17,
+      "event_id": "evt-f92300578339459eb220a7331eaea802",
+      "kind": "model.started",
+      "role": "orchestrator",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "2aa48c14195e5428",
+      "turn_id": "turn-2",
+      "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+      "attempt_no": 1,
+      "excerpt": {
+        "path": "payload.sent_http_json.messages[3].content",
+        "text": "31 024 283 648 байт (≈ 28,8 ГиБ)",
+        "start": 137,
+        "end": 169
+      },
+      "fields": {
+        "payload.sent_http_json.messages[3].tool_call_id": "call_ov7wyzql"
+      }
+    },
+    {
+      "seq": 18,
+      "event_id": "evt-d2dc4f3aaae34b38811746bf58aa22fc",
+      "kind": "model.finished",
+      "role": "orchestrator",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "dc31a4ac947ae71b",
+      "turn_id": "turn-2",
+      "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+      "attempt_no": 1,
+      "excerpt": {
+        "path": "payload.output.tool_calls[0].args.text",
+        "text": "всего 28,8 ГиБ",
+        "start": 93,
+        "end": 107
+      }
+    },
+    {
+      "seq": 20,
+      "event_id": "evt-7ec6fa1abfb545d99b9ee9f1a373e5c7",
+      "kind": "tool.finished",
+      "role": "orchestrator",
+      "trace_id": "07b3f5151f7b5cc477f9e86ffc03643f",
+      "span_id": "5f4993ba6e2fe241",
+      "turn_id": "turn-2",
+      "call_id": "call_mvjx31m3",
+      "model_call_id": "mc-c789050d83c84e58897e3ea74da7d3f6",
+      "excerpt": {
+        "path": "payload.result.text",
+        "text": "всего 28,8 ГиБ",
+        "start": 93,
+        "end": 107
+      }
+    },
+    {
+      "seq": 21,
+      "event_id": "evt-f03f027192064d308edb38044f5bce9f",
+      "kind": "message",
+      "excerpt": {
+        "path": "payload.text",
+        "text": "всего 28,8 ГиБ",
+        "start": 93,
+        "end": 107
+      },
+      "fields": {
+        "payload.message_id": "msg-6a099ffd539c47ef91b7abe3f396d652"
+      }
+    }
+  ],
+  "evaluation": {
+    "state_check.status": "pass",
+    "judge_verdict.status": "fail",
+    "judge_verdict.criteria[1].number": 2,
+    "judge_verdict.criteria[1].met": false,
+    "localization.divergence_stage": "none"
+  },
+  "live_stand_notes": {
+    "host_volumes_usage_bridge": "Type A host.volumes_usage is pending H-P5; live srv-1c disk measurements were collected read-only over real H-P2 SSH (insp_volumes / df -B1 -P -T + /proc/mounts) and wrapped in canonical Observation.wire()."
+  }
+}

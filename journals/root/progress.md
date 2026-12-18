@@ -20,6 +20,7 @@
 | U | `848e266a-f518-46d9-a396-1b56b8155b2b` | **COMPLETE (`U-P1..U-P9`)** | `47be4a7` | `U-P8`/`U-P9` merged: React `AssistantText.tsx` `<strong>` rendering, `replay.py` flake fix (`50/50`), `requestJson` `-425` LOC, line-by-line secret scrubbing, `frontend/dist` rebuilt, 123 app + 48 Vitest tests! |
 | E | `2a8a7af9-cb50-49e1-8d56-0dad1e73db67` | **COMPLETE (`E-F01..E-F09`)** | `825f473` | `E17` paired R1 (`215/215` MoE + `60/215` 27B), `E18` (`40/40` system + `kt4-budgets`), `E-F08` 24-variant live screening (`runs/exp-*`), `E-F09` audit hygiene (0 personal paths, 0 `mkdtemp` leaks), ADR 008 co-sign, 159 eval tests! |
 | S | `4cc3291c-98ed-45d3-b891-4a22e84e9218` | **COMPLETE (`S-P1..S-P4`)** | `688632e` | Standalone Sandbox Control Plane (`:8090` + `frontend-sandbox/` React 19 SPA): 4 stands (`M`/`I`/`K`/`K-20`), 36-handle matrix, real SSH mutators + 17 Type-A sources, live Stackhand reset without restart, 1-click presets, Stand I restore dialog, `SANDBOX.md`, `78` pytest + `23` Vitest + `CP-S1..S3` live PASS! |
+| O | *(spawning)* | **BOOTSTRAP (`O-01..O-07`)** | `1fef295` | Observability & Failure Analysis batch (`RD-008`): 7 phases, 77 checks, stand TTFT Ollama build, `/operator` ECharts dashboard, full `27B` `3/2/1` live eval on 7 Ubuntu 24.04 VPSes, `O-07` failure docs + `design_doc.md` §9.4–9.5. |
 
 ## Merged Phase Log
 - `d665a72` (2026-12-10 04:53): **I-1** merged (`stackhand/inference/{types,codec,client}.py`, 45 tests passing on `main`, ruff + mypy clean).
