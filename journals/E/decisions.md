@@ -165,6 +165,20 @@
   - Synced exact JSON/CLI/doc-anchor contract with Senior I (`I-10`) prior to code edits (both Group E and Group I canon independently `APPROVED`, `220/220` `pytests/inference` passing with zero regressions).
 - **Rationale:** Cuts routine baseline/experiment GPU cost by ~56% (`~35.2 -> ~15.3` L40 GPU-hours for a 2-model comparison) while preserving all 154 tests / 215 variants, preventing `3×` tests from outweighing `1×`/`2×` tests inside metrics, isolating unscheduled/escalated runs cleanly, and retaining `5×` + system checks as the uncompromised final release gate.
 
+## ED-017 · Wave `E-F13` (`RD-008`): Ubuntu 24.04 Stand/Clean-Probe Provisioning Compatibility & Final `3/2/1` Canon Sync
+- **Date:** 2026-12-18
+- **Phase:** `E-F13` (`ce49e90` code + `group-E-docs` canon)
+- **Decision:**
+  - **Task 1 — Ubuntu 24.04 Stand & Clean-Probe Provisioning (`stackhand/eval/stand_provision.py`, `probe_provisioning.py`, `probe_host.py`, `__init__.py`):**
+    1. Support both Ubuntu `22.04` and `24.04` (`SUPPORTED_UBUNTU_VERSIONS = ("22.04", "24.04")`) in stand & clean-probe provisioning scripts (including `/run/sshd` creation / `ExecStartPre` for Ubuntu 24.04 socket-activated `ssh` and idempotent `chmod 0644 /etc/ssh/sshd_config.d/50-cloud-init.conf`).
+    2. Derive `bastion-svc` NFS export VPC `/20` CIDRs dynamically via `derive_vpc_cidr(vpc_ip, prefixlen=20)` alongside `10.0.1.0/24` (works identically for `10.100.0.7` -> `10.100.0.0/20` and committed `10.124.0.7` -> `10.124.0.0/20` without touching `infra/topology.json`).
+    3. Replace hardcoded `php8.1-fpm` on `web-01` with meta-packages `php-fpm php-mysql php-cli` and runtime `PHP_VER`/`PHP_FPM_SVC`/`PHP_FPM_SOCK` detection (supporting both Ubuntu 22.04 PHP 8.1 and Ubuntu 24.04 PHP 8.3 cleanly).
+    4. Guard dynamic `clean-probe` public/VPC/stand IPs extracted from any loaded runtime topology (`extract_clean_probe_ips`, `StandTopology.forbidden_clean_probe_ips`, `WireGuardOverlayConfig.forbidden_clean_probe_ips`, `assert_not_clean_probe(..., extra_forbidden_ips=..., topology=...)`) without mutable module globals.
+  - **Task 2 — `RD-008` Canon Sync (`APPROVED` first-pass by independent read-only reviewer across all 8 files):**
+    - Updated `docs/canon/architecture/evaluation.md`, `docs/canon/contracts/eval-results.md`, `docs/canon/design/runner.md`, `docs/canon/design/scoring.md`, `docs/evaluation/repeat-schedule-3-2-1.md`, `docs/evaluation/README.md`, `docs/evaluation/eval-catalog.md`, and `journals/E/plan-notes.md` (`P-E06`) to align 100% with `docs/canon/decisions.md#rd-008`: `3/2/1` (`489` runs on open `0.5`) is the single final profile for both evaluation and release (no separate `5×` cycle; `--repeat-schedule 5x` kept only for backward compatibility; blocking `system` + install/rollback audit + Package-E self-check remain mandatory; `O-06` evaluates leader `stackhand-qwen38-27b:q8` only; absent closed/holdout split in `0.5` is honestly disclosed as open/`partial`; R1 manual spot-check ledger exported `0/N` awaiting authors without blocking `O-06`/`O-07`).
+- **Rationale:** Immediately unblocks live provisioning of the 7 Ubuntu 24.04.5 LTS DO VPSes (`infra/keys/topology-live.json`) while keeping committed `infra/topology.json` and zero-public-IP/zero-secret guarantees intact, and brings all Group E canon into 100% consistency with `RD-008` ahead of Group O (`O-01..O-07`).
+
+
 
 
 
