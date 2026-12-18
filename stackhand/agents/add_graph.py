@@ -127,6 +127,7 @@ from .local_agent import (
 from .observability import (
     REPLAY_SENTINEL_DB_KEY,
     ReplaySentinelCredentials,
+    ReplaySequenceExhaustedError,
     RoleTurnEventSink,
     TelemetryParentContext,
     build_validation_error_meta,
@@ -349,6 +350,7 @@ class AddConsentPayload:
     consent_text: str
     form: InspectorFormProjection
     command_id: str | None = None
+    preflight_operation_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -672,6 +674,7 @@ def consent_payload_to_dict(payload: AddConsentPayload | None) -> dict[str, Any]
     return {
         "session_id": payload.session_id,
         "operation_id": payload.operation_id,
+        "preflight_operation_id": payload.preflight_operation_id,
         "command_id": payload.command_id,
         "wait_id": payload.wait_id,
         "revision": payload.revision,
@@ -689,9 +692,11 @@ def consent_payload_from_dict(data: Mapping[str, Any] | None) -> AddConsentPaylo
     card = card_fields_from_dict(data["card"])
     artifact = inspector_artifact_from_dict(data["artifact"])
     assert card is not None and artifact is not None
+    raw_pf = data.get("preflight_operation_id")
     return AddConsentPayload(
         session_id=str(data["session_id"]),
         operation_id=str(data["operation_id"]),
+        preflight_operation_id=str(raw_pf).strip() if isinstance(raw_pf, str) and raw_pf.strip() else None,
         command_id=str(data["command_id"]) if isinstance(data.get("command_id"), str) else None,
         wait_id=str(data["wait_id"]),
         revision=int(data["revision"]),
@@ -1012,6 +1017,8 @@ class AddGraphDeps:
     model_call_id_factory: Callable[[], str] | None = None
     call_id_factory: Callable[[], str] | None = None
     wait_id_factory: Callable[..., str] = _default_add_wait_id_factory
+    operation_id: str | None = None
+    preflight_operation_id: str | None = None
     operation_id_factory: Callable[[], str] | None = None
     server_id_factory: Callable[[], str] | None = None
     emit_statuses: bool = True
@@ -1113,7 +1120,8 @@ class AddLangGraphState(TypedDict, total=False):
 
     # Adapter-compatible entry fields (matching `make_default_add_initial_state`)
     session_id: str
-    operation_id: str
+    operation_id: str | None
+    preflight_operation_id: str | None
     form_ip: str
     form_user: str
     form_description: str
@@ -1167,10 +1175,17 @@ class AddLangGraphState(TypedDict, total=False):
 
 @runtime_checkable
 class _AddRuntimeProtocol(Protocol):
-    """Structural protocol matching ``stackhand.app.graph_adapter.SessionRuntimeContext``."""
+    """Structural protocol matching ``stackhand.app.graph_adapter.SessionRuntimeContext``.
+
+    ``preflight_operation_id`` is declared under ``TYPE_CHECKING`` and read via
+    ``getattr(runtime, "preflight_operation_id", None)`` so both pre- and post-U-P13
+    ``SessionRuntimeContext`` instances satisfy ``isinstance(runtime, _AddRuntimeProtocol)``.
+    """
 
     session_id: str
     operation_id: str | None
+    if TYPE_CHECKING:
+        preflight_operation_id: str | None
     server_repo: Any
     journal: Any
     transport_credentials: Any
@@ -1178,6 +1193,128 @@ class _AddRuntimeProtocol(Protocol):
     async def emit_status(self, *args: Any, **kwargs: Any) -> int: ...
 
     async def emit_message(self, *args: Any, **kwargs: Any) -> tuple[str, int]: ...
+
+
+def create_initial_add_state(
+    *,
+    session_id: str,
+    form_ip: str,
+    form_user: str,
+    form_description: str,
+    operation_id: str | None = None,
+    preflight_operation_id: str | None = None,
+    preflight_status: PreflightStatus = "admitted",
+    checklist: str | None = None,
+    others: Sequence[Mapping[str, Any]] | None = None,
+) -> AddLangGraphState:
+    """Build pure JSON-native initial state for ``add`` LangGraph (excludes SSH keys)."""
+    state: AddLangGraphState = {
+        "session_id": session_id,
+        "form_ip": form_ip,
+        "form_user": form_user,
+        "form_description": form_description,
+        "preflight_status": preflight_status,
+        "asked_question": False,
+        "card_revision": 0,
+    }
+    if operation_id is not None:
+        state["operation_id"] = operation_id
+    if preflight_operation_id is not None:
+        state["preflight_operation_id"] = preflight_operation_id
+    if checklist is not None:
+        state["checklist"] = checklist
+    if others is not None:
+        state["others"] = [dict(item) for item in others]
+    return state
+
+
+def _non_empty_str(value: Any) -> str | None:
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped:
+            return stripped
+    return None
+
+
+def _resolve_preflight_operation_id(
+    state: Mapping[str, Any],
+    deps: AddGraphDeps,
+    runtime: SessionRuntimeContext | None,
+) -> str | None:
+    """Resolve explicit ``preflight_operation_id`` strictly separate from install ``operation_id``.
+
+    NEVER copies ``operation_id`` into ``preflight_operation_id``.
+    """
+    return (
+        _non_empty_str(state.get("preflight_operation_id"))
+        or _non_empty_str(
+            getattr(runtime, "preflight_operation_id", None) if runtime is not None else None
+        )
+        or _non_empty_str(deps.preflight_operation_id)
+    )
+
+
+def _mint_distinct_install_operation_id(
+    deps: AddGraphDeps,
+    preflight_operation_id: str,
+) -> str:
+    """Mint an install ``operation_id`` guaranteed to differ from ``preflight_operation_id``."""
+    if deps.operation_id_factory is not None:
+        for attempt in range(2):
+            try:
+                candidate = _non_empty_str(deps.operation_id_factory())
+            except (StopIteration, ReplaySequenceExhaustedError):
+                if attempt == 0:
+                    raise
+                break
+            if candidate is not None and candidate != preflight_operation_id:
+                return candidate
+    while True:
+        generated = f"op-install-{uuid4().hex}"
+        if generated != preflight_operation_id:
+            return generated
+
+
+def _resolve_install_operation_id(
+    state: Mapping[str, Any],
+    deps: AddGraphDeps,
+    runtime: SessionRuntimeContext | None,
+    *,
+    preflight_operation_id: str | None = None,
+) -> str | None:
+    """Resolve stable ``install_operation_id`` guaranteed distinct from ``preflight_operation_id``.
+
+    1. Reuses pinned ``state["install_operation_id"]`` or ``state["verified_install"]["operation_id"]``
+       so repeated ``confirm`` delivery and ``install_toolkit`` -> ``save_server`` never regenerate.
+    2. Otherwise reads ``state["operation_id"]`` / ``runtime.operation_id`` / ``deps.operation_id``.
+    3. When ``preflight_operation_id`` is present and the candidate is missing or collides with
+       ``preflight_operation_id``, mints a distinct ID (via ``deps.operation_id_factory`` or
+       ``op-install-<hex>``).
+    4. When ``preflight_operation_id`` is ``None``, preserves legacy compatibility
+       (``raw_op`` or ``deps.next_operation_id()``).
+    """
+    pinned = _non_empty_str(state.get("install_operation_id"))
+    if pinned is None:
+        raw_verified = state.get("verified_install")
+        if isinstance(raw_verified, Mapping):
+            pinned = _non_empty_str(raw_verified.get("operation_id"))
+    if pinned is not None and (preflight_operation_id is None or pinned != preflight_operation_id):
+        return pinned
+
+    raw_op = (
+        _non_empty_str(state.get("operation_id"))
+        or _non_empty_str(runtime.operation_id if runtime is not None else None)
+        or _non_empty_str(deps.operation_id)
+    )
+
+    if preflight_operation_id is not None:
+        if raw_op is not None and raw_op != preflight_operation_id:
+            return raw_op
+        return _mint_distinct_install_operation_id(deps, preflight_operation_id)
+
+    if raw_op is not None:
+        return raw_op
+    return _non_empty_str(deps.next_operation_id())
 
 
 def _extract_runtime(config: RunnableConfig | None) -> SessionRuntimeContext | None:
@@ -1777,10 +1914,9 @@ def _closed_add_update(
 
 def _resolve_admitted_form_and_op(
     state: Mapping[str, Any],
+    deps: AddGraphDeps,
     runtime: SessionRuntimeContext | None,
-    *,
-    operation_id_factory: Callable[[], str] | None = None,
-) -> tuple[InspectorFormProjection, str]:
+) -> tuple[InspectorFormProjection, str, str | None]:
     """Validate preflight admission gate before starting inspector (0 model calls if unadmitted)."""
     raw_status = state.get("preflight_status")
     if raw_status is not None and raw_status != "admitted":
@@ -1788,50 +1924,51 @@ def _resolve_admitted_form_and_op(
             f"Cannot start add graph with preflight_status={raw_status!r} (expected 'admitted')"
         )
 
-    operation_id = state.get("operation_id")
-    if (not isinstance(operation_id, str) or not operation_id.strip()) and runtime is not None:
-        operation_id = runtime.operation_id
-    if (
-        (not isinstance(operation_id, str) or not operation_id.strip())
-        and operation_id_factory is not None
-    ):
-        operation_id = operation_id_factory()
-    if not isinstance(operation_id, str) or not operation_id.strip():
-        raise FormNotAdmittedError(
-            "Cannot start add graph without a verified preflight operation_id"
-        )
+    preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
 
+    form: InspectorFormProjection | None = None
     raw_admitted = state.get("admitted_form")
     if isinstance(raw_admitted, Mapping):
         try:
             form = project_inspector_form(raw_admitted)
         except InvalidStateError as exc:
             raise FormNotAdmittedError(f"Invalid admitted_form: {exc}") from exc
-        return form, operation_id
+    else:
+        form_ip = state.get("form_ip")
+        form_user = state.get("form_user")
+        form_description = state.get("form_description")
+        if (
+            isinstance(form_ip, str)
+            and form_ip.strip()
+            and isinstance(form_user, str)
+            and form_user.strip()
+            and isinstance(form_description, str)
+            and form_description.strip()
+        ):
+            form = project_inspector_form(
+                {
+                    "conn-ip": form_ip,
+                    "conn-user": form_user,
+                    "description": form_description,
+                }
+            )
 
-    form_ip = state.get("form_ip")
-    form_user = state.get("form_user")
-    form_description = state.get("form_description")
-    if (
-        isinstance(form_ip, str)
-        and form_ip.strip()
-        and isinstance(form_user, str)
-        and form_user.strip()
-        and isinstance(form_description, str)
-        and form_description.strip()
-    ):
-        form = project_inspector_form(
-            {
-                "conn-ip": form_ip,
-                "conn-user": form_user,
-                "description": form_description,
-            }
+    if form is None:
+        raise FormNotAdmittedError(
+            "Cannot start add graph without an admitted form snapshot (conn-ip, conn-user, description)"
         )
-        return form, operation_id
 
-    raise FormNotAdmittedError(
-        "Cannot start add graph without an admitted form snapshot (conn-ip, conn-user, description)"
+    operation_id = _resolve_install_operation_id(
+        state,
+        deps,
+        runtime,
+        preflight_operation_id=preflight_operation_id,
     )
+    if operation_id is None:
+        raise FormNotAdmittedError(
+            "Cannot start add graph without a verified preflight operation_id"
+        )
+    return form, operation_id, preflight_operation_id
 
 
 # ---------------------------------------------------------------------------
@@ -1867,18 +2004,22 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 raise FormNotAdmittedError(
                     f"Cannot start add graph with preflight_status={add_state.preflight_status!r}"
                 )
-            op_id_raw = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
-            if not isinstance(op_id_raw, str) or not op_id_raw.strip():
-                op_id_raw = deps.next_operation_id()
-            if not isinstance(op_id_raw, str) or not op_id_raw.strip():
+            preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+            op_id_raw = _resolve_install_operation_id(
+                state,
+                deps,
+                runtime,
+                preflight_operation_id=preflight_operation_id,
+            )
+            if op_id_raw is None:
                 raise FormNotAdmittedError("Add graph requires a non-empty operation_id")
             operation_id = op_id_raw
             form = add_state.admitted_form
         else:
-            form, operation_id = _resolve_admitted_form_and_op(
+            form, operation_id, preflight_operation_id = _resolve_admitted_form_and_op(
                 state,
+                deps,
                 runtime,
-                operation_id_factory=deps.operation_id_factory,
             )
             checklist_raw = state.get("checklist")
             checklist = (
@@ -1893,6 +2034,12 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 checklist=checklist,
                 others=initial_others,
             )
+
+        pinned_install_op = (
+            operation_id
+            if preflight_operation_id is not None
+            else _non_empty_str(state.get("install_operation_id"))
+        )
 
         seed_calls = state.get("initial_model_calls")
         if type(seed_calls) is int and seed_calls > 0 and add_state.session_model_calls == 0:
@@ -1911,6 +2058,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "session_id": session_id,
                 "operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
+                "install_operation_id": pinned_install_op,
                 "form_ip": form.conn_ip,
                 "form_user": form.conn_user,
                 "form_description": form.description,
@@ -1935,7 +2084,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             details={
                 "ip": form.conn_ip,
                 "user": form.conn_user,
-                "preflight_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "operation_id": operation_id,
             },
             role="inspector",
@@ -1952,6 +2101,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         return {
             "session_id": session_id,
             "operation_id": operation_id,
+            "preflight_operation_id": preflight_operation_id,
             "form_ip": form.conn_ip,
             "form_user": form.conn_user,
             "form_description": form.description,
@@ -1970,7 +2120,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "confirmed_consent_text": None,
             "consent_handoff": None,
             "verified_install": None,
-            "install_operation_id": None,
+            "install_operation_id": pinned_install_op,
             "install_server_id": None,
             "install_manifest_version": None,
             "install_compensated": False,
@@ -2006,7 +2156,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         model_call_id = deps.next_model_call_id()
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
-        operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        operation_id = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
+        )
 
         if deps.emit_statuses and runtime is not None:
             await runtime.emit_status(
@@ -2124,7 +2280,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         "subcode": hres.subcode,
                         "reason": hres.comment,
                         "operation_id": operation_id,
-                        "preflight_operation_id": operation_id,
+                        "preflight_operation_id": preflight_operation_id,
                     },
                     role="inspector",
                     turn_id=turn_id,
@@ -2200,7 +2356,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
         server_repo = _resolve_server_repo(deps, runtime)
-        operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        operation_id = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
+        )
 
         raw_others: Sequence[Any]
         if deps.others_loader is not None:
@@ -2255,7 +2417,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "artifact_version": add_state.artifact.artifact_version,
                 "submit_call_id": add_state.artifact.submit_call_id,
                 "operation_id": operation_id,
-                "preflight_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
             },
             role="inspector",
             turn_id=state.get("last_turn_id"),
@@ -2292,7 +2454,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         model_call_id = deps.next_model_call_id()
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
-        operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        operation_id = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
+        )
 
         if deps.emit_statuses and runtime is not None:
             status_text = (
@@ -2412,7 +2580,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         "reason": reason_text,
                         "card_revision": add_state.curator_quotas.shown_cards,
                         "operation_id": operation_id,
-                        "preflight_operation_id": operation_id,
+                        "preflight_operation_id": preflight_operation_id,
                     },
                     role="curator",
                     turn_id=turn_id,
@@ -2443,7 +2611,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         "shown_cards": add_state.curator_quotas.shown_cards,
                         "card_revision": add_state.curator_quotas.shown_cards,
                         "operation_id": operation_id,
-                        "preflight_operation_id": operation_id,
+                        "preflight_operation_id": preflight_operation_id,
                     },
                     role="curator",
                     turn_id=turn_id,
@@ -2498,7 +2666,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         credentials = _resolve_transport_credentials(deps, runtime)
         _, event_sink, turn_sink = _resolve_sinks_and_observer(deps, runtime)
         parent_context = _resolve_parent_context(deps, runtime)
-        operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        operation_id = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
+        )
         manifest_tags = supported_manifest_tags(add_state.artifact.tags)
         raw_key: str | None = _extract_raw_ssh_key(credentials)
         last_turn_id = state.get("last_turn_id") or "turn-recheck"
@@ -2678,7 +2852,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         "card_revision": proposed_revision,
                         "manifest_version": deps.manifest_version,
                         "operation_id": operation_id,
-                        "preflight_operation_id": operation_id,
+                        "preflight_operation_id": preflight_operation_id,
                     },
                     role="curator",
                     turn_id=state.get("last_turn_id"),
@@ -2759,7 +2933,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "card_revision": proposed_revision,
                     "manifest_version": deps.manifest_version,
                     "operation_id": operation_id,
-                    "preflight_operation_id": operation_id,
+                    "preflight_operation_id": preflight_operation_id,
                 },
                 role="curator",
                 turn_id=state.get("last_turn_id"),
@@ -2944,7 +3118,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "card_revision": revision,
                 "manifest_version": deps.manifest_version,
                 "operation_id": operation_id,
-                "preflight_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
             },
             role="curator",
             turn_id=state.get("last_turn_id"),
@@ -2995,7 +3169,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         journal = _resolve_journal(deps, runtime)
         _, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
         parent_context = _resolve_parent_context(deps, runtime)
-        operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        operation_id = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
+        )
 
         wait_counter = int(state.get("wait_counter", 0)) + 1
         prepare_wait_count = int(state.get("prepare_wait_count", 0)) + 1
@@ -3042,7 +3222,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "card_revision": revision,
                     "manifest_version": deps.manifest_version,
                     "operation_id": operation_id,
-                    "preflight_operation_id": operation_id,
+                    "preflight_operation_id": preflight_operation_id,
                     "wait_id": wait_id,
                     "supported_manifest_tags": list(
                         supported_manifest_tags(add_state.current_card.tags)
@@ -3287,6 +3467,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             confirm_route: AddRoute = (
                 "handle_consent" if deps.consent_receiver is not None else "install_toolkit"
             )
+            preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+            install_operation_id = _resolve_install_operation_id(
+                state,
+                deps,
+                runtime,
+                preflight_operation_id=preflight_operation_id,
+            )
             if turn_sink is not None:
                 turn_sink.on_state_write(
                     scope_kind="session",
@@ -3304,7 +3491,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
-            return {
+            confirm_update: dict[str, Any] = {
                 "add_state": add_state_to_dict(add_state),
                 "prepared_wait": None,
                 "pending_wait_call": None,
@@ -3313,8 +3500,13 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "confirmed_command_id": str(command_id) if isinstance(command_id, str) else None,
                 "confirmed_consent_text": str(prepared.wait_payload.get("consent_text", "")),
                 "verified_install": None,
+                "install_operation_id": install_operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "next_route": confirm_route,
             }
+            if install_operation_id is not None:
+                confirm_update["operation_id"] = install_operation_id
+            return confirm_update
 
         if input_type == "remark":
             raw_text = resume_payload.get("text")
@@ -3400,10 +3592,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
-        raw_op = state.get("operation_id") or (
-            runtime.operation_id if runtime is not None else None
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        resolved_install_op = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
         )
-        operation_id = raw_op if isinstance(raw_op, str) else ""
+        operation_id = resolved_install_op or ""
         wait_id = state.get("confirmed_wait_id") or ""
         revision = add_state.curator_quotas.shown_cards
         manifest_tags = supported_manifest_tags(add_state.artifact.tags)
@@ -3415,6 +3611,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             session_id=add_state.thread_id,
             operation_id=operation_id,
             command_id=state.get("confirmed_command_id"),
+            preflight_operation_id=preflight_operation_id,
             wait_id=wait_id,
             revision=revision,
             card=add_state.current_card,
@@ -3436,7 +3633,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "revision": revision,
                 "card_revision": revision,
                 "operation_id": operation_id or None,
-                "preflight_operation_id": operation_id or None,
+                "preflight_operation_id": preflight_operation_id,
                 "wait_id": wait_id,
                 "supported_manifest_tags": list(manifest_tags),
             },
@@ -3480,9 +3677,11 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         if resolved_reason is not None:
             add_state.closed_reason = resolved_reason
 
-        return {
+        consent_return: dict[str, Any] = {
             "add_state": add_state_to_dict(add_state),
             "consent_handoff": consent_payload_to_dict(payload),
+            "install_operation_id": operation_id or None,
+            "preflight_operation_id": preflight_operation_id,
             "next_route": "end",
             "close_reason": resolved_reason,
             "final_message": (
@@ -3499,6 +3698,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "step_name": resolved_step,
             "needs_reconciliation": needs_reconcile,
         }
+        if operation_id:
+            consent_return["operation_id"] = operation_id
+        return consent_return
 
     async def install_toolkit(
         state: AddLangGraphState,
@@ -3547,11 +3749,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         _, _, turn_sink = _resolve_sinks_and_observer(deps, runtime)
         parent_context = _resolve_parent_context(deps, runtime)
 
-        raw_op = state.get("operation_id") or (
-            runtime.operation_id if runtime is not None else None
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        resolved_install_op = _resolve_install_operation_id(
+            state,
+            deps,
+            runtime,
+            preflight_operation_id=preflight_operation_id,
         )
-        operation_id = raw_op if isinstance(raw_op, str) and raw_op.strip() else ""
-        preflight_operation_id: str | None = operation_id or None
+        operation_id = resolved_install_op or ""
         wait_id = state.get("confirmed_wait_id") or ""
         revision = add_state.curator_quotas.shown_cards
         manifest_tags = supported_manifest_tags(add_state.artifact.tags)
@@ -3563,6 +3768,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             session_id=add_state.thread_id,
             operation_id=operation_id,
             command_id=state.get("confirmed_command_id"),
+            preflight_operation_id=preflight_operation_id,
             wait_id=wait_id,
             revision=revision,
             card=add_state.current_card,
@@ -3656,10 +3862,11 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
-            return {
+            precond_return: dict[str, Any] = {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
                 "install_operation_id": operation_id or None,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": deps.fixed_server_id,
                 "install_manifest_version": deps.manifest_version,
                 "install_compensated": False,
@@ -3675,6 +3882,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     needs_reconciliation=False,
                 ),
             }
+            if operation_id:
+                precond_return["operation_id"] = operation_id
+            return precond_return
 
         conn_ip = (
             add_state.admitted_form.conn_ip
@@ -3753,7 +3963,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": operation_id,
                 "install_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": planned_server_id,
                 "install_manifest_version": deps.manifest_version,
                 "install_compensated": False,
@@ -3789,7 +4001,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": operation_id,
                 "install_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": planned_server_id,
                 "install_manifest_version": manifest_spec.manifest_version,
                 "install_compensated": False,
@@ -3849,7 +4063,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": operation_id,
                 "install_operation_id": operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": planned_server_id,
                 "install_manifest_version": manifest_spec.manifest_version,
                 "install_compensated": False,
@@ -3959,7 +4175,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": intent.operation_id,
                 "install_operation_id": intent.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": intent.server_id,
                 "install_manifest_version": intent.manifest_version,
                 "install_compensated": False,
@@ -4284,7 +4502,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": intent.operation_id,
                 "install_operation_id": intent.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": intent.server_id,
                 "install_manifest_version": intent.manifest_version,
                 "install_compensated": False,
@@ -4353,7 +4573,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": intent.operation_id,
                 "install_operation_id": intent.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": intent.server_id,
                 "install_manifest_version": intent.manifest_version,
                 "install_compensated": False,
@@ -4415,7 +4637,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
+                "operation_id": intent.operation_id,
                 "install_operation_id": intent.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_server_id": intent.server_id,
                 "install_manifest_version": intent.manifest_version,
                 "install_compensated": False,
@@ -4475,7 +4699,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             "add_state": add_state_to_dict(add_state),
             "consent_handoff": consent_dict,
             "verified_install": verified_install_to_dict(verified),
+            "operation_id": intent.operation_id,
             "install_operation_id": intent.operation_id,
+            "preflight_operation_id": preflight_operation_id,
             "install_server_id": intent.server_id,
             "install_manifest_version": intent.manifest_version,
             "install_compensated": False,
@@ -4514,16 +4740,27 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         parent_context = _resolve_parent_context(deps, runtime)
 
         verified = verified_install_from_dict(state.get("verified_install"))
-        expected_op = state.get("install_operation_id") or state.get("operation_id")
-        preflight_operation_id = state.get("operation_id") or (
-            runtime.operation_id if runtime is not None else None
-        )
+        preflight_operation_id = _resolve_preflight_operation_id(state, deps, runtime)
+        pinned_install_op = _non_empty_str(state.get("install_operation_id"))
+        raw_state_op = _non_empty_str(state.get("operation_id"))
+        if pinned_install_op is not None:
+            expected_op: str | None = pinned_install_op
+        elif raw_state_op is not None and (
+            preflight_operation_id is None or raw_state_op != preflight_operation_id
+        ):
+            expected_op = raw_state_op
+        else:
+            expected_op = None
         replay_sentinel = is_replay_sentinel_credentials(credentials)
         replay_sentinel_allowed = _can_use_replay_sentinel_for_install(deps, credentials, installer)
         if (
             verified is None
             or not verified.ready_verified
-            or (isinstance(expected_op, str) and expected_op and verified.operation_id != expected_op)
+            or (
+                preflight_operation_id is not None
+                and verified.operation_id == preflight_operation_id
+            )
+            or (expected_op is not None and verified.operation_id != expected_op)
             or server_repo is None
             or installer is None
             or credentials is None
@@ -4536,11 +4773,18 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 detail=(
                     "save_server refused commit: ReplaySentinelCredentials requires explicit offline replay adapters."
                     if replay_sentinel and not replay_sentinel_allowed
-                    else "save_server refused commit without verified ready receipt and runtime handles."
+                    else (
+                        "save_server refused commit: verified install operation_id collides with preflight_operation_id."
+                        if verified is not None
+                        and preflight_operation_id is not None
+                        and verified.operation_id == preflight_operation_id
+                        else "save_server refused commit without verified ready receipt and runtime handles."
+                    )
                 ),
                 needs_reconciliation=True,
                 context={
                     "operation_id": verified.operation_id if verified is not None else expected_op,
+                    "preflight_operation_id": preflight_operation_id,
                     "server_id": verified.server_id if verified is not None else None,
                     "replay_sentinel": replay_sentinel,
                 },
@@ -4566,6 +4810,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     parent_context=parent_context,
                 )
             return {
+                "preflight_operation_id": preflight_operation_id,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
                 "install_failure_step": "commit_precondition",
@@ -4678,6 +4923,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     parent_context=parent_context,
                 )
             return {
+                "operation_id": verified.operation_id,
+                "install_operation_id": verified.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
                 "install_residual": [],
@@ -4797,6 +5045,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         parent_context=parent_context,
                     )
                 return {
+                    "operation_id": verified.operation_id,
+                    "install_operation_id": verified.operation_id,
+                    "preflight_operation_id": preflight_operation_id,
                     "install_compensated": False,
                     "install_compensation_outcome": None,
                     "install_residual": [],
@@ -4902,6 +5153,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         parent_context=parent_context,
                     )
                 return {
+                    "operation_id": verified.operation_id,
+                    "install_operation_id": verified.operation_id,
+                    "preflight_operation_id": preflight_operation_id,
                     "install_compensated": True,
                     "install_compensation_outcome": comp.outcome,
                     "install_residual": list(comp.residual),
@@ -4963,6 +5217,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     parent_context=parent_context,
                 )
             return {
+                "operation_id": verified.operation_id,
+                "install_operation_id": verified.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
                 "install_residual": [],
@@ -5011,6 +5268,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     parent_context=parent_context,
                 )
             return {
+                "operation_id": verified.operation_id,
+                "install_operation_id": verified.operation_id,
+                "preflight_operation_id": preflight_operation_id,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
                 "install_residual": [],
@@ -5062,6 +5322,9 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 parent_context=parent_context,
             )
         return {
+            "operation_id": intent.operation_id,
+            "install_operation_id": intent.operation_id,
+            "preflight_operation_id": preflight_operation_id,
             "install_compensated": False,
             "install_compensation_outcome": None,
             "install_residual": [],
@@ -5211,6 +5474,7 @@ __all__ = [
     "compile_add_graph",
     "consent_payload_from_dict",
     "consent_payload_to_dict",
+    "create_initial_add_state",
     "format_inspector_checklist",
     "inspector_artifact_from_dict",
     "inspector_artifact_to_dict",

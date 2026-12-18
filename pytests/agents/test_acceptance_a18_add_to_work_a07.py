@@ -78,6 +78,7 @@ from .helpers_a04 import (
     seed_server_for_fixture_host,
 )
 from .helpers_a05 import configure_inspection_host
+from .helpers_a06 import resolve_session_install_operation_id
 from .helpers_a07 import (
     A07_INSTALL_POLICIES,
     MSK,
@@ -623,10 +624,16 @@ async def test_a18_rows04_to_06_form_to_new_work_chat_real_hp2_hp6_hp5(
             assert "/mnt/nas/pg" in local_proj.tags_full_desc["host"]
 
             # Real H-P6 instance metadata captured cleanly for H-P5 boundary!
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                add_sid,
+                admission_op_id="op-a18-main",
+            )
             inst_meta = installer.get_instance_metadata(new_server_id)
             assert inst_meta is not None
-            assert inst_meta.operation_id == "op-a18-main"
+            assert inst_meta.operation_id == install_op_id
             assert inst_meta.server_id == new_server_id
+            assert repo.get_server_lifecycle_meta(new_server_id).operation_id == install_op_id
 
             # --- Step 3: WITHOUT touching SQLite, open a NEW work chat at 8 Dec 12:00 MSK! ---
             created_work = await mgr.create_session(

@@ -59,6 +59,7 @@ from .helpers_a05 import (
     send_add_stop,
     step_utc_clock,
 )
+from .helpers_a06 import resolve_session_install_operation_id
 
 
 def _make_recording_receiver(
@@ -345,8 +346,17 @@ async def test_row13_landmark_end_to_end_three_revisions_reconnect_and_consent_h
             # Verify exact AddConsentPayload delivered to A-05 test receiver!
             assert len(received_consents) == 1
             payload = received_consents[0]
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id="op-landmark-13",
+                fallback_install_op_id=payload.operation_id,
+            )
             assert payload.session_id == sid
-            assert payload.operation_id == "op-landmark-13"
+            assert payload.operation_id == install_op_id
+            if payload.preflight_operation_id is not None:
+                assert payload.preflight_operation_id == "op-landmark-13"
+                assert payload.operation_id != "op-landmark-13"
             assert payload.command_id == "cmd-lm-confirm"
             assert payload.wait_id == w3
             assert payload.revision == 3

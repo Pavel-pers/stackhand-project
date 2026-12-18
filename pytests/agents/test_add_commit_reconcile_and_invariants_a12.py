@@ -64,6 +64,7 @@ from .helpers_a06 import (
     build_portal_web_manifest,
     make_single_card_steps,
     ready_records_for,
+    resolve_session_install_operation_id,
 )
 
 # ===========================================================================
@@ -122,12 +123,18 @@ async def test_row10a_lost_commit_response_after_real_commit_reconciles_owned_to
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id="op-row10a",
+            )
             assert snap.closed is not None and snap.closed.reason == "added"
             assert entered_nodes == ["install_toolkit", "save_server"]
-            assert installer.install_calls == [("op-row10a", "srv-row10a")]
+            assert installer.install_calls == [(install_op_id, "srv-row10a")]
             assert installer.compensate_calls == []
             assert len(repo.list_servers_public()) == 1
             assert repo.get_server_public("srv-row10a")["server_name"] == "Сервер Потерянного ACK"
+            assert repo.get_server_lifecycle_meta("srv-row10a").operation_id == install_op_id
 
             steps = [
                 (ev.payload["step"], ev.payload["outcome"])
@@ -204,12 +211,17 @@ async def test_row10b_commit_rollback_reconciles_absent_and_compensates_with_jou
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id=op_id,
+            )
             assert snap.closed is not None and snap.closed.reason == "internal_error"
             assert entered_nodes == ["install_toolkit", "save_server"]
-            assert installer.install_calls == [(op_id, f"srv-row10b-{comp_outcome}")]
-            assert installer.compensate_calls == [(op_id, f"srv-row10b-{comp_outcome}")]
+            assert installer.install_calls == [(install_op_id, f"srv-row10b-{comp_outcome}")]
+            assert installer.compensate_calls == [(install_op_id, f"srv-row10b-{comp_outcome}")]
             assert repo.list_servers_public() == []
-            assert repo.get_install_intent(op_id).status == "aborted"
+            assert repo.get_install_intent(install_op_id).status == "aborted"
 
             comp_steps = [
                 ev.payload
@@ -410,14 +422,20 @@ async def test_row11b_foreign_row_same_canonical_ip_zero_compensation(tmp_path: 
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id="op-row11b",
+            )
             assert snap.closed is not None and snap.closed.reason == "internal_error"
             assert len(installer.install_calls) == 1
+            assert installer.install_calls[0][0] == install_op_id
             assert installer.compensate_calls == []  # ZERO compensation — never destroy foreign resources!
             # Foreign server row remains intact!
             servers = repo.list_servers_public()
             assert len(servers) == 1
             assert servers[0]["server_id"] == "srv-foreign-owner"
-            assert repo.get_install_intent("op-row11b").status == "unknown"
+            assert repo.get_install_intent(install_op_id).status == "unknown"
 
             steps = [
                 (ev.payload["step"], ev.payload["outcome"])
@@ -515,9 +533,10 @@ async def test_row11c_sqlite_outage_zero_compensation_and_json_app_log(tmp_path:
                         and bool(rec.get("reason_code"))
                     )
                 ctx = rec.get("context", {})
+                install_op_id_11c = installer.install_calls[0][0]
                 return (
                     isinstance(ctx, dict)
-                    and ctx.get("operation_id") == "op-row11c"
+                    and ctx.get("operation_id") == install_op_id_11c
                     and ctx.get("server_id") == "srv-row11c"
                     and ctx.get("reconcile_status") == "storage_unavailable"
                 )
@@ -722,7 +741,14 @@ async def test_post_restart_interop_with_u09_reconcile_interrupted_intent(tmp_pa
             client.assert_complete()
 
             # Before restart reconciliation: intent exists in SQLite with exact portal manifest spec, 0 servers!
-            persisted_intent = repo.get_install_intent("op-restart-01")
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id="op-restart-01",
+                fallback_install_op_id=installer_before_crash.install_calls[0][0],
+            )
+            assert installer_before_crash.install_calls == [(install_op_id, "srv-restart-01")]
+            persisted_intent = repo.get_install_intent(install_op_id)
             assert persisted_intent.server_id == "srv-restart-01"
             assert persisted_intent.install_spec == portal_manifest.to_install_spec_dict()
             assert repo.list_servers_public() == []
@@ -744,15 +770,16 @@ async def test_post_restart_interop_with_u09_reconcile_interrupted_intent(tmp_pa
                 journal=journal,
                 installer=reconciler_after_restart,
             )
-            outcome = await coordinator.reconcile_interrupted_intent("op-restart-01")
+            outcome = await coordinator.reconcile_interrupted_intent(install_op_id)
 
             assert outcome.install_started is False
             assert outcome.resolved_outcome == "added"
             assert outcome.needs_reconciliation is False
             assert reconciler_after_restart.install_calls == []  # ZERO fresh install starts!
-            assert reconciler_after_restart.reconcile_calls == [("op-restart-01", "srv-restart-01")]
+            assert reconciler_after_restart.reconcile_calls == [(install_op_id, "srv-restart-01")]
             assert len(repo.list_servers_public()) == 1
             assert repo.get_server_public("srv-restart-01")["server_name"] == "Портал После Рестарта"
+            assert repo.get_server_lifecycle_meta("srv-restart-01").operation_id == install_op_id
         finally:
             engine.dispose()
 
