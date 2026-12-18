@@ -4,9 +4,21 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **Phase O-04 Part 1 (`replay_bundle.py` + `O-04-T06..T08`) COMPLETE (`group-O-code@f63fda8`, merged with `main@6a185f3`) — submitted to Root for merge; READY to launch CP-O1 35-check integration (`O-01-T01..O-03-T13`) immediately!**
+- Active status: **CP-O1 (`O-01..O-03`, ALL 35 OFFLINE CHECKS) COMPLETE (`group-O-code@bd49dfb` atop `main@0f7d4b2`) — ALL 5 cross-group findings resolved & verified (`104 passed, 1 live-stand gated skip`; `155 passed` across 5-group observability matrix)!**
 
-## 2026-12-18 18:33 UTC — Phase O-04 Part 1 (Strict Offline Replay Bundle & Isolation Guardrails)
+## 2026-12-18 19:39 UTC — Checkpoint CP-O1 Cross-Group 35-Check Integration & Acceptance (`O-01-T01..O-03-T13`)
+- **Code commit (`group-O-code`):** `bd49dfb` (`bd49dfbfa6179bc8653bbd93910b9cb73537b813`) — `test(O): close CP-O1 35-check cross-group acceptance suite (O-01..O-03) and Finding 3 TTFT allowlist` (atop `main@0f7d4b2` with `U-P13`, `A-14`, `H-P15`, `I-13`, `E-F14`).
+- **Delivered:** `pytests/observability/test_cp_o1_acceptance.py` (35 offline checks + 1 `STACKHAND_LIVE_STAND=1` live Phoenix hook), `pytests/observability/_cp_o1_fixtures.py`, `stackhand/observability/contracts.py` (30-code closed `TTFT_MISSING_REASONS` allowlist, `OD-006`), `pytests/observability/test_o01_helpers.py` (+ allowlist test).
+- **Verified checks:**
+  - `ruff format --check` & `ruff check stackhand/observability pytests/observability`: `All checks passed!`
+  - `mypy --follow-imports=silent stackhand/observability pytests/observability`: `Success: no issues found in 15 source files`
+  - `pytest pytests/observability/ -v`: **`104 passed, 1 skipped in 10.51s`** (`35/35` offline CP-O1 + `32` O-01 helpers + `27` O-04 Part 1 + `10` O-07; 1 gated skip: `test_cp_o1_live_phoenix_tree_parity_when_stand_enabled` for 23:00 MSK live stand).
+  - 5-group cross-observability matrix (`observability` + `app/test_o01_observability.py` + `agents/test_observability_o02_o03.py` + `handles/test_o03_telemetry.py` + `inference/test_o02_t09_live.py`): **`155 passed, 1 skipped`** (0 failures).
+  - All 5 cross-group findings surfaced during CP-O1 (`O-03-T11` `closed_event_id`, `O-03-T13` `turn_id`/`event_id`, `O-02-T09` `ttft_missing_reason`, `O-01-T02` distinct `install_operation_id`, `O-03-T12` `ReplayToolRecord.wire_str`) verified RESOLVED end-to-end.
+- **Deferred checks (with triggers):**
+  - Live stand Phoenix tree parity (`STACKHAND_LIVE_STAND=1`, `test_cp_o1_live_phoenix_tree_parity_when_stand_enabled`) & live L40 4-role `O-02-T09` persisted Run 2 (`I-12b`) -> trigger: 23:00 MSK when replacement L40 + Phoenix tunnel `127.0.0.1:6006` come back online.
+
+## 2026-12-18 18:33 UTC — Phase O-04 Part 1 (Strict Offline Replay Bundle & Isolation Guardrails) — MERGED (`main@d04446e`)
 - **Code commit (`group-O-code`):** `f63fda8` (`f63fda8304f6e06c65906411d3da20952ac44ab0`, merging `f7fcb7f` with `main@6a185f3` `A-12` + `U-P11`, zero conflicts).
 - **Delivered:** `stackhand/observability/replay_bundle.py` + `pytests/observability/test_o04_bundle.py`.
 - **Verified checks:**
