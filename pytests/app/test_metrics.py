@@ -580,11 +580,18 @@ def test_u_p3_t07_independent_sli_incompleteness_on_field_corruption(tmp_path: P
         assert r_exp.completed_pct == pytest.approx(100.0)
         assert r_exp.dislikes == 1
 
-        # Restore model row; (c) corrupt close reason -> ONLY completed_pct becomes NULL.
+        # Restore model row & dispatch validation row; (c) corrupt close reason -> ONLY completed_pct becomes NULL.
         with engine.begin() as conn:
             conn.execute(
                 text("UPDATE journal_events SET payload = :p WHERE event_id = :eid"),
                 {"p": orig_model_payload, "eid": m_pos.event_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO model_dispatch_validations "
+                    "(scope_kind, scope_id, model_call_id, format_valid, fmt_json, fmt_schema, executed, ts) "
+                    "VALUES ('session', 's-1', 'mc-1', 1, NULL, NULL, NULL, '2026-10-20T10:00:05.000000Z')"
+                )
             )
             conn.execute(
                 text("UPDATE journal_events SET payload = :p WHERE event_id = :eid"),

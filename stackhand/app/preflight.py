@@ -19,6 +19,7 @@ from stackhand.handles.ssh import (
     ProfileInstallPolicies,
     TransportFailure,
 )
+from stackhand.observability.contracts import is_replay_sentinel_credentials
 
 DEFAULT_HOST_INSTALL_POLICY = InstallPolicy(
     steps=(("/usr/local/libexec/stackhand-h05-probe", "apply", "host"),),
@@ -214,6 +215,10 @@ class H04PreflightChecker:
     ) -> PreflightCheckResult:
         """Verify SSH reachability, host key trust, and install privileges via H04 ``HostReader``."""
         _ = description
+        if is_replay_sentinel_credentials(credentials):
+            raise TypeError(
+                "ReplaySentinelCredentials cannot be used for live SSH preflight checks."
+            )
         raw_key = credentials.get_ssh_key()
 
         with materialize_known_hosts(self.known_hosts) as known_hosts_path:

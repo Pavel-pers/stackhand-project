@@ -882,7 +882,7 @@ async def test_u10_reset_wipes_all_six_tables_clears_all_four_caches_and_seeds_s
             body = res.json()
             assert body["ok"] is True
             assert body["env"] == "eval"
-            assert body["cleared_tables"] == 6
+            assert body["cleared_tables"] == 8
             assert body["server_count"] == 2
             assert len(body["server_ids"]) == 2
             assert body["server_ids"][0] == "srv-retired-web"
@@ -1016,7 +1016,7 @@ async def test_u10_reset_empty_stand_i_without_ssh_key_clears_all_tables_to_zero
             assert res.json() == {
                 "ok": True,
                 "env": "eval",
-                "cleared_tables": 6,
+                "cleared_tables": 8,
                 "server_count": 0,
                 "server_ids": [],
             }
@@ -1877,7 +1877,7 @@ async def test_u10_production_wiring_eval_and_client_end_to_end(tmp_path: Path) 
             assert r_reset.json() == {
                 "ok": True,
                 "env": "eval",
-                "cleared_tables": 6,
+                "cleared_tables": 8,
                 "server_count": 1,
                 "server_ids": ["srv-prod-eval-1"],
             }

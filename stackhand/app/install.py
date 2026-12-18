@@ -47,6 +47,7 @@ from stackhand.handles.ssh import (
     ProfileInstallPolicies,
     TransportFailure,
 )
+from stackhand.observability.contracts import is_replay_sentinel_credentials
 
 ReceiptOutcome = Literal["ready", "failed_clean", "failed_residual", "unknown"]
 InstallCloseReason = Literal["added", "install_failed", "internal_error"]
@@ -332,6 +333,7 @@ class InstallReceiptValidationResult:
     reason: str | None = None
     missing_sources: tuple[str, ...] = ()
     needs_reconciliation: bool = False
+    mandatory_inputs: tuple[dict[str, Any], ...] = ()
 
 
 def validate_install_receipt(
@@ -494,19 +496,58 @@ def validate_install_receipt(
             )
 
     missing: list[str] = []
+    mandatory_inputs: list[dict[str, Any]] = []
     for req in manifest_spec.required_sources:
-        matched = any(
-            rec.new_write is True
-            and rec.profile == req.profile
-            and rec.src == req.src
-            and rec.kind == req.kind
-            and rec.v == req.v
-            and rec.site == req.site
-            and rec.target == req.target
-            and (req.input is None or rec.input == req.input)
-            for rec in parsed_records
+        matched_fresh = next(
+            (
+                rec
+                for rec in parsed_records
+                if rec.new_write is True
+                and rec.profile == req.profile
+                and rec.src == req.src
+                and rec.kind == req.kind
+                and rec.v == req.v
+                and rec.site == req.site
+                and rec.target == req.target
+                and (req.input is None or rec.input == req.input)
+            ),
+            None,
         )
-        if not matched:
+        matched_stale = (
+            None
+            if matched_fresh is not None
+            else next(
+                (
+                    rec
+                    for rec in parsed_records
+                    if rec.profile == req.profile
+                    and rec.src == req.src
+                    and rec.kind == req.kind
+                    and rec.v == req.v
+                    and rec.site == req.site
+                    and rec.target == req.target
+                    and (req.input is None or rec.input == req.input)
+                ),
+                None,
+            )
+        )
+        chosen = matched_fresh if matched_fresh is not None else matched_stale
+        is_matched = matched_fresh is not None
+        mandatory_inputs.append(
+            {
+                "profile": req.profile,
+                "src": req.src,
+                "kind": req.kind,
+                "v": req.v,
+                "site": req.site,
+                "target": req.target,
+                "input": req.input,
+                "observed": chosen.observed if chosen is not None else None,
+                "new_write": chosen.new_write if chosen is not None else False,
+                "matched": is_matched,
+            }
+        )
+        if not is_matched:
             missing.append(req.describe())
 
     if missing:
@@ -516,6 +557,7 @@ def validate_install_receipt(
             reason="missing_required_evidence",
             missing_sources=tuple(missing),
             needs_reconciliation=True,
+            mandatory_inputs=tuple(mandatory_inputs),
         )
 
     return InstallReceiptValidationResult(
@@ -524,6 +566,7 @@ def validate_install_receipt(
         reason=None,
         missing_sources=(),
         needs_reconciliation=False,
+        mandatory_inputs=tuple(mandatory_inputs),
     )
 
 
@@ -979,6 +1022,10 @@ class InstallCommitCoordinator:
         server_id: str | None = None,
     ) -> InstallFlowOutcome:
         """Execute the full U09 confirmed-installation and atomic-commit state machine."""
+        if is_replay_sentinel_credentials(credentials):
+            raise TypeError(
+                "ReplaySentinelCredentials cannot be used for live host toolkit installation."
+            )
         # 0. Verify supported card tags align strictly with manifest_spec.supported_tags
         #    (unsupported:* tags remain in the record but NEVER enter supported_tags).
         clean_tags = validate_tags(tags)

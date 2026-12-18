@@ -2,49 +2,26 @@
 
 from __future__ import annotations
 
-import json
 import logging
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-from stackhand.app.db import utc_now_iso
-from stackhand.app.journal import assert_no_secrets, redact_secrets
+from stackhand.app.journal import assert_no_secrets
+from stackhand.observability.safe_log import (
+    SAFE_LOG_EXTRA_ATTR,
+    SafeJsonLoggingFilter,
+    SafeJsonPassthroughFormatter,
+    SafeLogRecord,
+)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_PHOENIX_OTLP_ENDPOINT = "http://127.0.0.1:6006/v1/traces"
 DEFAULT_GPU_HOURLY_RATE_USD = 0.50  # RD-003 default stand GPU hourly rate
-
-_STANDARD_LOG_RECORD_ATTRS = frozenset(
-    {
-        "args",
-        "asctime",
-        "created",
-        "exc_info",
-        "exc_text",
-        "filename",
-        "funcName",
-        "levelname",
-        "levelno",
-        "lineno",
-        "module",
-        "msecs",
-        "message",
-        "msg",
-        "name",
-        "pathname",
-        "process",
-        "processName",
-        "relativeCreated",
-        "stack_info",
-        "taskName",
-        "thread",
-        "threadName",
-    }
-)
 
 
 class AppRuntimeConfig(BaseModel):
@@ -219,69 +196,34 @@ def build_stand_config(
     )
 
 
-def _json_safe_value(value: Any) -> Any:
-    """Convert redacted values into strictly JSON-serializable primitives."""
-    cleaned = redact_secrets(value)
-    if cleaned is None or isinstance(cleaned, (str, int, float, bool)):
-        return cleaned
-    if isinstance(cleaned, Path):
-        return str(cleaned)
-    if isinstance(cleaned, dict):
-        return {str(k): _json_safe_value(v) for k, v in cleaned.items()}
-    if isinstance(cleaned, (list, tuple, set, frozenset)):
-        return [_json_safe_value(item) for item in cleaned]
-    return str(redact_secrets(str(cleaned)))
+class _DynamicEnvSafeJsonLoggingFilter(SafeJsonLoggingFilter):
+    """Delegates to strict ``SafeJsonLoggingFilter`` matching payload ``env`` when caller omits ``env``."""
+
+    def __init__(self, *, raw_secrets: Sequence[str] = ()) -> None:
+        super().__init__(env="client", raw_secrets=raw_secrets)
+        self._eval_filter = SafeJsonLoggingFilter(env="eval", raw_secrets=raw_secrets)
+
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord:  # type: ignore[override]
+        payload = getattr(record, SAFE_LOG_EXTRA_ATTR, None)
+        target_env: str | None = None
+        if isinstance(payload, SafeLogRecord):
+            target_env = payload.env
+        elif isinstance(payload, Mapping):
+            raw_env = payload.get("env")
+            if isinstance(raw_env, str):
+                target_env = raw_env
+        if target_env == "eval":
+            return self._eval_filter.filter(record)
+        return super().filter(record)
 
 
-class SecretScrubbingJsonFormatter(logging.Formatter):
-    """Single-line UTF-8 JSON log formatter that scrubs all SSH keys before serialization."""
+class SecretScrubbingJsonFormatter(SafeJsonPassthroughFormatter):
+    """Defense-in-depth single-line UTF-8 JSON formatter emitting only filter-projected safe records."""
 
     def format(self, record: logging.LogRecord) -> str:
-        raw_msg = record.getMessage()
-        parsed_payload: dict[str, Any] | None = None
-        if raw_msg.startswith("{") and raw_msg.endswith("}"):
-            try:
-                loaded = json.loads(raw_msg)
-                if isinstance(loaded, dict):
-                    parsed_payload = loaded
-            except ValueError:
-                parsed_payload = None
-
-        entry: dict[str, Any] = {
-            "ts": utc_now_iso(),
-            "level": record.levelname,
-            "logger": record.name,
-            "event": "app.log",
-        }
-
-        if parsed_payload is not None:
-            sanitized_msg_dict = _json_safe_value(parsed_payload)
-            assert isinstance(sanitized_msg_dict, dict)
-            entry.update(sanitized_msg_dict)
-            if "ts" not in sanitized_msg_dict or not sanitized_msg_dict["ts"]:
-                entry["ts"] = utc_now_iso()
-            entry["level"] = str(sanitized_msg_dict.get("level") or record.levelname)
-            entry["logger"] = record.name
-            entry["event"] = str(sanitized_msg_dict.get("event") or "app.log")
-        else:
-            entry["message"] = str(redact_secrets(raw_msg))
-
-        # Merge any custom structured fields attached via `extra={...}`.
-        for key, val in record.__dict__.items():
-            if key in _STANDARD_LOG_RECORD_ATTRS or key.startswith("_"):
-                continue
-            sanitized_pair = redact_secrets({key: val})
-            if key not in sanitized_pair:
-                continue
-            entry[key] = _json_safe_value(sanitized_pair[key])
-
-        if record.exc_info is not None:
-            exc_text = self.formatException(record.exc_info)
-            entry["exception"] = str(redact_secrets(exc_text))
-
-        # Final defensive assertion before serialization to disk.
-        assert_no_secrets(entry)
-        return json.dumps(entry, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        rendered = super().format(record)
+        assert_no_secrets(rendered)
+        return rendered
 
 
 def close_logger_handlers(logger: logging.Logger) -> None:
@@ -299,10 +241,14 @@ def configure_json_file_logger(
     *,
     logger_name: str = "stackhand.app",
     level: int = logging.INFO,
+    env: Literal["client", "eval"] | None = None,
+    raw_secrets: Sequence[str] = (),
 ) -> logging.Logger:
-    """Create/reconfigure a dedicated UTF-8 JSON-lines file logger with secret scrubbing.
+    """Create/reconfigure a dedicated UTF-8 JSON-lines file logger with pre-format safe projection.
 
-    Compatible with ``JournalStore(..., fallback_logger=logger)`` when SQLite is unavailable.
+    Attaches Python 3.12 ``SafeJsonLoggingFilter`` (returning a brand-new sanitized ``LogRecord``
+    BEFORE formatting, never calling ``getMessage()`` on untrusted records) and
+    ``SecretScrubbingJsonFormatter`` as second-line defense.
     """
     path = Path(log_file)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -314,9 +260,90 @@ def configure_json_file_logger(
 
     handler = logging.FileHandler(path, mode="a", encoding="utf-8")
     handler.setLevel(level)
-    handler.setFormatter(SecretScrubbingJsonFormatter())
+    log_filter: SafeJsonLoggingFilter
+    if env is not None:
+        log_filter = SafeJsonLoggingFilter(env=env, raw_secrets=raw_secrets)
+        formatter_env: Literal["client", "eval"] = env
+    else:
+        log_filter = _DynamicEnvSafeJsonLoggingFilter(raw_secrets=raw_secrets)
+        formatter_env = "client"
+    handler.addFilter(log_filter)
+    handler.setFormatter(SecretScrubbingJsonFormatter(env=formatter_env))
     logger.addHandler(handler)
     return logger
+
+
+def build_uvicorn_log_config(
+    *,
+    env: Literal["client", "eval"],
+    log_level: str = "info",
+    log_file: str | Path | None = None,
+) -> dict[str, Any]:
+    """Build a ``logging.config.dictConfig`` mapping routing Uvicorn loggers through ``SafeJsonLoggingFilter``."""
+    if env not in ("client", "eval"):
+        raise ValueError(f"Unsupported env {env!r}.")
+    level_upper = str(log_level).strip().upper()
+    if level_upper not in ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"):
+        level_upper = "INFO"
+
+    handlers: dict[str, Any] = {
+        "stderr": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stderr",
+            "level": level_upper,
+            "filters": ["safe_json"],
+            "formatter": "safe_json",
+        }
+    }
+    handler_names = ["stderr"]
+    if log_file is not None:
+        path = Path(log_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handlers["file"] = {
+            "class": "logging.FileHandler",
+            "filename": str(path),
+            "mode": "a",
+            "encoding": "utf-8",
+            "level": level_upper,
+            "filters": ["safe_json"],
+            "formatter": "safe_json",
+        }
+        handler_names.append("file")
+
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "filters": {
+            "safe_json": {
+                "()": "stackhand.observability.safe_log.SafeJsonLoggingFilter",
+                "env": env,
+            }
+        },
+        "formatters": {
+            "safe_json": {
+                "()": "stackhand.app.config.SecretScrubbingJsonFormatter",
+                "env": env,
+            }
+        },
+        "handlers": handlers,
+        "loggers": {
+            "uvicorn": {
+                "handlers": handler_names,
+                "level": level_upper,
+                "propagate": False,
+            },
+            "uvicorn.error": {
+                "handlers": handler_names,
+                "level": level_upper,
+                "propagate": False,
+            },
+            "uvicorn.access": {
+                "handlers": handler_names,
+                "level": level_upper,
+                "propagate": False,
+            },
+        },
+    }
 
 
 __all__ = [
@@ -329,6 +356,7 @@ __all__ = [
     "SecretScrubbingJsonFormatter",
     "build_client_config",
     "build_stand_config",
+    "build_uvicorn_log_config",
     "close_logger_handlers",
     "configure_json_file_logger",
 ]

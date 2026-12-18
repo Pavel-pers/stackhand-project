@@ -2735,13 +2735,19 @@ async def test_u_p6_t18_sqlite_outage_before_request_zero_llm_json_log_and_recov
                 assert "BEGIN OPENSSH" not in raw_log
                 records = [json.loads(ln) for ln in raw_log.strip().splitlines() if ln.strip()]
                 assert len(records) >= 2
-                prompt_rec = next(r for r in records if r["scope_id"] == sid_1)
-                assert prompt_rec["step"] in ("record_user_input", "load_server_projections")
-                assert prompt_rec["cause"]
-                assert prompt_rec["close_reason"] == "internal_error"
-                assert prompt_rec["user_message"] == INTERNAL_ERROR_USER_MESSAGE
-                create_rec = next(r for r in records if r["step"] == "create_session")
-                assert create_rec["cause"]
+                prompt_rec = next(
+                    r for r in records if r.get("scope_id") == sid_1 and r.get("event") == "system.error.fallback"
+                )
+                assert prompt_rec["step"] in ("start_work_request", "record_user_input", "load_server_projections")
+                assert prompt_rec["outcome"] == "internal_error"
+                assert prompt_rec["reason_code"] == "storage_unavailable"
+                assert prompt_rec["fallback"] is True
+                assert "seq" not in prompt_rec
+                assert "cause" not in prompt_rec
+                assert "user_message" not in prompt_rec
+                create_rec = next(r for r in records if r.get("step") == "create_session")
+                assert create_rec["reason_code"] == "storage_unavailable"
+                assert create_rec["fallback"] is True
 
                 # 4. Open a brand-new work chat on the EXACT SAME FastAPI / SessionManager (NO restart!) -> normal answer!
                 sid_2, snap_2 = await _open_work_and_prompt(

@@ -29,6 +29,7 @@ from stackhand.app.db import (
     open_independent_session,
     utc_now_iso,
 )
+from stackhand.observability.contracts import is_replay_sentinel_credentials
 
 VALID_INTENT_STATUSES = frozenset(
     {"pending", "committed", "failed_clean", "failed_residual", "unknown", "aborted"}
@@ -532,6 +533,10 @@ class TransportCredentials:
     server_id: str | None = None
     operation_id: str | None = None
 
+    def __post_init__(self) -> None:
+        if is_replay_sentinel_credentials(self._ssh_key):
+            raise TypeError("ReplaySentinelCredentials cannot be wrapped in TransportCredentials.")
+
     def get_ssh_key(self) -> str:
         """Return the raw SSH private key exclusively for the SSH transport layer."""
         return self._ssh_key.get_secret_value()
@@ -925,6 +930,8 @@ class ServerRepository:
             inspected_on=inspected_on,
             inspected_at=inspected_at,
         )
+        if is_replay_sentinel_credentials(ssh_key):
+            raise TypeError("ReplaySentinelCredentials cannot be persisted in ServerRepository.")
         raw_key = ssh_key.get_secret_value() if isinstance(ssh_key, SecretStr) else ssh_key
         validated = validate_server_fields(
             server_name=server_name,
