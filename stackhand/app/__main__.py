@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -22,7 +23,9 @@ from stackhand.app.config import (
     AppRuntimeConfig,
     build_client_config,
     build_stand_config,
+    build_uvicorn_log_config,
 )
+from stackhand.app.db import utc_now_iso
 from stackhand.app.production import (
     DEFAULT_PRODUCTION_MANIFEST_VERSION,
     DEFAULT_PRODUCTION_MODEL_NAME,
@@ -31,6 +34,7 @@ from stackhand.app.production import (
     create_production_app,
     resolve_default_static_dir,
 )
+from stackhand.observability.safe_log import SafeLogRecord, emit_safe_log
 
 
 @dataclass(frozen=True)
@@ -301,13 +305,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     bundle = app.state.production
     if bundle.app_logger is not None:
-        bundle.app_logger.info(
-            json.dumps(
-                {"event": "app.started", **summary},
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
+        cfg = launch.config
+        emit_safe_log(
+            bundle.app_logger,
+            logging.INFO,
+            SafeLogRecord(
+                observed_at_utc=utc_now_iso(),
+                level="INFO",
+                env=cfg.env,
+                logger=bundle.app_logger.name,
+                event="app.started",
+                scope_kind="process",
+                unbound=True,
+                tracing_enabled=cfg.tracing_enabled,
+                phoenix_configured=cfg.phoenix_otlp_endpoint is not None,
+                external_judge_allowed=cfg.external_judge_allowed,
+                port=cfg.port if cfg.port >= 1 else None,
+            ),
         )
         for handler in bundle.app_logger.handlers:
             handler.flush()
@@ -317,6 +331,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         host=launch.config.host,
         port=launch.config.port,
         log_level=launch.log_level,
+        log_config=build_uvicorn_log_config(
+            env=launch.config.env,
+            log_level=launch.log_level,
+            log_file=launch.config.log_file,
+        ),
     )
     return 0
 

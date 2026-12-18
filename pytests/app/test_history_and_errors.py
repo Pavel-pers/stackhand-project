@@ -337,12 +337,14 @@ def test_u_p1_t11_system_error_db_available_and_fallback_json_log(tmp_path: Path
         assert parsed["event"] == "system.error.fallback"
         assert parsed["step"] == "server.commit"
         assert parsed["scope_id"] == "s-broken-db"
-        assert parsed["exception_type"] == "OperationalError"
+        assert parsed["outcome"] == "internal_error"
+        assert parsed["reason_code"] == "storage_unavailable"
         assert parsed["needs_reconciliation"] is True
-        assert parsed["context"]["operation_id"] == "op-commit-99"
-        assert "conn-ssh-key" not in parsed["context"]
-        assert parsed["user_message"] == INTERNAL_ERROR_USER_MESSAGE
-        assert parsed["close_reason"] == "internal_error"
+        assert parsed["fallback"] is True
+        assert "seq" not in parsed
+        assert "context" not in parsed
+        assert "detail" not in parsed
+        assert "user_message" not in parsed
     finally:
         fallback_logger.removeHandler(handler)
         engine.dispose()

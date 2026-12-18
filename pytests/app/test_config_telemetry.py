@@ -449,7 +449,9 @@ def _run_t02_scenario_for_env(
             )
             assert canary_marker not in ev_dump
             assert canary_pem not in ev_dump
-            assert "[REDACTED_PRIVATE_KEY]" in ev_dump
+            assert "SSH failure leaked" not in ev_dump
+            assert "RuntimeError" in ev_dump
+            assert "unhandled_exception" in ev_dump
 
         close_logger_handlers(logger)
         raw_log_text = log_path.read_text(encoding="utf-8")
@@ -459,9 +461,14 @@ def _run_t02_scenario_for_env(
 
         parsed_lines = [json.loads(line) for line in raw_log_text.splitlines() if line.strip()]
         assert len(parsed_lines) >= 1
+        assert parsed_lines[0]["event"] == "system.error.fallback"
         assert parsed_lines[0]["step"] == "persist_turn_outcome"
-        assert "SQLite write failed" in str(parsed_lines[0]["cause"])
-        assert "SQLite write failed" in str(parsed_lines[0]["detail"])
+        assert parsed_lines[0]["reason_code"] == "storage_unavailable"
+        assert parsed_lines[0]["fallback"] is True
+        assert "seq" not in parsed_lines[0]
+        assert "cause" not in parsed_lines[0]
+        assert "detail" not in parsed_lines[0]
+        assert "SQLite write failed" not in raw_log_text
 
         if bundle_dir is not None:
             for artifact in bundle_dir.iterdir():
@@ -509,7 +516,7 @@ def test_u_p3_t02_traced_calls_sqlite_failure_json_log_and_zero_ssh_canary_leaka
     assert stand_logs[0]["env"] == "eval"
     assert stand_logs[0]["step"] == "persist_turn_outcome"
 
-    # Direct unit verification of sanitize_span_attributes on nested secrets.
+    # Direct unit verification of sanitize_span_attributes strict allowlist & secret dropping.
     scrubbed = sanitize_span_attributes(
         {
             "ssh_key": canary_marker,
@@ -517,16 +524,19 @@ def test_u_p3_t02_traced_calls_sqlite_failure_json_log_and_zero_ssh_canary_leaka
             "phoenix_api_key": SecretStr("phx-token"),
             "nested": {"private_key": canary_marker, "ok": "val"},
             "msg": f"prefix {canary_pem} suffix",
+            "stackhand.step": "ssh_connect",
         }
     )
     assert "ssh_key" not in scrubbed
     assert "conn-ssh-key" not in scrubbed
     assert "phoenix_api_key" not in scrubbed
+    assert "nested" not in scrubbed
+    assert "msg" not in scrubbed
     assert canary_marker not in json.dumps(scrubbed)
     assert "phx-token" not in json.dumps(scrubbed)
-    assert scrubbed["msg"] == "prefix [REDACTED_PRIVATE_KEY] suffix"
+    assert scrubbed == {"stackhand.step": "ssh_connect"}
 
-    # Also verify plain structured logger `extra` & `exc_info` PEM scrubbing.
+    # Untrusted raw `extra` & `exc_info` MUST degrade to constant-code `log.rejected` (0 raw bytes!).
     extra_log = tmp_path / "extra.jsonl"
     extra_logger = configure_json_file_logger(extra_log, logger_name="stackhand.test.t02.extra")
     try:
@@ -549,8 +559,10 @@ def test_u_p3_t02_traced_calls_sqlite_failure_json_log_and_zero_ssh_canary_leaka
     assert canary_marker not in extra_raw
     assert canary_pem not in extra_raw
     assert "phx-secret" not in extra_raw
+    assert "unhandled transport error" not in extra_raw
+    assert "boom with" not in extra_raw
     rec = json.loads(extra_raw.strip())
-    assert rec["event"] == "transport.error"
-    assert rec["step"] == "ssh_connect"
+    assert rec["event"] == "log.rejected"
+    assert rec["reason_code"] == "log_projection_failed"
     assert "ssh_key" not in rec
-    assert "[REDACTED_PRIVATE_KEY]" in rec["exception"]
+    assert "exception" not in rec

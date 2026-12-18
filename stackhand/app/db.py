@@ -209,10 +209,13 @@ SELECT
                     ELSE json_set(je.payload, '$.status', NULL)
                 END,
                 '$.format_valid',
-                COALESCE(
-                    json_extract(je.payload, '$.format_valid'),
-                    mdv.format_valid
-                )
+                CASE
+                    WHEN je.schema_version >= 2 THEN mdv.format_valid
+                    ELSE COALESCE(
+                        json_extract(je.payload, '$.format_valid'),
+                        mdv.format_valid
+                    )
+                END
             )
         ELSE je.payload
     END AS payload,
@@ -226,7 +229,31 @@ SELECT
     je.attempt_no AS attempt_no,
     je.turn_id AS turn_id,
     je.run_id AS run_id,
-    je.message_id AS message_id
+    je.message_id AS message_id,
+    je.request_id AS request_id,
+    je.trace_id AS trace_id,
+    je.trace_mode AS trace_mode,
+    je.parent_span_id AS parent_span_id,
+    je.call_id AS call_id,
+    je.observed_at_utc AS observed_at_utc,
+    je.clock_source AS clock_source,
+    je.duration_ns AS duration_ns,
+    je.duration_reason AS duration_reason,
+    CASE
+        WHEN je.kind = 'model.finished' AND je.schema_version >= 2 THEN mdv.fmt_json
+        WHEN je.kind = 'model.finished' THEN COALESCE(json_extract(je.payload, '$.fmt_json'), mdv.fmt_json)
+        ELSE NULL
+    END AS fmt_json,
+    CASE
+        WHEN je.kind = 'model.finished' AND je.schema_version >= 2 THEN mdv.fmt_schema
+        WHEN je.kind = 'model.finished' THEN COALESCE(json_extract(je.payload, '$.fmt_schema'), mdv.fmt_schema)
+        ELSE NULL
+    END AS fmt_schema,
+    CASE
+        WHEN je.kind = 'model.finished' AND je.schema_version >= 2 THEN mdv.executed
+        WHEN je.kind = 'model.finished' THEN COALESCE(json_extract(je.payload, '$.executed'), mdv.executed)
+        ELSE NULL
+    END AS executed
 FROM journal_events AS je
 LEFT JOIN model_dispatch_validations AS mdv
     ON je.kind = 'model.finished'
@@ -235,16 +262,64 @@ LEFT JOIN model_dispatch_validations AS mdv
    AND je.model_call_id = mdv.model_call_id
    AND json_extract(je.payload, '$.status') = 'ok'
 WHERE je.is_fixture = 0
+  AND COALESCE(je.sli_excluded, 0) = 0
 """
 
+_JOURNAL_V2_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("request_id", "VARCHAR"),
+    ("parent_span_id", "VARCHAR"),
+    ("trace_mode", "VARCHAR(32)"),
+    ("observed_at_utc", "VARCHAR(32)"),
+    ("clock_source", "VARCHAR(32)"),
+    ("duration_ns", "INTEGER"),
+    ("duration_reason", "VARCHAR(64)"),
+    ("content_hash_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("sli_excluded", "BOOLEAN NOT NULL DEFAULT 0"),
+)
 
-def create_schema(engine: Engine) -> None:
-    """Create all Group U SQLite tables, partial unique indexes, and the ``ev`` SLI view."""
+_JOURNAL_V2_INDEXES: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS ix_journal_request_id ON journal_events (request_id)",
+    "CREATE INDEX IF NOT EXISTS ix_journal_trace_id ON journal_events (trace_id)",
+    "CREATE INDEX IF NOT EXISTS ix_journal_observed_at ON journal_events (env, observed_at_utc)",
+)
+
+
+def is_readonly_sqlite_url(url: URL) -> bool:
+    """Return True if the SQLAlchemy SQLite URL specifies read-only mode (``mode=ro``)."""
+    query_mode = url.query.get("mode")
+    if isinstance(query_mode, str) and query_mode.lower() == "ro":
+        return True
+    if isinstance(query_mode, (list, tuple)) and any(str(v).lower() == "ro" for v in query_mode):
+        return True
+    return "mode=ro" in str(url).lower()
+
+
+def ensure_schema(engine: Engine) -> None:
+    """Idempotently create tables, migrate legacy v1 ``journal_events`` columns, and refresh ``VIEW ev``.
+
+    Strictly refuses read-only SQLite URLs (``mode=ro``) so read-only inspection never mutates DB state.
+    """
+    if is_readonly_sqlite_url(engine.url):
+        raise ValueError("ensure_schema cannot run against a read-only SQLite connection (mode=ro).")
+
     # Ensure ORM models are imported and registered with Base.metadata.
     from stackhand.app import journal as _journal  # noqa: F401
     from stackhand.app import servers as _servers  # noqa: F401
 
     Base.metadata.create_all(engine)
+
     with engine.begin() as conn:
+        cols_result = conn.execute(text("PRAGMA table_info(journal_events)")).all()
+        existing_cols = {str(row[1]) for row in cols_result}
+        for col_name, col_ddl in _JOURNAL_V2_COLUMNS:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE journal_events ADD COLUMN {col_name} {col_ddl}"))
+        for idx_ddl in _JOURNAL_V2_INDEXES:
+            conn.execute(text(idx_ddl))
         conn.execute(text("DROP VIEW IF EXISTS ev"))
         conn.execute(text(_SLI_VIEW_DDL))
+
+
+def create_schema(engine: Engine) -> None:
+    """Create all Group U SQLite tables, backward-compatible v2 columns, indexes, and ``ev`` SLI view."""
+    ensure_schema(engine)

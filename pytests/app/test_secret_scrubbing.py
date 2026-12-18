@@ -318,7 +318,10 @@ async def test_removal_redacts_raw_ssh_key_body_lines_in_response_journal_and_fa
         assert _BODY_LINE_3 not in raw_log
         parsed = json.loads(fallback_lines[-1])
         assert parsed["event"] == "server.deleted.fallback"
-        assert "[REDACTED]" in parsed["warning"]
+        assert parsed["reason_code"] == "storage_unavailable"
+        assert parsed["fallback"] is True
+        assert "seq" not in parsed
+        assert "warning" not in parsed
     finally:
         close_logger_handlers(fallback_logger)
         engine.dispose()

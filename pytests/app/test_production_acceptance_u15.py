@@ -1004,7 +1004,8 @@ def test_u_p7_t01_live_subprocess_spa_rest_sse_json_log_and_canary_isolation(
         parsed_first = json.loads(log_lines[0])
         assert parsed_first["event"] == "app.started"
         assert parsed_first["tracing_enabled"] is False
-        assert parsed_first["phoenix_otlp_endpoint"] is None
+        assert parsed_first["phoenix_configured"] is False
+        assert "phoenix_otlp_endpoint" not in parsed_first
         assert canary not in log_file.read_text(encoding="utf-8")
 
         # 6. SQLite journal contains zero canary key leaks

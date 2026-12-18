@@ -1538,10 +1538,11 @@ async def test_u_p5_t11_foreign_ip_unsettled_tx_and_db_outage_never_compensate(
         assert any(
             entry.get("event") == "system.error.fallback"
             and entry.get("needs_reconciliation") is True
-            and (
-                entry.get("context", {}).get("reconcile_status") == "storage_unavailable"
-                or "storage_unavailable" in str(entry.get("detail", ""))
-            )
+            and entry.get("reason_code") == "storage_unavailable"
+            and entry.get("fallback") is True
+            and "seq" not in entry
+            and "detail" not in entry
+            and "context" not in entry
             for entry in log_entries
         )
         assert canary_outage not in log_text
