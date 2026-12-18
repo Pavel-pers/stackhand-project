@@ -735,11 +735,12 @@ async def test_row05_non_retryable_errors_http_503_protocol_200_and_wrong_arg_ty
 
     # 4) Parseable JSON with wrong argument type `'["cpu"]'` -> Reply with status="ok" & raw str intact!
     assert isinstance(out_reply, Reply)
+    assert out_reply.http_status == 200
     assert out_reply.message.tool_calls[0]["args"]["resource"] == '["cpu"]'
     assert type(out_reply.message.tool_calls[0]["args"]["resource"]) is str
     fin_reply = obs.finished[3]
     assert fin_reply.status == "ok"
-    assert fin_reply.http_status is None
+    assert fin_reply.http_status == 200  # O-02 02.6: actual HTTP status preserved on successful Reply.
     assert fin_reply.format_valid is None  # Determined downstream by A03!
     assert fin_reply.executed is None
     assert fin_reply.thinking == "T-wrong-type"

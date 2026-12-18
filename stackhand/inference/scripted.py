@@ -14,13 +14,19 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Self
+from uuid import uuid4
 
 from langchain_core.messages import BaseMessage
 
-from stackhand.inference.codec import decode_ollama_reply, prepare_request
+from stackhand.inference.codec import (
+    decode_ollama_reply,
+    prepare_request,
+    serialize_raw_ollama_tool_calls_json,
+)
 from stackhand.inference.profiles import QWEN38_27B_PROFILE, sha256_bytes
 from stackhand.inference.turn import JournalEnv, ScopeKind, TurnContext, TurnRole
 from stackhand.inference.types import (
+    RAW_TOOL_CALLS_KEY,
     AttemptOutcome,
     Failure,
     FailureKind,
@@ -30,6 +36,7 @@ from stackhand.inference.types import (
     Reply,
     RequestPreparationError,
     ScriptedProvenance,
+    TtftMeasurement,
 )
 
 DEFAULT_SCRIPTED_LEAF_VERSION = "inline"
@@ -118,15 +125,43 @@ class ScriptedFixtureMissingError(ScriptedScenarioError):
 # ---------------------------------------------------------------------------
 
 
-def _clone_outcome(outcome: AttemptOutcome) -> AttemptOutcome:
+def _clone_outcome(
+    outcome: AttemptOutcome,
+    *,
+    attempt_id: str | None = None,
+    force_scripted_ttft: bool = False,
+) -> AttemptOutcome:
     if isinstance(outcome, Reply):
-        return Reply(message=copy.deepcopy(outcome.message), elapsed_ns=outcome.elapsed_ns)
+        cloned_msg = copy.deepcopy(outcome.message)
+        raw_tc_json = (
+            outcome.raw_ollama_tool_calls_json
+            if outcome.raw_ollama_tool_calls_json is not None
+            else serialize_raw_ollama_tool_calls_json(
+                cloned_msg.additional_kwargs.get(RAW_TOOL_CALLS_KEY)
+            )
+        )
+        effective_attempt_id = attempt_id if attempt_id is not None else outcome.attempt_id
+        ttft = (
+            TtftMeasurement(attempt_id=effective_attempt_id, missing_reason="scripted_attempt")
+            if force_scripted_ttft
+            else outcome.ttft
+        )
+        return Reply(
+            message=cloned_msg,
+            elapsed_ns=outcome.elapsed_ns,
+            http_status=outcome.http_status,
+            attempt_id=effective_attempt_id,
+            ttft=ttft,
+            raw_ollama_tool_calls_json=raw_tc_json,
+        )
     if isinstance(outcome, Failure):
+        effective_attempt_id = attempt_id if attempt_id is not None else outcome.attempt_id
         return Failure(
             kind=outcome.kind,
             detail=outcome.detail,
             elapsed_ns=outcome.elapsed_ns,
             status=outcome.status,
+            attempt_id=effective_attempt_id,
         )
     raise TypeError(f"Expected Reply or Failure, got {type(outcome).__name__}")
 
@@ -589,12 +624,18 @@ class ScriptedAttemptClient:
         )
         return (), fallback_tools
 
-    async def _attempt_prepared_unlocked(self, prepared: PreparedRequest) -> AttemptOutcome:
+    async def _attempt_prepared_unlocked(
+        self,
+        prepared: PreparedRequest,
+        *,
+        attempt_id: str | None = None,
+    ) -> AttemptOutcome:
         if not isinstance(prepared, PreparedRequest):
             raise RequestPreparationError(
                 f"Expected PreparedRequest, got {type(prepared).__name__}"
             )
 
+        resolved_attempt_id = attempt_id if attempt_id is not None else f"att-{uuid4().hex}"
         body_sha256 = sha256_bytes(prepared.body)
         if not self._queue:
             attempt_index = self._consumed + self._exhausted_calls
@@ -656,8 +697,16 @@ class ScriptedAttemptClient:
             )
             raise
 
-        snapshot_outcome = _clone_outcome(step.outcome)
-        caller_outcome = _clone_outcome(step.outcome)
+        snapshot_outcome = _clone_outcome(
+            step.outcome,
+            attempt_id=resolved_attempt_id,
+            force_scripted_ttft=True,
+        )
+        caller_outcome = _clone_outcome(
+            step.outcome,
+            attempt_id=resolved_attempt_id,
+            force_scripted_ttft=True,
+        )
         self._snapshots.append(
             ScriptedAttemptSnapshot(
                 index=attempt_index,
@@ -672,19 +721,29 @@ class ScriptedAttemptClient:
         )
         return caller_outcome
 
-    async def attempt_prepared(self, prepared: PreparedRequest) -> AttemptOutcome:
+    async def attempt_prepared(
+        self,
+        prepared: PreparedRequest,
+        *,
+        attempt_id: str | None = None,
+    ) -> AttemptOutcome:
         """Consume one scripted step for `prepared` under `batch=1` slot lock (0 HTTP calls)."""
         if not isinstance(prepared, PreparedRequest):
             raise RequestPreparationError(
                 f"Expected PreparedRequest, got {type(prepared).__name__}"
             )
         async with self._slot:
-            return await self._attempt_prepared_unlocked(prepared)
+            return await self._attempt_prepared_unlocked(prepared, attempt_id=attempt_id)
 
-    async def attempt(self, request: ModelInput) -> AttemptOutcome:
+    async def attempt(
+        self,
+        request: ModelInput,
+        *,
+        attempt_id: str | None = None,
+    ) -> AttemptOutcome:
         """Prepare `request` locally and consume one scripted step (0 HTTP calls)."""
         prepared = self.prepare(request)
-        return await self.attempt_prepared(prepared)
+        return await self.attempt_prepared(prepared, attempt_id=attempt_id)
 
     def assert_complete(self) -> None:
         """Fail if any extra exhausted attempt occurred (even if caught) OR if queue items remain."""
@@ -790,7 +849,14 @@ def make_scripted_raw_reply(
     if done_reason is not None:
         envelope["done_reason"] = done_reason
     ai_message = decode_ollama_reply(envelope, local_id_factory=local_id_factory)
-    return Reply(message=ai_message, elapsed_ns=elapsed_ns)
+    raw_tc_json = serialize_raw_ollama_tool_calls_json(
+        ai_message.additional_kwargs.get(RAW_TOOL_CALLS_KEY)
+    )
+    return Reply(
+        message=ai_message,
+        elapsed_ns=elapsed_ns,
+        raw_ollama_tool_calls_json=raw_tc_json,
+    )
 
 
 def make_scripted_tool_reply(

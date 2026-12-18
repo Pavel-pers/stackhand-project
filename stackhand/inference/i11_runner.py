@@ -37,6 +37,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from time import monotonic_ns
 from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -142,8 +143,47 @@ DEFAULT_TYPICAL_SEEDS: tuple[int, ...] = (2001, 2002, 2003)
 DEFAULT_I11_REPORT_FILENAME: str = "i11_live_paths.json"
 DEFAULT_WARMUP_KEEP_ALIVE: str = "30m"
 I11_README_MARKER: str = "<!-- I11_LIVE_PATHS_SECTION -->"
+MINIMAL_E2E_METHOD: str = "sender_monotonic_ns"
+MINIMAL_E2E_STEP_NAME: str = "minimal_e2e_measurement"
 
 PathTarget = Literal["minimal", "typical"]
+
+
+def compute_minimal_e2e_ns(
+    start_monotonic_ns: int | None,
+    end_monotonic_ns: int | None,
+    *,
+    reply_ready: bool,
+    failure_reason: str | None = None,
+) -> tuple[int | None, str | None]:
+    """Compute sender-side monotonic `minimal_e2e_ns` (O-01 01.4), returning `(ns, missing_reason)`.
+
+    Uses strictly a single-process monotonic clock (`time.monotonic_ns`) captured before
+    `submit_input` and at the first snapshot containing a ready assistant reply (before Stop).
+    Never derives duration from UTC `ts` differences. Any lost boundary or non-monotonic order
+    yields `(None, reason)`.
+    """
+    if failure_reason is not None:
+        return (None, failure_reason)
+    if type(start_monotonic_ns) is not int or start_monotonic_ns < 0:
+        return (None, "missing_start_boundary")
+    if not reply_ready or type(end_monotonic_ns) is not int or end_monotonic_ns < 0:
+        return (None, "missing_reply_boundary")
+    if end_monotonic_ns < start_monotonic_ns:
+        return (None, "non_monotonic_clock")
+    return (end_monotonic_ns - start_monotonic_ns, None)
+
+
+def _snapshot_has_ready_assistant_reply(snapshot: Any, *, after_seq: int = 0) -> bool:
+    """Return True iff `snapshot` contains an assistant reply message with `seq > after_seq`."""
+    for ev in getattr(snapshot, "events", ()):
+        seq = getattr(ev, "seq", 0)
+        if type(seq) is int and seq <= after_seq:
+            continue
+        data = getattr(ev, "data", None)
+        if getattr(data, "kind", None) == "message" and getattr(data, "speaker", None) == "assistant":
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -640,6 +680,35 @@ def _extract_repeat_summary_from_journal(
         ),
         None,
     )
+    e2e_step_ev = next(
+        (
+            e
+            for e in sevs
+            if e.kind == "add.step" and e.payload.get("step") == MINIMAL_E2E_STEP_NAME
+        ),
+        None,
+    )
+    minimal_e2e_ns: int | None = None
+    minimal_e2e_method: str | None = None
+    minimal_e2e_missing_reason: str | None = None
+    minimal_e2e_request_command_id: str | None = None
+    if e2e_step_ev is not None:
+        raw_e2e_ns = e2e_step_ev.payload.get("minimal_e2e_ns")
+        if type(raw_e2e_ns) is int and raw_e2e_ns >= 0:
+            minimal_e2e_ns = raw_e2e_ns
+        raw_method = e2e_step_ev.payload.get("minimal_e2e_method")
+        if isinstance(raw_method, str) and raw_method:
+            minimal_e2e_method = raw_method
+        raw_missing = e2e_step_ev.payload.get("minimal_e2e_missing_reason")
+        if isinstance(raw_missing, str) and raw_missing:
+            minimal_e2e_missing_reason = raw_missing
+        elif minimal_e2e_ns is None:
+            minimal_e2e_missing_reason = "missing_e2e_measurement"
+        raw_cmd = e2e_step_ev.payload.get("request_command_id")
+        if isinstance(raw_cmd, str) and raw_cmd:
+            minimal_e2e_request_command_id = raw_cmd
+    else:
+        minimal_e2e_missing_reason = "missing_e2e_measurement"
     question_count = sum(
         1 for e in sevs if e.kind == "message" and e.payload.get("public_kind") == "question"
     )
@@ -762,10 +831,19 @@ def _extract_repeat_summary_from_journal(
             {
                 "model_call_id": mc_id,
                 "attempt_no": att_no,
+                "attempt_id": p.get("attempt_id"),
+                "request_body_sha256": p.get("request_body_sha256"),
                 "role": mf.role,
                 "turn_id": mf.turn_id,
                 "status": p.get("status"),
+                "http_status": p.get("http_status"),
                 "elapsed_s": elapsed_s,
+                "ttft_start_monotonic_ns": p.get("ttft_start_monotonic_ns"),
+                "ttft_first_token_monotonic_ns": p.get("ttft_first_token_monotonic_ns"),
+                "ttft_ns": p.get("ttft_ns"),
+                "ttft_clock": p.get("ttft_clock"),
+                "ttft_measurer": p.get("ttft_measurer"),
+                "ttft_missing_reason": p.get("ttft_missing_reason"),
                 "gpu_ns": gpu_ns_raw if isinstance(gpu_ns_raw, int) else None,
                 "gpu_seconds": round(gpu_ns_raw / 1e9, 6) if isinstance(gpu_ns_raw, int) else None,
                 "util_weighted_gpu_seconds": (
@@ -773,8 +851,16 @@ def _extract_repeat_summary_from_journal(
                     if meas is not None and meas.complete
                     else None
                 ),
+                "gpu_source": p.get("gpu_source") or (meas.source if meas is not None else None),
                 "gpu_complete": meas.complete if meas is not None else isinstance(gpu_ns_raw, int),
-                "gpu_missing_reason": meas.missing_reason if meas is not None else None,
+                "gpu_missing_reason": (
+                    p.get("gpu_missing_reason")
+                    if p.get("gpu_missing_reason") is not None
+                    else (meas.missing_reason if meas is not None else None)
+                ),
+                "gpu_rate_usd_per_hour": p.get("gpu_rate_usd_per_hour"),
+                "gpu_rate_source": p.get("gpu_rate_source"),
+                "gpu_cost_usd": p.get("gpu_cost_usd"),
                 "mean_util_pct": meas.mean_util_pct if meas is not None else None,
                 "peak_util_pct": meas.peak_util_pct if meas is not None else None,
                 "peak_vram_mib": meas.peak_vram_mib if meas is not None else None,
@@ -881,6 +967,11 @@ def _extract_repeat_summary_from_journal(
             "format_valid_value": fmt.tool_call_valid_value,
         },
         "prompt_to_answer_s": prompt_to_answer_s,
+        "minimal_e2e_ns": minimal_e2e_ns,
+        "minimal_e2e_s": round(minimal_e2e_ns / 1e9, 6) if minimal_e2e_ns is not None else None,
+        "minimal_e2e_method": minimal_e2e_method,
+        "minimal_e2e_missing_reason": minimal_e2e_missing_reason,
+        "minimal_e2e_request_command_id": minimal_e2e_request_command_id,
         "session_duration_s": session_duration_s,
         "gpu_measurement_complete": all_gpu_complete,
         "gpu_seconds": gpu_seconds,
@@ -924,6 +1015,22 @@ def _summarize_path_repeats(
         for r in repeats
         if isinstance(r.get("prompt_to_answer_s"), (int, float))
     ]
+    mono_e2e_ns_vals = [
+        int(r["minimal_e2e_ns"])
+        for r in repeats
+        if type(r.get("minimal_e2e_ns")) is int and int(r["minimal_e2e_ns"]) >= 0
+    ]
+    mono_e2e_s_vals = [v / 1e9 for v in mono_e2e_ns_vals]
+    mono_missing_reasons = [
+        str(r.get("minimal_e2e_missing_reason") or "missing_e2e_measurement")
+        for r in repeats
+        if not (type(r.get("minimal_e2e_ns")) is int and int(r["minimal_e2e_ns"]) >= 0)
+    ]
+    mono_e2e_p50 = compute_percentile(mono_e2e_s_vals, 0.50)
+    mono_e2e_p95 = compute_percentile(mono_e2e_s_vals, 0.95)
+    mono_within_budget: bool | None = None
+    if budget_p95_s is not None and mono_e2e_p95 is not None:
+        mono_within_budget = round(mono_e2e_p95, 12) <= round(budget_p95_s, 12)
     sess_vals = [
         float(r["session_duration_s"])
         for r in repeats
@@ -1003,6 +1110,23 @@ def _summarize_path_repeats(
             "budget_p95_s": budget_p95_s,
             "within_budget": within_budget,
             "values_s": [round(v, 6) for v in e2e_vals],
+        },
+        "minimal_e2e_monotonic": {
+            "method": MINIMAL_E2E_METHOD,
+            "sample_size": len(mono_e2e_ns_vals),
+            "missing_count": len(mono_missing_reasons),
+            "min_s": round(min(mono_e2e_s_vals), 6) if mono_e2e_s_vals else None,
+            "p50_s": round(mono_e2e_p50, 6) if mono_e2e_p50 is not None else None,
+            "p95_s": round(mono_e2e_p95, 6) if mono_e2e_p95 is not None else None,
+            "max_s": round(max(mono_e2e_s_vals), 6) if mono_e2e_s_vals else None,
+            "mean_s": (
+                round(sum(mono_e2e_s_vals) / len(mono_e2e_s_vals), 6) if mono_e2e_s_vals else None
+            ),
+            "budget_p95_s": budget_p95_s,
+            "within_budget": mono_within_budget,
+            "values_ns": mono_e2e_ns_vals,
+            "values_s": [round(v, 6) for v in mono_e2e_s_vals],
+            "missing_reasons": mono_missing_reasons,
         },
         "session_duration": {
             "sample_size": len(sess_vals),
@@ -1249,6 +1373,7 @@ async def run_i11_live_paths(
     phoenix_verifier: Callable[[str, Sequence[str], Sequence[str]], dict[str, Any]] | None = None,
     ssh_private_key_override: str | None = None,
     forbidden_public_ips: Sequence[str] = (),
+    monotonic_ns_fn: Callable[[], int] = monotonic_ns,
     verbose: bool = False,
 ) -> dict[str, Any]:
     """Execute Phase I-6 Part 2a (``I11``) sequential two-path live measurement across candidates."""
@@ -1434,6 +1559,8 @@ async def run_i11_live_paths(
                             context_gate=context_gate,
                             build_identity=repeat_identity,
                             gpu_sampler=recording_sampler,
+                            gpu_rate_usd_per_hour=config.gpu_hourly_rate_usd,
+                            gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
                             timeout_s=config.attempt_timeout_s,
                         )
                         budget_registry = SessionBudgetRegistry()
@@ -1484,10 +1611,15 @@ async def run_i11_live_paths(
                             session_id = create_rcpt.session_id
                             snap0 = await session_manager.get_snapshot(session_id)
                             assert snap0.pending is not None
+                            prompt_command_id = f"cmd-i11-prompt-{uuid4().hex}"
+                            e2e_start_ns: int | None = monotonic_ns_fn()
+                            e2e_end_ns: int | None = None
+                            e2e_reply_ready = False
+                            e2e_failure_reason: str | None = None
                             await session_manager.submit_input(
                                 session_id,
                                 SessionInputRequest(
-                                    command_id=f"cmd-i11-prompt-{uuid4().hex}",
+                                    command_id=prompt_command_id,
                                     input=PromptInput(
                                         kind="prompt",
                                         wait_id=snap0.pending.id,
@@ -1495,11 +1627,50 @@ async def run_i11_live_paths(
                                     ),
                                 ),
                             )
-                            await session_manager.wait_for_background_step(
-                                session_id,
-                                timeout=config.repeat_timeout_s,
-                            )
+                            try:
+                                await session_manager.wait_for_background_step(
+                                    session_id,
+                                    timeout=config.repeat_timeout_s,
+                                )
+                            except TimeoutError:
+                                e2e_failure_reason = "repeat_timeout"
+                                journal.record_add_step(
+                                    scope_kind="session",
+                                    scope_id=session_id,
+                                    step=MINIMAL_E2E_STEP_NAME,
+                                    outcome="missing",
+                                    details={
+                                        "request_command_id": prompt_command_id,
+                                        "path_kind": path_target,
+                                        "minimal_e2e_ns": None,
+                                        "minimal_e2e_method": MINIMAL_E2E_METHOD,
+                                        "minimal_e2e_missing_reason": e2e_failure_reason,
+                                    },
+                                )
+                                raise
                             snap1 = await session_manager.get_snapshot(session_id)
+                            if _snapshot_has_ready_assistant_reply(snap1, after_seq=snap0.cursor):
+                                e2e_end_ns = monotonic_ns_fn()
+                                e2e_reply_ready = True
+                            minimal_e2e_ns, minimal_e2e_missing_reason = compute_minimal_e2e_ns(
+                                e2e_start_ns,
+                                e2e_end_ns,
+                                reply_ready=e2e_reply_ready,
+                                failure_reason=e2e_failure_reason,
+                            )
+                            journal.record_add_step(
+                                scope_kind="session",
+                                scope_id=session_id,
+                                step=MINIMAL_E2E_STEP_NAME,
+                                outcome="measured" if minimal_e2e_ns is not None else "missing",
+                                details={
+                                    "request_command_id": prompt_command_id,
+                                    "path_kind": path_target,
+                                    "minimal_e2e_ns": minimal_e2e_ns,
+                                    "minimal_e2e_method": MINIMAL_E2E_METHOD,
+                                    "minimal_e2e_missing_reason": minimal_e2e_missing_reason,
+                                },
+                            )
                             if snap1.closed is None:
                                 await session_manager.submit_input(
                                     session_id,
@@ -2089,12 +2260,15 @@ __all__ = [
     "DEFAULT_TYPICAL_SEEDS",
     "DEFAULT_WARMUP_KEEP_ALIVE",
     "I11_README_MARKER",
+    "MINIMAL_E2E_METHOD",
+    "MINIMAL_E2E_STEP_NAME",
     "I11RunConfig",
     "PathTarget",
     "StandHostSeedSpec",
     "analyze_candidate_journal",
     "assert_report_no_public_ips_or_secrets",
     "collect_tracked_prompt_hashes",
+    "compute_minimal_e2e_ns",
     "load_topology_coordinates",
     "main",
     "query_ollama_identity_and_warmup",

@@ -235,6 +235,23 @@ def prepare_request(request: ModelInput, config: ModelConfig) -> PreparedRequest
     return prepare_request_with_model(request, stateless_model, config)
 
 
+def serialize_raw_ollama_tool_calls_json(raw_calls: Any) -> str | None:
+    """Serialize non-empty raw `tool_calls` preserving exact insertion key order (`sort_keys=False`)."""
+    if not isinstance(raw_calls, list) or not raw_calls:
+        return None
+    return json.dumps(raw_calls, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+
+
+def extract_raw_ollama_tool_calls_json(body: Any) -> str | None:
+    """Extract raw `message.tool_calls` JSON from a parsed Ollama reply preserving wire key order."""
+    if not isinstance(body, dict):
+        return None
+    msg = body.get("message")
+    if not isinstance(msg, dict):
+        return None
+    return serialize_raw_ollama_tool_calls_json(msg.get("tool_calls"))
+
+
 def decode_ollama_reply(
     body: Any,
     *,
