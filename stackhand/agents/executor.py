@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -36,6 +37,20 @@ from .dispatch import (
     inspect_turn_outcome,
 )
 from .feedback import format_diagnostic, problem_quota_exceeded
+from .observability import (
+    JournalStoreRoleTurnEventSink,
+    RoleTurnEventSink,
+    TelemetryParentContext,
+    ToolClass,
+    build_safe_tool_input,
+    build_safe_tool_output,
+    call_method_with_supported_kwargs,
+    call_with_supported_kwargs,
+    classify_tool_name,
+    emit_ssh_attempts_to_sink,
+    extract_telemetry_meta_dict,
+    normalize_role_name,
+)
 from .projections import CardFields, InspectorArtifact, OrchestratorServerProjection
 from .roles import ROLE_SPECS
 from .schema_validation import ValidationProblem
@@ -77,7 +92,7 @@ MAX_SHOWN_CARDS = 3
 
 def _to_journal_role(role: RoleName) -> str:
     """Bridge Group A canonical ``local_agent`` to U02 ``JournalStore`` role string ``local``."""
-    return "local" if role == "local_agent" else role
+    return normalize_role_name(role)
 
 
 def _resolve_ts(ts: datetime | str | None) -> datetime | str:
@@ -99,6 +114,7 @@ class TurnMetadata:
     fixture_ref: str | None = None
     trace_id: str | None = None
     span_id: str | None = None
+    parent_context: TelemetryParentContext | None = None
 
 
 @dataclass(frozen=True)
@@ -140,11 +156,13 @@ AsyncActionExecutor = Callable[[ActionExecutionRequest], Awaitable[Any] | Any]
 
 @dataclass(frozen=True)
 class HandleExecutionOutput:
-    """Optional wrapper returned by handle executors to attach per-observation fixture metadata."""
+    """Optional wrapper returned by handle executors to attach per-observation fixture & telemetry metadata."""
 
     result: HandleResult
     is_fixture: bool | None = None
     fixture_ref: str | None = None
+    telemetry_meta: Mapping[str, Any] | None = None
+    ssh_attempts: tuple[Mapping[str, Any], ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -198,6 +216,9 @@ class DispatchEventSink(Protocol):
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None: ...
 
     def on_tool_rejected(
@@ -222,6 +243,9 @@ class DispatchEventSink(Protocol):
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None: ...
 
     def on_tool_finished(
@@ -241,6 +265,13 @@ class DispatchEventSink(Protocol):
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        wire_str: str | None = None,
+        telemetry_meta: Mapping[str, Any] | None = None,
+        safe_output: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None: ...
 
     def on_system_error(
@@ -293,7 +324,16 @@ class InMemoryDispatchEventSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
+        _ = parent_context
+        payload: dict[str, Any] = {"name": name, "args": deepcopy(dict(args))}
+        if tool_class is not None:
+            payload["tool_class"] = tool_class
+        if safe_input is not None:
+            payload["safe_input"] = deepcopy(dict(safe_input))
         self.events.append(
             DispatchEventRecord(
                 kind="tool.started",
@@ -305,7 +345,7 @@ class InMemoryDispatchEventSink:
                 parent_call_id=parent_call_id,
                 call_id=call_id,
                 server_id=server_id,
-                payload={"name": name, "args": deepcopy(dict(args))},
+                payload=payload,
             )
         )
 
@@ -331,7 +371,11 @@ class InMemoryDispatchEventSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
+        _ = parent_context
         payload: dict[str, Any] = {
             "name": name,
             "args": deepcopy(args),
@@ -348,6 +392,10 @@ class InMemoryDispatchEventSink:
             payload["used"] = used
         if limit is not None:
             payload["limit"] = limit
+        if tool_class is not None:
+            payload["tool_class"] = tool_class
+        if safe_input is not None:
+            payload["safe_input"] = deepcopy(dict(safe_input))
         self.events.append(
             DispatchEventRecord(
                 kind="tool.rejected",
@@ -388,7 +436,15 @@ class InMemoryDispatchEventSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        wire_str: str | None = None,
+        telemetry_meta: Mapping[str, Any] | None = None,
+        safe_output: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
+        _ = parent_context
         payload: dict[str, Any] = {
             "name": name,
             "args": deepcopy(dict(args)),
@@ -399,6 +455,21 @@ class InMemoryDispatchEventSink:
             payload["result"] = deepcopy(dict(result)) if result is not None else None
         else:
             payload["error"] = deepcopy(dict(error)) if error is not None else None
+        if tool_class is not None:
+            payload["tool_class"] = tool_class
+        if duration_ns is not None:
+            payload["duration_ns"] = duration_ns
+        if duration_reason is not None:
+            payload["duration_reason"] = duration_reason
+        if wire_str is not None:
+            payload["wire_str"] = wire_str
+        if telemetry_meta is not None:
+            payload["telemetry_meta"] = deepcopy(dict(telemetry_meta))
+        if safe_output is not None:
+            payload["safe_output"] = deepcopy(dict(safe_output))
+        if meta is not None:
+            payload["is_fixture"] = meta.is_fixture
+            payload["fixture_ref"] = meta.fixture_ref
         self.events.append(
             DispatchEventRecord(
                 kind="tool.finished",
@@ -503,9 +574,17 @@ class JournalStoreDispatchSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
         safe_args = redact_secrets(dict(args))
-        self._store.record_tool_started(
+        eff_parent = parent_context if parent_context is not None else (
+            meta.parent_context if meta is not None else None
+        )
+        call_method_with_supported_kwargs(
+            self._store,
+            "record_tool_started",
             session_id,
             call_id=call_id,
             name=name,
@@ -519,6 +598,9 @@ class JournalStoreDispatchSink:
             trace_id=meta.trace_id if meta is not None else None,
             span_id=meta.span_id if meta is not None else None,
             ts=_resolve_ts(meta.ts if meta is not None else None),
+            tool_class=tool_class,
+            safe_input=redact_secrets(dict(safe_input)) if safe_input is not None else None,
+            parent_context=eff_parent,
         )
 
     def on_tool_rejected(
@@ -543,10 +625,18 @@ class JournalStoreDispatchSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        safe_input: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
         safe_args = redact_secrets(args) if args is not None else None
         safe_problem = redact_secrets(dict(first_problem)) if first_problem is not None else None
-        self._store.record_tool_rejected(
+        eff_parent = parent_context if parent_context is not None else (
+            meta.parent_context if meta is not None else None
+        )
+        call_method_with_supported_kwargs(
+            self._store,
+            "record_tool_rejected",
             session_id,
             reason=reason,
             format_valid=format_valid,
@@ -568,6 +658,9 @@ class JournalStoreDispatchSink:
             trace_id=meta.trace_id if meta is not None else None,
             span_id=meta.span_id if meta is not None else None,
             ts=_resolve_ts(meta.ts if meta is not None else None),
+            tool_class=tool_class,
+            safe_input=redact_secrets(dict(safe_input)) if safe_input is not None else None,
+            parent_context=eff_parent,
         )
 
     def on_tool_finished(
@@ -587,10 +680,23 @@ class JournalStoreDispatchSink:
         parent_call_id: str | None = None,
         server_id: str | None = None,
         meta: TurnMetadata | None = None,
+        tool_class: ToolClass | None = None,
+        duration_ns: int | None = None,
+        duration_reason: str | None = None,
+        wire_str: str | None = None,
+        telemetry_meta: Mapping[str, Any] | None = None,
+        safe_output: Mapping[str, Any] | None = None,
+        parent_context: TelemetryParentContext | None = None,
     ) -> None:
         ts = _resolve_ts(meta.ts if meta is not None else None)
         safe_args = redact_secrets(dict(args))
-        pos = self._store.record_tool_finished(
+        eff_parent = parent_context if parent_context is not None else (
+            meta.parent_context if meta is not None else None
+        )
+        safe_wire = str(redact_secrets(wire_str)) if wire_str is not None else None
+        pos = call_method_with_supported_kwargs(
+            self._store,
+            "record_tool_finished",
             session_id,
             call_id=call_id,
             name=name,
@@ -609,6 +715,17 @@ class JournalStoreDispatchSink:
             trace_id=meta.trace_id if meta is not None else None,
             span_id=meta.span_id if meta is not None else None,
             ts=ts,
+            tool_class=tool_class,
+            duration_ns=duration_ns,
+            duration_reason=duration_reason,
+            wire_str=safe_wire,
+            telemetry_meta=(
+                redact_secrets(dict(telemetry_meta)) if telemetry_meta is not None else None
+            ),
+            safe_output=(
+                redact_secrets(dict(safe_output)) if safe_output is not None else None
+            ),
+            parent_context=eff_parent,
         )
         self._store.record_dispatch_validation(
             scope_kind="session",
@@ -880,6 +997,9 @@ class DispatchDecision:
     system_error_detail: str | None = None
     quota_deducted: bool = False
     inspection: ReplyInspection | NonReplyInspection | None = None
+    telemetry_meta: Mapping[str, Any] | None = None
+    ssh_attempts: tuple[Mapping[str, Any], ...] = ()
+    duration_ns: int | None = None
 
 
 def _get_session_failures(
@@ -1085,7 +1205,9 @@ def _handle_pre_execution(
     # Last allowed model call (100th work / 400th add): record format verdict, execute nothing, close model_limit
     if at_model_call_ceiling:
         if event_sink is not None:
-            event_sink.on_tool_rejected(
+            rej_name = inspection.recognized_name or inspection.raw_name
+            call_with_supported_kwargs(
+                event_sink.on_tool_rejected,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1094,7 +1216,7 @@ def _handle_pre_execution(
                 format_valid=inspection.format_valid,
                 fmt_json=inspection.fmt_json,
                 fmt_schema=inspection.fmt_schema,
-                name=inspection.recognized_name or inspection.raw_name,
+                name=rej_name,
                 args=inspection.raw_arguments,
                 first_problem=(
                     inspection.problem.to_journal_first_problem()
@@ -1107,6 +1229,13 @@ def _handle_pre_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=classify_tool_name(rej_name) if isinstance(rej_name, str) and rej_name else None,
+                safe_input=(
+                    build_safe_tool_input(rej_name, inspection.raw_arguments)
+                    if isinstance(rej_name, str) and rej_name
+                    else None
+                ),
+                parent_context=meta.parent_context if meta is not None else None,
             )
         _set_session_closed(state, session_state, "model_limit")
         return (
@@ -1143,7 +1272,9 @@ def _handle_pre_execution(
         _set_session_failures(state, session_state, new_failures)
 
         if event_sink is not None:
-            event_sink.on_tool_rejected(
+            rej_name = inspection.recognized_name or inspection.raw_name
+            call_with_supported_kwargs(
+                event_sink.on_tool_rejected,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1152,7 +1283,7 @@ def _handle_pre_execution(
                 format_valid=inspection.format_valid,
                 fmt_json=inspection.fmt_json,
                 fmt_schema=inspection.fmt_schema,
-                name=inspection.recognized_name or inspection.raw_name,
+                name=rej_name,
                 args=inspection.raw_arguments,
                 first_problem=inspection.problem.to_journal_first_problem(),
                 schema=inspection.parameters_schema,
@@ -1163,6 +1294,13 @@ def _handle_pre_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=classify_tool_name(rej_name) if isinstance(rej_name, str) and rej_name else None,
+                safe_input=(
+                    build_safe_tool_input(rej_name, inspection.raw_arguments)
+                    if isinstance(rej_name, str) and rej_name
+                    else None
+                ),
+                parent_context=meta.parent_context if meta is not None else None,
             )
 
         if new_failures.consecutive_invalid >= MAX_CONSECUTIVE_INVALID:
@@ -1236,7 +1374,8 @@ def _handle_pre_execution(
     # Special transition 7a: Orchestrator 8th valid ask-user -> question_limit before showing
     if role == "orchestrator" and action_name == "ask-user" and remaining == 0:
         if event_sink is not None:
-            event_sink.on_tool_rejected(
+            call_with_supported_kwargs(
+                event_sink.on_tool_rejected,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1256,6 +1395,9 @@ def _handle_pre_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=classify_tool_name(action_name),
+                safe_input=build_safe_tool_input(action_name, inspection.raw_arguments),
+                parent_context=meta.parent_context if meta is not None else None,
             )
         _set_session_closed(state, session_state, "question_limit")
         return (
@@ -1284,7 +1426,8 @@ def _handle_pre_execution(
         and state.curator_branch == "after_third_card_remark"
     ):
         if event_sink is not None:
-            event_sink.on_tool_rejected(
+            call_with_supported_kwargs(
+                event_sink.on_tool_rejected,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1304,6 +1447,9 @@ def _handle_pre_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=classify_tool_name(action_name),
+                safe_input=build_safe_tool_input(action_name, inspection.raw_arguments),
+                parent_context=meta.parent_context if meta is not None else None,
             )
         _set_session_closed(state, session_state, "last_card")
         return (
@@ -1331,7 +1477,8 @@ def _handle_pre_execution(
         quota_prob = problem_quota_exceeded()
 
         if event_sink is not None:
-            event_sink.on_tool_rejected(
+            call_with_supported_kwargs(
+                event_sink.on_tool_rejected,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1351,6 +1498,9 @@ def _handle_pre_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=classify_tool_name(action_name),
+                safe_input=build_safe_tool_input(action_name, inspection.raw_arguments),
+                parent_context=meta.parent_context if meta is not None else None,
             )
 
         if new_failures.consecutive_quota_refusal >= MAX_CONSECUTIVE_QUOTA_REFUSALS:
@@ -1422,6 +1572,8 @@ def _finalize_admitted_execution(
     executor_invoked: bool,
     event_sink: DispatchEventSink | None,
     meta: TurnMetadata | None,
+    started_mono_ns: int | None = None,
+    turn_sink: RoleTurnEventSink | None = None,
 ) -> DispatchDecision:
     assert inspection.recognized_name is not None
     assert inspection.raw_arguments is not None
@@ -1431,9 +1583,16 @@ def _finalize_admitted_execution(
     raw_args = inspection.raw_arguments
     call_id = inspection.call_id
     is_handle = "." in action_name
+    tool_class = classify_tool_name(action_name)
+    duration_ns = (
+        max(0, time.monotonic_ns() - started_mono_ns)
+        if started_mono_ns is not None
+        else None
+    )
     session_id, turn_id, model_call_id, run_id, parent_call_id, server_id = _resolve_meta_ids(
         state, meta, inspection.delegate_target
     )
+    parent_context = meta.parent_context if meta is not None else None
 
     reset_failures = ConsecutiveFailures(0, 0)
     _set_session_failures(state, session_state, reset_failures)
@@ -1443,8 +1602,14 @@ def _finalize_admitted_execution(
     if is_handle:
         effective_meta = meta
         unwrapped_result = raw_exec_result
+        telemetry_meta: dict[str, Any] | None = None
+        ssh_attempts: list[Mapping[str, Any]] = []
         if isinstance(raw_exec_result, HandleExecutionOutput):
             unwrapped_result = raw_exec_result.result
+            if raw_exec_result.telemetry_meta is not None:
+                telemetry_meta = deepcopy(dict(raw_exec_result.telemetry_meta))
+            if raw_exec_result.ssh_attempts:
+                ssh_attempts = list(raw_exec_result.ssh_attempts)
             if raw_exec_result.is_fixture is not None or raw_exec_result.fixture_ref is not None:
                 base_meta = meta if meta is not None else TurnMetadata(
                     session_id=session_id,
@@ -1467,11 +1632,45 @@ def _finalize_admitted_execution(
                         else None
                     ),
                 )
+        if telemetry_meta is None:
+            telemetry_meta = extract_telemetry_meta_dict(unwrapped_result)
+        if not ssh_attempts and telemetry_meta is not None:
+            raw_meta_attempts = telemetry_meta.get("ssh_attempts")
+            if isinstance(raw_meta_attempts, Sequence) and not isinstance(raw_meta_attempts, (str, bytes)):
+                ssh_attempts = [item for item in raw_meta_attempts if isinstance(item, Mapping)]
+
+        eff_turn_sink = turn_sink
+        if eff_turn_sink is None and isinstance(event_sink, JournalStoreDispatchSink):
+            eff_turn_sink = JournalStoreRoleTurnEventSink(event_sink.store)
+        normalized_ssh_attempts = (
+            emit_ssh_attempts_to_sink(
+                eff_turn_sink,
+                ssh_attempts,
+                scope_kind="session",
+                scope_id=session_id,
+                run_id=run_id,
+                call_id=call_id,
+                turn_id=turn_id,
+                ts=_resolve_ts(effective_meta.ts if effective_meta is not None else None),
+                parent_context=parent_context,
+            )
+            if ssh_attempts
+            else []
+        )
+
         outcome, result_dict, error_dict, wire_str, typed_res = _normalize_handle_result(
             unwrapped_result
         )
+        safe_output = build_safe_tool_output(
+            action_name,
+            outcome,
+            result=result_dict,
+            error=error_dict,
+            telemetry_meta=telemetry_meta,
+        )
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1486,6 +1685,12 @@ def _finalize_admitted_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=effective_meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                wire_str=wire_str,
+                telemetry_meta=telemetry_meta,
+                safe_output=safe_output,
+                parent_context=parent_context,
             )
         exec_event = ExecutedActionEvent(
             call_id=call_id,
@@ -1514,6 +1719,9 @@ def _finalize_admitted_execution(
             tool_message=tool_msg,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            telemetry_meta=telemetry_meta,
+            ssh_attempts=tuple(normalized_ssh_attempts),
+            duration_ns=duration_ns,
         )
 
     # 2. Orchestrator delegate
@@ -1534,13 +1742,16 @@ def _finalize_admitted_execution(
                 delegate_target=target,
                 quota_deducted=quota_deducted,
                 inspection=inspection,
+                duration_ns=duration_ns,
             )
 
         if isinstance(raw_exec_result, HandleError):
             wire_str = raw_exec_result.wire()
             error_dict = json.loads(wire_str)
+            safe_output = build_safe_tool_output(action_name, "error", error=error_dict)
             if event_sink is not None:
-                event_sink.on_tool_finished(
+                call_with_supported_kwargs(
+                    event_sink.on_tool_finished,
                     session_id=session_id,
                     role=role,
                     turn_id=turn_id,
@@ -1554,6 +1765,11 @@ def _finalize_admitted_execution(
                     parent_call_id=parent_call_id,
                     server_id=server_id,
                     meta=meta,
+                    tool_class=tool_class,
+                    duration_ns=duration_ns,
+                    wire_str=wire_str,
+                    safe_output=safe_output,
+                    parent_context=parent_context,
                 )
             exec_event = ExecutedActionEvent(
                 call_id=call_id,
@@ -1582,6 +1798,7 @@ def _finalize_admitted_execution(
                 tool_message=ToolMessage(content=wire_str, name=action_name, tool_call_id=call_id),
                 quota_deducted=quota_deducted,
                 inspection=inspection,
+                duration_ns=duration_ns,
             )
 
         if isinstance(raw_exec_result, str):
@@ -1597,8 +1814,10 @@ def _finalize_admitted_execution(
             res_str = str(raw_exec_result)
             res_obj = {"text": res_str}
 
+        safe_output = build_safe_tool_output(action_name, "ok", result=res_obj)
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1612,6 +1831,11 @@ def _finalize_admitted_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                wire_str=res_str,
+                safe_output=safe_output,
+                parent_context=parent_context,
             )
         exec_event = ExecutedActionEvent(
             call_id=call_id,
@@ -1639,6 +1863,7 @@ def _finalize_admitted_execution(
             tool_message=ToolMessage(content=res_str, name=action_name, tool_call_id=call_id),
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 3. Orchestrator answer-user / reject (track delivered replies separately from attempts!)
@@ -1655,8 +1880,13 @@ def _finalize_admitted_execution(
             thinking=inspection.thinking,
         )
         _append_executed_event_on_state(state, delivered)
+        res_payload_reply = {
+            "text": text,
+            "delivered_count": state.quotas.delivered_final_replies,
+        }
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1665,14 +1895,15 @@ def _finalize_admitted_execution(
                 name=action_name,
                 args=raw_args,
                 outcome="ok",
-                result={
-                    "text": text,
-                    "delivered_count": state.quotas.delivered_final_replies,
-                },
+                result=res_payload_reply,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload_reply),
+                parent_context=parent_context,
             )
         if state.quotas.delivered_final_replies >= MAX_DELIVERED_FINAL_REPLIES:
             _set_session_closed(state, session_state, "answer_limit")
@@ -1692,6 +1923,7 @@ def _finalize_admitted_execution(
                 result_content=text,
                 quota_deducted=quota_deducted,
                 inspection=inspection,
+                duration_ns=duration_ns,
             )
         return DispatchDecision(
             kind="wait",
@@ -1710,6 +1942,7 @@ def _finalize_admitted_execution(
             wait_target_role="orchestrator",
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 4. Question waits: orchestrator ask-user, inspector ask-user, curator QA
@@ -1718,8 +1951,10 @@ def _finalize_admitted_execution(
     ):
         question_action: Literal["ask-user", "QA"] = "QA" if action_name == "QA" else "ask-user"
         question_text = str(raw_args["question"])
+        res_payload_q = {"question": question_text}
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1728,11 +1963,15 @@ def _finalize_admitted_execution(
                 name=action_name,
                 args=raw_args,
                 outcome="ok",
-                result={"question": question_text},
+                result=res_payload_q,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload_q),
+                parent_context=parent_context,
             )
         pending = PendingWaitCall(
             call_id=call_id,
@@ -1761,6 +2000,7 @@ def _finalize_admitted_execution(
             pending_wait_call=pending,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 5. Local agent terminal actions: answer / escalate
@@ -1771,7 +2011,8 @@ def _finalize_admitted_execution(
         if esc_kind is not None:
             res_payload["kind"] = esc_kind
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1785,6 +2026,10 @@ def _finalize_admitted_execution(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload),
+                parent_context=parent_context,
             )
         return DispatchDecision(
             kind="finish_run",
@@ -1801,6 +2046,7 @@ def _finalize_admitted_execution(
             escalation_kind=esc_kind,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 6. Inspector terminal submit -> immutable artifact handoff to curator
@@ -1810,10 +2056,13 @@ def _finalize_admitted_execution(
             full_desc=str(raw_args["full-desc"]),
             tags=tuple(raw_args["tags"]),
             tags_full_desc=dict(raw_args["tags-full-desc"]),
+            submit_call_id=call_id,
         )
         state.handoff_to_curator(artifact)
+        res_payload_submit = {"artifact": artifact.to_wire_dict()}
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1822,11 +2071,15 @@ def _finalize_admitted_execution(
                 name=action_name,
                 args=raw_args,
                 outcome="ok",
-                result={"artifact": artifact.to_wire_dict()},
+                result=res_payload_submit,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload_submit),
+                parent_context=parent_context,
             )
         return DispatchDecision(
             kind="handoff",
@@ -1842,6 +2095,7 @@ def _finalize_admitted_execution(
             artifact=artifact,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 7. Curator confirmation -> validate CardFields, increment shown_cards, open card wait
@@ -1850,8 +2104,10 @@ def _finalize_admitted_execution(
         card = state.set_current_card(raw_args)
         state.curator_quotas.shown_cards += 1
         revision = state.curator_quotas.shown_cards
+        res_payload_card = {"revision": revision, "card": card.to_public_dict()}
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1860,11 +2116,15 @@ def _finalize_admitted_execution(
                 name=action_name,
                 args=raw_args,
                 outcome="ok",
-                result={"revision": revision, "card": card.to_public_dict()},
+                result=res_payload_card,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload_card),
+                parent_context=parent_context,
             )
         pending = PendingWaitCall(
             call_id=call_id,
@@ -1896,6 +2156,7 @@ def _finalize_admitted_execution(
             pending_wait_call=pending,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     # 8. Curator deny -> close session with deny
@@ -1903,8 +2164,10 @@ def _finalize_admitted_execution(
         assert isinstance(state, AddGraphState)
         reason_text = str(raw_args["reason"])
         _set_session_closed(state, session_state, "deny")
+        res_payload_deny = {"reason": reason_text}
         if event_sink is not None:
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1913,11 +2176,15 @@ def _finalize_admitted_execution(
                 name=action_name,
                 args=raw_args,
                 outcome="ok",
-                result={"reason": reason_text},
+                result=res_payload_deny,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class=tool_class,
+                duration_ns=duration_ns,
+                safe_output=build_safe_tool_output(action_name, "ok", result=res_payload_deny),
+                parent_context=parent_context,
             )
         return DispatchDecision(
             kind="close",
@@ -1934,6 +2201,7 @@ def _finalize_admitted_execution(
             result_content=reason_text,
             quota_deducted=quota_deducted,
             inspection=inspection,
+            duration_ns=duration_ns,
         )
 
     raise InvalidStateError(f"Unhandled admitted action {action_name!r} for role {role!r}")
@@ -1957,6 +2225,7 @@ def _build_execution_request(
             full_desc=str(inspection.raw_arguments["full-desc"]),
             tags=tuple(inspection.raw_arguments["tags"]),
             tags_full_desc=dict(inspection.raw_arguments["tags-full-desc"]),
+            submit_call_id=inspection.call_id,
         )
     elif role == "curator" and action_name == "confirmation" and isinstance(state, AddGraphState) and state.artifact is not None:
         card = CardFields.from_confirmation_and_artifact(inspection.raw_arguments, state.artifact)
@@ -2041,6 +2310,7 @@ class _PreparedAdmittedExecution:
     inspection: ReplyInspection
     should_invoke_executor: bool
     quota_deducted: bool
+    started_mono_ns: int
 
 
 def _prepare_admitted_execution(
@@ -2100,8 +2370,10 @@ def _prepare_admitted_execution(
         state, meta, inspection.delegate_target
     )
 
+    started_mono_ns = time.monotonic_ns()
     if event_sink is not None:
-        event_sink.on_tool_started(
+        call_with_supported_kwargs(
+            event_sink.on_tool_started,
             session_id=session_id,
             role=role,
             turn_id=turn_id,
@@ -2113,6 +2385,9 @@ def _prepare_admitted_execution(
             parent_call_id=parent_call_id,
             server_id=server_id,
             meta=meta,
+            tool_class=classify_tool_name(action_name),
+            safe_input=build_safe_tool_input(action_name, inspection.raw_arguments),
+            parent_context=meta.parent_context if meta is not None else None,
         )
 
     return None, _PreparedAdmittedExecution(
@@ -2121,6 +2396,7 @@ def _prepare_admitted_execution(
         inspection=inspection,
         should_invoke_executor=should_invoke_executor,
         quota_deducted=quota_deducted,
+        started_mono_ns=started_mono_ns,
     )
 
 
@@ -2140,6 +2416,7 @@ def dispatch_turn(
     invoke_executor_for_role_actions: bool = False,
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
+    turn_sink: RoleTurnEventSink | None = None,
 ) -> DispatchDecision:
     """Synchronous unified A03+A04+A05 dispatcher for all four roles."""
     early_decision, prepared = _prepare_admitted_execution(
@@ -2178,6 +2455,8 @@ def dispatch_turn(
             executor_invoked=prepared.should_invoke_executor,
             event_sink=event_sink,
             meta=meta,
+            started_mono_ns=prepared.started_mono_ns,
+            turn_sink=turn_sink,
         )
     except JournalStorageError:
         raise
@@ -2211,6 +2490,7 @@ async def adispatch_turn(
     invoke_executor_for_role_actions: bool = False,
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
+    turn_sink: RoleTurnEventSink | None = None,
 ) -> DispatchDecision:
     """Asynchronous unified A03+A04+A05 dispatcher (supports sync or async executors; propagates CancelledError)."""
     early_decision, prepared = _prepare_admitted_execution(
@@ -2252,6 +2532,8 @@ async def adispatch_turn(
             executor_invoked=prepared.should_invoke_executor,
             event_sink=event_sink,
             meta=meta,
+            started_mono_ns=prepared.started_mono_ns,
+            turn_sink=turn_sink,
         )
     except JournalStorageError:
         raise
@@ -2332,6 +2614,7 @@ def apply_delegate_result(
     meta: TurnMetadata | None = None,
     error: HandleError | None = None,
     result_payload: Mapping[str, Any] | None = None,
+    duration_ns: int | None = None,
 ) -> ExecutedActionEvent:
     """Attach a completed subgraph or SSH preflight result to a deferred ``delegate`` without re-deducting quota."""
     if decision.kind != "delegate" or decision.action_name != "delegate" or decision.call_id is None:
@@ -2339,13 +2622,16 @@ def apply_delegate_result(
     raw_args = dict(decision.arguments) if decision.arguments is not None else {}
     inspection = decision.inspection if isinstance(decision.inspection, ReplyInspection) else None
     final_content = error.wire() if error is not None else result_content
+    parent_context = meta.parent_context if meta is not None else None
 
     if event_sink is not None:
         session_id, turn_id, model_call_id, run_id, parent_call_id, server_id = _resolve_meta_ids(
             state, meta, decision.delegate_target
         )
         if error is not None:
-            event_sink.on_tool_finished(
+            error_dict = json.loads(error.wire())
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role="orchestrator",
                 turn_id=turn_id,
@@ -2354,11 +2640,16 @@ def apply_delegate_result(
                 name="delegate",
                 args=raw_args,
                 outcome="error",
-                error=json.loads(error.wire()),
+                error=error_dict,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class="delegate",
+                duration_ns=duration_ns,
+                wire_str=final_content,
+                safe_output=build_safe_tool_output("delegate", "error", error=error_dict),
+                parent_context=parent_context,
             )
         else:
             finished_payload: dict[str, Any] = (
@@ -2373,7 +2664,8 @@ def apply_delegate_result(
                     ),
                 }
             )
-            event_sink.on_tool_finished(
+            call_with_supported_kwargs(
+                event_sink.on_tool_finished,
                 session_id=session_id,
                 role="orchestrator",
                 turn_id=turn_id,
@@ -2387,6 +2679,11 @@ def apply_delegate_result(
                 parent_call_id=parent_call_id,
                 server_id=server_id,
                 meta=meta,
+                tool_class="delegate",
+                duration_ns=duration_ns,
+                wire_str=final_content,
+                safe_output=build_safe_tool_output("delegate", "ok", result=finished_payload),
+                parent_context=parent_context,
             )
 
     event = ExecutedActionEvent(
@@ -2425,5 +2722,8 @@ __all__ = [
     "apply_delegate_result",
     "apply_wait_resolution",
     "available_actions_for_state",
+    "build_safe_tool_input",
+    "build_safe_tool_output",
+    "classify_tool_name",
     "dispatch_turn",
 ]
