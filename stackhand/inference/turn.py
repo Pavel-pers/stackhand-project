@@ -15,7 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import inspect
 import json
+import math
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -26,6 +29,7 @@ from uuid import uuid4
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from stackhand.inference.client import OllamaAttempt
+from stackhand.inference.codec import serialize_raw_ollama_tool_calls_json
 from stackhand.inference.context import ContextBudgetResult
 from stackhand.inference.gpu_sampler import GpuSamplerProtocol
 from stackhand.inference.profiles import RunBuildIdentity
@@ -44,6 +48,7 @@ from stackhand.inference.types import (
     PreparedRequest,
     Reply,
     ScriptedProvenance,
+    TtftMeasurement,
     TurnOutcome,
     extract_engine_metrics,
     local_tool_call_ids,
@@ -97,6 +102,69 @@ def _format_utc_timestamp(dt: datetime) -> str:
 
 def _default_utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def derive_attempt_id(
+    scope_kind: ScopeKind,
+    scope_id: str,
+    model_call_id: str,
+    attempt_no: int,
+) -> str:
+    """Derive a deterministic opaque ASCII header-safe ID per physical model attempt."""
+    raw = f"{scope_kind}:{scope_id}:{model_call_id}:{attempt_no}".encode()
+    return f"att-{hashlib.sha256(raw).hexdigest()[:32]}"
+
+
+def _validate_gpu_rate_usd_per_hour(rate: float | None) -> float | None:
+    if rate is None:
+        return None
+    if (
+        isinstance(rate, bool)
+        or not isinstance(rate, (int, float))
+        or not math.isfinite(float(rate))
+        or float(rate) < 0.0
+    ):
+        raise ValueError("gpu_rate_usd_per_hour must be a non-negative finite number or None")
+    return float(rate)
+
+
+def compute_attempt_gpu_cost_usd(
+    *,
+    active_gpu_time_ns: int | None,
+    gpu_complete: bool | None,
+    is_fixture: bool,
+    gpu_rate_usd_per_hour: float | None,
+) -> float | None:
+    """Compute per-attempt GPU USD cost strictly from complete measured active GPU time.
+
+    Formula (RD-003 / O-02 02.7): `active_gpu_time_ns * gpu_rate_usd_per_hour / 3_600_000_000_000`.
+    Returns `None` for scripted fixtures, incomplete/missing measurements, or missing tariff.
+    Measured idle zero (`active_gpu_time_ns == 0`, `gpu_complete is True`, valid rate) returns `0.0`.
+    """
+    if is_fixture or gpu_complete is not True:
+        return None
+    if type(active_gpu_time_ns) is not int or active_gpu_time_ns < 0:
+        return None
+    rate = _validate_gpu_rate_usd_per_hour(gpu_rate_usd_per_hour)
+    if rate is None:
+        return None
+    return (active_gpu_time_ns * rate) / 3_600_000_000_000
+
+
+def _callable_accepts_kwarg(fn: Any, kwarg: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == kwarg and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -389,12 +457,17 @@ def _serialize_message(message: BaseMessage) -> dict[str, Any]:
     return entry
 
 
-def serialize_ai_output(message: AIMessage) -> dict[str, Any]:
+def serialize_ai_output(
+    message: AIMessage,
+    *,
+    raw_ollama_tool_calls_json: str | None = None,
+) -> dict[str, Any]:
     """Serialize a received `AIMessage` for U02 `model.finished.output`.
 
     Preserves `content`, `tool_calls`, `invalid_tool_calls`, raw `ollama_tool_calls`
-    (with original JSON argument types, count, order, and IDs), and local-ID origin map.
-    Thinking is stored separately in `ModelFinishedRecord.thinking`.
+    (with original JSON argument types, count, order, and IDs), exact wire key order
+    in `raw_ollama_tool_calls_json` (immune to `_canonical_json(..., sort_keys=True)`),
+    and local-ID origin map. Thinking is stored separately in `ModelFinishedRecord.thinking`.
     """
     raw_calls = message.additional_kwargs.get(RAW_TOOL_CALLS_KEY, [])
     local_ids = local_tool_call_ids(message)
@@ -403,11 +476,17 @@ def serialize_ai_output(message: AIMessage) -> dict[str, Any]:
         if isinstance(message.response_metadata, dict)
         else None
     )
+    effective_raw_json = (
+        raw_ollama_tool_calls_json
+        if raw_ollama_tool_calls_json is not None
+        else serialize_raw_ollama_tool_calls_json(raw_calls)
+    )
     output: dict[str, Any] = {
         "content": message.content,
         "tool_calls": copy.deepcopy(list(message.tool_calls)),
         "invalid_tool_calls": copy.deepcopy(list(message.invalid_tool_calls)),
         RAW_TOOL_CALLS_KEY: copy.deepcopy(raw_calls) if isinstance(raw_calls, list) else [],
+        "raw_ollama_tool_calls_json": effective_raw_json,
     }
     if local_ids:
         output[LOCAL_TOOL_CALL_IDS_KEY] = local_ids
@@ -442,6 +521,7 @@ class ModelPreflightRecord:
     provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
+    request_body_sha256: str | None = None
 
     @property
     def kind(self) -> Literal["model.preflight"]:
@@ -478,6 +558,7 @@ class ModelStartedRecord:
     provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
+    attempt_id: str | None = None
 
     @property
     def kind(self) -> Literal["model.started"]:
@@ -534,6 +615,23 @@ class ModelFinishedRecord:
     provenance: ScriptedProvenance | None = None
     trace_id: str | None = None
     span_id: str | None = None
+    request_body_sha256: str | None = None
+    attempt_id: str | None = None
+    ttft_start_monotonic_ns: int | None = None
+    ttft_first_token_monotonic_ns: int | None = None
+    ttft_ns: int | None = None
+    ttft_clock: str | None = None
+    ttft_measurer: str | None = None
+    ttft_missing_reason: str | None = None
+    gpu_source: str | None = None
+    gpu_sample_count: int | None = None
+    gpu_complete: bool | None = None
+    gpu_missing_reason: str | None = None
+    active_gpu_time_ns: int | None = None
+    util_weighted_gpu_time_ns: int | None = None
+    gpu_rate_usd_per_hour: float | None = None
+    gpu_rate_source: str | None = None
+    gpu_cost_usd: float | None = None
 
     @property
     def kind(self) -> Literal["model.finished"]:
@@ -696,22 +794,192 @@ class JournalStoreProtocol(Protocol):
     ) -> Any: ...
 
 
+def _resolve_proxy_trace_ids(
+    store: Any,
+    *,
+    trace_id: str | None,
+    span_id: str | None,
+    is_finished: bool,
+) -> tuple[str | None, str | None]:
+    """Preserve `_TracingJournalProxy` span propagation when appending via `JournalEventInput`."""
+    if trace_id is not None or span_id is not None:
+        return (trace_id, span_id)
+    if not hasattr(store, "last_model_span"):
+        return (None, None)
+    if is_finished:
+        last_span = getattr(store, "last_model_span", None)
+        if (
+            isinstance(last_span, tuple)
+            and len(last_span) == 2
+            and isinstance(last_span[0], str)
+            and isinstance(last_span[1], str)
+        ):
+            return (last_span[0], last_span[1])
+    try:
+        from opentelemetry import trace as otel_trace
+
+        span = otel_trace.get_current_span()
+        ctx = span.get_span_context() if span is not None else None
+        if ctx is not None and ctx.is_valid:
+            return (f"{ctx.trace_id:032x}", f"{ctx.span_id:016x}")
+    except Exception:  # noqa: BLE001
+        return (None, None)
+    return (None, None)
+
+
 class JournalStoreTurnObserver:
     """Direct U02 `TurnObserver` adapter writing to `stackhand.app.journal.JournalStore`.
 
     Preserves exact parameter names, timezone-aware UTC timestamps, NULL unmeasured metrics,
-    and Group U's `SecretLeakageError` defense without introducing circular imports.
+    extended O-02/O-04 observability fields (`request_body_sha256`, `attempt_id`, TTFT marks,
+    GPU provenance/cost, wire-order `raw_ollama_tool_calls_json`), and Group U's
+    `SecretLeakageError` defense without introducing circular imports.
     """
 
-    def __init__(self, store: JournalStoreProtocol) -> None:
+    def __init__(
+        self,
+        store: JournalStoreProtocol,
+        *,
+        gpu_rate_usd_per_hour: float | None = None,
+        gpu_rate_source: str | None = None,
+    ) -> None:
         self._store = store
+        self._gpu_rate_usd_per_hour = _validate_gpu_rate_usd_per_hour(gpu_rate_usd_per_hour)
+        self._gpu_rate_source = gpu_rate_source
         self.positions: list[Any] = []
 
     @property
     def store(self) -> JournalStoreProtocol:
         return self._store
 
+    @property
+    def gpu_rate_usd_per_hour(self) -> float | None:
+        return self._gpu_rate_usd_per_hour
+
+    @property
+    def gpu_rate_source(self) -> str | None:
+        return self._gpu_rate_source
+
+    def _try_append_event(
+        self,
+        *,
+        scope_kind: ScopeKind,
+        scope_id: str,
+        kind: str,
+        payload: Mapping[str, Any],
+        role: str | None,
+        turn_id: str | None,
+        run_id: str | None,
+        parent_call_id: str | None,
+        server_id: str | None,
+        model_call_id: str,
+        attempt_no: int | None,
+        is_fixture: bool,
+        fixture_ref: str | None,
+        trace_id: str | None,
+        span_id: str | None,
+        ts: str,
+        env: str,
+    ) -> tuple[bool, Any]:
+        append_fn = getattr(self._store, "append", None)
+        if not callable(append_fn):
+            return (False, None)
+        try:
+            from stackhand.app.journal import JournalEventInput
+        except ImportError:
+            return (False, None)
+
+        event = JournalEventInput(
+            event_id=f"evt-{uuid4().hex}",
+            scope_kind=scope_kind,
+            scope_id=scope_id,
+            kind=kind,
+            payload=dict(payload),
+            role=role,
+            turn_id=turn_id,
+            run_id=run_id,
+            parent_call_id=parent_call_id,
+            server_id=server_id,
+            model_call_id=model_call_id,
+            attempt_no=attempt_no,
+            is_fixture=is_fixture,
+            fixture_ref=fixture_ref,
+            trace_id=trace_id,
+            span_id=span_id,
+            ts=ts,
+            env=env,
+        )
+        return (True, append_fn(event))
+
     def on_preflight(self, record: ModelPreflightRecord) -> None:
+        journal_role = normalize_journal_role(record.role)
+        preflight_fn = getattr(self._store, "record_model_preflight", None)
+        if callable(preflight_fn) and _callable_accepts_kwarg(preflight_fn, "request_body_sha256"):
+            pos = preflight_fn(
+                record.session_id,
+                model_call_id=record.model_call_id,
+                sent=record.sent,
+                reason=record.reason,
+                input_tokens=record.input_tokens,
+                attempts_sent=record.attempts_sent,
+                reserve=record.reserve,
+                context_limit=record.context_limit,
+                request_body_sha256=record.request_body_sha256,
+                role=journal_role,
+                turn_id=record.turn_id,
+                run_id=record.run_id,
+                parent_call_id=record.parent_call_id,
+                is_fixture=record.is_fixture,
+                fixture_ref=record.fixture_ref,
+                trace_id=record.trace_id,
+                span_id=record.span_id,
+                ts=record.ts,
+                env=record.env,
+            )
+            self.positions.append(pos)
+            return
+
+        payload: dict[str, Any] = {
+            "sent": record.sent,
+            "reason": record.reason,
+            "input_tokens": record.input_tokens,
+            "attempts_sent": record.attempts_sent,
+            "request_body_sha256": record.request_body_sha256,
+        }
+        if record.reserve is not None:
+            payload["reserve"] = record.reserve
+        if record.context_limit is not None:
+            payload["context_limit"] = record.context_limit
+
+        trace_id, span_id = _resolve_proxy_trace_ids(
+            self._store,
+            trace_id=record.trace_id,
+            span_id=record.span_id,
+            is_finished=False,
+        )
+        used_append, pos = self._try_append_event(
+            scope_kind=record.scope_kind,
+            scope_id=record.scope_id,
+            kind="model.preflight",
+            payload=payload,
+            role=journal_role,
+            turn_id=record.turn_id,
+            run_id=record.run_id,
+            parent_call_id=record.parent_call_id,
+            server_id=None,
+            model_call_id=record.model_call_id,
+            attempt_no=None,
+            is_fixture=record.is_fixture,
+            fixture_ref=record.fixture_ref,
+            trace_id=trace_id,
+            span_id=span_id,
+            ts=record.ts,
+            env=record.env,
+        )
+        if used_append:
+            self.positions.append(pos)
+            return
+
         pos = self._store.record_model_preflight(
             record.session_id,
             model_call_id=record.model_call_id,
@@ -721,7 +989,7 @@ class JournalStoreTurnObserver:
             attempts_sent=record.attempts_sent,
             reserve=record.reserve,
             context_limit=record.context_limit,
-            role=normalize_journal_role(record.role),
+            role=journal_role,
             turn_id=record.turn_id,
             run_id=record.run_id,
             parent_call_id=record.parent_call_id,
@@ -735,9 +1003,87 @@ class JournalStoreTurnObserver:
         self.positions.append(pos)
 
     def on_started(self, record: ModelStartedRecord) -> None:
+        journal_role = normalize_journal_role(record.role)
+        started_fn = getattr(self._store, "record_model_started", None)
+        if (
+            callable(started_fn)
+            and _callable_accepts_kwarg(started_fn, "request_body_sha256")
+            and _callable_accepts_kwarg(started_fn, "attempt_id")
+        ):
+            pos = started_fn(
+                record.session_id,
+                role=journal_role,
+                turn_id=record.turn_id,
+                model_call_id=record.model_call_id,
+                attempt_no=record.attempt_no,
+                attempt_id=record.attempt_id,
+                model_input=record.model_input,
+                sent_http_json=record.sent_http_json,
+                request_body_sha256=record.request_body_sha256,
+                model=record.model,
+                model_hash=record.model_hash,
+                prompt_hash=record.prompt_hash,
+                input_tokens=record.input_tokens,
+                input_length=record.input_length,
+                run_id=record.run_id,
+                parent_call_id=record.parent_call_id,
+                server_id=record.server_id,
+                is_fixture=record.is_fixture,
+                fixture_ref=record.fixture_ref,
+                trace_id=record.trace_id,
+                span_id=record.span_id,
+                ts=record.ts,
+                env=record.env,
+            )
+            self.positions.append(pos)
+            return
+
+        payload: dict[str, Any] = {
+            "attempt_no": record.attempt_no,
+            "attempt_id": record.attempt_id,
+            "input": dict(record.model_input),
+            "sent_http_json": dict(record.sent_http_json),
+            "request_body_sha256": record.request_body_sha256,
+            "model": record.model,
+            "model_hash": record.model_hash,
+            "prompt_hash": record.prompt_hash,
+            "input_tokens": record.input_tokens,
+            "input_length": record.input_length,
+            "is_fixture": record.is_fixture,
+            "fixture_ref": record.fixture_ref,
+        }
+        trace_id, span_id = _resolve_proxy_trace_ids(
+            self._store,
+            trace_id=record.trace_id,
+            span_id=record.span_id,
+            is_finished=False,
+        )
+        used_append, pos = self._try_append_event(
+            scope_kind=record.scope_kind,
+            scope_id=record.scope_id,
+            kind="model.started",
+            payload=payload,
+            role=journal_role,
+            turn_id=record.turn_id,
+            run_id=record.run_id,
+            parent_call_id=record.parent_call_id,
+            server_id=record.server_id,
+            model_call_id=record.model_call_id,
+            attempt_no=record.attempt_no,
+            is_fixture=record.is_fixture,
+            fixture_ref=record.fixture_ref,
+            trace_id=trace_id,
+            span_id=span_id,
+            ts=record.ts,
+            env=record.env,
+        )
+        if used_append:
+            self.positions.append(pos)
+            return
+
         pos = self._store.record_model_started(
             record.session_id,
-            role=normalize_journal_role(record.role),
+            role=journal_role,
             turn_id=record.turn_id,
             model_call_id=record.model_call_id,
             attempt_no=record.attempt_no,
@@ -761,9 +1107,186 @@ class JournalStoreTurnObserver:
         self.positions.append(pos)
 
     def on_finished(self, record: ModelFinishedRecord) -> None:
+        journal_role = normalize_journal_role(record.role)
+
+        eff_rate = (
+            record.gpu_rate_usd_per_hour
+            if record.gpu_rate_usd_per_hour is not None
+            else self._gpu_rate_usd_per_hour
+        )
+        eff_rate_source = (
+            record.gpu_rate_source
+            if record.gpu_rate_source is not None
+            else self._gpu_rate_source
+        )
+        eff_active_gpu_ns = (
+            record.active_gpu_time_ns
+            if record.active_gpu_time_ns is not None
+            else record.gpu_ns
+        )
+        eff_gpu_complete = (
+            record.gpu_complete
+            if record.gpu_complete is not None
+            else (not record.is_fixture and eff_active_gpu_ns is not None)
+        )
+        if record.gpu_cost_usd is not None:
+            eff_cost_usd: float | None = record.gpu_cost_usd
+        else:
+            eff_cost_usd = compute_attempt_gpu_cost_usd(
+                active_gpu_time_ns=eff_active_gpu_ns,
+                gpu_complete=eff_gpu_complete,
+                is_fixture=record.is_fixture,
+                gpu_rate_usd_per_hour=eff_rate,
+            )
+
+        finished_fn = getattr(self._store, "record_model_finished", None)
+        if (
+            callable(finished_fn)
+            and _callable_accepts_kwarg(finished_fn, "request_body_sha256")
+            and _callable_accepts_kwarg(finished_fn, "ttft_ns")
+            and _callable_accepts_kwarg(finished_fn, "gpu_cost_usd")
+        ):
+            pos = finished_fn(
+                record.session_id,
+                role=journal_role,
+                turn_id=record.turn_id,
+                model_call_id=record.model_call_id,
+                attempt_no=record.attempt_no,
+                attempt_id=record.attempt_id,
+                request_body_sha256=record.request_body_sha256,
+                status=record.status,
+                elapsed_ns=record.elapsed_ns,
+                expected_tool=record.expected_tool,
+                format_valid=record.format_valid,
+                fmt_json=record.fmt_json,
+                fmt_schema=record.fmt_schema,
+                executed=record.executed,
+                output=record.output,
+                thinking=record.thinking,
+                model=record.model,
+                model_hash=record.model_hash,
+                prompt_hash=record.prompt_hash,
+                input_tokens=record.input_tokens,
+                input_length=record.input_length,
+                prompt_eval_count=record.prompt_eval_count,
+                eval_count=record.eval_count,
+                total_duration=record.total_duration,
+                load_duration=record.load_duration,
+                prompt_eval_duration=record.prompt_eval_duration,
+                eval_duration=record.eval_duration,
+                gpu_ns=record.gpu_ns,
+                gpu_time_source=record.gpu_time_source,
+                gpu_source=record.gpu_source,
+                gpu_sample_count=record.gpu_sample_count,
+                gpu_complete=eff_gpu_complete,
+                gpu_missing_reason=record.gpu_missing_reason,
+                active_gpu_time_ns=eff_active_gpu_ns,
+                util_weighted_gpu_time_ns=record.util_weighted_gpu_time_ns,
+                gpu_rate_usd_per_hour=eff_rate,
+                gpu_rate_source=eff_rate_source,
+                gpu_cost_usd=eff_cost_usd,
+                http_status=record.http_status,
+                error_detail=record.error_detail,
+                ttft_start_monotonic_ns=record.ttft_start_monotonic_ns,
+                ttft_first_token_monotonic_ns=record.ttft_first_token_monotonic_ns,
+                ttft_ns=record.ttft_ns,
+                ttft_clock=record.ttft_clock,
+                ttft_measurer=record.ttft_measurer,
+                ttft_missing_reason=record.ttft_missing_reason,
+                run_id=record.run_id,
+                parent_call_id=record.parent_call_id,
+                server_id=record.server_id,
+                is_fixture=record.is_fixture,
+                fixture_ref=record.fixture_ref,
+                trace_id=record.trace_id,
+                span_id=record.span_id,
+                ts=record.ts,
+                env=record.env,
+            )
+            self.positions.append(pos)
+            return
+
+        payload: dict[str, Any] = {
+            "attempt_no": record.attempt_no,
+            "attempt_id": record.attempt_id,
+            "request_body_sha256": record.request_body_sha256,
+            "status": record.status,
+            "elapsed_ns": record.elapsed_ns,
+            "expected_tool": record.expected_tool,
+            "format_valid": record.format_valid,
+            "fmt_json": record.fmt_json,
+            "fmt_schema": record.fmt_schema,
+            "executed": record.executed,
+            "input": None,
+            "sent_http_json": None,
+            "output": dict(record.output) if record.output is not None else None,
+            "thinking": record.thinking,
+            "model": record.model,
+            "model_hash": record.model_hash,
+            "prompt_hash": record.prompt_hash,
+            "input_tokens": record.input_tokens,
+            "input_length": record.input_length,
+            "prompt_eval_count": record.prompt_eval_count,
+            "eval_count": record.eval_count,
+            "total_duration": record.total_duration,
+            "load_duration": record.load_duration,
+            "prompt_eval_duration": record.prompt_eval_duration,
+            "eval_duration": record.eval_duration,
+            "gpu_ns": record.gpu_ns,
+            "gpu_time_ns": record.gpu_ns,
+            "gpu_time_source": record.gpu_time_source,
+            "gpu_source": record.gpu_source,
+            "gpu_sample_count": record.gpu_sample_count,
+            "gpu_complete": eff_gpu_complete,
+            "gpu_missing_reason": record.gpu_missing_reason,
+            "active_gpu_time_ns": eff_active_gpu_ns,
+            "util_weighted_gpu_time_ns": record.util_weighted_gpu_time_ns,
+            "gpu_rate_usd_per_hour": eff_rate,
+            "gpu_rate_source": eff_rate_source,
+            "gpu_cost_usd": eff_cost_usd,
+            "http_status": record.http_status,
+            "error_detail": record.error_detail,
+            "ttft_start_monotonic_ns": record.ttft_start_monotonic_ns,
+            "ttft_first_token_monotonic_ns": record.ttft_first_token_monotonic_ns,
+            "ttft_ns": record.ttft_ns,
+            "ttft_clock": record.ttft_clock,
+            "ttft_measurer": record.ttft_measurer,
+            "ttft_missing_reason": record.ttft_missing_reason,
+            "is_fixture": record.is_fixture,
+            "fixture_ref": record.fixture_ref,
+        }
+        trace_id, span_id = _resolve_proxy_trace_ids(
+            self._store,
+            trace_id=record.trace_id,
+            span_id=record.span_id,
+            is_finished=True,
+        )
+        used_append, pos = self._try_append_event(
+            scope_kind=record.scope_kind,
+            scope_id=record.scope_id,
+            kind="model.finished",
+            payload=payload,
+            role=journal_role,
+            turn_id=record.turn_id,
+            run_id=record.run_id,
+            parent_call_id=record.parent_call_id,
+            server_id=record.server_id,
+            model_call_id=record.model_call_id,
+            attempt_no=record.attempt_no,
+            is_fixture=record.is_fixture,
+            fixture_ref=record.fixture_ref,
+            trace_id=trace_id,
+            span_id=span_id,
+            ts=record.ts,
+            env=record.env,
+        )
+        if used_append:
+            self.positions.append(pos)
+            return
+
         pos = self._store.record_model_finished(
             record.session_id,
-            role=normalize_journal_role(record.role),
+            role=journal_role,
             turn_id=record.turn_id,
             model_call_id=record.model_call_id,
             attempt_no=record.attempt_no,
@@ -833,6 +1356,8 @@ class TurnRunner:
         admission: AttemptAdmission | None = None,
         observer: TurnObserver | None = None,
         gpu_sampler: GpuSamplerProtocol | None = None,
+        gpu_rate_usd_per_hour: float | None = None,
+        gpu_rate_source: str | None = None,
         timeout_s: float | None = None,
         clock_ns: Callable[[], int] | None = None,
         utc_now: Callable[[], datetime] | None = None,
@@ -868,6 +1393,8 @@ class TurnRunner:
         self._default_admission = admission
         self._default_observer = observer
         self._gpu_sampler = gpu_sampler
+        self._gpu_rate_usd_per_hour = _validate_gpu_rate_usd_per_hour(gpu_rate_usd_per_hour)
+        self._gpu_rate_source = gpu_rate_source
         if timeout_s is not None:
             self._timeout_s = float(timeout_s)
         elif isinstance(attempt_client, OllamaAttempt):
@@ -920,6 +1447,87 @@ class TurnRunner:
         """Optional uniform hardware GPU occupancy sampler attached to this runner."""
         return self._gpu_sampler
 
+    @property
+    def gpu_rate_usd_per_hour(self) -> float | None:
+        """Optional GPU hourly tariff (USD/hour) used for per-attempt measured GPU cost."""
+        return self._gpu_rate_usd_per_hour
+
+    @property
+    def gpu_rate_source(self) -> str | None:
+        """Optional GPU tariff source label (e.g. `RD-003 (L40 48 GiB)`)."""
+        return self._gpu_rate_source
+
+    def _measure_gpu_interval_details(
+        self,
+        start_ns: int,
+        end_ns: int,
+        *,
+        is_fixture: bool,
+    ) -> dict[str, Any]:
+        """Query attached hardware GPU sampler and return full provenance & cost fields."""
+        if is_fixture:
+            return {
+                "gpu_ns": None,
+                "gpu_time_source": None,
+                "gpu_source": None,
+                "gpu_sample_count": None,
+                "gpu_complete": False,
+                "gpu_missing_reason": "scripted_attempt",
+                "active_gpu_time_ns": None,
+                "util_weighted_gpu_time_ns": None,
+                "gpu_rate_usd_per_hour": None,
+                "gpu_rate_source": None,
+                "gpu_cost_usd": None,
+            }
+        if self._gpu_sampler is None:
+            return {
+                "gpu_ns": None,
+                "gpu_time_source": None,
+                "gpu_source": None,
+                "gpu_sample_count": None,
+                "gpu_complete": False,
+                "gpu_missing_reason": "sampler_not_configured",
+                "active_gpu_time_ns": None,
+                "util_weighted_gpu_time_ns": None,
+                "gpu_rate_usd_per_hour": self._gpu_rate_usd_per_hour,
+                "gpu_rate_source": self._gpu_rate_source,
+                "gpu_cost_usd": None,
+            }
+        measurement = self._gpu_sampler.measure_interval(start_ns, max(start_ns, end_ns))
+        if not measurement.complete:
+            return {
+                "gpu_ns": None,
+                "gpu_time_source": None,
+                "gpu_source": measurement.source,
+                "gpu_sample_count": measurement.sample_count,
+                "gpu_complete": False,
+                "gpu_missing_reason": measurement.missing_reason or "incomplete_gpu_measurement",
+                "active_gpu_time_ns": None,
+                "util_weighted_gpu_time_ns": None,
+                "gpu_rate_usd_per_hour": self._gpu_rate_usd_per_hour,
+                "gpu_rate_source": self._gpu_rate_source,
+                "gpu_cost_usd": None,
+            }
+        cost_usd = compute_attempt_gpu_cost_usd(
+            active_gpu_time_ns=measurement.active_gpu_time_ns,
+            gpu_complete=True,
+            is_fixture=False,
+            gpu_rate_usd_per_hour=self._gpu_rate_usd_per_hour,
+        )
+        return {
+            "gpu_ns": measurement.active_gpu_time_ns,
+            "gpu_time_source": measurement.source,
+            "gpu_source": measurement.source,
+            "gpu_sample_count": measurement.sample_count,
+            "gpu_complete": True,
+            "gpu_missing_reason": None,
+            "active_gpu_time_ns": measurement.active_gpu_time_ns,
+            "util_weighted_gpu_time_ns": measurement.util_weighted_gpu_time_ns,
+            "gpu_rate_usd_per_hour": self._gpu_rate_usd_per_hour,
+            "gpu_rate_source": self._gpu_rate_source,
+            "gpu_cost_usd": cost_usd,
+        }
+
     def _measure_gpu_interval(
         self,
         start_ns: int,
@@ -927,13 +1535,9 @@ class TurnRunner:
         *,
         is_fixture: bool,
     ) -> tuple[int | None, str | None]:
-        """Query attached hardware GPU sampler; scrub fixtures and incomplete intervals to None."""
-        if is_fixture or self._gpu_sampler is None:
-            return (None, None)
-        measurement = self._gpu_sampler.measure_interval(start_ns, max(start_ns, end_ns))
-        if not measurement.complete:
-            return (None, None)
-        return (measurement.active_gpu_time_ns, measurement.source)
+        """Backward-compatible wrapper returning `(gpu_ns, gpu_time_source)`."""
+        details = self._measure_gpu_interval_details(start_ns, end_ns, is_fixture=is_fixture)
+        return (details["gpu_ns"], details["gpu_time_source"])
 
     def _now_iso(self) -> str:
         return _format_utc_timestamp(self._utc_now())
@@ -992,6 +1596,7 @@ class TurnRunner:
         prepared: PreparedRequest,
         *,
         start_ns: int,
+        attempt_id: str,
     ) -> AttemptOutcome:
         if (
             isinstance(self._attempt_client, OllamaAttempt)
@@ -999,6 +1604,7 @@ class TurnRunner:
         ):
             return await self._attempt_client._attempt_prepared_unlocked(
                 prepared,
+                attempt_id=attempt_id,
                 start_ns=start_ns,
                 timeout_s=self._timeout_s,
                 clock_ns=self._clock_ns,
@@ -1009,7 +1615,14 @@ class TurnRunner:
         try:
             async with asyncio.timeout(self._timeout_s):
                 if callable(unlocked) and self._slot is client_slot:
+                    if _callable_accepts_kwarg(unlocked, "attempt_id"):
+                        return await unlocked(prepared, attempt_id=attempt_id)
                     return await unlocked(prepared)
+                if _callable_accepts_kwarg(self._attempt_client.attempt_prepared, "attempt_id"):
+                    return await self._attempt_client.attempt_prepared(  # type: ignore[call-arg]
+                        prepared,
+                        attempt_id=attempt_id,
+                    )
                 return await self._attempt_client.attempt_prepared(prepared)
         except TimeoutError as exc:
             detail = str(exc).strip() or f"Attempt timed out after {self._timeout_s:g}s"
@@ -1018,6 +1631,7 @@ class TurnRunner:
                 detail=detail,
                 elapsed_ns=max(0, self._clock_ns() - start_ns),
                 status=None,
+                attempt_id=attempt_id,
             )
 
     def _make_preflight_record(
@@ -1028,6 +1642,7 @@ class TurnRunner:
         *,
         reason: NotSentReason,
         attempts_sent: int,
+        request_body_sha256: str | None = None,
     ) -> ModelPreflightRecord:
         is_fixture, fixture_ref, leaf_version, provenance = resolved_provenance
         return ModelPreflightRecord(
@@ -1053,6 +1668,11 @@ class TurnRunner:
             provenance=provenance,
             trace_id=context.trace_id,
             span_id=context.span_id,
+            request_body_sha256=(
+                request_body_sha256
+                if request_body_sha256 is not None
+                else budget_result.request_body_sha256
+            ),
         )
 
     def _make_finished_record(
@@ -1061,6 +1681,8 @@ class TurnRunner:
         resolved_provenance: tuple[bool, str | None, str | None, ScriptedProvenance | None],
         *,
         attempt_no: int,
+        attempt_id: str | None,
+        request_body_sha256: str | None,
         status: ModelFinishedStatus,
         start_ns: int,
         elapsed_ns: int,
@@ -1072,13 +1694,38 @@ class TurnRunner:
         metrics: EngineMetrics | None = None,
         http_status: int | None = None,
         error_detail: str | None = None,
+        ttft: TtftMeasurement | None = None,
+        ttft_missing_reason: str | None = None,
     ) -> ModelFinishedRecord:
         is_fixture, fixture_ref, leaf_version, provenance = resolved_provenance
-        gpu_ns, gpu_time_source = self._measure_gpu_interval(
+        gpu_details = self._measure_gpu_interval_details(
             start_ns,
             start_ns + elapsed_ns,
             is_fixture=is_fixture,
         )
+
+        if is_fixture and status == "ok":
+            ttft_start: int | None = None
+            ttft_first: int | None = None
+            ttft_ns: int | None = None
+            ttft_clock: str | None = None
+            ttft_measurer: str | None = None
+            resolved_ttft_missing: str | None = "scripted_attempt"
+        elif ttft is not None:
+            ttft_start = ttft.start_monotonic_ns
+            ttft_first = ttft.first_token_monotonic_ns
+            ttft_ns = ttft.ttft_ns
+            ttft_clock = ttft.clock
+            ttft_measurer = ttft.measurer
+            resolved_ttft_missing = ttft.missing_reason
+        else:
+            ttft_start = None
+            ttft_first = None
+            ttft_ns = None
+            ttft_clock = None
+            ttft_measurer = None
+            resolved_ttft_missing = ttft_missing_reason
+
         return ModelFinishedRecord(
             ts=self._now_iso(),
             scope_kind=context.scope_kind,
@@ -1109,8 +1756,8 @@ class TurnRunner:
             load_duration=None if metrics is None else metrics.load_duration,
             prompt_eval_duration=None if metrics is None else metrics.prompt_eval_duration,
             eval_duration=None if metrics is None else metrics.eval_duration,
-            gpu_ns=gpu_ns,
-            gpu_time_source=gpu_time_source,
+            gpu_ns=gpu_details["gpu_ns"],
+            gpu_time_source=gpu_details["gpu_time_source"],
             http_status=http_status,
             error_detail=error_detail,
             run_id=context.run_id,
@@ -1122,6 +1769,23 @@ class TurnRunner:
             provenance=provenance,
             trace_id=context.trace_id,
             span_id=context.span_id,
+            request_body_sha256=request_body_sha256,
+            attempt_id=attempt_id,
+            ttft_start_monotonic_ns=ttft_start,
+            ttft_first_token_monotonic_ns=ttft_first,
+            ttft_ns=ttft_ns,
+            ttft_clock=ttft_clock,
+            ttft_measurer=ttft_measurer,
+            ttft_missing_reason=resolved_ttft_missing,
+            gpu_source=gpu_details["gpu_source"],
+            gpu_sample_count=gpu_details["gpu_sample_count"],
+            gpu_complete=gpu_details["gpu_complete"],
+            gpu_missing_reason=gpu_details["gpu_missing_reason"],
+            active_gpu_time_ns=gpu_details["active_gpu_time_ns"],
+            util_weighted_gpu_time_ns=gpu_details["util_weighted_gpu_time_ns"],
+            gpu_rate_usd_per_hour=gpu_details["gpu_rate_usd_per_hour"],
+            gpu_rate_source=gpu_details["gpu_rate_source"],
+            gpu_cost_usd=gpu_details["gpu_cost_usd"],
         )
 
     async def run_turn(
@@ -1153,6 +1817,7 @@ class TurnRunner:
         # Any local prepare/render/tokenize InferencePreflightError propagates directly with
         # `.step` and `.input_tokens = None` (0 admissions, 0 POSTs, 0 model events).
         prepared = self._attempt_client.prepare(request)
+        request_body_sha256 = prepared.request_body_sha256
         budget_result = self._context_gate.check_prepared(prepared)
         if not budget_result.allowed:
             resolved_observer.on_preflight(
@@ -1162,6 +1827,7 @@ class TurnRunner:
                     preflight_prov,
                     reason="context_overflow",
                     attempts_sent=0,
+                    request_body_sha256=request_body_sha256,
                 )
             )
             return NotSent(
@@ -1174,7 +1840,6 @@ class TurnRunner:
         input_tokens = budget_result.input_tokens
         model_input_snapshot = serialize_model_input(request)
         sent_http_json: dict[str, Any] = json.loads(prepared.body.decode("utf-8"))
-        request_body_sha256 = budget_result.request_body_sha256
 
         # Fixture observations omit real generation build fields per inference-client.md & I-4.
         if effective_is_fixture:
@@ -1211,6 +1876,7 @@ class TurnRunner:
                             preflight_prov,
                             reason="model_call_limit",
                             attempts_sent=attempts_sent,
+                            request_body_sha256=request_body_sha256,
                         )
                     )
                     return NotSent(
@@ -1231,6 +1897,13 @@ class TurnRunner:
                     permit.commit()
                     committed = True
                     attempts_sent += 1
+
+                    attempt_id = derive_attempt_id(
+                        context.scope_kind,
+                        context.scope_id,
+                        context.model_call_id,
+                        attempt_no,
+                    )
 
                     # Resolve per-attempt fixture provenance (supports per-step fixture_ref override).
                     attempt_prov = self._resolve_scripted_provenance(
@@ -1271,6 +1944,7 @@ class TurnRunner:
                             provenance=attempt_provenance,
                             trace_id=context.trace_id,
                             span_id=context.span_id,
+                            attempt_id=attempt_id,
                         )
                     )
 
@@ -1279,6 +1953,7 @@ class TurnRunner:
                         outcome = await self._execute_single_attempt(
                             prepared,
                             start_ns=start_ns,
+                            attempt_id=attempt_id,
                         )
                     except asyncio.CancelledError:
                         resolved_observer.on_finished(
@@ -1286,6 +1961,8 @@ class TurnRunner:
                                 context,
                                 attempt_prov,
                                 attempt_no=attempt_no,
+                                attempt_id=attempt_id,
+                                request_body_sha256=request_body_sha256,
                                 status="cancelled",
                                 start_ns=start_ns,
                                 elapsed_ns=max(0, self._clock_ns() - start_ns),
@@ -1293,6 +1970,7 @@ class TurnRunner:
                                 obs_model=obs_model,
                                 obs_model_hash=obs_model_hash,
                                 error_detail="cancelled",
+                                ttft_missing_reason="attempt_cancelled",
                             )
                         )
                         raise
@@ -1305,29 +1983,49 @@ class TurnRunner:
                         )
                         raw_thinking = outcome.message.additional_kwargs.get(REASONING_CONTENT_KEY)
                         thinking = raw_thinking if isinstance(raw_thinking, str) else None
+                        resolved_attempt_id = (
+                            outcome.attempt_id if outcome.attempt_id is not None else attempt_id
+                        )
                         resolved_observer.on_finished(
                             self._make_finished_record(
                                 context,
                                 attempt_prov,
                                 attempt_no=attempt_no,
+                                attempt_id=resolved_attempt_id,
+                                request_body_sha256=request_body_sha256,
                                 status="ok",
                                 start_ns=start_ns,
                                 elapsed_ns=outcome.elapsed_ns,
                                 input_tokens=input_tokens,
                                 obs_model=obs_model,
                                 obs_model_hash=obs_model_hash,
-                                output=serialize_ai_output(outcome.message),
+                                output=serialize_ai_output(
+                                    outcome.message,
+                                    raw_ollama_tool_calls_json=outcome.raw_ollama_tool_calls_json,
+                                ),
                                 thinking=thinking,
                                 metrics=metrics,
+                                http_status=outcome.http_status,
+                                ttft=outcome.ttft,
+                                ttft_missing_reason=(
+                                    "scripted_attempt"
+                                    if attempt_is_fixture
+                                    else ("missing_headers" if outcome.ttft is None else None)
+                                ),
                             )
                         )
                         return outcome
 
+                    resolved_attempt_id = (
+                        outcome.attempt_id if outcome.attempt_id is not None else attempt_id
+                    )
                     resolved_observer.on_finished(
                         self._make_finished_record(
                             context,
                             attempt_prov,
                             attempt_no=attempt_no,
+                            attempt_id=resolved_attempt_id,
+                            request_body_sha256=request_body_sha256,
                             status=outcome.kind,
                             start_ns=start_ns,
                             elapsed_ns=outcome.elapsed_ns,
@@ -1336,6 +2034,7 @@ class TurnRunner:
                             obs_model_hash=obs_model_hash,
                             http_status=outcome.status,
                             error_detail=outcome.detail,
+                            ttft_missing_reason=f"attempt_failed_{outcome.kind}",
                         )
                     )
                     if outcome.kind == "network" and attempt_no == 1:
@@ -1358,6 +2057,8 @@ async def run_turn(
     observer: TurnObserver | None = None,
     build_identity: RunBuildIdentity | None = None,
     gpu_sampler: GpuSamplerProtocol | None = None,
+    gpu_rate_usd_per_hour: float | None = None,
+    gpu_rate_source: str | None = None,
     timeout_s: float | None = None,
     clock_ns: Callable[[], int] | None = None,
     utc_now: Callable[[], datetime] | None = None,
@@ -1372,6 +2073,8 @@ async def run_turn(
         admission=admission,
         observer=observer,
         gpu_sampler=gpu_sampler,
+        gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
+        gpu_rate_source=gpu_rate_source,
         timeout_s=timeout_s,
         clock_ns=clock_ns,
         utc_now=utc_now,

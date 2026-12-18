@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Callable
 from time import monotonic_ns
 from typing import Self
+from uuid import uuid4
 
 import httpx
 from ollama import ResponseError
@@ -17,6 +18,7 @@ from ollama import ResponseError
 from stackhand.inference.codec import (
     build_chat_ollama,
     decode_ollama_reply,
+    extract_raw_ollama_tool_calls_json,
     prepare_request_with_model,
 )
 from stackhand.inference.types import (
@@ -28,6 +30,7 @@ from stackhand.inference.types import (
     DEFAULT_THINK,
     DEFAULT_TOP_K,
     DEFAULT_TOP_P,
+    STACKHAND_ATTEMPT_ID_HEADER,
     AttemptOutcome,
     Failure,
     ModelConfig,
@@ -35,7 +38,22 @@ from stackhand.inference.types import (
     PreparedRequest,
     Reply,
     RequestPreparationError,
+    parse_ttft_response_headers,
 )
+
+
+def _resolve_attempt_id(attempt_id: str | None) -> str:
+    if attempt_id is None:
+        return f"att-{uuid4().hex}"
+    if (
+        not isinstance(attempt_id, str)
+        or not attempt_id.strip()
+        or not attempt_id.isascii()
+        or "\r" in attempt_id
+        or "\n" in attempt_id
+    ):
+        raise ValueError("attempt_id must be a non-empty ASCII header-safe string or None")
+    return attempt_id.strip()
 
 
 def _exception_detail(exc: BaseException, fallback: str) -> str:
@@ -161,6 +179,7 @@ class OllamaAttempt:
         self,
         prepared: PreparedRequest,
         *,
+        attempt_id: str | None = None,
         start_ns: int | None = None,
         timeout_s: float | None = None,
         clock_ns: Callable[[], int] | None = None,
@@ -174,6 +193,7 @@ class OllamaAttempt:
         if async_client is None:
             raise RuntimeError("Ollama async client is not initialized")
 
+        resolved_attempt_id = _resolve_attempt_id(attempt_id)
         effective_clock = self._clock_ns if clock_ns is None else clock_ns
         effective_timeout_s = self._timeout_s if timeout_s is None else float(timeout_s)
         effective_start_ns = effective_clock() if start_ns is None else start_ns
@@ -184,13 +204,21 @@ class OllamaAttempt:
                     "POST",
                     "/api/chat",
                     content=prepared.body,
-                    headers={"content-type": "application/json"},
+                    headers={
+                        "content-type": "application/json",
+                        STACKHAND_ATTEMPT_ID_HEADER: resolved_attempt_id,
+                    },
                 )
                 http_status = response.status_code
                 data = response.json()
+                raw_tool_calls_json = extract_raw_ollama_tool_calls_json(data)
                 message = decode_ollama_reply(
                     data,
                     local_id_factory=self._local_id_factory,
+                )
+                ttft = parse_ttft_response_headers(
+                    response.headers,
+                    expected_attempt_id=resolved_attempt_id,
                 )
         except (TimeoutError, httpx.TimeoutException) as exc:
             return Failure(
@@ -198,6 +226,7 @@ class OllamaAttempt:
                 detail=_exception_detail(exc, "Attempt timed out"),
                 elapsed_ns=max(0, effective_clock() - effective_start_ns),
                 status=None,
+                attempt_id=resolved_attempt_id,
             )
         except (ConnectionError, httpx.TransportError) as exc:
             return Failure(
@@ -205,6 +234,7 @@ class OllamaAttempt:
                 detail=_exception_detail(exc, "Network transport error"),
                 elapsed_ns=max(0, effective_clock() - effective_start_ns),
                 status=None,
+                attempt_id=resolved_attempt_id,
             )
         except ResponseError as exc:
             return Failure(
@@ -212,6 +242,7 @@ class OllamaAttempt:
                 detail=_response_error_detail(exc),
                 elapsed_ns=max(0, effective_clock() - effective_start_ns),
                 status=exc.status_code,
+                attempt_id=resolved_attempt_id,
             )
         except httpx.HTTPStatusError as exc:
             return Failure(
@@ -219,6 +250,7 @@ class OllamaAttempt:
                 detail=_exception_detail(exc, f"HTTP {exc.response.status_code}"),
                 elapsed_ns=max(0, effective_clock() - effective_start_ns),
                 status=exc.response.status_code,
+                attempt_id=resolved_attempt_id,
             )
         except (TypeError, ValueError, httpx.DecodingError) as exc:
             return Failure(
@@ -226,26 +258,41 @@ class OllamaAttempt:
                 detail=_exception_detail(exc, "Invalid Ollama response envelope"),
                 elapsed_ns=max(0, effective_clock() - effective_start_ns),
                 status=http_status,
+                attempt_id=resolved_attempt_id,
             )
 
         return Reply(
             message=message,
             elapsed_ns=max(0, effective_clock() - effective_start_ns),
+            http_status=http_status,
+            attempt_id=resolved_attempt_id,
+            ttft=ttft,
+            raw_ollama_tool_calls_json=raw_tool_calls_json,
         )
 
-    async def attempt_prepared(self, prepared: PreparedRequest) -> AttemptOutcome:
+    async def attempt_prepared(
+        self,
+        prepared: PreparedRequest,
+        *,
+        attempt_id: str | None = None,
+    ) -> AttemptOutcome:
         """Execute strictly one `POST /api/chat` using already-prepared canonical bytes."""
         if not isinstance(prepared, PreparedRequest):
             raise RequestPreparationError(
                 f"Expected PreparedRequest, got {type(prepared).__name__}"
             )
         async with self._slot:
-            return await self._attempt_prepared_unlocked(prepared)
+            return await self._attempt_prepared_unlocked(prepared, attempt_id=attempt_id)
 
-    async def attempt(self, request: ModelInput) -> AttemptOutcome:
+    async def attempt(
+        self,
+        request: ModelInput,
+        *,
+        attempt_id: str | None = None,
+    ) -> AttemptOutcome:
         """Prepare `request` locally and execute strictly one `POST /api/chat`."""
         prepared = self.prepare(request)
-        return await self.attempt_prepared(prepared)
+        return await self.attempt_prepared(prepared, attempt_id=attempt_id)
 
     async def close(self) -> None:
         """Close underlying async and sync HTTP clients."""
