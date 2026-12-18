@@ -17,7 +17,7 @@ from uuid import uuid4
 from fastapi import Body, FastAPI, Header, Path, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import SecretStr, TypeAdapter, ValidationError
 from sqlalchemy import Engine, delete
@@ -62,6 +62,7 @@ from stackhand.app.journal import (
     RequestWaitRow,
     scrub_secret_text,
 )
+from stackhand.app.operator_api import build_operator_router
 from stackhand.app.removal import ServerDeletionService
 from stackhand.app.schemas import (
     CardEventData,
@@ -168,6 +169,8 @@ class AppServices:
     app_logger: logging.Logger | None = None
     toolkit_installer: ToolkitInstaller | None = None
     budget_registry: ResettableBudgetRegistry | None = None
+    phoenix_base_url: str | None = None
+    phoenix_transport: Any | None = None
 
 
 def format_sse_event(ev: PublicStreamEvent) -> str:
@@ -363,6 +366,8 @@ def create_app(
     telemetry: TelemetryRecorder | None = None,
     app_logger: logging.Logger | None = None,
     close_logger_on_shutdown: bool = False,
+    phoenix_base_url: str | None = None,
+    phoenix_transport: Any | None = None,
 ) -> FastAPI:
     """Create and wire the Stackhand U03/U04/U12 FastAPI application."""
     if config is not None and env is not None and env != config.env:
@@ -483,6 +488,8 @@ def create_app(
         app_logger=resolved_logger,
         toolkit_installer=effective_installer,
         budget_registry=budget_registry,
+        phoenix_base_url=phoenix_base_url if effective_env == "eval" else None,
+        phoenix_transport=phoenix_transport if effective_env == "eval" else None,
     )
 
     @asynccontextmanager
@@ -1302,6 +1309,14 @@ def create_app(
                 server_ids=seeded_ids,
             )
 
+    # Read-Only Operator Dashboard API (O-05 / RD-008 item 4, hidden from OpenAPI)
+    app.include_router(
+        build_operator_router(
+            services,
+            effective_env="eval" if effective_env == "eval" else "client",
+        )
+    )
+
     _attach_custom_openapi(app)
 
     _favicon_svg = (
@@ -1322,6 +1337,15 @@ def create_app(
         )
 
     if effective_static_dir is not None:
+        index_html = effective_static_dir / "index.html"
+        if index_html.is_file():
+
+            @app.get("/operator", include_in_schema=False)
+            @app.get("/operator/{subpath:path}", include_in_schema=False)
+            async def operator_spa(subpath: str = "") -> FileResponse:
+                _ = subpath
+                return FileResponse(index_html, headers=_NO_STORE_HEADERS)
+
         app.mount(
             "/",
             StaticFiles(directory=str(effective_static_dir), html=True),
