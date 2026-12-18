@@ -1,11 +1,11 @@
 # Group E (Evaluation, Sandboxes & Release Verification) — Progress Log
 
 ## Current Status
-- **Active Phase:** `E-F13` (Ubuntu 24.04 Stand & Clean-Probe Provisioning Compatibility + `RD-008` Canon Sync) **COMPLETE & Ready for Immediate Merge into `main`**
-- **Latest `main` merged in `coder-E` & `senior-E`:** `e516c85`
-- **Latest `group-E-code` commit:** `ce49e908f32c65e299ce22b3e36a5d75caf66915` (`ce49e90`)
+- **Active Phase:** `E-F14` (Group E Core Deliverables for `O-06` Strict Evaluation, `O-07` Full-Key R1 Ledger & Hardened Scope Completeness, `OD-002` `SafeLogRecord` Forward-Compat & `O-04` Part 1 Schema Alignment) **COMPLETE & Ready for Merge into `main`**
+- **Latest `main` merged in `coder-E` & `senior-E`:** `d04446e`
+- **Latest `group-E-code` commit:** `95c93e78f11b49adf5c855e1be3e9ec37e650833` (`95c93e7`)
 - **Active Branch (`senior-E`):** `group-E-docs`
-- **Live Infrastructure State:** CPU-only / offline wave (`0` live SSH/GPU/Codex calls); **0 active subagents**; ready to unblock Root's live 7-VPS Ubuntu 24.04.5 stand provisioning immediately!
+- **Live Infrastructure State:** CPU-only / offline wave (`0` live SSH/GPU/Codex calls); **0 active subagents**; `tests/` & `runs/` 100% untouched.
 
 ## Phase History
 | Phase | Tasks | Status | `group-E-code` Commit | `group-E-docs` Commit | Verified | Deferred / Notes |
@@ -23,4 +23,5 @@
 | `E-F10` | External Audit Findings #2 & #3 | **Merged (`main@bae122f`)** | `5c85eb8` | `4b3c842` | Finding #2 (`chains_runner.py` + `admission.py` mandatory judge gating) + Finding #3 (`history_gen.py` `SOURCES_BY_NAME` & 168/168 real Telegraf 1.40 parity); `172/172` eval, `ruff` clean | Senior S Wave 2 aligned cleanly on `main@bae122f` |
 | `E-F11` | Baseline chain judge reconciliation (live `e19` follow-up) | **Merged (`main@ace8841`)** | `1b7fef1` | `dfedc60` | Shared pure `reconcile_chain_report_with_judge` (`results.py`) across `infer`/`judge`/`recompute`; `175/175` `pytests/eval`, `1,115/1,115` full repo `pytests/`, `ruff` clean | Reconciled live `e19-a10` chains (`7/24` pass, `17/24` fail) |
 | `E-F12` | `RD-007` Official `3/2/1` Repeat Strategy (Canon + Runner + Equal-Weight Scoring) | **Merged (`main@e516c85`)** | `76dcd93` | `2ac3c82` | 8 `APPROVED` canon docs (`docs/evaluation/repeat-schedule-3-2-1.md`), `repeat_schedule.py`, `--repeat-schedule {5x,3-2-1}`, `--promote-to-3x`, `equal_weight_metrics`, `r1_only_slice`, `extra_observations`; `181/181` eval, `220/220` inference, `1,123/1,123` full repo | Synced with Group I `I-10` |
-| `E-F13` | `RD-008` Wave 1: Ubuntu 24.04 Stand & Clean-Probe Compatibility + `RD-008` Canon Sync | **Ready for merge** | `ce49e90` | current commit | **Task 1 (`ce49e90`):** Ubuntu `22.04`+`24.04` OS gates (`stand_provision.py`, `probe_provisioning.py`), dynamic VPC `/20` NFS exports (`derive_vpc_cidr`), dynamic `php-fpm` (`PHP_VER` 8.1/8.3 + `/run/sshd`), dynamic per-topology `clean-probe` IP guard (`extract_clean_probe_ips`, zero global leak); **`274/274` `pytests/eval`+`pytests/sandbox` (`1 skipped` unbuilt `frontend-sandbox/dist`)**, **`ruff` clean**. **Task 2 (Canon):** All 7 Group E canon/eval docs + `plan-notes.md` (`P-E06`) synced to `RD-008` (single final `3/2/1` eval+release profile, leader-only `O-06`, honest absent holdout disclosure) & first-pass **`APPROVED`** by independent read-only reviewer | Flagged `stackhand/sandbox/{presets,remote_mutator}.py` `php8.1-fpm` to Root/Group S; next wave: `O-01`/`O-02`/`O-03`/`O-04`/`O-06` alignment per `OD-002` |
+| `E-F13` | `RD-008` Wave 1: Ubuntu 24.04 Stand & Clean-Probe Compatibility + `RD-008` Canon Sync | **Merged (`main@d22438f`)** | `ce49e90` | `c490e80` | Ubuntu `22.04`+`24.04` OS gates, dynamic VPC `/20` NFS, dynamic `php-fpm` 8.1/8.3, per-topology `clean-probe` IP guard (`274/274` eval+sandbox); 7 Group E canon docs + `P-E06` synced to `RD-008` & first-pass `APPROVED` | Flagged `stackhand/sandbox/{presets,remote_mutator}.py` `php8.1-fpm` to Root/Group S |
+| `E-F14` | Group E Core Deliverables for `O-06` & `O-07` R1 Ledger + `OD-002`/`O-04` Alignment | **Ready for merge** | `95c93e7` | current commit | All 14 tests in `test_o06_strict_eval.py` (`O-06-T01..T10`, `O-07-T03/T04/T05/T09`, `OD-002`, `O-04`); **`209/209` `pytests/eval`**, **`260/260` `pytests/inference`**, **`68/68` `pytests/observability`**, **`ruff` clean**, `HYGIENE_CLEAN` | Next wave (`E-F15`): `O-01` item 3 direct-entry root, `O-02` `begin_role_turn`, `O-03` `EvalJournalDispatchSink` early `invalid-param` provenance, `O-04` `replay.py` strict bundle wiring |
