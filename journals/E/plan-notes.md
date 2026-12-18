@@ -9,9 +9,10 @@
   - **Part 2 Code (`76dcd93`):** `stackhand/eval/repeat_schedule.py`, CLI `--repeat-schedule {5x,3-2-1}` (default `5x`) + `--promote-to-3x` (`521` runs), 7 pre-start manifest fields + `--resume` drift guard, `equal_weight_metrics`, `r1_only_slice`, `extra_observations` strict isolation, unified `3-2-1` vs `5x` `compare`; **`181/181` `pytests/eval`**, **`220/220` `pytests/inference`**, **`1,123/1,123` full repo `pytests/` (`6 skipped`)**, **`ruff` clean**.
   - **Cross-Group Sync:** Exact locked contract & `decode_manifest_repeats_by_test_id` / `hash:` key-escaping detail shared with Senior I for parallel Wave `I-10`.
 
-## Post-Release Future Work (Explicitly Scoped Outside Active Wave)
+## Post-Release Future Work & Active Watchpoints (Updated for `RD-008`)
 - **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
-- **P-E06 (Trigger: final release gate sign-off):** Execute full `5×` release canary (`--repeat-schedule 5x`, `1,075` runs + blocking `system` suite) once authors record their formal ADR 008 model choice.
+- **P-E06 (Updated 2026-12-18 per `RD-008` — Observability Batch `O-06` & Release Gate):** Under `RD-008`, `3/2/1` (`489` runs on open frozen `0.5`, plus optional `--promote-to-3x`) is now the **single final profile** for both evaluation and release — **no separate `5×` release cycle is required** (`--repeat-schedule 5x` is retained strictly for backward compatibility). Mandatory release gates remain: full `3/2/1` on leader **`stackhand-qwen38-27b:q8`** (`O-06`), blocking `system` suite, toolkit install/rollback audit (`clean`/`residual`), Package-E self-check, exported R1 manual-verification ledger (`0/N` awaiting authors), and honest `partial` disclosure of the absent closed/holdout split in `0.5` until a separately versioned holdout package is agreed and added.
+- **Upcoming Group O Coordination (`O-01..O-06`):** Next wave will wire `O-01` item 3 direct-entry `node-isolate`/`system` technical root, `O-04` strict bundle & replay, and `O-06` strict checks (`scoring.py` `model_dispatch_validations`, custom holdout repeat-schedule registry, strict `recompute` plan/fact conflict isolation).
 - **Frozen v0.5 Dataset Generator Backlog:** Populate prior `history` on the 3 frozen generated leaves (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) in a future v0.6 dataset release (keeping v0.5 `dataset_hash` `a3774a04…` invariant).
 
 ## Closed Promises
