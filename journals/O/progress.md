@@ -4,9 +4,21 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **CP-O1 (`O-01..O-03`, ALL 35 OFFLINE CHECKS) COMPLETE (`group-O-code@bd49dfb` atop `main@0f7d4b2`) — ALL 5 cross-group findings resolved & verified (`104 passed, 1 live-stand gated skip`; `155 passed` across 5-group observability matrix)!**
+- Active status: **CP-O2 (`O-04 || O-05 -> O-06 -> O-07` JOINT CROSS-GROUP RECONCILIATION) COMPLETE (`group-O-code@bce1fe3` atop `main@4157622`) — ALL 6 CP-O2 cross-group bugs resolved & verified (`113 passed, 1 live-stand gated skip`; `187 passed, 1 skipped` across 9-file cross-group CP-O2 matrix)! READY FOR LIVE STAND VERIFICATION + 489-RUN 27B `O-06` -> `O-07`!**
 
-## 2026-12-18 19:39 UTC — Checkpoint CP-O1 Cross-Group 35-Check Integration & Acceptance (`O-01-T01..O-03-T13`)
+## 2026-12-18 20:46 UTC — Checkpoint CP-O2 Joint Cross-Group Reconciliation (`O-04 || O-05 -> O-06 -> O-07`)
+- **Code commit (`group-O-code`):** `bce1fe3` (`bce1fe362569964023b1e8c12625f13c99e147d2`) — `test(O): close CP-O2 joint reconciliation suite (O-04 || O-05 -> O-06 -> O-07) and O-07 E-F14 adapter fixes` (atop `main@4157622` with `I-14`, `E-F16`, `E-F17`).
+- **Delivered:** `pytests/observability/test_cp_o2_acceptance.py` (all 4 real cross-group reconciliation scenarios), `stackhand/observability/failures.py` (Group O Bugs #3, #4, #5 fixed with 100% backward compat & clean client import firewall), `pytests/observability/test_o07_failures.py` (+3 targeted seam regression tests).
+- **Verified checks:**
+  - `ruff format --check` (changed files) & `ruff check stackhand/observability pytests/observability`: `All checks passed!`
+  - `mypy --follow-imports=silent stackhand/observability pytests/observability`: `Success: no issues found in 16 source files`
+  - `pytest pytests/observability/ -v`: **`113 passed, 1 skipped in 13.15s`** (35 CP-O1 + 6 CP-O2 + 32 O-01 + 27 O-04 + 13 O-07; 1 gated live-stand skip).
+  - Cross-group CP-O2 reconciliation matrix (9 files across `O`, `E`, `U`, `I`): **`187 passed, 1 skipped` (0 failures)**.
+  - All 6 CP-O2 seam bugs (`I-14` manifest `model.version="Q8_0"`, `E-F16` 3-way GPU honesty, Group O `failures.py` nested cost / v2 MDV+pointers / R1 ledger aliases, `E-F17` non-42 `seed` propagation) verified RESOLVED end-to-end.
+- **Deferred checks (with triggers):**
+  - Live stand verification at 23:00 MSK: `STACKHAND_LIVE_STAND=1` Phoenix parity (`O-01-T04`), `I-12b` live 4-role `O-02-T09` TTFT report, live 489-run `Qwen3.8-27B` `3/2/1` `O-06` eval + blocking 40/40 `system` + `clean-probe` audit, followed immediately by live `O-07` bundle generation (`failures/index.md`, `failures/<case_id>.md`, postmortem, R1 `0/N` ledger, and `docs/design_doc.md` §9.4–9.5 updates).
+
+## 2026-12-18 19:39 UTC — Checkpoint CP-O1 Cross-Group 35-Check Integration & Acceptance (`O-01-T01..O-03-T13`) — MERGED (`main@a15d3c6`)
 - **Code commit (`group-O-code`):** `bd49dfb` (`bd49dfbfa6179bc8653bbd93910b9cb73537b813`) — `test(O): close CP-O1 35-check cross-group acceptance suite (O-01..O-03) and Finding 3 TTFT allowlist` (atop `main@0f7d4b2` with `U-P13`, `A-14`, `H-P15`, `I-13`, `E-F14`).
 - **Delivered:** `pytests/observability/test_cp_o1_acceptance.py` (35 offline checks + 1 `STACKHAND_LIVE_STAND=1` live Phoenix hook), `pytests/observability/_cp_o1_fixtures.py`, `stackhand/observability/contracts.py` (30-code closed `TTFT_MISSING_REASONS` allowlist, `OD-006`), `pytests/observability/test_o01_helpers.py` (+ allowlist test).
 - **Verified checks:**
