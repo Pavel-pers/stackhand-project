@@ -397,8 +397,14 @@ async def test_u_p5_t01_s04_flow_unsupported_tags_and_canary_key_isolation(
             assert closed_snap["closed"]["reason"] == "added"
             assert len(installer.install_calls) == 1
 
-            # 4. Verify stored intent & server record
-            intent = repo.get_install_intent(op_id)
+            # 4. Verify stored intent & server record (distinct install operation_id vs preflight)
+            add_reqs = journal.list_request_records(session_id=sid)
+            assert len(add_reqs) == 1
+            install_op_id = add_reqs[0].operation_id
+            assert install_op_id is not None
+            assert install_op_id != op_id
+            assert add_reqs[0].preflight_operation_id == op_id
+            intent = repo.get_install_intent(install_op_id)
             assert intent.install_spec is not None
             assert intent.install_spec["supported_tags"] == ["host"]
             assert intent.tags == ("host", "unsupported:1c", "unsupported:db")
@@ -2045,10 +2051,16 @@ async def test_u_p5_t14_process_restart_reconciliation_and_archive_recovery(
     engine2 = create_sqlite_engine(f"sqlite:///{db_path}")
     repo2 = ServerRepository(engine2)
     journal2 = JournalStore(engine2, env="client")
+    add_reqs = journal2.list_request_records(session_id=old_sid)
+    assert len(add_reqs) == 1
+    install_op_id = add_reqs[0].operation_id
+    assert install_op_id is not None
+    assert install_op_id != op_id
+    assert add_reqs[0].preflight_operation_id == op_id
     installer2 = _ScriptedReconcilableInstaller(
         manifest_spec=spec,
         reconcile_receipt=InstallReceipt(
-            operation_id=op_id,
+            operation_id=install_op_id,
             server_id="srv-t14-id",
             outcome="ready",
             records=_ready_records_for(spec),
@@ -2058,14 +2070,14 @@ async def test_u_p5_t14_process_restart_reconciliation_and_archive_recovery(
     coord2 = InstallCommitCoordinator(servers=repo2, journal=journal2, installer=installer2)
 
     # Reconcile interrupted intent by BOTH operation_id and server_id with ZERO new install!
-    rec_outcome = await coord2.reconcile_interrupted_intent(op_id)
-    assert rec_outcome.operation_id == op_id
+    rec_outcome = await coord2.reconcile_interrupted_intent(install_op_id)
+    assert rec_outcome.operation_id == install_op_id
     assert rec_outcome.server_id == "srv-t14-id"
     assert rec_outcome.install_started is False
     assert rec_outcome.resolved_outcome == "added"
     assert rec_outcome.needs_reconciliation is False
     assert installer2.install_calls == []
-    assert installer2.reconcile_calls == [(op_id, "srv-t14-id")]
+    assert installer2.reconcile_calls == [(install_op_id, "srv-t14-id")]
 
     mgr2 = SessionManager(server_repo=repo2, journal=journal2, installer=installer2)
     app2 = create_app(engine=engine2, server_repo=repo2, journal=journal2, session_manager=mgr2)

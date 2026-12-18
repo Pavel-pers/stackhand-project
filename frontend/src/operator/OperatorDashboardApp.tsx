@@ -359,7 +359,7 @@ export function OperatorDashboardApp({
                 markLine: {
                   silent: true,
                   symbol: "none",
-                  label: { formatter: `P95 = ${p95.toFixed(1)}` },
+                  label: { position: "insideEndTop", formatter: `P95 = ${p95.toFixed(1)}` },
                   lineStyle: { color: "#ab4441", type: "dashed" },
                   data: [{ xAxis: String(Math.ceil(p95)) }],
                 },
@@ -428,7 +428,7 @@ export function OperatorDashboardApp({
                 markLine: {
                   silent: true,
                   symbol: "none",
-                  label: { formatter: `P95 = ${p95s.toFixed(1)} с` },
+                  label: { position: "insideEndTop", formatter: `P95 = ${p95s.toFixed(1)} с` },
                   lineStyle: { color: "#ab4441", type: "dashed" },
                   data: [{ yAxis: p95s }],
                 },

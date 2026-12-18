@@ -952,9 +952,12 @@ class ReplayToolRecord:
     fixture_ref: str | None
     trace_id: str | None
     span_id: str | None
+    wire_str: str | None = None
 
     def wire_content(self) -> str:
-        """Return canonical wire JSON for ``ToolMessage.content`` without SSH access."""
+        """Return exact recorded ``wire_str`` when present, else legacy canonical wire JSON."""
+        if self.wire_str is not None:
+            return self.wire_str
         body = self.observation if self.outcome == "ok" else self.error
         return json.dumps(body, ensure_ascii=False)
 
@@ -5953,6 +5956,9 @@ class JournalStore:
         else:
             raise ReplayMismatchError(f"Invalid recorded outcome {outcome!r}.")
 
+        raw_wire = payload.get("wire_str")
+        wire_str = raw_wire if isinstance(raw_wire, str) else None
+
         return ReplayToolRecord(
             event_id=row.event_id,
             session_id=session_id,
@@ -5972,6 +5978,7 @@ class JournalStore:
             fixture_ref=row.fixture_ref,
             trace_id=row.trace_id,
             span_id=row.span_id,
+            wire_str=wire_str,
         )
 
     # ------------------------------------------------------------------

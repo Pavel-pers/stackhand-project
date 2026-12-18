@@ -123,6 +123,7 @@ class _LiveSession:
     session_id: str
     mode: GraphMode
     operation_id: str | None = None
+    preflight_operation_id: str | None = None
     transport_credentials: TransportCredentials | None = None
     form_description: str | None = None
     cursor: int = 0
@@ -345,13 +346,19 @@ class SessionManager:
                     raise
 
             new_session_id = f"sess-{uuid4().hex}"
-            operation_id = admission.operation_id if admission is not None else None
+            preflight_operation_id = admission.operation_id if admission is not None else None
+            install_operation_id: str | None = None
+            if req.mode == "add":
+                assert preflight_operation_id is not None
+                install_operation_id = f"op-install-{uuid4().hex}"
+                while install_operation_id == preflight_operation_id:
+                    install_operation_id = f"op-install-{uuid4().hex}"
             transport_creds: TransportCredentials | None = None
             form_description: str | None = None
             if admission is not None:
                 transport_creds = form_to_transport_credentials(
                     admission.form,
-                    operation_id=admission.operation_id,
+                    operation_id=install_operation_id,
                 )
                 form_description = admission.form.description
 
@@ -359,13 +366,14 @@ class SessionManager:
             try:
                 if req.mode == "add":
                     assert admission is not None
+                    assert install_operation_id is not None
                     req_ts, req_cs = self._next_event_ts()
                     add_request_handle = self._journal.start_request(
                         scope_kind="session",
                         scope_id=new_session_id,
                         request_kind="add_session",
                         session_id=new_session_id,
-                        operation_id=operation_id,
+                        operation_id=install_operation_id,
                         preflight_operation_id=admission.operation_id,
                         command_id=req.command_id,
                         ts=req_ts,
@@ -375,7 +383,7 @@ class SessionManager:
                 self._journal.open_session(
                     new_session_id,
                     mode=req.mode,
-                    operation_id=operation_id,
+                    operation_id=preflight_operation_id,
                     parent_context=(
                         add_request_handle.telemetry_parent
                         if add_request_handle is not None
@@ -392,7 +400,7 @@ class SessionManager:
                     )
                 self._journal.record_system_error_safe(
                     scope_kind="operation",
-                    scope_id=operation_id or f"op-create-{uuid4().hex}",
+                    scope_id=install_operation_id or preflight_operation_id or f"op-create-{uuid4().hex}",
                     step="create_session",
                     detail=str(exc) or type(exc).__name__,
                     exception_type=type(exc).__name__,
@@ -413,7 +421,8 @@ class SessionManager:
             new_session = _LiveSession(
                 session_id=new_session_id,
                 mode=req.mode,
-                operation_id=operation_id,
+                operation_id=install_operation_id,
+                preflight_operation_id=preflight_operation_id,
                 transport_credentials=transport_creds,
                 form_description=form_description,
                 cursor=0,
@@ -426,10 +435,12 @@ class SessionManager:
                 new_session.pending = PendingWait(id=make_wait_id("wait-prompt"), kind="prompt")
             else:
                 assert admission is not None
+                assert install_operation_id is not None
                 new_session.graph_started = True
                 initial_state = make_default_add_initial_state(
                     session_id=new_session_id,
-                    operation_id=admission.operation_id,
+                    operation_id=install_operation_id,
+                    preflight_operation_id=admission.operation_id,
                     form_ip=admission.form.ip,
                     form_user=admission.form.user,
                     form_description=admission.form.description,
@@ -1228,6 +1239,7 @@ class SessionManager:
             emit_message=emit_message,
             telemetry_parent=captured_parent,
             request_id=captured_req_id,
+            preflight_operation_id=session.preflight_operation_id,
         )
 
     def _apply_interrupt_locked(

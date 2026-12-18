@@ -250,6 +250,7 @@ class SessionRuntimeContext:
     emit_message: Callable[..., Awaitable[tuple[str, int]]]
     telemetry_parent: TelemetryParentContext | None = None
     request_id: str | None = None
+    preflight_operation_id: str | None = None
 
 
 @runtime_checkable
@@ -686,6 +687,7 @@ class AddScriptConfig:
 class _AddState(TypedDict, total=False):
     session_id: str
     operation_id: str
+    preflight_operation_id: str | None
     form_ip: str
     form_user: str
     form_description: str
@@ -1249,12 +1251,13 @@ def make_default_add_initial_state(
     *,
     session_id: str,
     operation_id: str,
+    preflight_operation_id: str | None = None,
     form_ip: str,
     form_user: str,
     form_description: str,
 ) -> dict[str, Any]:
     """Build initial state dict passed to ``add`` LangGraph (excludes SSH key physically)."""
-    return {
+    state: dict[str, Any] = {
         "session_id": session_id,
         "operation_id": operation_id,
         "form_ip": form_ip,
@@ -1263,6 +1266,9 @@ def make_default_add_initial_state(
         "asked_question": False,
         "card_revision": 0,
     }
+    if preflight_operation_id is not None:
+        state["preflight_operation_id"] = preflight_operation_id
+    return state
 
 
 def make_wait_id(prefix: str = "wait") -> str:

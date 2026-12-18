@@ -572,13 +572,20 @@ async def test_o01_t02_preflight_add_single_root_duplicate_confirm_protected_sto
             assert snap_done["closed"]["reason"] == "added"
             assert len(installer.calls) == 1
 
-            # Verify single add root & preflight linkage
+            # Verify single add root & preflight linkage (Finding 4 / O-01-T02: distinct install vs preflight IDs)
             add_reqs = journal.list_request_records(session_id=sid)
             assert len(add_reqs) == 1
             add_req = add_reqs[0]
             assert add_req.request_kind == "add_session"
             assert add_req.preflight_operation_id == pf_ok_op_id
+            assert add_req.operation_id is not None
+            assert add_req.operation_id.startswith("op-install-")
+            assert add_req.operation_id != add_req.preflight_operation_id
             assert add_req.outcome == "added"
+            assert installer.calls == [(add_req.operation_id, "srv-o01-t02-id")]
+            stored_intent = repo.get_install_intent(add_req.operation_id)
+            assert stored_intent.operation_id == add_req.operation_id
+            assert stored_intent.operation_id != pf_ok_op_id
             pf_ok_req = next(
                 r
                 for r in journal.list_request_records(scope_kind="operation")
@@ -586,10 +593,14 @@ async def test_o01_t02_preflight_add_single_root_duplicate_confirm_protected_sto
             )
             assert add_req.request_id != pf_ok_req.request_id
             assert add_req.trace_id != pf_ok_req.trace_id
-            # Every event in add session belongs to add_req's single root!
+            # Every event in add session belongs to add_req's single root; session.opened links to preflight!
             add_evs = journal.list_events(scope_kind="session", scope_id=sid)
             assert all(e.request_id == add_req.request_id for e in add_evs)
             assert all(e.trace_id == add_req.trace_id for e in add_evs)
+            opened_evs = [e for e in add_evs if e.kind == "session.opened"]
+            assert len(opened_evs) == 1
+            assert opened_evs[0].operation_id == pf_ok_op_id
+            assert opened_evs[0].payload["operation_id"] == pf_ok_op_id
 
             # 7. Delete server -> standalone operation scope outside chat!
             r_del = await client.delete("/servers/srv-o01-t02-id")
@@ -612,7 +623,8 @@ async def test_o01_t02_preflight_add_single_root_duplicate_confirm_protected_sto
             assert del_evs[0].payload["db_deleted"] is True
             assert del_evs[0].payload["warning_shown"] is False
             assert del_evs[0].payload["delete_operation_id"] == del_req.scope_id
-            assert del_evs[0].payload["install_operation_id"] == pf_ok_op_id
+            assert del_evs[0].payload["install_operation_id"] == add_req.operation_id
+            assert del_evs[0].payload["install_operation_id"] != pf_ok_op_id
     finally:
         await app.state.services.session_manager.shutdown()
         engine.dispose()
@@ -2339,4 +2351,280 @@ async def test_o03_group_u_openinference_ssh_attempt_interrupted_delegate_mandat
         assert "ClientDataExportForbiddenError" in ops_md
     finally:
         telemetry.shutdown()
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# CP-O1 Micro-Patch Regressions: Finding 5 (O-03-T12) & Finding 4 (O-01-T02)
+# ---------------------------------------------------------------------------
+
+
+def test_o03_t12_replay_tool_record_preserves_exact_wire_str_and_legacy_fallback(
+    tmp_path: Path,
+) -> None:
+    """Finding 5 (O-03-T12 / 04.4): ReplayToolRecord returns exact verbatim wire_str while legacy v1 rows fall back to json.dumps."""
+    db_file = tmp_path / "o03_t12_wire_str.sqlite"
+    engine = create_sqlite_engine(f"sqlite:///{db_file}")
+    create_schema(engine)
+    journal = JournalStore(engine, env="eval")
+    try:
+        journal.open_session("s-wire", mode="work")
+
+        # 1. Ok tool.finished with non-sorted key order & compact whitespace wire_str
+        exact_ok_wire = '{"z_key":1,"a_key":2}'
+        journal.record_tool_finished(
+            "s-wire",
+            call_id="c-wire-ok",
+            name="host.cpu",
+            args={"window_s": 60},
+            outcome="ok",
+            result=_sample_obs_wire({"z_key": 1, "a_key": 2}),
+            run_id="run-1",
+            wire_str=exact_ok_wire,
+        )
+        rec_ok = journal.extract_replay_tool_record(
+            session_id="s-wire",
+            run_id="run-1",
+            call_id="c-wire-ok",
+            expected_name="host.cpu",
+            expected_args={"window_s": 60},
+        )
+        assert rec_ok.wire_str == exact_ok_wire
+        assert rec_ok.wire_content() == exact_ok_wire
+        assert rec_ok.wire_content() != json.dumps(rec_ok.observation, ensure_ascii=False)
+
+        # 2. Error tool.finished with non-sorted key order wire_str
+        exact_err_wire = '{"example":"Запросите период за последние 24ч","comment":"Нет данных","code":"no-data-for-period"}'
+        journal.record_tool_finished(
+            "s-wire",
+            call_id="c-wire-err",
+            name="host.cpu",
+            args={"window_s": 120},
+            outcome="error",
+            error={
+                "code": "no-data-for-period",
+                "comment": "Нет данных",
+                "example": "Запросите период за последние 24ч",
+            },
+            run_id="run-1",
+            wire_str=exact_err_wire,
+        )
+        rec_err = journal.extract_replay_tool_record(
+            session_id="s-wire",
+            run_id="run-1",
+            call_id="c-wire-err",
+            expected_name="host.cpu",
+            expected_args={"window_s": 120},
+        )
+        assert rec_err.wire_str == exact_err_wire
+        assert rec_err.wire_content() == exact_err_wire
+        assert rec_err.wire_content() != json.dumps(rec_err.error, ensure_ascii=False)
+
+        # 3. Legacy v1 row recorded WITHOUT wire_str falls back cleanly to json.dumps(body, ensure_ascii=False)
+        legacy_obs = _sample_obs_wire({"usage_pct": 42})
+        journal.record_tool_finished(
+            "s-wire",
+            call_id="c-legacy-v1",
+            name="host.cpu",
+            args={"window_s": 300},
+            outcome="ok",
+            result=legacy_obs,
+            run_id="run-1",
+        )
+        rec_legacy = journal.extract_replay_tool_record(
+            session_id="s-wire",
+            run_id="run-1",
+            call_id="c-legacy-v1",
+            expected_name="host.cpu",
+            expected_args={"window_s": 300},
+        )
+        assert rec_legacy.wire_str is None
+        assert rec_legacy.wire_content() == json.dumps(rec_legacy.observation, ensure_ascii=False)
+
+        # 4. Non-string wire_str in raw SQLite payload is safely ignored (falls back to json.dumps)
+        with engine.begin() as conn:
+            raw_row = conn.execute(
+                text(
+                    "SELECT payload FROM journal_events WHERE scope_id = 's-wire' AND call_id = 'c-legacy-v1'"
+                )
+            ).scalar_one()
+            mutated = json.loads(raw_row)
+            mutated["wire_str"] = 12345
+            conn.execute(
+                text(
+                    "UPDATE journal_events SET payload = :p WHERE scope_id = 's-wire' AND call_id = 'c-legacy-v1'"
+                ),
+                {"p": json.dumps(mutated, ensure_ascii=False)},
+            )
+        rec_bad_wire = journal.extract_replay_tool_record(
+            session_id="s-wire",
+            run_id="run-1",
+            call_id="c-legacy-v1",
+            expected_name="host.cpu",
+            expected_args={"window_s": 300},
+        )
+        assert rec_bad_wire.wire_str is None
+        assert rec_bad_wire.wire_content() == json.dumps(rec_bad_wire.observation, ensure_ascii=False)
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_o01_t02_add_session_runtime_context_initial_state_and_intent_distinct_from_preflight(
+    tmp_path: Path,
+) -> None:
+    """Finding 4 (O-01-T02): add session mints distinct install operation_id across request_records, initial_state, SessionRuntimeContext, and InstallIntent while preserving preflight_operation_id link."""
+    from collections.abc import Mapping as MappingABC
+
+    from stackhand.app.graph_adapter import GraphStepResult, SessionRuntimeContext, ThreadExecutionStats
+
+    db_file = tmp_path / "o01_t02_distinct_ops.sqlite"
+    engine = create_sqlite_engine(f"sqlite:///{db_file}")
+    create_schema(engine)
+    repo = ServerRepository(engine)
+    journal = JournalStore(engine, env="client")
+
+    captured_start: dict[str, Any] = {}
+    captured_resumes: list[SessionRuntimeContext] = []
+
+    add_cfg = AddScriptConfig(
+        server_name="srv-distinct-op",
+        short_desc="Проверка раздельных operation_id",
+        tags=("host",),
+        tags_short_desc={"host": "Ubuntu Linux"},
+        tags_full_desc={"host": "Ubuntu 24.04 Linux"},
+        fixed_server_id="srv-distinct-op-id",
+    )
+    inner_runner = LangGraphSessionRunner(add_graph=build_scripted_add_graph(add_cfg))
+
+    class _CapturingRunner:
+        async def start(
+            self,
+            *,
+            session_id: str,
+            mode: Any,
+            initial_state: MappingABC[str, Any],
+            runtime: SessionRuntimeContext,
+        ) -> GraphStepResult:
+            captured_start["initial_state"] = dict(initial_state)
+            captured_start["runtime"] = runtime
+            return await inner_runner.start(
+                session_id=session_id,
+                mode=mode,
+                initial_state=initial_state,
+                runtime=runtime,
+            )
+
+        async def resume(
+            self,
+            *,
+            session_id: str,
+            mode: Any,
+            graph_input: MappingABC[str, Any],
+            runtime: SessionRuntimeContext,
+        ) -> GraphStepResult:
+            captured_resumes.append(runtime)
+            return await inner_runner.resume(
+                session_id=session_id,
+                mode=mode,
+                graph_input=graph_input,
+                runtime=runtime,
+            )
+
+        def get_thread_stats(self, session_id: str) -> ThreadExecutionStats:
+            return inner_runner.get_thread_stats(session_id)
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    release.set()
+    installer = _GateToolkitInstaller(entered, release)
+    pf_checker = _ScriptedPreflightChecker([PreflightCheckResult(ok=True, applicable_profiles=("host",))])
+
+    app = create_app(
+        engine=engine,
+        server_repo=repo,
+        journal=journal,
+        runner=_CapturingRunner(),  # type: ignore[arg-type]
+        preflight_checker=pf_checker,
+        installer=installer,
+        env="client",
+    )
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            r_pf = await client.post(
+                "/servers/preflight",
+                json={
+                    "conn-ip": "10.10.9.15",
+                    "conn-user": "ops",
+                    "conn-ssh-key": _TEST_SSH_KEY,
+                    "description": "Сервер проверки distinct operation_id",
+                },
+            )
+            assert r_pf.status_code == 200
+            adm_id = r_pf.json()["admission_id"]
+            pf_op_id = r_pf.json()["operation_id"]
+
+            r_open = await client.post(
+                "/sessions",
+                json={"mode": "add", "command_id": "cmd-open-distinct", "admission_id": adm_id},
+            )
+            assert r_open.status_code == 200
+            sid = r_open.json()["session_id"]
+
+            snap_card = await _wait_for_snapshot(
+                client, sid, lambda s: s["pending"] and s["pending"]["kind"] == "card"
+            )
+            r_conf = await client.post(
+                f"/sessions/{sid}/input",
+                json={
+                    "command_id": "cmd-confirm-distinct",
+                    "input": {"kind": "confirm", "wait_id": snap_card["pending"]["id"]},
+                },
+            )
+            assert r_conf.status_code == 200
+            snap_done = await _wait_for_snapshot(client, sid, lambda s: s["closed"] is not None)
+            assert snap_done["closed"]["reason"] == "added"
+
+            # 1. RequestRecord has distinct install operation_id & preflight_operation_id == admission.operation_id
+            add_reqs = journal.list_request_records(session_id=sid)
+            assert len(add_reqs) == 1
+            req_rec = add_reqs[0]
+            assert req_rec.preflight_operation_id == pf_op_id
+            assert req_rec.operation_id is not None
+            assert req_rec.operation_id.startswith("op-install-")
+            assert req_rec.operation_id != pf_op_id
+
+            # 2. initial_state & SessionRuntimeContext (start + resume) carry both distinct IDs
+            init_state = captured_start["initial_state"]
+            start_rt: SessionRuntimeContext = captured_start["runtime"]
+            assert init_state["operation_id"] == req_rec.operation_id
+            assert init_state["preflight_operation_id"] == pf_op_id
+            assert start_rt.operation_id == req_rec.operation_id
+            assert start_rt.preflight_operation_id == pf_op_id
+            assert start_rt.transport_credentials is not None
+            assert start_rt.transport_credentials.operation_id == req_rec.operation_id
+            assert len(captured_resumes) == 1
+            assert captured_resumes[0].operation_id == req_rec.operation_id
+            assert captured_resumes[0].preflight_operation_id == pf_op_id
+
+            # 3. InstallIntent & committed server lifecycle use install_operation_id != preflight_operation_id
+            assert installer.calls == [(req_rec.operation_id, "srv-distinct-op-id")]
+            intent = repo.get_install_intent(req_rec.operation_id)
+            assert intent.operation_id == req_rec.operation_id
+            assert intent.operation_id != pf_op_id
+            meta = repo.get_server_lifecycle_meta("srv-distinct-op-id")
+            assert meta.operation_id == req_rec.operation_id
+            assert meta.operation_id != pf_op_id
+
+            # 4. session.opened links to successful preflight operation_id (contracts/journal.md:5)
+            opened = journal.list_events(scope_kind="session", scope_id=sid, kind="session.opened")
+            assert len(opened) == 1
+            assert opened[0].operation_id == pf_op_id
+            assert opened[0].payload["operation_id"] == pf_op_id
+    finally:
+        await app.state.services.session_manager.shutdown()
         engine.dispose()
