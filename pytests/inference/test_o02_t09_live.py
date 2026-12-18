@@ -669,7 +669,7 @@ async def test_stand_identity_mismatch_detection_and_legacy_stand_reports_untouc
     assert ident["tag_digest_match"] is False
     assert ident["ollama_ps_verified"] is None
 
-    # All earlier stand reports and README sections remain intact and clean (zero partial O-02-T09 files).
+    # All earlier stand reports and README sections remain intact and clean.
     forbidden_ips = collect_forbidden_public_ips(REPO_ROOT)
     readme_text = (STAND_REPORTS_DIR / "README.md").read_text(encoding="utf-8")
     assert_artifact_clean(readme_text, forbidden_public_ips=forbidden_ips, context="readme")
@@ -693,3 +693,193 @@ async def test_stand_identity_mismatch_detection_and_legacy_stand_reports_untouc
         I12_E19_A10_README_MARKER,
     ):
         assert readme_text.count(marker) == 1, f"Expected marker {marker!r} once in README.md"
+
+
+def test_persisted_o02_t09_live_ttft_reports_reconciled_and_sanitized() -> None:
+    """Offline acceptance gate for persisted live 4-role O-02-T09 TTFT reports & README section."""
+    json_path = STAND_REPORTS_DIR / DEFAULT_O02_T09_JSON_FILENAME
+    md_path = STAND_REPORTS_DIR / DEFAULT_O02_T09_MD_FILENAME
+    readme_path = STAND_REPORTS_DIR / "README.md"
+
+    assert json_path.is_file(), f"Missing persisted JSON report: {json_path}"
+    assert md_path.is_file(), f"Missing persisted Markdown report: {md_path}"
+    assert readme_path.is_file(), f"Missing stand_reports README: {readme_path}"
+
+    raw_json_text = json_path.read_text(encoding="utf-8")
+    md_text = md_path.read_text(encoding="utf-8")
+    readme_text = readme_path.read_text(encoding="utf-8")
+    report: dict[str, Any] = json.loads(raw_json_text)
+
+    # 1. README contains exactly 1 O-02-T09 block alongside all 4 preserved earlier sections.
+    assert readme_text.count(O02_T09_README_MARKER) == 1
+    assert readme_text.count(O02_T09_README_END_MARKER) == 1
+    for marker in (
+        I5_STAND_CHECK_README_MARKER,
+        I11_README_MARKER,
+        I12_README_MARKER,
+        I12_E19_A10_README_MARKER,
+    ):
+        assert readme_text.count(marker) == 1, f"Expected legacy marker {marker!r} once in README.md"
+
+    # 2. Top-level verdict, stand identity, 100% VRAM fit & Phoenix 22.3.0 health.
+    assert report["schema_version"] == 1
+    assert report["phase"] == "I-12"
+    assert report["task_id"] == "O-02-T09"
+    assert report["overall_passed"] is True
+
+    ident = report["stand_identity"]
+    assert ident["passed"] is True
+    assert ident["ollama_version"] == OLLAMA_TARGET_VERSION
+    assert ident["ollama_version_match"] is True
+    assert ident["model_tag"] == QWEN38_27B_PROFILE.model_tag
+    assert ident["runtime_tag_digest"] == EXPECTED_QWEN38_TAG_DIGEST
+    assert ident["tag_digest_match"] is True
+
+    ps = ident["ollama_ps_verified"]
+    assert isinstance(ps, dict)
+    assert ps["full_vram_fit"] is True
+    assert ps["cpu_offload_bytes"] == 0
+    assert ps["context_length"] == 65536
+    assert type(ps["size_vram_bytes"]) is int and ps["size_vram_bytes"] > 0
+    assert ps["size_vram_bytes"] == ps["size_bytes"]
+
+    ph_health = ident["phoenix_health"]
+    assert ph_health["checked"] is True
+    assert ph_health["healthz_status"] == 200
+    assert ph_health["server_version"] == "22.3.0"
+    assert ph_health["healthy"] is True
+
+    # 3. Aggregate summary counts.
+    summary = report["summary"]
+    assert summary["roles_total"] == 4
+    assert summary["roles_passed"] == 4
+    assert summary["fault_cases_total"] == 4
+    assert summary["fault_cases_passed"] == 4
+    assert summary["phoenix_spans_expected"] == 4
+    assert summary["phoenix_spans_indexed"] == 4
+    assert summary["phoenix_passed"] is True
+    assert summary["sqlite_event_counts"] == {
+        "model.finished": 8,
+        "model.started": 8,
+        "session.closed": 8,
+        "session.opened": 8,
+    }
+
+    # 4. 4/4 roles passed with valid positive CLOCK_MONOTONIC TTFT & Control parity.
+    for role_key in FOUR_ROLE_KEYS:
+        r = report["roles"][role_key]
+        assert r["passed"] is True
+        assert r["phoenix_span_indexed"] is True
+
+        c = r["control"]
+        assert c["passed"] is True
+        assert c["http_status"] == 200
+        assert c["attempt_count"] == 1
+        assert c["stream"] is False
+        assert c["sent_attempt_id"] is None
+        assert c["zero_ttft_header_leak"] is True
+        assert c["emitted_stackhand_headers"] == {}
+        assert c["prompt_eval_count"] == c["local_input_tokens"]
+        assert c["token_drift"] == 0
+        assert c["has_thinking"] is True
+        assert c["tool_calls_count"] > 0
+        assert c["invalid_tool_calls_count"] == 0
+
+        i = r["instrumented"]
+        assert i["passed"] is True
+        assert i["http_status"] == 200
+        assert i["attempt_count"] == 1
+        assert i["stream"] is False
+        assert i["request_body_sha256"] == c["request_body_sha256"]
+        assert i["attempt_id_in_body"] is False
+        assert isinstance(i["attempt_id"], str) and i["attempt_id"].startswith("att-")
+        assert i["echoed_attempt_id"] == i["attempt_id"]
+        assert i["local_input_tokens"] == c["local_input_tokens"]
+        assert i["prompt_eval_count"] == i["local_input_tokens"]
+        assert i["token_drift"] == 0
+
+        start_ns = i["ttft_start_monotonic_ns"]
+        first_ns = i["ttft_first_token_monotonic_ns"]
+        ttft_ns = i["ttft_ns"]
+        elapsed_ns = i["elapsed_ns"]
+        assert type(start_ns) is int and start_ns > 0
+        assert type(first_ns) is int and first_ns > start_ns
+        assert type(ttft_ns) is int and ttft_ns > 0
+        assert ttft_ns == first_ns - start_ns
+        assert 0 < ttft_ns <= elapsed_ns
+        assert ttft_ns != i["prompt_eval_duration"]
+        assert ttft_ns != i["total_duration"]
+        assert i["ttft_clock"] == EXPECTED_TTFT_CLOCK
+        assert i["ttft_measurer"] == DEFAULT_TTFT_MEASURER
+        assert i["ttft_missing_reason"] is None
+
+        assert i["has_thinking"] is True
+        assert i["tool_calls_count"] > 0
+        assert i["invalid_tool_calls_count"] == 0
+        assert i["raw_ollama_tool_calls_json_present"] is True
+        assert i["sqlite_roundtrip"]["passed"] is True
+        assert all(i["sqlite_roundtrip"]["checks"].values())
+        assert isinstance(i["trace_id"], str) and len(i["trace_id"]) == 32
+        assert isinstance(i["span_id"], str) and len(i["span_id"]) == 16
+
+        parity = r["parity"]
+        assert parity["required_parity_passed"] is True
+        assert all(parity["required_checks"].values())
+        assert parity["output_comparison"]["tool_call_names_identical"] is True
+        assert parity["output_comparison"]["tool_call_arg_type_map_identical"] is True
+
+    # 5. 4/4 live-intercepted negative fault-injection modes passed on real HTTP 200 responses.
+    for spec in FAULT_INJECTION_SPECS:
+        f = report["fault_injection"][spec.fault_mode]
+        assert f["passed"] is True
+        assert f["upstream_http_status"] == 200
+        assert f["upstream_had_all_5_ttft_headers"] is True
+        assert type(f["upstream_ttft_ns_before_fault"]) is int
+        assert f["upstream_ttft_ns_before_fault"] > 0
+        assert f["http_status"] == 200
+        assert f["ttft_ns"] is None
+        assert f["ttft_missing_reason"] == spec.expected_missing_reason
+        assert type(f["prompt_eval_duration"]) is int and f["prompt_eval_duration"] > 0
+        assert type(f["total_duration"]) is int and f["total_duration"] > 0
+        assert f["sqlite_persisted_ttft_ns"] is None
+        assert f["sqlite_persisted_ttft_missing_reason"] == spec.expected_missing_reason
+        assert all(f["checks"].values())
+
+    # 6. Phoenix 22.3.0 indexing reconciliation & deterministic Markdown rendering parity.
+    ph = report["phoenix_verification"]
+    assert ph["phoenix_query_ok"] is True
+    assert ph["all_traces_indexed"] is True
+    assert ph["all_spans_indexed"] is True
+    assert ph["expected_trace_count"] == 4
+    assert ph["indexed_trace_count"] == 4
+    assert ph["expected_span_count"] == 4
+    assert ph["indexed_span_count"] == 4
+    assert ph["missing_trace_ids"] == []
+    assert ph["passed"] is True
+
+    assert render_o02_t09_markdown_report(report) == md_text
+    assert render_o02_t09_readme_section(report).strip() in readme_text
+
+    # 7. Zero-leak sanitization across JSON, Markdown, and README against all forbidden public IPs,
+    #    global IPv4 literals, personal filesystem paths, secrets, and PEM private-key markers.
+    forbidden_ips = collect_forbidden_public_ips(REPO_ROOT)
+    assert_artifact_clean(
+        report,
+        forbidden_public_ips=forbidden_ips,
+        context=DEFAULT_O02_T09_JSON_FILENAME,
+    )
+    assert_artifact_clean(
+        raw_json_text,
+        forbidden_public_ips=forbidden_ips,
+        context=f"{DEFAULT_O02_T09_JSON_FILENAME}:raw",
+    )
+    assert_artifact_clean(
+        md_text,
+        forbidden_public_ips=forbidden_ips,
+        context=DEFAULT_O02_T09_MD_FILENAME,
+    )
+    assert_artifact_clean(
+        readme_text,
+        forbidden_public_ips=forbidden_ips,
+        context="stand_reports.README.md",
+    )

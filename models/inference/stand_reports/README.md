@@ -229,3 +229,25 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **Explicit trade-off (`RD-006`):** **`stackhand-qwen36-35b-a3b:q8-r38`** (`digest=80ca873daa26…`) is ~`3.89×` faster and cheaper on full R1 measured HW GPU (`#1 add_server_e2e`: `62.81 s` vs `323.89 s`), while stock `stackhand-qwen36-35b-a3b:q8` (`RENDERER qwen3.5`) stays excluded (`previous_accepted_build=None`, `auto_rollback=False`, `run_order_sets_accepted_model=False`).
 
 <!-- I12_E19_A10_ADR008_SECTION_END -->
+
+<!-- O02_T09_LIVE_TTFT_SECTION -->
+
+---
+
+# Wave `I-12` (`O-02-T09`) Live 4-Role TTFT Verification on Patched Ollama `0.40.21` & Phoenix `22.3.0`
+
+- **Artifacts:** `models/inference/stand_reports/o02_t09_live_ttft_report.json` & `models/inference/stand_reports/o02_t09_live_ttft_report.md` (verified via `assert_artifact_clean`: zero raw private text, zero public IPs, zero personal paths, zero secrets).
+- **Executed (UTC):** `2026-12-18T21:34:57.494887Z` → `2026-12-18T21:38:44.017124Z` (`226.522 s`), **`overall_passed=True`**.
+- **Stand identity & VRAM:** Ollama `0.40.21`, tag `stackhand-qwen38-27b:q8` (digest `fc2c2411d9ff…`), 100% GPU VRAM fit (`29.72/29.72` GiB, `cpu_offload_bytes=0`, `context_length=65536`), Arize Phoenix `22.3.0` (`healthy=True`).
+- **4-role parity & TTFT (`4/4` passed):** 100% byte-identical `request_body_sha256` (Control vs Instrumented), `0` leaked `X-Stackhand-*` headers on Control, `0`-token drift (`local_input_tokens == prompt_eval_count`), real `linux_clock_monotonic` TTFT (`ollama_0.40.21_llamacpp_b12973_v1`) distinct from `prompt_eval_duration` & `total_duration`, SQLite `JournalStore` round-trip (`model.started`/`model.finished` + `raw_ollama_tool_calls_json`), and Phoenix span indexing (`4/4`).
+
+| Role | Tokens (`local == srv`) | `ttft_ms` | `prompt_eval_ms` | `elapsed_ms` | `body_sha256` Match | Tool Arg Types | Phoenix Indexed | Passed |
+|---|---:|---:|---:|---:|---|---|---|---|
+| `orchestrator` | `2881 == 2881` | `257.766` | `238.653` | `18246.930` | `True` | `delegate(server-name:str, prompt:str)` | `True` | **`True`** |
+| `local_agent` | `7317 == 7317` | `221.903` | `199.692` | `11320.977` | `True` | `host.load_peaks(resource:str, threshold_pct:int, window:dict)` | `True` | **`True`** |
+| `inspector` | `3138 == 3138` | `204.156` | `191.631` | `13764.554` | `True` | `insp.hardware(dict); insp.os_packages(dict); insp.services_processes(dict); insp.ports(dict); insp.volumes(dict); insp.scheduler(dict); insp.backup_jobs(dict); insp.path_check(path:str); insp.account_rights(dict)` | `True` | **`True`** |
+| `curator` | `1929 == 1929` | `201.085` | `190.507` | `20017.271` | `True` | `QA(question:str)` | `True` | **`True`** |
+
+- **Live-intercepted fault injection (`4/4` passed on real live HTTP 200 responses):** `fault_missing_first_token_mark`→`missing_first_token_mark` (pass=`True`), `fault_missing_start_mark`→`missing_start_mark` (pass=`True`), `fault_mismatched_attempt_id`→`attempt_id_mismatch` (pass=`True`), `fault_incompatible_clock`→`incompatible_clock` (pass=`True`) — all recorded `ttft_ns=None`, preserved real engine durations without substitution, and persisted cleanly in SQLite `JournalStore`.
+
+<!-- O02_T09_LIVE_TTFT_SECTION_END -->
