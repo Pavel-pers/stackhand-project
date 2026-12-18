@@ -49,6 +49,7 @@ from .observability import (
     classify_tool_name,
     emit_ssh_attempts_to_sink,
     extract_telemetry_meta_dict,
+    is_replay_propagating_exception,
     normalize_role_name,
 )
 from .projections import CardFields, InspectorArtifact, OrchestratorServerProjection
@@ -95,8 +96,16 @@ def _to_journal_role(role: RoleName) -> str:
     return normalize_role_name(role)
 
 
-def _resolve_ts(ts: datetime | str | None) -> datetime | str:
-    return ts if ts is not None else datetime.now(UTC)
+def _resolve_ts(
+    ts: datetime | str | None,
+    *,
+    clock_fn: Callable[[], datetime] | None = None,
+) -> datetime | str:
+    if ts is not None:
+        return ts
+    if clock_fn is not None:
+        return clock_fn()
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -132,6 +141,13 @@ class ActionExecutionRequest:
     card_revision: int | None = None
     is_handle: bool = False
     thinking: str | None = None
+    scope_kind: str = "session"
+    session_id: str | None = None
+    run_id: str | None = None
+    parent_call_id: str | None = None
+    turn_id: str | None = None
+    model_call_id: str | None = None
+    server_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -163,6 +179,30 @@ class HandleExecutionOutput:
     fixture_ref: str | None = None
     telemetry_meta: Mapping[str, Any] | None = None
     ssh_attempts: tuple[Mapping[str, Any], ...] = ()
+
+
+@dataclass(frozen=True)
+class HandleReplayCallContext:
+    """Full correlation context delivered to O-04 offline handle replay handlers (04.5)."""
+
+    scope_kind: str
+    scope_id: str
+    run_id: str | None
+    call_id: str
+    parent_call_id: str | None
+    turn_id: str
+    model_call_id: str
+    server_id: str | None
+    role: str
+    handle_name: str
+    arguments: dict[str, Any]
+
+
+ReplayHandleReturn = HandleResult | HandleExecutionOutput
+ReplayHandleHandler = Callable[
+    [HandleReplayCallContext],
+    Awaitable[ReplayHandleReturn] | ReplayHandleReturn,
+]
 
 
 # ---------------------------------------------------------------------------
@@ -552,13 +592,22 @@ class JournalStoreDispatchSink:
         store: JournalStore,
         *,
         close_session_on_system_error: bool = False,
+        clock_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self._store = store
         self._close_session_on_system_error = close_session_on_system_error
+        self._clock_fn = clock_fn
 
     @property
     def store(self) -> JournalStore:
         return self._store
+
+    @property
+    def clock_fn(self) -> Callable[[], datetime] | None:
+        return self._clock_fn
+
+    def _ts(self, meta: TurnMetadata | None) -> datetime | str:
+        return _resolve_ts(meta.ts if meta is not None else None, clock_fn=self._clock_fn)
 
     def on_tool_started(
         self,
@@ -597,7 +646,7 @@ class JournalStoreDispatchSink:
             server_id=server_id,
             trace_id=meta.trace_id if meta is not None else None,
             span_id=meta.span_id if meta is not None else None,
-            ts=_resolve_ts(meta.ts if meta is not None else None),
+            ts=self._ts(meta),
             tool_class=tool_class,
             safe_input=redact_secrets(dict(safe_input)) if safe_input is not None else None,
             parent_context=eff_parent,
@@ -657,7 +706,7 @@ class JournalStoreDispatchSink:
             server_id=server_id,
             trace_id=meta.trace_id if meta is not None else None,
             span_id=meta.span_id if meta is not None else None,
-            ts=_resolve_ts(meta.ts if meta is not None else None),
+            ts=self._ts(meta),
             tool_class=tool_class,
             safe_input=redact_secrets(dict(safe_input)) if safe_input is not None else None,
             parent_context=eff_parent,
@@ -688,7 +737,7 @@ class JournalStoreDispatchSink:
         safe_output: Mapping[str, Any] | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        ts = _resolve_ts(meta.ts if meta is not None else None)
+        ts = self._ts(meta)
         safe_args = redact_secrets(dict(args))
         eff_parent = parent_context if parent_context is not None else (
             meta.parent_context if meta is not None else None
@@ -758,7 +807,7 @@ class JournalStoreDispatchSink:
         context: Mapping[str, Any] | None = None,
         meta: TurnMetadata | None = None,
     ) -> None:
-        ts = _resolve_ts(meta.ts if meta is not None else None)
+        ts = self._ts(meta)
         safe_detail = str(redact_secrets(detail))
         safe_context = redact_secrets(dict(context)) if context is not None else None
         if self._close_session_on_system_error:
@@ -1153,6 +1202,7 @@ def _handle_pre_execution(
     at_model_call_ceiling: bool,
     event_sink: DispatchEventSink | None,
     meta: TurnMetadata | None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> tuple[DispatchDecision | None, ReplyInspection | None]:
     """Run A03 inspection + Priority 1–7 gating.
 
@@ -1170,6 +1220,7 @@ def _handle_pre_execution(
         servers=servers,
         server_resolver=server_resolver,
         artifact=artifact,
+        call_id_factory=call_id_factory,
     )
 
     # Non-reply outcomes (Failure / NotSent): no format check, no tool.rejected, no history event
@@ -1640,8 +1691,11 @@ def _finalize_admitted_execution(
                 ssh_attempts = [item for item in raw_meta_attempts if isinstance(item, Mapping)]
 
         eff_turn_sink = turn_sink
+        fallback_clock = (
+            event_sink.clock_fn if isinstance(event_sink, JournalStoreDispatchSink) else None
+        )
         if eff_turn_sink is None and isinstance(event_sink, JournalStoreDispatchSink):
-            eff_turn_sink = JournalStoreRoleTurnEventSink(event_sink.store)
+            eff_turn_sink = JournalStoreRoleTurnEventSink(event_sink.store, clock_fn=fallback_clock)
         normalized_ssh_attempts = (
             emit_ssh_attempts_to_sink(
                 eff_turn_sink,
@@ -1651,7 +1705,10 @@ def _finalize_admitted_execution(
                 run_id=run_id,
                 call_id=call_id,
                 turn_id=turn_id,
-                ts=_resolve_ts(effective_meta.ts if effective_meta is not None else None),
+                ts=_resolve_ts(
+                    effective_meta.ts if effective_meta is not None else None,
+                    clock_fn=fallback_clock,
+                ),
                 parent_context=parent_context,
             )
             if ssh_attempts
@@ -2211,6 +2268,8 @@ def _build_execution_request(
     role: RoleName,
     inspection: ReplyInspection,
     state: WorkGraphState | LocalAgentRunState | AddGraphState,
+    *,
+    meta: TurnMetadata | None = None,
 ) -> ActionExecutionRequest:
     assert inspection.recognized_name is not None
     assert inspection.raw_arguments is not None
@@ -2231,6 +2290,10 @@ def _build_execution_request(
         card = CardFields.from_confirmation_and_artifact(inspection.raw_arguments, state.artifact)
         card_revision = state.curator_quotas.shown_cards + 1
 
+    session_id, turn_id, model_call_id, run_id, parent_call_id, server_id = _resolve_meta_ids(
+        state, meta, inspection.delegate_target
+    )
+
     return ActionExecutionRequest(
         role=role,
         name=action_name,
@@ -2243,6 +2306,13 @@ def _build_execution_request(
         card_revision=card_revision,
         is_handle=is_handle,
         thinking=inspection.thinking,
+        scope_kind="session",
+        session_id=session_id,
+        run_id=run_id,
+        parent_call_id=parent_call_id,
+        turn_id=turn_id,
+        model_call_id=model_call_id,
+        server_id=server_id,
     )
 
 
@@ -2329,6 +2399,7 @@ def _prepare_admitted_execution(
     invoke_executor_for_role_actions: bool = False,
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> tuple[DispatchDecision | None, _PreparedAdmittedExecution | None]:
     """Run shared A03+A04+A05 pre-execution checks, quota deduction, and `tool.started` emission."""
     role = _role_for_state(state)
@@ -2347,6 +2418,7 @@ def _prepare_admitted_execution(
         at_model_call_ceiling=at_model_call_ceiling,
         event_sink=event_sink,
         meta=meta,
+        call_id_factory=call_id_factory,
     )
     if early_decision is not None:
         return early_decision, None
@@ -2417,6 +2489,7 @@ def dispatch_turn(
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
     turn_sink: RoleTurnEventSink | None = None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> DispatchDecision:
     """Synchronous unified A03+A04+A05 dispatcher for all four roles."""
     early_decision, prepared = _prepare_admitted_execution(
@@ -2434,6 +2507,7 @@ def dispatch_turn(
         invoke_executor_for_role_actions=invoke_executor_for_role_actions,
         event_sink=event_sink,
         meta=meta,
+        call_id_factory=call_id_factory,
     )
     if early_decision is not None:
         return early_decision
@@ -2443,7 +2517,7 @@ def dispatch_turn(
     try:
         if prepared.should_invoke_executor:
             assert executor is not None
-            req = _build_execution_request(prepared.role, prepared.inspection, state)
+            req = _build_execution_request(prepared.role, prepared.inspection, state, meta=meta)
             raw_exec_result = executor(req)
         return _finalize_admitted_execution(
             role=prepared.role,
@@ -2460,7 +2534,9 @@ def dispatch_turn(
         )
     except JournalStorageError:
         raise
-    except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
+    except Exception as exc:
+        if is_replay_propagating_exception(exc):
+            raise
         return _handle_execution_exception(
             exc,
             role=prepared.role,
@@ -2491,6 +2567,7 @@ async def adispatch_turn(
     event_sink: DispatchEventSink | None = None,
     meta: TurnMetadata | None = None,
     turn_sink: RoleTurnEventSink | None = None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> DispatchDecision:
     """Asynchronous unified A03+A04+A05 dispatcher (supports sync or async executors; propagates CancelledError)."""
     early_decision, prepared = _prepare_admitted_execution(
@@ -2508,6 +2585,7 @@ async def adispatch_turn(
         invoke_executor_for_role_actions=invoke_executor_for_role_actions,
         event_sink=event_sink,
         meta=meta,
+        call_id_factory=call_id_factory,
     )
     if early_decision is not None:
         return early_decision
@@ -2517,7 +2595,7 @@ async def adispatch_turn(
     try:
         if prepared.should_invoke_executor:
             assert executor is not None
-            req = _build_execution_request(prepared.role, prepared.inspection, state)
+            req = _build_execution_request(prepared.role, prepared.inspection, state, meta=meta)
             maybe_result = executor(req)
             raw_exec_result = (
                 await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
@@ -2537,7 +2615,9 @@ async def adispatch_turn(
         )
     except JournalStorageError:
         raise
-    except Exception as exc:  # noqa: BLE001 — unexpected executor bug maps to system.error + internal_error
+    except Exception as exc:
+        if is_replay_propagating_exception(exc):
+            raise
         return _handle_execution_exception(
             exc,
             role=prepared.role,
@@ -2714,9 +2794,12 @@ __all__ = [
     "DispatchEventSink",
     "DispatchValidationRecord",
     "HandleExecutionOutput",
+    "HandleReplayCallContext",
     "InMemoryDispatchEventSink",
     "JournalStoreDispatchSink",
     "PendingWaitCall",
+    "ReplayHandleHandler",
+    "ReplayHandleReturn",
     "TurnMetadata",
     "adispatch_turn",
     "apply_delegate_result",

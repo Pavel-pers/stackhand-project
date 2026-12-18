@@ -22,6 +22,7 @@ from unittest.mock import patch
 import asyncssh
 import pytest
 from langgraph.types import Command
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import SecretStr
 
 from pytests.agents.helpers_a03 import (
@@ -107,14 +108,20 @@ from stackhand.app.install import (
     RightsRecheckResult,
     UnsettledCommitTransactionError,
 )
-from stackhand.app.journal import JournalPosition
+from stackhand.app.journal import JournalPosition, JournalStore
 from stackhand.app.servers import (
     InstallIntent,
     ServerNotFoundError,
     StorageUnavailableError,
     TransportCredentials,
 )
-from stackhand.app.sessions import SessionManager
+from stackhand.app.sessions import (
+    CreateSessionRequest,
+    PromptInput,
+    SessionInputRequest,
+    SessionManager,
+)
+from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles import (
     Connection,
     HandleError,
@@ -1569,6 +1576,135 @@ async def test_o03_t11_model_limit_in_local_subgraph_closes_interrupted_delegate
             assert spy_interrupted[0]["call_id"] == "c-del-lim"
             assert spy_interrupted[0]["close_reason"] == "model_limit"
     finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_o03_t11_session_manager_model_limit_stamps_closed_event_id_on_delegate_span(
+    tmp_path: Path,
+) -> None:
+    """O-03-T11 (`SessionManager`, `runtime is not None`): delegate span stays open for `session.closed` so `stackhand.closed_event_id` is stamped."""
+    engine, repo, _base_journal = make_sqlite_env(tmp_path, "o03_t11_session_mgr.sqlite")
+    exporter = InMemorySpanExporter()
+    telemetry = TelemetryRecorder(env="eval", enabled=True, span_exporter=exporter)
+    journal = JournalStore(engine, env="eval", telemetry=telemetry)
+    try:
+        async with FixtureHost() as host:
+            configure_host_now_resources(host)
+            lim_ip = "192.0.2.112"
+            seed_server_for_fixture_host(
+                repo,
+                host,
+                operation_id="op-seed-lim-sm",
+                session_id="sess-seed-lim-sm",
+                server_id="srv-lim-sm-1",
+                server_name="lim-sm-1",
+                ip=lim_ip,
+                short_desc="Test SM",
+                full_desc="Ubuntu 24 Linux",
+                tags=("host",),
+            )
+
+            in_mem_turn = InMemoryRoleTurnEventSink()
+            agent_sink = InMemoryAgentRunSink()
+            budget_registry = SessionBudgetRegistry()
+
+            client = make_i06_client(
+                [
+                    make_scripted_tool_reply(
+                        "delegate",
+                        {"server-name": "lim-sm-1", "prompt": "Проверь нагрузку"},
+                        call_id="c-del-sm-lim",
+                    ),
+                    make_scripted_tool_reply("host.now_resources", {}, call_id="c-loc-sm-lim"),
+                ],
+                fixture_ref="o03-t11-session-mgr",
+            )
+            runner = TurnRunner(client, get_real_qwen38_gate(), timeout_s=30.0)
+            deps = WorkGraphDeps(
+                turn_runner=runner,
+                server_repo=repo,
+                journal=journal,
+                budget_registry=budget_registry,
+                agent_run_sink=agent_sink,
+                turn_sink=in_mem_turn,
+                connection_factory=make_fixture_connection_factory({lim_ip: host}),
+                host_runtime_context_factory=make_fixed_host_context(),
+                utc_now=step_utc_clock(),
+                is_fixture=True,
+                fixture_ref="o03-t11-session-mgr",
+            )
+            mgr = SessionManager(
+                server_repo=repo,
+                journal=journal,
+                runner=LangGraphSessionRunner(work_graph=build_work_graph(deps)),
+            )
+            try:
+                created = await mgr.create_session(
+                    CreateSessionRequest(command_id="cmd-open-t11-sm", mode="work")
+                )
+                sid = created.session_id
+                snap0 = await mgr.get_snapshot(sid)
+                assert snap0.pending is not None and snap0.pending.kind == "prompt"
+
+                # Pre-seed budget at 98: orchestrator spends #99 (delegate), local agent hits #100 -> model_limit!
+                budget_registry.get_or_create(sid, "work", initial_used=98)
+
+                await mgr.submit_input(
+                    sid,
+                    SessionInputRequest(
+                        command_id="cmd-p1-t11-sm",
+                        input=PromptInput(
+                            kind="prompt",
+                            wait_id=snap0.pending.id,
+                            text="Проверь lim-sm-1",
+                        ),
+                    ),
+                )
+                await mgr.wait_for_background_step(sid)
+                final_snap = await mgr.get_snapshot(sid)
+            finally:
+                await mgr.shutdown()
+
+            client.assert_complete()
+            assert final_snap.closed is not None
+            assert final_snap.closed.reason == "model_limit"
+
+            # Under SessionManager (runtime is not None), execute_delegate MUST NOT prematurely close
+            # the delegate span with closed_event_id=None!
+            assert in_mem_turn.interrupted_spans == []
+
+            events = journal.list_events(scope_kind="session", scope_id=sid)
+            closed_events = [e for e in events if e.kind == "session.closed"]
+            assert len(closed_events) == 1
+            closed_ev = closed_events[0]
+            assert closed_ev.payload["reason"] == "model_limit"
+
+            # ZERO synthetic tool.finished for parent delegate; agent.finished closed with model_limit.
+            assert [
+                e for e in events if e.kind == "tool.finished" and e.call_id == "c-del-sm-lim"
+            ] == []
+            agent_fin = [e for e in events if e.kind == "agent.finished"]
+            assert len(agent_fin) == 1
+            assert agent_fin[0].payload["outcome"] == "closed"
+            assert agent_fin[0].payload["close_reason"] == "model_limit"
+
+            # Real OTel delegate TOOL span MUST be closed by session.closed with exact closed_event_id!
+            telemetry.force_flush()
+            finished_spans = list(exporter.get_finished_spans())
+            delegate_spans = [
+                sp
+                for sp in finished_spans
+                if sp.attributes is not None
+                and sp.attributes.get("stackhand.call_id") == "c-del-sm-lim"
+            ]
+            assert len(delegate_spans) == 1
+            attrs = dict(delegate_spans[0].attributes or {})
+            assert attrs.get("stackhand.interrupted") is True
+            assert attrs.get("stackhand.close_reason") == "model_limit"
+            assert attrs.get("stackhand.closed_event_id") == closed_ev.event_id
+    finally:
+        telemetry.shutdown()
         engine.dispose()
 
 

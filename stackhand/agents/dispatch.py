@@ -269,6 +269,12 @@ def _validate_args_for_action(
     return None, parsed
 
 
+def _next_local_call_id(call_id_factory: Callable[[], str] | None) -> str:
+    if call_id_factory is not None:
+        return call_id_factory()
+    return f"local-{uuid4().hex}"
+
+
 def _inspect_single_call(
     *,
     message: AIMessage,
@@ -283,6 +289,7 @@ def _inspect_single_call(
     role: RoleName | None,
     validators: Mapping[str, type[BaseModel]] | None,
     force_struct_bad: bool = False,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> ReplyInspection:
     struct_bad = force_struct_bad
     name_missing_or_empty = False
@@ -360,7 +367,7 @@ def _inspect_single_call(
             call_id = invalid_calls[0]["id"]
             is_local_id = call_id in local_id_map
         else:
-            call_id = f"local-{uuid4().hex}"
+            call_id = _next_local_call_id(call_id_factory)
             is_local_id = True
     else:
         # Synthetic AIMessage without additional_kwargs["ollama_tool_calls"]
@@ -397,10 +404,10 @@ def _inspect_single_call(
                     is_local_id = call_id in local_id_map
                 elif raw_id is not None and not isinstance(raw_id, str):
                     struct_bad = True
-                    call_id = f"local-{uuid4().hex}"
+                    call_id = _next_local_call_id(call_id_factory)
                     is_local_id = True
                 else:
-                    call_id = f"local-{uuid4().hex}"
+                    call_id = _next_local_call_id(call_id_factory)
                     is_local_id = True
         elif len(invalid_calls) == 1 and len(valid_calls) == 0:
             itc = invalid_calls[0]
@@ -424,7 +431,7 @@ def _inspect_single_call(
                     call_id = raw_id
                     is_local_id = call_id in local_id_map
                 else:
-                    call_id = f"local-{uuid4().hex}"
+                    call_id = _next_local_call_id(call_id_factory)
                     is_local_id = True
         else:
             struct_bad = True
@@ -585,6 +592,7 @@ def parse_reply_message(
     *,
     role: RoleName | None = None,
     validators: Mapping[str, type[BaseModel]] | None = None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> ReplyInspection:
     """Parse and validate a single ``AIMessage`` through Priorities 1–5 (format & schema)."""
     _, tool_schemas = _index_tools(tools)
@@ -629,6 +637,7 @@ def parse_reply_message(
                 role=role,
                 validators=validators,
                 force_struct_bad=True,
+                call_id_factory=call_id_factory,
             )
 
         raw_count = len(raw_calls)
@@ -679,6 +688,7 @@ def parse_reply_message(
                 role=role,
                 validators=validators,
                 force_struct_bad=True,
+                call_id_factory=call_id_factory,
             )
 
         if raw_count > 1:
@@ -710,6 +720,7 @@ def parse_reply_message(
             thinking=thinking,
             role=role,
             validators=validators,
+            call_id_factory=call_id_factory,
         )
 
     # No raw ollama_tool_calls field: inspect decoded tool_calls + invalid_tool_calls
@@ -758,6 +769,7 @@ def parse_reply_message(
         thinking=thinking,
         role=role,
         validators=validators,
+        call_id_factory=call_id_factory,
     )
 
 
@@ -1159,6 +1171,7 @@ def inspect_turn_outcome(
     servers: Sequence[OrchestratorServerProjection] | None = None,
     server_resolver: ServerResolverSource | None = None,
     artifact: InspectorArtifact | None = None,
+    call_id_factory: Callable[[], str] | None = None,
 ) -> TurnInspection:
     """Unified A03 entry point: inspects ``Reply`` (Priorities 1–6) and passes through ``Failure``/``NotSent``."""
     if isinstance(outcome, (Failure, NotSent)):
@@ -1170,6 +1183,7 @@ def inspect_turn_outcome(
         tools,
         role=role,
         validators=validators,
+        call_id_factory=call_id_factory,
     )
     return validate_state_conditions(
         parsed,

@@ -113,11 +113,17 @@ from .executor import (
     ActionExecutionRequest,
     DispatchEventSink,
     HandleExecutionOutput,
+    HandleReplayCallContext,
     PendingWaitCall,
+    ReplayHandleHandler,
     TurnMetadata,
     apply_wait_resolution,
 )
-from .local_agent import FixtureHandleOverride
+from .local_agent import (
+    FixtureHandleOverride,
+    _build_replay_call_context,
+    _normalize_context_handler_output,
+)
 from .observability import (
     REPLAY_SENTINEL_DB_KEY,
     ReplaySentinelCredentials,
@@ -130,8 +136,10 @@ from .observability import (
     emit_ssh_attempts_to_sink,
     extract_parent_context_from_runtime,
     extract_telemetry_meta_dict,
+    invoke_flexible_id_factory,
     is_replay_sentinel_credentials,
     make_journal_turn_event_sink,
+    mark_replay_propagating_exception,
     normalize_ssh_attempt_record,
 )
 from .projections import (
@@ -408,6 +416,7 @@ class InspectorHandleDispatcher:
         *,
         handle_executor: HandleExecutor | None = None,
         fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None,
+        replay_handle_handler: ReplayHandleHandler | None = None,
     ) -> None:
         self._handle_executor = handle_executor if handle_executor is not None else HandleExecutor()
         self._overrides: dict[str, FixtureHandleOverride] = {}
@@ -420,16 +429,21 @@ class InspectorHandleDispatcher:
                         handler=raw,
                         fixture_ref=f"fixture://handle/{name}",
                     )
+        self._replay_handle_handler = replay_handle_handler
 
     @property
     def handle_executor(self) -> HandleExecutor:
         return self._handle_executor
 
+    @property
+    def replay_handle_handler(self) -> ReplayHandleHandler | None:
+        return self._replay_handle_handler
+
     async def execute(
         self,
         req: ActionExecutionRequest,
         *,
-        reader: HostReader,
+        reader: HostReader | None,
         host_context: HostRuntimeContext,
         timeout_s: float | None = None,
     ) -> HandleExecutionOutput:
@@ -438,6 +452,45 @@ class InspectorHandleDispatcher:
         allowed = available("inspector")
         if req.name not in allowed:
             raise PermissionError(f"Ручка {req.name!r} недоступна для роли 'inspector'.")
+
+        # 0. Strict O-04 offline replay handle handler (pre-validation first; ZERO fallback to live HandleExecutor!)
+        if self._replay_handle_handler is not None:
+            typed_args = (
+                req.parsed_model
+                if isinstance(req.parsed_model, handle.arguments)
+                else handle.arguments.model_validate(dict(req.arguments))
+            )
+            pre_ctx = ValidationContext(
+                backup_paths=host_context.backup_paths,
+                configured_https_sites=frozenset(host_context.https_sites.keys()),
+            )
+            pre_err = validate_handle_arguments(req.name, typed_args, pre_ctx)
+            if pre_err is not None:
+                err_meta = build_validation_error_meta(req.name, typed_args, pre_err)
+                annotated_err = pre_err.with_telemetry_meta(err_meta)
+                return HandleExecutionOutput(
+                    result=annotated_err,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=err_meta.to_safe_dict(),
+                    ssh_attempts=(),
+                )
+            replay_ctx = _build_replay_call_context(req, handle_name=req.name)
+            try:
+                maybe_replay = self._replay_handle_handler(replay_ctx)
+                raw_replay_out = (
+                    await maybe_replay if inspect.isawaitable(maybe_replay) else maybe_replay
+                )
+                return _normalize_context_handler_output(
+                    raw_replay_out,
+                    handle_name=req.name,
+                    default_fixture_ref=f"replay://handle/{req.name}",
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                mark_replay_propagating_exception(exc)
+                raise
 
         override = self._overrides.get(req.name)
         if override is not None:
@@ -460,13 +513,50 @@ class InspectorHandleDispatcher:
                     ssh_attempts=(),
                 )
             eff_timeout = float(handle.timeout_s if timeout_s is None else timeout_s)
+            if override.context_handler is not None:
+                ctx_handler = override.context_handler
+                override_ctx = _build_replay_call_context(req, handle_name=req.name)
+                timeout_cm = asyncio.timeout(eff_timeout)
+                with collect_ssh_attempts_compat() as ssh_attempts:
+                    try:
+                        async with timeout_cm:
+                            maybe_ctx_out = ctx_handler(override_ctx)
+                            raw_ctx_out: Any = (
+                                await maybe_ctx_out
+                                if inspect.isawaitable(maybe_ctx_out)
+                                else maybe_ctx_out
+                            )
+                    except TransportFailure as exc:
+                        raw_ctx_out = exc.error
+                    except TimeoutError:
+                        if timeout_cm.expired():
+                            from stackhand.handles import infra_error
+
+                            raw_ctx_out = infra_error(
+                                subcode="timeout",
+                                comment=f"Время выполнения ручки {req.name} истекло ({eff_timeout:g} с).",
+                                example="Операция чтения не завершилась за отведённый таймаут.",
+                            )
+                        else:
+                            raise
+                if isinstance(raw_ctx_out, Observation) and host_context.count_tokens is not None:
+                    raw_ctx_out = raw_ctx_out.bounded(
+                        host_context.count_tokens, limit=host_context.token_limit
+                    )
+                return _normalize_context_handler_output(
+                    raw_ctx_out,
+                    handle_name=req.name,
+                    default_fixture_ref=override.fixture_ref,
+                    ssh_attempts=ssh_attempts,
+                )
+            assert override.handler is not None
             timeout_cm = asyncio.timeout(eff_timeout)
             with collect_ssh_attempts_compat() as ssh_attempts:
                 try:
                     async with timeout_cm:
                         res: HandleResult = await override.handler(
                             typed_args,
-                            reader,
+                            cast(HostReader, reader),
                             host_context,
                             eff_timeout,
                         )
@@ -491,6 +581,11 @@ class InspectorHandleDispatcher:
                 fixture_ref=override.fixture_ref,
                 telemetry_meta=extract_telemetry_meta_dict(res),
                 ssh_attempts=tuple(ssh_attempts),
+            )
+
+        if reader is None:
+            raise InvalidStateError(
+                f"Real HandleExecutor requires a HostReader to execute {req.name!r}"
             )
 
         exec_with_tel = getattr(self._handle_executor, "execute_with_telemetry", None)
@@ -883,6 +978,7 @@ class AddGraphDeps:
     handle_catalog: HandleCatalogSource = available
     handle_executor: HandleExecutor | None = None
     fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None
+    replay_handle_handler: ReplayHandleHandler | None = None
     install_policies: ProfileInstallPolicies | Mapping[str, InstallPolicy] = (
         DEFAULT_ADD_INSTALL_POLICIES
     )
@@ -910,8 +1006,14 @@ class AddGraphDeps:
     is_fixture: bool = False
     fixture_ref: str | None = None
     utc_now: Callable[[], datetime] = _default_utc_now
+    clock_fn: Callable[[], datetime] | None = None
     id_factory: Callable[[str], str] = _default_id_factory
-    wait_id_factory: Callable[[str, WaitKind, int], str] = _default_add_wait_id_factory
+    turn_id_factory: Callable[..., str] | None = None
+    model_call_id_factory: Callable[[], str] | None = None
+    call_id_factory: Callable[[], str] | None = None
+    wait_id_factory: Callable[..., str] = _default_add_wait_id_factory
+    operation_id_factory: Callable[[], str] | None = None
+    server_id_factory: Callable[[], str] | None = None
     emit_statuses: bool = True
     on_prepare_wait: Callable[[WaitState], None] | None = None
     on_node_entered: Callable[[str, Mapping[str, Any]], None] | None = None
@@ -965,6 +1067,35 @@ class AddGraphDeps:
             if self.checklist_text is not None
             else format_inspector_checklist()
         )
+
+    @property
+    def effective_clock(self) -> Callable[[], datetime]:
+        return self.clock_fn if self.clock_fn is not None else self.utc_now
+
+    def next_turn_id(self, role: str, turn_no: int) -> str:
+        if self.turn_id_factory is not None:
+            return invoke_flexible_id_factory(self.turn_id_factory, role, turn_no)
+        return f"turn-{turn_no}"
+
+    def next_model_call_id(self) -> str:
+        if self.model_call_id_factory is not None:
+            return self.model_call_id_factory()
+        return self.id_factory("mc")
+
+    def next_wait_id(self, session_id: str, wait_kind: WaitKind, counter: int) -> str:
+        return invoke_flexible_id_factory(self.wait_id_factory, session_id, wait_kind, counter)
+
+    def next_operation_id(self) -> str | None:
+        if self.operation_id_factory is not None:
+            return self.operation_id_factory()
+        return None
+
+    def next_server_id(self) -> str | None:
+        if self.fixed_server_id is not None:
+            return self.fixed_server_id
+        if self.server_id_factory is not None:
+            return self.server_id_factory()
+        return None
 
     def resolve_admission(
         self,
@@ -1130,8 +1261,14 @@ def _resolve_sinks_and_observer(
 ) -> tuple[TurnObserver | None, DispatchEventSink | None, RoleTurnEventSink | None]:
     journal = _resolve_journal(deps, runtime)
     observer = compose_turn_observers(make_journal_turn_observer(journal), deps.observer)
-    event_sink = compose_dispatch_sinks(make_journal_dispatch_sink(journal), deps.event_sink)
-    turn_sink = compose_turn_event_sinks(make_journal_turn_event_sink(journal), deps.turn_sink)
+    event_sink = compose_dispatch_sinks(
+        make_journal_dispatch_sink(journal, clock_fn=deps.effective_clock),
+        deps.event_sink,
+    )
+    turn_sink = compose_turn_event_sinks(
+        make_journal_turn_event_sink(journal, clock_fn=deps.effective_clock),
+        deps.turn_sink,
+    )
     return observer, event_sink, turn_sink
 
 
@@ -1304,6 +1441,7 @@ def _safe_journal_add_step(
     role: str | None = None,
     turn_id: str | None = None,
     ts: datetime | None = None,
+    clock_fn: Callable[[], datetime] | None = None,
     env: JournalEnv = "client",
     credentials: Any = None,
     needs_reconciliation_on_failure: bool = True,
@@ -1314,6 +1452,7 @@ def _safe_journal_add_step(
     """Record an `add.step` journal entry with strict secret scrubbing & fallback on DB outage."""
     if journal is None:
         return
+    eff_ts = ts if ts is not None else (clock_fn() if clock_fn is not None else None)
     clean_details: dict[str, Any] | None = None
     if details is not None:
         clean_details = _scrub_value_for_credentials(dict(details), credentials)
@@ -1330,7 +1469,7 @@ def _safe_journal_add_step(
             server_id=server_id,
             role=role,
             turn_id=turn_id,
-            ts=ts,
+            ts=eff_ts,
             env=env,
             parent_context=parent_context,
             duration_ns=duration_ns,
@@ -1354,6 +1493,7 @@ def _safe_journal_add_step(
                 "outcome": outcome,
                 "details": clean_details,
             },
+            ts=eff_ts,
             close_session=False,
         )
 
@@ -1368,10 +1508,13 @@ def _safe_journal_system_error(
     needs_reconciliation: bool = False,
     context: Mapping[str, Any] | None = None,
     credentials: Any = None,
+    ts: datetime | None = None,
+    clock_fn: Callable[[], datetime] | None = None,
 ) -> None:
     """Record a `system.error` entry safely (falling back to JSON app log if SQLite is down)."""
     if journal is None:
         return
+    eff_ts = ts if ts is not None else (clock_fn() if clock_fn is not None else None)
     safe_detail = _scrub_for_credentials(detail, credentials)
     safe_ctx: dict[str, Any] | None = None
     if context is not None:
@@ -1384,6 +1527,7 @@ def _safe_journal_system_error(
         exception_type=exception_type,
         needs_reconciliation=needs_reconciliation,
         context=safe_ctx,
+        ts=eff_ts,
         close_session=False,
     )
 
@@ -1634,6 +1778,8 @@ def _closed_add_update(
 def _resolve_admitted_form_and_op(
     state: Mapping[str, Any],
     runtime: SessionRuntimeContext | None,
+    *,
+    operation_id_factory: Callable[[], str] | None = None,
 ) -> tuple[InspectorFormProjection, str]:
     """Validate preflight admission gate before starting inspector (0 model calls if unadmitted)."""
     raw_status = state.get("preflight_status")
@@ -1645,6 +1791,11 @@ def _resolve_admitted_form_and_op(
     operation_id = state.get("operation_id")
     if (not isinstance(operation_id, str) or not operation_id.strip()) and runtime is not None:
         operation_id = runtime.operation_id
+    if (
+        (not isinstance(operation_id, str) or not operation_id.strip())
+        and operation_id_factory is not None
+    ):
+        operation_id = operation_id_factory()
     if not isinstance(operation_id, str) or not operation_id.strip():
         raise FormNotAdmittedError(
             "Cannot start add graph without a verified preflight operation_id"
@@ -1697,6 +1848,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
     handle_dispatcher = InspectorHandleDispatcher(
         handle_executor=deps.handle_executor,
         fixture_handle_overrides=deps.fixture_handle_overrides,
+        replay_handle_handler=deps.replay_handle_handler,
     )
 
     async def init_session(
@@ -1717,11 +1869,17 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 )
             op_id_raw = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
             if not isinstance(op_id_raw, str) or not op_id_raw.strip():
+                op_id_raw = deps.next_operation_id()
+            if not isinstance(op_id_raw, str) or not op_id_raw.strip():
                 raise FormNotAdmittedError("Add graph requires a non-empty operation_id")
             operation_id = op_id_raw
             form = add_state.admitted_form
         else:
-            form, operation_id = _resolve_admitted_form_and_op(state, runtime)
+            form, operation_id = _resolve_admitted_form_and_op(
+                state,
+                runtime,
+                operation_id_factory=deps.operation_id_factory,
+            )
             checklist_raw = state.get("checklist")
             checklist = (
                 checklist_raw
@@ -1781,7 +1939,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "operation_id": operation_id,
             },
             role="inspector",
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             needs_reconciliation_on_failure=False,
@@ -1844,8 +2002,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             )
 
         turn_no = int(state.get("turn_counter", 0)) + 1
-        turn_id = f"turn-{turn_no}"
-        model_call_id = deps.id_factory("mc")
+        turn_id = deps.next_turn_id("inspector", turn_no)
+        model_call_id = deps.next_model_call_id()
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
         operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
@@ -1868,6 +2026,17 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         admitted_form = add_state.admitted_form
 
         async def _execute_insp_handle(req: ActionExecutionRequest) -> HandleExecutionOutput:
+            if deps.replay_handle_handler is not None and deps.host_reader_factory is None:
+                host_ctx = (
+                    deps.host_runtime_context_factory(admitted_form)
+                    if deps.host_runtime_context_factory is not None
+                    else HostRuntimeContext(install_policies=deps.install_policies)
+                )
+                return await handle_dispatcher.execute(
+                    req,
+                    reader=None,
+                    host_context=host_ctx,
+                )
             reader, host_ctx, _ = _resolve_host_reader_and_context(deps, runtime, admitted_form)
             return await handle_dispatcher.execute(
                 req,
@@ -1883,6 +2052,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             session_id=add_state.thread_id,
             turn_id=turn_id,
             model_call_id=model_call_id,
+            call_id_factory=deps.call_id_factory,
             handle_catalog=deps.handle_catalog,
             executor=_execute_insp_handle,
             observer=observer,
@@ -1893,7 +2063,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
-            utc_now=deps.utc_now,
+            utc_now=deps.effective_clock,
+            clock_fn=deps.effective_clock,
         )
 
         decision = exec_result.decision
@@ -1939,7 +2110,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="end",
                         transition_reason="inspection_access_lost",
                         close_reason="inspection_access_lost",
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 _safe_journal_add_step(
@@ -1957,7 +2128,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     role="inspector",
                     turn_id=turn_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     needs_reconciliation_on_failure=False,
@@ -2069,7 +2240,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 next_node="curator_turn",
                 transition_reason="handoff_to_curator",
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         _safe_journal_add_step(
@@ -2088,7 +2259,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             role="inspector",
             turn_id=state.get("last_turn_id"),
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             needs_reconciliation_on_failure=False,
@@ -2117,8 +2288,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             )
 
         turn_no = int(state.get("turn_counter", 0)) + 1
-        turn_id = f"turn-{turn_no}"
-        model_call_id = deps.id_factory("mc")
+        turn_id = deps.next_turn_id("curator", turn_no)
+        model_call_id = deps.next_model_call_id()
         runtime = _extract_runtime(config)
         journal = _resolve_journal(deps, runtime)
         operation_id = state.get("operation_id") or (runtime.operation_id if runtime is not None else None)
@@ -2157,6 +2328,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             session_id=add_state.thread_id,
             turn_id=turn_id,
             model_call_id=model_call_id,
+            call_id_factory=deps.call_id_factory,
             executor=None,
             observer=observer,
             event_sink=event_sink,
@@ -2167,7 +2339,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
-            utc_now=deps.utc_now,
+            utc_now=deps.effective_clock,
+            clock_fn=deps.effective_clock,
         )
 
         decision = exec_result.decision
@@ -2243,7 +2416,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     role="curator",
                     turn_id=turn_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     needs_reconciliation_on_failure=False,
@@ -2274,7 +2447,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     role="curator",
                     turn_id=turn_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     needs_reconciliation_on_failure=False,
@@ -2340,10 +2513,10 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         try:
             with collect_ssh_attempts_compat() as collected_attempts:
                 try:
-                    reader, _, raw_key = _resolve_host_reader_and_context(
-                        deps, runtime, add_state.admitted_form
-                    )
                     if deps.recheck_install_rights_handler is not None:
+                        reader, _, raw_key = _resolve_host_reader_and_context(
+                            deps, runtime, add_state.admitted_form
+                        )
                         maybe = deps.recheck_install_rights_handler(
                             add_state.admitted_form,
                             manifest_tags,
@@ -2352,7 +2525,64 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         )
                         if inspect.isawaitable(maybe):
                             await maybe
+                    elif deps.host_reader_factory is not None:
+                        reader, _, raw_key = _resolve_host_reader_and_context(
+                            deps, runtime, add_state.admitted_form
+                        )
+                        await reader.recheck_install_rights(
+                            add_state.artifact.tags,
+                            deps.install_policies,
+                            timeout_s=deps.ssh_check_timeout_s,
+                        )
+                    elif (
+                        deps.rights_rechecker is not None
+                        and is_replay_sentinel_credentials(credentials)
+                    ):
+                        recheck_res = await deps.rights_rechecker.recheck(
+                            cast(Any, credentials),
+                            manifest_tags,
+                        )
+                        if not recheck_res.ok:
+                            raw_code = recheck_res.code
+                            subcode_lit: Literal[
+                                "unreachable",
+                                "auth-rejected",
+                                "permission-denied",
+                                "source-missing",
+                                "timeout",
+                                "command-failed",
+                            ] = (
+                                cast(
+                                    Literal[
+                                        "unreachable",
+                                        "auth-rejected",
+                                        "permission-denied",
+                                        "source-missing",
+                                        "timeout",
+                                        "command-failed",
+                                    ],
+                                    raw_code,
+                                )
+                                if raw_code
+                                in {
+                                    "unreachable",
+                                    "auth-rejected",
+                                    "permission-denied",
+                                    "source-missing",
+                                    "timeout",
+                                    "command-failed",
+                                }
+                                else "permission-denied"
+                            )
+                            raise TransportFailure(
+                                subcode_lit,
+                                recheck_res.detail or "Install rights recheck failed.",
+                                "Проверьте права sudo для выбранных профилей установки.",
+                            )
                     else:
+                        reader, _, raw_key = _resolve_host_reader_and_context(
+                            deps, runtime, add_state.admitted_form
+                        )
                         await reader.recheck_install_rights(
                             add_state.artifact.tags,
                             deps.install_policies,
@@ -2369,7 +2599,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     scope_id=add_state.thread_id,
                     call_id=pending_call.call_id,
                     turn_id=last_turn_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
         except asyncio.CancelledError:
@@ -2386,7 +2616,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     scope_id=add_state.thread_id,
                     call_id=pending_call.call_id,
                     turn_id=last_turn_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             subcode = exc.error.subcode or "command-failed"
@@ -2415,7 +2645,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="end",
                         transition_reason="recheck_install_rights_access_lost",
                         close_reason="inspection_access_lost",
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                     turn_sink.on_state_write(
@@ -2432,7 +2662,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="end",
                         transition_reason="recheck_install_rights_access_lost",
                         close_reason="inspection_access_lost",
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 _safe_journal_add_step(
@@ -2452,7 +2682,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     role="curator",
                     turn_id=state.get("last_turn_id"),
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     needs_reconciliation_on_failure=False,
@@ -2496,7 +2726,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="recheck_install_rights_denied",
                     close_reason="deny",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
                 turn_sink.on_state_write(
@@ -2513,7 +2743,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="recheck_install_rights_denied",
                     close_reason="deny",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             _safe_journal_add_step(
@@ -2533,7 +2763,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 role="curator",
                 turn_id=state.get("last_turn_id"),
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 needs_reconciliation_on_failure=False,
@@ -2556,16 +2786,17 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     scope_id=add_state.thread_id,
                     call_id=pending_call.call_id,
                     turn_id=last_turn_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             safe_detail = _scrub_secret_text(f"{type(exc).__name__}: {exc}", raw_key=raw_key)
             if event_sink is not None:
+                err_mc_id = state.get("last_model_call_id") or deps.next_model_call_id()
                 event_sink.on_system_error(
                     session_id=add_state.thread_id,
                     role="curator",
                     turn_id=last_turn_id,
-                    model_call_id=state.get("last_model_call_id") or deps.id_factory("mc"),
+                    model_call_id=err_mc_id,
                     step="recheck_install_rights",
                     detail=safe_detail,
                     exception_type=type(exc).__name__,
@@ -2573,8 +2804,8 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     meta=TurnMetadata(
                         session_id=add_state.thread_id,
                         turn_id=last_turn_id,
-                        model_call_id=state.get("last_model_call_id") or deps.id_factory("mc"),
-                        ts=deps.utc_now(),
+                        model_call_id=err_mc_id,
+                        ts=deps.effective_clock(),
                         is_fixture=deps.is_fixture,
                         fixture_ref=deps.fixture_ref,
                         parent_context=parent_context,
@@ -2603,7 +2834,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="recheck_install_rights_error",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
                 turn_sink.on_state_write(
@@ -2620,7 +2851,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="recheck_install_rights_error",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_add_update(
@@ -2664,7 +2895,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 next_node="prepare_wait",
                 transition_reason="manifest_rights_verified",
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
             turn_sink.on_state_write(
@@ -2684,7 +2915,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 next_node="prepare_wait",
                 transition_reason="manifest_rights_verified",
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
 
@@ -2717,7 +2948,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             role="curator",
             turn_id=state.get("last_turn_id"),
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             needs_reconciliation_on_failure=False,
@@ -2768,7 +2999,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         wait_counter = int(state.get("wait_counter", 0)) + 1
         prepare_wait_count = int(state.get("prepare_wait_count", 0)) + 1
-        wait_id = deps.wait_id_factory(add_state.thread_id, wait_kind, wait_counter)
+        wait_id = deps.next_wait_id(add_state.thread_id, wait_kind, wait_counter)
 
         if wait_kind == "question":
             question_text = str(pending_call.arguments["question"])
@@ -2819,7 +3050,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 role="curator",
                 turn_id=state.get("last_turn_id"),
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 needs_reconciliation_on_failure=False,
@@ -2849,7 +3080,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node=next_route,
                 transition_reason=f"prepare_wait_{wait_kind}",
                 wait_id=wait_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         if deps.on_prepare_wait is not None:
@@ -2907,7 +3138,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     transition_reason="user_stop",
                     wait_id=prepared.wait_id,
                     close_reason="stopped",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_add_update(add_state, reason="stopped", step_name="user_stop")
@@ -2929,7 +3160,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         if pending_call is None:
             raise InvalidStateError("add wait_question resume missing pending_wait_call")
 
-        received_at = resume_payload.get("received_at") or deps.utc_now()
+        received_at = resume_payload.get("received_at") or deps.effective_clock()
         apply_wait_resolution(
             add_state,
             pending_call,
@@ -2954,7 +3185,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node=next_route,
                 transition_reason="wait_question_resolved",
                 wait_id=prepared.wait_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         return {
@@ -3010,7 +3241,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     transition_reason="user_stop",
                     wait_id=prepared.wait_id,
                     close_reason="stopped",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_add_update(add_state, reason="stopped", step_name="user_stop")
@@ -3039,7 +3270,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     transition_reason="card_decline",
                     wait_id=prepared.wait_id,
                     close_reason="deny",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_add_update(
@@ -3070,7 +3301,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node=confirm_route,
                     transition_reason="card_confirmed",
                     wait_id=prepared.wait_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -3093,7 +3324,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             if pending_call is None:
                 raise InvalidStateError("add wait_card remark resume missing pending_wait_call")
             before_branch = add_state.curator_branch
-            received_at = resume_payload.get("received_at") or deps.utc_now()
+            received_at = resume_payload.get("received_at") or deps.effective_clock()
             apply_wait_resolution(
                 add_state,
                 pending_call,
@@ -3115,7 +3346,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="curator_turn",
                     transition_reason="card_remark_received",
                     wait_id=prepared.wait_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
                 if add_state.curator_branch != before_branch:
@@ -3133,7 +3364,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="curator_turn",
                         transition_reason="after_third_card_remark",
                         wait_id=prepared.wait_id,
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
             return {
@@ -3210,7 +3441,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "supported_manifest_tags": list(manifest_tags),
             },
             role="curator",
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             needs_reconciliation_on_failure=False,
@@ -3359,7 +3590,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 "supported_manifest_tags": list(manifest_tags),
             },
             role="curator",
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -3405,6 +3636,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "replay_sentinel": replay_sentinel,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -3421,7 +3653,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="install_precondition",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -3462,10 +3694,11 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         # 0. Resolve exact InstallManifestSpec & verify alignment with confirmed card supported tags.
         #    Informational `unsupported:*` tags remain in the passport but NEVER enter supported_tags.
+        planned_server_id = deps.next_server_id()
         inspected_on = (
             deps.inspected_on_factory()
             if deps.inspected_on_factory is not None
-            else deps.utc_now().date()
+            else deps.effective_clock().date()
         )
         try:
             clean_tags = validate_tags(add_state.current_card.tags)
@@ -3479,11 +3712,11 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     if deps.manifest_version in installer.catalog.versions
                     else installer.catalog.active_version
                 )
-                now_preview_iso = deps.utc_now().astimezone(UTC).isoformat()
+                now_preview_iso = deps.effective_clock().astimezone(UTC).isoformat()
                 preview_intent = InstallIntent(
                     operation_id=operation_id,
                     session_id=add_state.thread_id,
-                    server_id=deps.fixed_server_id or "preview",
+                    server_id=planned_server_id or "preview",
                     card_revision=revision,
                     manifest_version=eff_version,
                     ip=conn_ip,
@@ -3514,13 +3747,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 needs_reconciliation=False,
                 context={"operation_id": operation_id, "card_revision": revision},
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
                 "install_operation_id": operation_id,
-                "install_server_id": deps.fixed_server_id,
+                "install_server_id": planned_server_id,
                 "install_manifest_version": deps.manifest_version,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
@@ -3549,13 +3783,14 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 needs_reconciliation=False,
                 context={"operation_id": operation_id, "card_revision": revision},
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
                 "install_operation_id": operation_id,
-                "install_server_id": deps.fixed_server_id,
+                "install_server_id": planned_server_id,
                 "install_manifest_version": manifest_spec.manifest_version,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
@@ -3588,7 +3823,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 tags_short_desc=add_state.current_card.tags_short_desc,
                 tags_full_desc=add_state.artifact.tags_full_desc,
                 inspected_on=inspected_on,
-                server_id=deps.fixed_server_id,
+                server_id=planned_server_id,
                 install_spec=manifest_spec.to_install_spec_dict(),
             )
         except asyncio.CancelledError:
@@ -3603,18 +3838,19 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 needs_reconciliation=False,
                 context={
                     "operation_id": operation_id,
-                    "server_id": deps.fixed_server_id,
+                    "server_id": planned_server_id,
                     "card_revision": revision,
                     "manifest_version": manifest_spec.manifest_version,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             return {
                 "consent_handoff": consent_dict,
                 "verified_install": None,
                 "install_operation_id": operation_id,
-                "install_server_id": deps.fixed_server_id,
+                "install_server_id": planned_server_id,
                 "install_manifest_version": manifest_spec.manifest_version,
                 "install_compensated": False,
                 "install_compensation_outcome": None,
@@ -3650,7 +3886,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             operation_id=intent.operation_id,
             server_id=intent.server_id,
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -3674,7 +3910,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 scope_kind="session",
                 scope_id=add_state.thread_id,
                 turn_id=state.get("last_turn_id"),
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         safe_recheck_detail = _scrub_for_credentials(recheck.detail, credentials)
@@ -3694,7 +3930,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             details=recheck_details,
             operation_id=intent.operation_id,
             server_id=intent.server_id,
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -3717,7 +3953,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="recheck_rights",
                     close_reason="install_failed",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -3756,7 +3992,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             operation_id=intent.operation_id,
             server_id=intent.server_id,
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -3809,7 +4045,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 scope_kind="session",
                 scope_id=add_state.thread_id,
                 turn_id=state.get("last_turn_id"),
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
 
@@ -3844,7 +4080,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 operation_id=intent.operation_id,
                 server_id=intent.server_id,
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 parent_context=parent_context,
@@ -3875,7 +4111,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         scope_kind="session",
                         scope_id=add_state.thread_id,
                         turn_id=state.get("last_turn_id"),
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 reconciled_receipt = None
@@ -3904,7 +4140,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     operation_id=intent.operation_id,
                     server_id=intent.server_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     parent_context=parent_context,
@@ -3919,7 +4155,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         scope_kind="session",
                         scope_id=add_state.thread_id,
                         turn_id=state.get("last_turn_id"),
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
 
@@ -3958,7 +4194,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     operation_id=intent.operation_id,
                     server_id=intent.server_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     parent_context=parent_context,
@@ -3989,7 +4225,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     operation_id=intent.operation_id,
                     server_id=intent.server_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     parent_context=parent_context,
@@ -4018,7 +4254,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 operation_id=intent.operation_id,
                 server_id=intent.server_id,
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 parent_context=parent_context,
@@ -4039,7 +4275,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason=receipt.failure_step or "install_failed_clean",
                     close_reason="install_failed",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             safe_warning = (
@@ -4087,7 +4323,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 operation_id=intent.operation_id,
                 server_id=intent.server_id,
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 parent_context=parent_context,
@@ -4108,7 +4344,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason=receipt.failure_step or "install_failed_residual",
                     close_reason="install_failed",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             safe_warning = (
@@ -4156,6 +4392,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "failure_step": receipt.failure_step,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -4172,7 +4409,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="install_reconcile",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -4217,7 +4454,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             operation_id=intent.operation_id,
             server_id=intent.server_id,
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -4308,6 +4545,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "replay_sentinel": replay_sentinel,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -4324,7 +4562,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="commit_precondition",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -4400,7 +4638,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 operation_id=verified.operation_id,
                 server_id=verified.server_id,
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 parent_context=parent_context,
@@ -4419,6 +4657,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "commit_tx_finished": False,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -4435,7 +4674,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="commit_reconcile",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -4515,7 +4754,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 },
                 operation_id=verified.operation_id,
                 server_id=verified.server_id,
-                ts=deps.utc_now(),
+                clock_fn=deps.effective_clock,
                 env=deps.env,
                 credentials=credentials,
                 parent_context=parent_context,
@@ -4534,7 +4773,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     operation_id=verified.operation_id,
                     server_id=verified.server_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     parent_context=parent_context,
@@ -4554,7 +4793,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="end",
                         transition_reason="commit_reconciled",
                         close_reason="added",
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 return {
@@ -4593,7 +4832,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         scope_kind="session",
                         scope_id=add_state.thread_id,
                         turn_id=state.get("last_turn_id"),
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 comp_needs_reconcile = comp.outcome != "cleaned" or len(comp.residual) > 0
@@ -4620,7 +4859,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     },
                     operation_id=verified.operation_id,
                     server_id=verified.server_id,
-                    ts=deps.utc_now(),
+                    clock_fn=deps.effective_clock,
                     env=deps.env,
                     credentials=credentials,
                     parent_context=parent_context,
@@ -4642,6 +4881,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         "residual": list(comp.residual),
                     },
                     credentials=credentials,
+                    clock_fn=deps.effective_clock,
                 )
                 add_state.closed_reason = "internal_error"
                 if turn_sink is not None:
@@ -4658,7 +4898,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                         next_node="end",
                         transition_reason="commit_compensate",
                         close_reason="internal_error",
-                        ts=deps.utc_now(),
+                        ts=deps.effective_clock(),
                         parent_context=parent_context,
                     )
                 return {
@@ -4702,6 +4942,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "observed_operation_id": reconciled.observed_operation_id,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -4718,7 +4959,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="commit_reconcile",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -4749,6 +4990,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     "commit_tx_finished": False,
                 },
                 credentials=credentials,
+                clock_fn=deps.effective_clock,
             )
             add_state.closed_reason = "internal_error"
             if turn_sink is not None:
@@ -4765,7 +5007,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason="commit_reconcile",
                     close_reason="internal_error",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -4795,7 +5037,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             },
             operation_id=intent.operation_id,
             server_id=intent.server_id,
-            ts=deps.utc_now(),
+            clock_fn=deps.effective_clock,
             env=deps.env,
             credentials=credentials,
             parent_context=parent_context,
@@ -4816,7 +5058,7 @@ def build_add_graph(deps: AddGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node="end",
                 transition_reason="commit",
                 close_reason="added",
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         return {
@@ -4954,9 +5196,11 @@ __all__ = [
     "AddRoute",
     "ConsentHandoffResult",
     "ConsentReceiver",
+    "HandleReplayCallContext",
     "InspectorHandleDispatcher",
     "ManifestSpecFactory",
     "RecheckInstallRightsHandler",
+    "ReplayHandleHandler",
     "VerifiedInstallHandoff",
     "add_state_from_dict",
     "add_state_to_dict",

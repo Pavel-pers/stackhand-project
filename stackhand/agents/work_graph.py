@@ -32,7 +32,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
 from stackhand.app.journal import JournalStorageError, JournalStore, redact_secrets
-from stackhand.app.servers import LocalAgentProjection, ServerRepository, TransportCredentials
+from stackhand.app.servers import (
+    LocalAgentProjection,
+    ServerError,
+    ServerRepository,
+    TransportCredentials,
+)
 from stackhand.handles import (
     Connection,
     HandleError,
@@ -58,7 +63,9 @@ from .dispatch import ReplyInspection, ResolvedDelegateTarget, ServerResolverSou
 from .executor import (
     DispatchDecision,
     DispatchEventSink,
+    HandleReplayCallContext,
     PendingWaitCall,
+    ReplayHandleHandler,
     TurnMetadata,
     apply_delegate_result,
     apply_wait_resolution,
@@ -79,12 +86,16 @@ from .local_agent import (
     parse_local_agent_output,
 )
 from .observability import (
+    ReplaySentinelCredentials,
     RoleTurnEventSink,
     TelemetryParentContext,
     collect_ssh_attempts_compat,
     compose_turn_event_sinks,
     emit_ssh_attempts_to_sink,
     extract_parent_context_from_runtime,
+    invoke_flexible_id_factory,
+    is_replay_propagating_exception,
+    is_replay_sentinel_credentials,
     make_journal_turn_event_sink,
 )
 from .projections import (
@@ -592,6 +603,8 @@ class WorkGraphDeps:
     handle_executor: HandleExecutor | None = None
     fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None
     type_a_handler: TypeAHandleHook | None = None
+    replay_handle_handler: ReplayHandleHandler | None = None
+    transport_credentials: TransportCredentials | ReplaySentinelCredentials | None = None
     known_hosts: str | None = None
     ssh_port: int = 22
     ssh_retry_delay_s: float = 5.0
@@ -605,8 +618,13 @@ class WorkGraphDeps:
     is_fixture: bool = False
     fixture_ref: str | None = None
     utc_now: Callable[[], datetime] = _default_utc_now
+    clock_fn: Callable[[], datetime] | None = None
     id_factory: Callable[[str], str] = _default_id_factory
-    wait_id_factory: Callable[[str, WaitKind, int], str] = _default_wait_id_factory
+    run_id_factory: Callable[[], str] | None = None
+    turn_id_factory: Callable[..., str] | None = None
+    model_call_id_factory: Callable[[], str] | None = None
+    call_id_factory: Callable[[], str] | None = None
+    wait_id_factory: Callable[..., str] = _default_wait_id_factory
     emit_statuses: bool = True
     on_prepare_wait: Callable[[WaitState], None] | None = None
 
@@ -634,6 +652,28 @@ class WorkGraphDeps:
     def resolved_local_agent_instruction(self) -> InstructionTemplate:
         assert self.local_agent_instruction is not None
         return self.local_agent_instruction
+
+    @property
+    def effective_clock(self) -> Callable[[], datetime]:
+        return self.clock_fn if self.clock_fn is not None else self.utc_now
+
+    def next_run_id(self) -> str:
+        if self.run_id_factory is not None:
+            return self.run_id_factory()
+        return self.id_factory("run")
+
+    def next_turn_id(self, role_or_scope: str, turn_no: int) -> str:
+        if self.turn_id_factory is not None:
+            return invoke_flexible_id_factory(self.turn_id_factory, role_or_scope, turn_no)
+        return f"turn-{turn_no}"
+
+    def next_model_call_id(self) -> str:
+        if self.model_call_id_factory is not None:
+            return self.model_call_id_factory()
+        return self.id_factory("mc")
+
+    def next_wait_id(self, session_id: str, wait_kind: WaitKind, counter: int) -> str:
+        return invoke_flexible_id_factory(self.wait_id_factory, session_id, wait_kind, counter)
 
     def resolve_admission(
         self,
@@ -779,9 +819,18 @@ def _resolve_sinks_and_observer(
 ]:
     journal = _resolve_journal(deps, runtime)
     observer = compose_turn_observers(make_journal_turn_observer(journal), deps.observer)
-    event_sink = compose_dispatch_sinks(make_journal_dispatch_sink(journal), deps.event_sink)
-    agent_sink = compose_agent_run_sinks(make_journal_agent_run_sink(journal), deps.agent_run_sink)
-    turn_sink = compose_turn_event_sinks(make_journal_turn_event_sink(journal), deps.turn_sink)
+    event_sink = compose_dispatch_sinks(
+        make_journal_dispatch_sink(journal, clock_fn=deps.effective_clock),
+        deps.event_sink,
+    )
+    agent_sink = compose_agent_run_sinks(
+        make_journal_agent_run_sink(journal, clock_fn=deps.effective_clock),
+        deps.agent_run_sink,
+    )
+    turn_sink = compose_turn_event_sinks(
+        make_journal_turn_event_sink(journal, clock_fn=deps.effective_clock),
+        deps.turn_sink,
+    )
     return observer, event_sink, agent_sink, turn_sink
 
 
@@ -844,32 +893,50 @@ def _resolve_delegate_runtime_target(
     effective_server_id = server_id or f"{target.server_name}@{target.ip}"
     effective_tags = tags if tags else ("host",)
 
-    creds: TransportCredentials | None = None
-    if server_repo is not None and server_id is not None:
-        creds = server_repo.get_transport_credentials(server_id)
-        if creds.ip != target.ip:
-            raise InvalidStateError(
-                f"Transport credentials IP {creds.ip!r} disagrees with resolved target IP {target.ip!r}"
-            )
-
+    creds: TransportCredentials | ReplaySentinelCredentials | None = deps.transport_credentials
     if deps.host_reader_factory is not None:
-        reader = deps.host_reader_factory(target, creds)
+        if creds is None and server_repo is not None and server_id is not None:
+            try:
+                loaded_creds = server_repo.get_transport_credentials(server_id)
+            except (ServerError, KeyError, LookupError, ValueError):
+                loaded_creds = None
+            if loaded_creds is not None:
+                if (
+                    not is_replay_sentinel_credentials(loaded_creds)
+                    and loaded_creds.ip != target.ip
+                ):
+                    raise InvalidStateError(
+                        f"Transport credentials IP {loaded_creds.ip!r} disagrees with resolved target IP {target.ip!r}"
+                    )
+                creds = loaded_creds
+        reader = deps.host_reader_factory(target, cast("TransportCredentials | None", creds))
     else:
+        if is_replay_sentinel_credentials(creds):
+            raise InvalidStateError(
+                "ReplaySentinelCredentials cannot construct a live SSH Connection or HostReader"
+            )
+        if server_repo is not None and server_id is not None:
+            creds = server_repo.get_transport_credentials(server_id)
+            if creds.ip != target.ip:
+                raise InvalidStateError(
+                    f"Transport credentials IP {creds.ip!r} disagrees with resolved target IP {target.ip!r}"
+                )
         if creds is None:
             raise InvalidStateError(
                 "Cannot construct HostReader without ServerRepository credentials or host_reader_factory"
             )
+        real_creds = cast(TransportCredentials, creds)
         if deps.connection_factory is not None:
-            conn = deps.connection_factory(target, creds)
+            conn = deps.connection_factory(target, real_creds)
         else:
             if not deps.known_hosts:
                 raise InvalidStateError(
                     "WorkGraphDeps.known_hosts is required to construct default SSH Connection"
                 )
             conn = Connection(
-                host=creds.ip,
-                user=creds.user,
-                private_key=creds.get_ssh_key(),
+                host=real_creds.ip,
+                user=real_creds.user,
+                private_key=real_creds.get_ssh_key(),
                 known_hosts=deps.known_hosts,
                 port=deps.ssh_port,
             )
@@ -964,6 +1031,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         handle_executor=deps.handle_executor,
         fixture_handle_overrides=deps.fixture_handle_overrides,
         type_a_handler=deps.type_a_handler,
+        replay_handle_handler=deps.replay_handle_handler,
     )
     local_subgraph_deps = LocalAgentSubgraphDeps(
         turn_runner=deps.turn_runner,
@@ -981,8 +1049,14 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         env=deps.env,
         is_fixture=deps.is_fixture,
         fixture_ref=deps.fixture_ref,
-        utc_now=deps.utc_now,
+        utc_now=deps.effective_clock,
+        clock_fn=deps.effective_clock,
         id_factory=deps.id_factory,
+        run_id_factory=deps.run_id_factory,
+        turn_id_factory=deps.turn_id_factory,
+        model_call_id_factory=deps.model_call_id_factory,
+        call_id_factory=deps.call_id_factory,
+        replay_handle_handler=deps.replay_handle_handler,
     )
     # Compiled with checkpointer=None so per-invocation calls inherit the parent InMemorySaver
     # under an isolated checkpoint namespace without leaking state across delegations.
@@ -1005,7 +1079,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             ws = work_state_from_dict(raw_ws)
         else:
             initial_prompt = _resolve_initial_prompt(state)
-            received_at = state.get("initial_prompt_received_at") or deps.utc_now()
+            received_at = state.get("initial_prompt_received_at") or deps.effective_clock()
             if "servers" in state and state["servers"] is not None:
                 raw_servers: Sequence[Any] = state["servers"]
             elif server_repo is not None:
@@ -1081,8 +1155,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             return _closed_state_update(ws, reason=ws.closed_reason, step_name="closed_guard")
 
         turn_no = int(state.get("turn_counter", 0)) + 1
-        turn_id = f"turn-{turn_no}"
-        model_call_id = deps.id_factory("mc")
+        turn_id = deps.next_turn_id("orchestrator", turn_no)
+        model_call_id = deps.next_model_call_id()
         runtime = _extract_runtime(config)
 
         if deps.emit_statuses and runtime is not None:
@@ -1106,6 +1180,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             session_id=ws.thread_id,
             turn_id=turn_id,
             model_call_id=model_call_id,
+            call_id_factory=deps.call_id_factory,
             executor=None,
             server_resolver=server_resolver,
             observer=observer,
@@ -1116,7 +1191,8 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
-            utc_now=deps.utc_now,
+            utc_now=deps.effective_clock,
+            clock_fn=deps.effective_clock,
         )
 
         decision = exec_result.decision
@@ -1252,16 +1328,17 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 turn_id=pending.turn_id,
             )
 
-        meta = TurnMetadata(
-            session_id=ws.thread_id,
-            turn_id=pending.turn_id,
-            model_call_id=pending.model_call_id,
-            server_id=pending.target.server_id,
-            ts=deps.utc_now(),
-            is_fixture=deps.is_fixture,
-            fixture_ref=deps.fixture_ref,
-            parent_context=parent_context,
-        )
+        def _make_delegate_meta(resolved_server_id: str | None = None) -> TurnMetadata:
+            return TurnMetadata(
+                session_id=ws.thread_id,
+                turn_id=pending.turn_id,
+                model_call_id=pending.model_call_id,
+                server_id=pending.target.server_id or resolved_server_id,
+                ts=deps.effective_clock() if (event_sink is not None or journal is not None) else None,
+                is_fixture=deps.is_fixture,
+                fixture_ref=deps.fixture_ref,
+                parent_context=parent_context,
+            )
 
         # Path A: Explicit custom DelegateHandler override (A-03 unit/dialog tests).
         if deps.delegate_handler is not None:
@@ -1286,13 +1363,15 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 raise
             except JournalStorageError:
                 raise
-            except Exception as exc:  # noqa: BLE001 — unexpected delegate bug maps to system.error + internal_error
+            except Exception as exc:
+                if is_replay_propagating_exception(exc):
+                    raise
                 return _handle_delegate_exception(
                     exc,
                     ws=ws,
                     pending=pending,
                     event_sink=event_sink,
-                    meta=meta,
+                    meta=_make_delegate_meta(),
                 )
 
             decision = pending.to_dispatch_decision(ws.consecutive_failures)
@@ -1302,7 +1381,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 result_content=result_content,
                 error=handle_error,
                 event_sink=event_sink,
-                meta=meta,
+                meta=_make_delegate_meta(),
                 duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
             )
             return {
@@ -1312,6 +1391,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             }
 
         # Path B: Real A-04 delegation (SSH pre-check via HostReader.before_delegate -> per-invocation subgraph).
+        resolved_server_id_for_meta: str | None = None
         try:
             (
                 server_id,
@@ -1320,6 +1400,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 reader,
                 host_context,
             ) = _resolve_delegate_runtime_target(deps, runtime, pending.target)
+            resolved_server_id_for_meta = server_id
 
             # 1. Verify SSH connectivity ONLY before every local-agent launch (2 attempts, 5s pause, 0 sudo).
             ssh_exc: TransportFailure | None = None
@@ -1337,7 +1418,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     run_id=None,
                     call_id=pending.call_id,
                     turn_id=pending.turn_id,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock() if turn_sink is not None else None,
                     parent_context=parent_context,
                 )
             if ssh_exc is not None:
@@ -1349,7 +1430,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     result_content="",
                     error=ssh_exc.error,
                     event_sink=event_sink,
-                    meta=meta,
+                    meta=_make_delegate_meta(server_id),
                     duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
                 )
                 return {
@@ -1359,7 +1440,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 }
 
             # 2. SSH succeeded -> launch per-invocation local_agent LangGraph subgraph (fresh memory, 20 reads).
-            run_id = deps.id_factory("run")
+            run_id = deps.next_run_id()
             admission = deps.resolve_admission(ws.thread_id, initial_used=ws.session_model_calls)
             exec_ctx = LocalAgentExecutionContext(
                 reader=reader,
@@ -1402,13 +1483,15 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             raise
         except JournalStorageError:
             raise
-        except Exception as exc:  # noqa: BLE001 — unexpected delegate bug maps to system.error + internal_error
+        except Exception as exc:
+            if is_replay_propagating_exception(exc):
+                raise
             return _handle_delegate_exception(
                 exc,
                 ws=ws,
                 pending=pending,
                 event_sink=event_sink,
-                meta=meta,
+                meta=_make_delegate_meta(resolved_server_id_for_meta),
             )
 
         # 3. Sync shared session counters (POST ceiling 100 & consecutive failure streaks) back to parent.
@@ -1430,18 +1513,21 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     executed=True,
                     first_problem=None,
                     linked_event_id=None,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                 )
             # Close the interrupted parent `delegate` TOOL span WITHOUT fabricating tool.finished (O-03-T11).
+            # Under `SessionManager` (`runtime is not None`), defer closure to `journal.close_session(...)`
+            # so `session.closed` stamps `stackhand.closed_event_id == session_closed_event_id`.
             if turn_sink is not None:
-                turn_sink.on_close_interrupted_tool_span(
-                    scope_kind="session",
-                    scope_id=ws.thread_id,
-                    run_id=None,
-                    call_id=pending.call_id,
-                    close_reason=close_reason,
-                    closed_event_id=None,
-                )
+                if runtime is None:
+                    turn_sink.on_close_interrupted_tool_span(
+                        scope_kind="session",
+                        scope_id=ws.thread_id,
+                        run_id=None,
+                        call_id=pending.call_id,
+                        close_reason=close_reason,
+                        closed_event_id=None,
+                    )
                 turn_sink.on_state_write(
                     scope_kind="session",
                     scope_id=ws.thread_id,
@@ -1457,7 +1543,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     next_node="end",
                     transition_reason=f"delegate_subgraph_{close_reason}",
                     close_reason=close_reason,
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return {
@@ -1482,7 +1568,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
             result_content=tool_content,
             result_payload=finished_payload,
             event_sink=event_sink,
-            meta=meta,
+            meta=_make_delegate_meta(resolved_server_id_for_meta),
             duration_ns=max(0, time.monotonic_ns() - delegate_started_mono_ns),
         )
         return {
@@ -1511,7 +1597,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
 
         wait_counter = int(state.get("wait_counter", 0)) + 1
         prepare_wait_count = int(state.get("prepare_wait_count", 0)) + 1
-        wait_id = deps.wait_id_factory(ws.thread_id, wait_kind, wait_counter)
+        wait_id = deps.next_wait_id(ws.thread_id, wait_kind, wait_counter)
 
         if wait_kind == "question":
             pending_call = pending_wait_call_from_dict(state.get("pending_wait_call"))
@@ -1561,7 +1647,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 scope_id=ws.thread_id,
                 scope="work",
                 role="orchestrator",
-                turn_id=state.get("last_turn_id"),
+                turn_id=state.get("last_turn_id") or f"wait:{wait_id}",
                 phase="applied",
                 field_name="wait",
                 before_safe=before_wait,
@@ -1569,7 +1655,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node=next_route,
                 transition_reason=f"prepare_wait_{wait_kind}",
                 wait_id=wait_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=_resolve_parent_context(deps, runtime),
             )
 
@@ -1615,7 +1701,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     scope_id=ws.thread_id,
                     scope="work",
                     role="orchestrator",
-                    turn_id=state.get("last_turn_id"),
+                    turn_id=state.get("last_turn_id") or f"wait:{prepared.wait_id}",
                     phase="applied",
                     field_name="closed_reason",
                     before_safe={"closed_reason": None, "wait_id": prepared.wait_id},
@@ -1624,7 +1710,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     transition_reason="user_stop",
                     wait_id=prepared.wait_id,
                     close_reason="stopped",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_state_update(ws, reason="stopped", step_name="user_stop")
@@ -1644,7 +1730,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         if pending_call is None:
             raise InvalidStateError("wait_question resume missing pending_wait_call")
 
-        received_at = resume_payload.get("received_at") or deps.utc_now()
+        received_at = resume_payload.get("received_at") or deps.effective_clock()
         apply_wait_resolution(
             ws,
             pending_call,
@@ -1657,7 +1743,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 scope_id=ws.thread_id,
                 scope="work",
                 role="orchestrator",
-                turn_id=state.get("last_turn_id"),
+                turn_id=state.get("last_turn_id") or f"wait:{prepared.wait_id}",
                 call_id=pending_call.call_id,
                 phase="applied",
                 field_name="wait",
@@ -1666,7 +1752,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node="orchestrator_turn",
                 transition_reason="question_reply_received",
                 wait_id=prepared.wait_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         replies = list(state.get("replies", []))
@@ -1712,7 +1798,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     scope_id=ws.thread_id,
                     scope="work",
                     role="orchestrator",
-                    turn_id=state.get("last_turn_id"),
+                    turn_id=state.get("last_turn_id") or f"wait:{prepared.wait_id}",
                     phase="applied",
                     field_name="closed_reason",
                     before_safe={"closed_reason": None, "wait_id": prepared.wait_id},
@@ -1721,7 +1807,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                     transition_reason="user_stop",
                     wait_id=prepared.wait_id,
                     close_reason="stopped",
-                    ts=deps.utc_now(),
+                    ts=deps.effective_clock(),
                     parent_context=parent_context,
                 )
             return _closed_state_update(ws, reason="stopped", step_name="user_stop")
@@ -1737,7 +1823,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
         if not isinstance(raw_text, str):
             raise InvalidStateError("wait_prompt resume requires string 'text'")
 
-        received_at = resume_payload.get("received_at") or deps.utc_now()
+        received_at = resume_payload.get("received_at") or deps.effective_clock()
         server_repo = _resolve_server_repo(deps, runtime)
         before_server_count = len(ws.servers)
         if "servers" in resume_payload and resume_payload["servers"] is not None:
@@ -1758,7 +1844,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 scope_id=ws.thread_id,
                 scope="work",
                 role="orchestrator",
-                turn_id=state.get("last_turn_id"),
+                turn_id=state.get("last_turn_id") or f"wait:{prepared.wait_id}",
                 phase="applied",
                 field_name="wait",
                 before_safe={
@@ -1776,7 +1862,7 @@ def build_work_graph(deps: WorkGraphDeps) -> StateGraph[Any, Any, Any, Any]:
                 next_node="orchestrator_turn",
                 transition_reason="new_prompt_received",
                 wait_id=prepared.wait_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 parent_context=parent_context,
             )
         prompts = list(state.get("prompts", []))
@@ -1854,12 +1940,237 @@ def compile_work_graph(
     return compiled.with_config({"recursion_limit": recursion_limit})
 
 
+# ---------------------------------------------------------------------------
+# O-04 Replay Seam: Seed Work Graph at `prepare_wait` -> `wait_prompt` (04.2)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SeededWaitPromptSnapshot:
+    """Verified checkpoint state seeded into a fresh ``InMemorySaver`` at ``wait_prompt`` (04.2)."""
+
+    next_nodes: tuple[str, ...]
+    wait_kind: WaitKind
+    wait_id: str
+    quotas: OrchestratorQuotas
+    history_len: int
+    session_model_calls: int
+    delivered_final_replies: int
+    state_values: dict[str, Any]
+    interrupts: tuple[Any, ...] = ()
+
+
+def _normalize_wait_prompt_snapshot_state(
+    snapshot_state: WorkLangGraphState | Mapping[str, Any],
+    *,
+    expected_wait_id: str | None = None,
+) -> tuple[dict[str, Any], WorkGraphState]:
+    """Validate and normalize a full ``WorkLangGraphState`` dict or raw ``work_state`` dict for seeding."""
+    if not isinstance(snapshot_state, Mapping):
+        raise TypeError(
+            f"snapshot_state must be a mapping, got {type(snapshot_state).__name__}."
+        )
+
+    if "work_state" in snapshot_state:
+        raw_ws = snapshot_state["work_state"]
+        if not isinstance(raw_ws, Mapping):
+            raise ValueError(
+                f"snapshot_state['work_state'] must be a mapping, got {type(raw_ws).__name__}."
+            )
+        try:
+            ws = work_state_from_dict(raw_ws)
+        except (KeyError, TypeError, ValueError, InvalidStateError) as exc:
+            raise ValueError(f"Invalid work_state in snapshot_state: {exc}") from exc
+        normalized: dict[str, Any] = deepcopy(dict(snapshot_state))
+        normalized["work_state"] = work_state_to_dict(ws)
+    else:
+        try:
+            ws = work_state_from_dict(snapshot_state)
+        except (KeyError, TypeError, ValueError, InvalidStateError) as exc:
+            raise ValueError(f"Invalid raw work_state snapshot: {exc}") from exc
+        normalized = {
+            "work_state": work_state_to_dict(ws),
+            "next_route": "wait_prompt",
+            "prepared_wait": wait_state_to_dict(ws.wait),
+        }
+
+    if ws.closed_reason is not None:
+        raise ValueError(
+            f"Cannot seed closed work graph at wait_prompt (closed_reason={ws.closed_reason!r})."
+        )
+    if ws.wait is None:
+        raise ValueError(
+            "Cannot seed work graph at wait_prompt: work_state.wait is missing."
+        )
+    if ws.wait.wait_kind != "prompt":
+        raise ValueError(
+            f"Cannot seed work graph at wait_prompt: expected wait_kind='prompt', "
+            f"got {ws.wait.wait_kind!r}."
+        )
+    if not isinstance(ws.wait.wait_id, str) or not ws.wait.wait_id.strip():
+        raise ValueError(
+            "Cannot seed work graph at wait_prompt: wait.wait_id must be a non-empty string."
+        )
+    if expected_wait_id is not None and ws.wait.wait_id != expected_wait_id:
+        raise ValueError(
+            f"Seeded wait_id mismatch: expected {expected_wait_id!r}, got {ws.wait.wait_id!r}."
+        )
+
+    raw_prepared = normalized.get("prepared_wait")
+    if raw_prepared is not None:
+        if not isinstance(raw_prepared, Mapping):
+            raise ValueError("snapshot_state['prepared_wait'] must be a mapping or None.")
+        try:
+            prepared = wait_state_from_dict(raw_prepared)
+        except (KeyError, TypeError, ValueError, InvalidStateError) as exc:
+            raise ValueError(f"Invalid prepared_wait in snapshot_state: {exc}") from exc
+        if prepared is None or prepared.wait_kind != "prompt":
+            raise ValueError(
+                f"Cannot seed work graph at wait_prompt: prepared_wait has wait_kind="
+                f"{prepared.wait_kind if prepared is not None else None!r}."
+            )
+        if prepared.wait_id != ws.wait.wait_id:
+            raise ValueError(
+                f"prepared_wait.wait_id {prepared.wait_id!r} disagrees with "
+                f"work_state.wait.wait_id {ws.wait.wait_id!r}."
+            )
+    else:
+        normalized["prepared_wait"] = wait_state_to_dict(ws.wait)
+
+    raw_next_route = normalized.get("next_route")
+    if raw_next_route is None:
+        normalized["next_route"] = "wait_prompt"
+    elif raw_next_route not in ("wait_prompt", "wait_question", "end"):
+        raise ValueError(
+            f"Cannot seed work graph at prepare_wait with next_route={raw_next_route!r}; "
+            "expected 'wait_prompt'."
+        )
+
+    prompts = [ws.initial_prompt] + [
+        ev.text for ev in ws.history if isinstance(ev, SubsequentPromptEvent)
+    ]
+    replies = [ev.text for ev in ws.history if isinstance(ev, WaitResolutionEvent)]
+    normalized.setdefault("session_id", ws.thread_id)
+    normalized.setdefault("servers", [s.to_wire_dict() for s in ws.servers])
+    normalized.setdefault("prompts", prompts)
+    normalized.setdefault("replies", replies)
+    normalized.setdefault("turn_counter", 0)
+    normalized.setdefault("wait_counter", 1)
+    normalized.setdefault("prepare_wait_count", 1)
+    if not isinstance(normalized.get("last_turn_id"), str) or not str(normalized["last_turn_id"]).strip():
+        normalized["last_turn_id"] = f"wait:{ws.wait.wait_id}"
+    normalized.setdefault("pending_delegate", None)
+    normalized.setdefault("pending_wait_call", None)
+    normalized.setdefault("pending_wait_kind", None)
+    normalized.setdefault("pending_reply_text", None)
+    normalized.setdefault("pending_reply_action", None)
+    normalized.setdefault("close_reason", None)
+    normalized.setdefault("final_message", None)
+    normalized.setdefault("final_speaker", "system")
+    normalized.setdefault("assistant_reply_before_close", None)
+    normalized.setdefault("step_name", None)
+    normalized.setdefault("needs_reconciliation", False)
+    return normalized, ws
+
+
+async def seed_work_graph_at_wait_prompt(
+    graph: Any,
+    config: Mapping[str, Any],
+    snapshot_state: WorkLangGraphState | Mapping[str, Any],
+    *,
+    expected_wait_id: str | None = None,
+    enter_interrupt: bool = False,
+) -> SeededWaitPromptSnapshot:
+    """Seed a clean ``InMemorySaver`` work graph directly at ``prepare_wait`` -> ``wait_prompt`` (04.2).
+
+    Mechanics verified on pinned ``langgraph==1.3.1``:
+    - ``await graph.aupdate_state(config, normalized_state, as_node="prepare_wait")`` writes the
+      snapshot into the checkpointer with ``snapshot.next == ("wait_prompt",)`` and zero model calls.
+    - Calling ``await graph.ainvoke(Command(resume=resume_payload), config=config)`` directly after
+      seeding enters ``wait_prompt``, delivers ``resume_payload`` out of ``interrupt(...)`` without
+      re-running ``prepare_wait`` or any prior prompt turns, and preserves all quotas & history.
+    - Passing ``enter_interrupt=True`` additionally runs ``await graph.ainvoke(None, config=config)``
+      (0 model calls) so ``wait_prompt`` pauses inside ``interrupt(...)`` and populates
+      ``snapshot.interrupts`` before ``Command(resume=...)`` is sent.
+    """
+    if not isinstance(config, Mapping):
+        raise TypeError(f"config must be a mapping, got {type(config).__name__}.")
+    configurable = config.get("configurable")
+    if not isinstance(configurable, Mapping) or not isinstance(configurable.get("thread_id"), str) or not str(configurable.get("thread_id")).strip():
+        raise ValueError("seed_work_graph_at_wait_prompt requires config['configurable']['thread_id'].")
+
+    normalized, expected_ws = _normalize_wait_prompt_snapshot_state(
+        snapshot_state,
+        expected_wait_id=expected_wait_id,
+    )
+    cfg = dict(config)
+    await graph.aupdate_state(cfg, normalized, as_node="prepare_wait")
+
+    pre_snap = await graph.aget_state(cfg)
+    pre_next = tuple(str(node) for node in (getattr(pre_snap, "next", ()) or ()))
+    if pre_next != ("wait_prompt",):
+        raise ValueError(
+            f"Seeded work graph did not route to ('wait_prompt',); got next={pre_next!r}."
+        )
+
+    if enter_interrupt:
+        await graph.ainvoke(None, config=cfg)
+
+    snap = await graph.aget_state(cfg)
+    next_nodes = tuple(str(node) for node in (getattr(snap, "next", ()) or ()))
+    if next_nodes != ("wait_prompt",):
+        raise ValueError(
+            f"Seeded work graph is not parked at ('wait_prompt',); got next={next_nodes!r}."
+        )
+
+    values = deepcopy(dict(getattr(snap, "values", {}) or {}))
+    seeded_raw_ws = values.get("work_state")
+    if seeded_raw_ws is None or not isinstance(seeded_raw_ws, Mapping):
+        raise ValueError("Seeded work graph snapshot is missing 'work_state'.")
+    seeded_ws = work_state_from_dict(seeded_raw_ws)
+    if seeded_ws.wait is None or seeded_ws.wait.wait_kind != "prompt":
+        raise ValueError(
+            f"Seeded work graph snapshot must have wait_kind='prompt', got {seeded_ws.wait!r}."
+        )
+    if not seeded_ws.wait.wait_id.strip():
+        raise ValueError("Seeded work graph snapshot has an empty wait_id.")
+    if expected_wait_id is not None and seeded_ws.wait.wait_id != expected_wait_id:
+        raise ValueError(
+            f"Seeded work graph wait_id mismatch: expected {expected_wait_id!r}, "
+            f"got {seeded_ws.wait.wait_id!r}."
+        )
+    if (
+        seeded_ws.quotas != expected_ws.quotas
+        or len(seeded_ws.history) != len(expected_ws.history)
+        or seeded_ws.session_model_calls != expected_ws.session_model_calls
+    ):
+        raise ValueError(
+            "Seeded work graph snapshot failed integrity check for quotas, history, or model call count."
+        )
+
+    interrupts = tuple(getattr(snap, "interrupts", ()) or ())
+    return SeededWaitPromptSnapshot(
+        next_nodes=next_nodes,
+        wait_kind=seeded_ws.wait.wait_kind,
+        wait_id=seeded_ws.wait.wait_id,
+        quotas=deepcopy(seeded_ws.quotas),
+        history_len=len(seeded_ws.history),
+        session_model_calls=seeded_ws.session_model_calls,
+        delivered_final_replies=seeded_ws.quotas.delivered_final_replies,
+        state_values=values,
+        interrupts=interrupts,
+    )
+
+
 __all__ = [
     "DEFAULT_WORK_RECURSION_LIMIT",
     "DelegateHandler",
     "DelegateRequest",
     "DelegateReturn",
+    "HandleReplayCallContext",
     "PendingDelegateCall",
+    "ReplayHandleHandler",
+    "SeededWaitPromptSnapshot",
     "WorkGraphDeps",
     "WorkLangGraphState",
     "WorkRoute",
@@ -1869,6 +2180,7 @@ __all__ = [
     "pending_delegate_to_dict",
     "pending_wait_call_from_dict",
     "pending_wait_call_to_dict",
+    "seed_work_graph_at_wait_prompt",
     "wait_state_from_dict",
     "wait_state_to_dict",
     "work_state_from_dict",

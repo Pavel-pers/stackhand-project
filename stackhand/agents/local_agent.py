@@ -36,6 +36,7 @@ from langgraph.graph import END, START, StateGraph
 from stackhand.app.journal import JournalStore, redact_secrets
 from stackhand.handles import (
     Arguments,
+    HandleError,
     HandleExecutor,
     HandleImpl,
     HandleResult,
@@ -61,6 +62,9 @@ from .executor import (
     ActionExecutionRequest,
     DispatchEventSink,
     HandleExecutionOutput,
+    HandleReplayCallContext,
+    ReplayHandleHandler,
+    ReplayHandleReturn,
 )
 from .observability import (
     PROCESS_INSTANCE_ID,
@@ -72,7 +76,10 @@ from .observability import (
     collect_ssh_attempts_compat,
     compose_turn_event_sinks,
     extract_telemetry_meta_dict,
+    invoke_flexible_id_factory,
     make_journal_turn_event_sink,
+    mark_replay_propagating_exception,
+    normalize_role_name,
     normalize_ssh_attempt_record,
 )
 from .projections import project_local_agent_server
@@ -265,12 +272,29 @@ class InMemoryAgentRunSink:
 class JournalStoreAgentRunSink:
     """Production adapter writing `agent.started` and `agent.finished` directly to U02 `JournalStore`."""
 
-    def __init__(self, store: JournalStore) -> None:
+    def __init__(
+        self,
+        store: JournalStore,
+        *,
+        clock_fn: Callable[[], datetime] | None = None,
+    ) -> None:
         self._store = store
+        self._clock_fn = clock_fn
 
     @property
     def store(self) -> JournalStore:
         return self._store
+
+    @property
+    def clock_fn(self) -> Callable[[], datetime] | None:
+        return self._clock_fn
+
+    def _resolve_ts(self, ts: datetime | str | None) -> datetime | str | None:
+        if ts is not None:
+            return ts
+        if self._clock_fn is not None:
+            return self._clock_fn()
+        return None
 
     def on_agent_started(
         self,
@@ -297,7 +321,7 @@ class JournalStoreAgentRunSink:
             task=str(redact_secrets(task)),
             role="local",
             turn_id=turn_id,
-            ts=ts,
+            ts=self._resolve_ts(ts),
             env=env,
             is_fixture=is_fixture,
             fixture_ref=fixture_ref,
@@ -335,7 +359,7 @@ class JournalStoreAgentRunSink:
             server_id=server_id,
             role="local",
             turn_id=turn_id,
-            ts=ts,
+            ts=self._resolve_ts(ts),
             env=env,
             is_fixture=is_fixture,
             fixture_ref=fixture_ref,
@@ -364,18 +388,22 @@ class CompositeAgentRunSink:
             call_with_supported_kwargs(sink.on_agent_finished, **kwargs)
 
 
-def make_journal_agent_run_sink(journal: JournalStore | None) -> AgentRunEventSink | None:
+def make_journal_agent_run_sink(
+    journal: JournalStore | None,
+    *,
+    clock_fn: Callable[[], datetime] | None = None,
+) -> AgentRunEventSink | None:
     """Wrap a U02 `JournalStore` in `JournalStoreAgentRunSink` when present."""
     if journal is None:
         return None
-    return JournalStoreAgentRunSink(journal)
+    return JournalStoreAgentRunSink(journal, clock_fn=clock_fn)
 
 
 def compose_agent_run_sinks(*sinks: AgentRunEventSink | None) -> AgentRunEventSink | None:
     """Combine non-None agent run sinks while flattening composites and deduplicating identical sinks/stores."""
     unique: list[AgentRunEventSink] = []
     seen_ids: set[int] = set()
-    seen_stores: set[int] = set()
+    seen_stores: dict[int, int] = {}
 
     def _add(item: AgentRunEventSink | None) -> None:
         if item is None:
@@ -387,8 +415,16 @@ def compose_agent_run_sinks(*sinks: AgentRunEventSink | None) -> AgentRunEventSi
         if isinstance(item, JournalStoreAgentRunSink):
             store_key = id(item.store)
             if store_key in seen_stores:
+                existing_idx = seen_stores[store_key]
+                existing = unique[existing_idx]
+                if (
+                    isinstance(existing, JournalStoreAgentRunSink)
+                    and existing.clock_fn is None
+                    and item.clock_fn is not None
+                ):
+                    unique[existing_idx] = item
                 return
-            seen_stores.add(store_key)
+            seen_stores[store_key] = len(unique)
         obj_key = id(item)
         if obj_key in seen_ids:
             return
@@ -419,22 +455,87 @@ TypeAHandleHook = Callable[
 class FixtureHandleOverride:
     """Explicit fixture override for one catalog handle, tagged `is_fixture=True` in U02."""
 
-    handler: HandleImpl
+    handler: HandleImpl | None = None
     fixture_ref: str = "fixture://handle"
+    context_handler: ReplayHandleHandler | None = None
+
+    def __post_init__(self) -> None:
+        if self.handler is None and self.context_handler is None:
+            raise ValueError("FixtureHandleOverride requires either 'handler' or 'context_handler'.")
+
+
+def _build_replay_call_context(
+    request: ActionExecutionRequest,
+    *,
+    handle_name: str,
+) -> HandleReplayCallContext:
+    return HandleReplayCallContext(
+        scope_kind=request.scope_kind,
+        scope_id=request.session_id or "",
+        run_id=request.run_id,
+        call_id=request.call_id,
+        parent_call_id=request.parent_call_id,
+        turn_id=request.turn_id or "",
+        model_call_id=request.model_call_id or "",
+        server_id=request.server_id,
+        role=normalize_role_name(request.role),
+        handle_name=handle_name,
+        arguments=deepcopy(dict(request.arguments)),
+    )
+
+
+def _normalize_context_handler_output(
+    raw_out: Any,
+    *,
+    handle_name: str,
+    default_fixture_ref: str,
+    ssh_attempts: Sequence[Mapping[str, Any]] = (),
+) -> HandleExecutionOutput:
+    if isinstance(raw_out, HandleExecutionOutput):
+        res = raw_out.result
+        eff_ref = raw_out.fixture_ref or default_fixture_ref
+        eff_meta = (
+            raw_out.telemetry_meta
+            if raw_out.telemetry_meta is not None
+            else extract_telemetry_meta_dict(res)
+        )
+        eff_attempts = raw_out.ssh_attempts if raw_out.ssh_attempts else tuple(ssh_attempts)
+        return HandleExecutionOutput(
+            result=res,
+            is_fixture=True,
+            fixture_ref=eff_ref,
+            telemetry_meta=eff_meta,
+            ssh_attempts=eff_attempts,
+        )
+    if isinstance(raw_out, (Observation, HandleError)):
+        return HandleExecutionOutput(
+            result=raw_out,
+            is_fixture=True,
+            fixture_ref=default_fixture_ref,
+            telemetry_meta=extract_telemetry_meta_dict(raw_out),
+            ssh_attempts=tuple(ssh_attempts),
+        )
+    raise TypeError(
+        f"Context/replay handle handler for {handle_name!r} returned unsupported type "
+        f"{type(raw_out).__name__}; expected HandleResult or HandleExecutionOutput."
+    )
 
 
 class LocalHandleDispatcher:
-    """Executes local-agent handles via real H-P2 `HandleExecutor` with clean Type A fixture hooks.
+    """Executes local-agent handles via real H-P2 `HandleExecutor` with clean Type A & O-04 replay hooks.
 
     Execution order:
     1. Canonical catalog lookup & strict `available("local", server_tags)` tag/role gate.
     2. Strict Pydantic argument validation against `handle.arguments`.
-    3. Explicit `fixture_handle_overrides` (runs real `validate_handle_arguments` + timeout +
+    3. Strict O-04 `replay_handle_handler` when configured (runs real `validate_handle_arguments`
+       BEFORE invoking the handler; NEVER falls back to live `HandleExecutor`; marks and propagates
+       handler exceptions cleanly; tags substituted outputs `is_fixture=True`).
+    4. Explicit `fixture_handle_overrides` (runs real `validate_handle_arguments` + timeout +
        `TransportFailure` mapping + token trimming, and tags `is_fixture=True`).
-    4. Explicit `type_a_handler` fixture hook when set and `handle.kind == "A"` (runs real
+    5. Explicit `type_a_handler` fixture hook when set and `handle.kind == "A"` (runs real
        `validate_handle_arguments` BEFORE calling the hook, takes precedence over
        `HandleExecutor` even after H-P5 registers Type A handles, and tags `is_fixture=True`).
-    5. Real `HandleExecutor.execute(...)` for all implemented handles (all 10 Type B handles,
+    6. Real `HandleExecutor.execute(...)` for all implemented handles (all 10 Type B handles,
        plus H-P5 Type A handles when `type_a_handler is None`), tagged `is_fixture=False`.
     """
 
@@ -444,6 +545,7 @@ class LocalHandleDispatcher:
         handle_executor: HandleExecutor | None = None,
         fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None,
         type_a_handler: TypeAHandleHook | None = None,
+        replay_handle_handler: ReplayHandleHandler | None = None,
         default_fixture_ref: str = "fixture://handle",
     ) -> None:
         self._executor = handle_executor if handle_executor is not None else HandleExecutor()
@@ -458,11 +560,16 @@ class LocalHandleDispatcher:
                         fixture_ref=f"{default_fixture_ref}/{name}",
                     )
         self._type_a_handler = type_a_handler
+        self._replay_handle_handler = replay_handle_handler
         self._default_fixture_ref = default_fixture_ref
 
     @property
     def handle_executor(self) -> HandleExecutor:
         return self._executor
+
+    @property
+    def replay_handle_handler(self) -> ReplayHandleHandler | None:
+        return self._replay_handle_handler
 
     async def execute(
         self,
@@ -493,6 +600,36 @@ class LocalHandleDispatcher:
             configured_https_sites=frozenset(context.https_sites.keys()),
         )
 
+        # 0. Strict O-04 offline replay handle handler (pre-validation first; ZERO fallback to live HandleExecutor!)
+        if self._replay_handle_handler is not None:
+            pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
+            if pre_err is not None:
+                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
+                annotated_err = pre_err.with_telemetry_meta(err_meta)
+                return HandleExecutionOutput(
+                    result=annotated_err,
+                    is_fixture=False,
+                    fixture_ref=None,
+                    telemetry_meta=err_meta.to_safe_dict(),
+                    ssh_attempts=(),
+                )
+            replay_ctx = _build_replay_call_context(request, handle_name=handle_name)
+            try:
+                maybe_replay = self._replay_handle_handler(replay_ctx)
+                raw_replay_out = (
+                    await maybe_replay if inspect.isawaitable(maybe_replay) else maybe_replay
+                )
+                return _normalize_context_handler_output(
+                    raw_replay_out,
+                    handle_name=handle_name,
+                    default_fixture_ref=f"replay://handle/{handle_name}",
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                mark_replay_propagating_exception(exc)
+                raise
+
         # 1. Explicit fixture handle override (runs real pre-SSH semantic validation first!)
         override = self._overrides.get(handle_name)
         if override is not None:
@@ -507,12 +644,46 @@ class LocalHandleDispatcher:
                     telemetry_meta=err_meta.to_safe_dict(),
                     ssh_attempts=(),
                 )
+            if override.context_handler is not None:
+                ctx_handler = override.context_handler
+                override_ctx = _build_replay_call_context(request, handle_name=handle_name)
+                with collect_ssh_attempts_compat() as ssh_attempts:
+                    timeout_cm = asyncio.timeout(effective_timeout)
+                    try:
+                        async with timeout_cm:
+                            maybe_ctx_out = ctx_handler(override_ctx)
+                            raw_ctx_out: Any = (
+                                await maybe_ctx_out
+                                if inspect.isawaitable(maybe_ctx_out)
+                                else maybe_ctx_out
+                            )
+                    except TransportFailure as exc:
+                        raw_ctx_out = exc.error
+                    except TimeoutError:
+                        if timeout_cm.expired():
+                            raw_ctx_out = infra_error(
+                                subcode="timeout",
+                                comment=f"Время выполнения ручки {handle_name} истекло ({effective_timeout:g} с).",
+                                example="Операция чтения не завершилась за отведённый таймаут.",
+                            )
+                        else:
+                            raise
+                if isinstance(raw_ctx_out, Observation) and context.count_tokens is not None:
+                    raw_ctx_out = raw_ctx_out.bounded(context.count_tokens, limit=context.token_limit)
+                return _normalize_context_handler_output(
+                    raw_ctx_out,
+                    handle_name=handle_name,
+                    default_fixture_ref=override.fixture_ref,
+                    ssh_attempts=ssh_attempts,
+                )
+            assert override.handler is not None
+            override_fn = override.handler
             with collect_ssh_attempts_compat() as ssh_attempts:
                 res = await self._run_with_timeout_and_budget(
                     handle_name=handle_name,
                     timeout_s=effective_timeout,
                     context=context,
-                    coro_factory=lambda: override.handler(
+                    coro_factory=lambda: override_fn(
                         typed_args,
                         cast(HostReader, reader),
                         context,
@@ -786,7 +957,13 @@ class LocalAgentSubgraphDeps:
     is_fixture: bool = False
     fixture_ref: str | None = None
     utc_now: Callable[[], datetime] = _default_utc_now
+    clock_fn: Callable[[], datetime] | None = None
     id_factory: Callable[[str], str] = _default_id_factory
+    run_id_factory: Callable[[], str] | None = None
+    turn_id_factory: Callable[..., str] | None = None
+    model_call_id_factory: Callable[[], str] | None = None
+    call_id_factory: Callable[[], str] | None = None
+    replay_handle_handler: ReplayHandleHandler | None = None
 
     def __post_init__(self) -> None:
         if self.instruction is None:
@@ -797,7 +974,39 @@ class LocalAgentSubgraphDeps:
                 f"got {self.instruction.role!r}"
             )
         if self.handle_dispatcher is None:
-            self.handle_dispatcher = LocalHandleDispatcher()
+            self.handle_dispatcher = LocalHandleDispatcher(
+                replay_handle_handler=self.replay_handle_handler,
+            )
+        elif (
+            self.replay_handle_handler is not None
+            and self.handle_dispatcher.replay_handle_handler is None
+        ):
+            self.handle_dispatcher = LocalHandleDispatcher(
+                handle_executor=self.handle_dispatcher.handle_executor,
+                fixture_handle_overrides=dict(self.handle_dispatcher._overrides),
+                type_a_handler=self.handle_dispatcher._type_a_handler,
+                replay_handle_handler=self.replay_handle_handler,
+                default_fixture_ref=self.handle_dispatcher._default_fixture_ref,
+            )
+
+    @property
+    def effective_clock(self) -> Callable[[], datetime]:
+        return self.clock_fn if self.clock_fn is not None else self.utc_now
+
+    def next_run_id(self) -> str:
+        if self.run_id_factory is not None:
+            return self.run_id_factory()
+        return self.id_factory("run")
+
+    def next_turn_id(self, run_id: str, turn_no: int) -> str:
+        if self.turn_id_factory is not None:
+            return invoke_flexible_id_factory(self.turn_id_factory, run_id, turn_no)
+        return f"{run_id}:turn-{turn_no}"
+
+    def next_model_call_id(self) -> str:
+        if self.model_call_id_factory is not None:
+            return self.model_call_id_factory()
+        return self.id_factory("mc")
 
     @property
     def resolved_instruction(self) -> InstructionTemplate:
@@ -1049,17 +1258,17 @@ def build_local_agent_subgraph(
         )
         event_sink = compose_dispatch_sinks(
             exec_ctx.event_sink if exec_ctx is not None else None,
-            make_journal_dispatch_sink(deps.journal),
+            make_journal_dispatch_sink(deps.journal, clock_fn=deps.effective_clock),
             deps.event_sink,
         )
         agent_sink = compose_agent_run_sinks(
             exec_ctx.agent_run_sink if exec_ctx is not None else None,
-            make_journal_agent_run_sink(deps.journal),
+            make_journal_agent_run_sink(deps.journal, clock_fn=deps.effective_clock),
             deps.agent_run_sink,
         )
         turn_sink = compose_turn_event_sinks(
             exec_ctx.turn_sink if exec_ctx is not None else None,
-            make_journal_turn_event_sink(deps.journal),
+            make_journal_turn_event_sink(deps.journal, clock_fn=deps.effective_clock),
             deps.turn_sink,
         )
         parent_context = (
@@ -1074,7 +1283,7 @@ def build_local_agent_subgraph(
         config: RunnableConfig,
     ) -> dict[str, Any]:
         session_id = str(state["session_id"])
-        run_id = str(state.get("run_id") or deps.id_factory("run"))
+        run_id = str(state.get("run_id") or deps.next_run_id())
         parent_call_id = str(state["parent_call_id"])
         parent_turn_id = str(state.get("parent_turn_id") or "turn-1")
         server_id = str(state["server_id"])
@@ -1104,7 +1313,7 @@ def build_local_agent_subgraph(
                 server_id=server_id,
                 task=delegation_prompt,
                 turn_id=parent_turn_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 env=deps.env,
                 is_fixture=deps.is_fixture,
                 fixture_ref=deps.fixture_ref,
@@ -1146,8 +1355,8 @@ def build_local_agent_subgraph(
             }
 
         turn_no = int(state.get("turn_counter", 0)) + 1
-        turn_id = f"{run_state.run_id}:turn-{turn_no}"
-        model_call_id = deps.id_factory("mc")
+        turn_id = deps.next_turn_id(run_state.run_id, turn_no)
+        model_call_id = deps.next_model_call_id()
 
         exec_ctx = _extract_exec_ctx(config)
         observer, event_sink, _, turn_sink, parent_context = _resolve_sinks(exec_ctx)
@@ -1185,6 +1394,7 @@ def build_local_agent_subgraph(
             session_id=run_state.thread_id,
             turn_id=turn_id,
             model_call_id=model_call_id,
+            call_id_factory=deps.call_id_factory,
             session_state=session_proxy,
             handle_catalog=deps.handle_catalog,
             executor=_execute_handle,
@@ -1196,7 +1406,8 @@ def build_local_agent_subgraph(
             env=deps.env,
             is_fixture=deps.is_fixture,
             fixture_ref=deps.fixture_ref,
-            utc_now=deps.utc_now,
+            utc_now=deps.effective_clock,
+            clock_fn=deps.effective_clock,
         )
 
         decision = exec_result.decision
@@ -1325,7 +1536,7 @@ def build_local_agent_subgraph(
                 result=result_payload,
                 server_id=server_id,
                 turn_id=last_turn_id,
-                ts=deps.utc_now(),
+                ts=deps.effective_clock(),
                 env=deps.env,
                 is_fixture=deps.is_fixture,
                 fixture_ref=deps.fixture_ref,
@@ -1390,6 +1601,7 @@ __all__ = [
     "AgentRunEventSink",
     "CompositeAgentRunSink",
     "FixtureHandleOverride",
+    "HandleReplayCallContext",
     "InMemoryAgentRunSink",
     "JournalStoreAgentRunSink",
     "LocalAgentExecutionContext",
@@ -1399,6 +1611,8 @@ __all__ = [
     "LocalAgentRunResult",
     "LocalAgentSubgraphDeps",
     "LocalHandleDispatcher",
+    "ReplayHandleHandler",
+    "ReplayHandleReturn",
     "TypeAHandleHook",
     "build_local_agent_subgraph",
     "compile_local_agent_subgraph",

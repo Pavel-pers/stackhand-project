@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 from uuid import uuid4
+from weakref import WeakSet
 
 from stackhand.app.journal import JournalStore, assert_no_secrets, redact_secrets
 from stackhand.handles import get_handle
@@ -62,6 +63,109 @@ PROCESS_INSTANCE_ID: str = f"proc-{uuid4().hex}"
 REPLAY_SENTINEL_DB_KEY: str = "<replay-in-memory-sentinel-no-ssh-key>"
 
 StateWritePhase = Literal["proposed", "applied", "rejected"]
+
+_REPLAY_PROPAGATE_ATTR: str = "__stackhand_replay_propagate__"
+_REPLAY_PROPAGATE_FALLBACK_SET: WeakSet[BaseException] = WeakSet()
+
+
+class ReplaySequenceExhaustedError(LookupError):
+    """Raised when a deterministic O-04 replay sequence factory is exhausted (0 silent fallbacks)."""
+
+
+class ReplayHandleError(RuntimeError):
+    """Explicit offline replay handle failure that always propagates without live fallback or internal_error."""
+
+
+def mark_replay_propagating_exception(exc: BaseException) -> BaseException:
+    """Tag ``exc`` so Group A executors/graphs re-raise it directly instead of mapping to ``internal_error``."""
+    try:
+        setattr(exc, _REPLAY_PROPAGATE_ATTR, True)
+    except AttributeError:
+        try:
+            _REPLAY_PROPAGATE_FALLBACK_SET.add(exc)
+        except TypeError:
+            pass
+    return exc
+
+
+def is_replay_propagating_exception(exc: BaseException) -> bool:
+    """Return True iff ``exc`` originated from a strict O-04 ``replay_handle_handler`` and must propagate."""
+    if isinstance(exc, ReplayHandleError):
+        return True
+    if getattr(exc, _REPLAY_PROPAGATE_ATTR, False) is True:
+        return True
+    try:
+        return exc in _REPLAY_PROPAGATE_FALLBACK_SET
+    except TypeError:
+        return False
+
+
+class ReplaySequenceFactory[T]:
+    """Zero-argument deterministic sequence emitter for O-04 IDs and scenario timestamps."""
+
+    def __init__(self, values: Sequence[T], *, label: str = "replay_sequence") -> None:
+        self._items: tuple[T, ...] = tuple(values)
+        self._label = label
+        self._index = 0
+
+    @property
+    def label(self) -> str:
+        return self._label
+
+    @property
+    def total(self) -> int:
+        return len(self._items)
+
+    @property
+    def consumed(self) -> int:
+        return self._index
+
+    @property
+    def remaining(self) -> int:
+        return len(self._items) - self._index
+
+    def __call__(self) -> T:
+        if self._index >= len(self._items):
+            raise ReplaySequenceExhaustedError(
+                f"Replay sequence {self._label!r} exhausted after {len(self._items)} item(s)."
+            )
+        value = self._items[self._index]
+        self._index += 1
+        return value
+
+
+def make_replay_sequence_factory[T](
+    values: Sequence[T],
+    *,
+    label: str = "replay_sequence",
+) -> ReplaySequenceFactory[T]:
+    """Build a strict ordered zero-arg factory raising ``ReplaySequenceExhaustedError`` on exhaustion."""
+    return ReplaySequenceFactory(values, label=label)
+
+
+def invoke_flexible_id_factory(fn: Callable[..., str], *default_args: Any) -> str:
+    """Invoke an ID factory supporting zero-arg ``() -> str``, ``StrictReplayIdQueue``, and positional callables."""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return fn(*default_args)
+
+    positional_params = [
+        p
+        for p in sig.parameters.values()
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    required_positional = [
+        p for p in positional_params if p.default is inspect.Parameter.empty
+    ]
+    has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+    if not required_positional:
+        if has_varargs:
+            return fn(*default_args)
+        return fn()
+    if has_varargs:
+        return fn(*default_args)
+    return fn(*default_args[: len(positional_params)])
 
 _SSH_OUTCOME_ALIASES: Mapping[str, SshAttemptOutcome] = {
     "ok": "ok",
@@ -1016,12 +1120,29 @@ class InMemoryRoleTurnEventSink:
 class JournalStoreRoleTurnEventSink:
     """Production adapter forwarding OD-002 turn/state/SSH/interrupted-tool calls to U ``JournalStore``."""
 
-    def __init__(self, store: JournalStore) -> None:
+    def __init__(
+        self,
+        store: JournalStore,
+        *,
+        clock_fn: Callable[[], datetime] | None = None,
+    ) -> None:
         self._store = store
+        self._clock_fn = clock_fn
 
     @property
     def store(self) -> JournalStore:
         return self._store
+
+    @property
+    def clock_fn(self) -> Callable[[], datetime] | None:
+        return self._clock_fn
+
+    def _resolve_ts(self, ts: datetime | str | None) -> datetime | str:
+        if ts is not None:
+            return ts
+        if self._clock_fn is not None:
+            return self._clock_fn()
+        return datetime.now(UTC)
 
     def on_turn_started(
         self,
@@ -1054,7 +1175,7 @@ class JournalStoreRoleTurnEventSink:
             node_name=node_name,
             started_mono_ns=started_mono_ns,
             process_instance_id=process_instance_id,
-            ts=ts if ts is not None else datetime.now(UTC),
+            ts=self._resolve_ts(ts),
             parent_context=parent_context,
         )
 
@@ -1111,7 +1232,7 @@ class JournalStoreRoleTurnEventSink:
             first_problem=_sanitize_optional_mapping(first_problem),
             first_problem_path=first_problem_path,
             error_code=error_code,
-            ts=ts if ts is not None else datetime.now(UTC),
+            ts=self._resolve_ts(ts),
             parent_context=parent_context,
         )
 
@@ -1150,7 +1271,7 @@ class JournalStoreRoleTurnEventSink:
             safe_summary=_sanitize_optional_mapping(safe_summary),
             snapshot_event_id=snapshot_event_id,
             snapshot_sha256=snapshot_sha256,
-            ts=ts if ts is not None else datetime.now(UTC),
+            ts=self._resolve_ts(ts),
             parent_context=parent_context,
         )
 
@@ -1199,7 +1320,7 @@ class JournalStoreRoleTurnEventSink:
             transition_reason=transition_reason,
             wait_id=wait_id,
             close_reason=close_reason,
-            ts=ts if ts is not None else datetime.now(UTC),
+            ts=self._resolve_ts(ts),
             parent_context=parent_context,
         )
 
@@ -1243,7 +1364,7 @@ class JournalStoreRoleTurnEventSink:
             run_id=run_id,
             call_id=call_id,
             turn_id=turn_id,
-            ts=ts if ts is not None else datetime.now(UTC),
+            ts=self._resolve_ts(ts),
             parent_context=parent_context,
         )
 
@@ -1326,18 +1447,22 @@ class CompositeRoleTurnEventSink:
         return closed_any
 
 
-def make_journal_turn_event_sink(journal: JournalStore | None) -> RoleTurnEventSink | None:
+def make_journal_turn_event_sink(
+    journal: JournalStore | None,
+    *,
+    clock_fn: Callable[[], datetime] | None = None,
+) -> RoleTurnEventSink | None:
     """Wrap a U02 ``JournalStore`` in ``JournalStoreRoleTurnEventSink`` when present."""
     if journal is None:
         return None
-    return JournalStoreRoleTurnEventSink(journal)
+    return JournalStoreRoleTurnEventSink(journal, clock_fn=clock_fn)
 
 
 def compose_turn_event_sinks(*sinks: RoleTurnEventSink | None) -> RoleTurnEventSink | None:
     """Combine non-None turn sinks while flattening composites and deduplicating identical sinks/stores."""
     unique: list[RoleTurnEventSink] = []
     seen_ids: set[int] = set()
-    seen_stores: set[int] = set()
+    seen_stores: dict[int, int] = {}
 
     def _add(item: RoleTurnEventSink | None) -> None:
         if item is None:
@@ -1349,8 +1474,16 @@ def compose_turn_event_sinks(*sinks: RoleTurnEventSink | None) -> RoleTurnEventS
         if isinstance(item, JournalStoreRoleTurnEventSink):
             store_key = id(item.store)
             if store_key in seen_stores:
+                existing_idx = seen_stores[store_key]
+                existing = unique[existing_idx]
+                if (
+                    isinstance(existing, JournalStoreRoleTurnEventSink)
+                    and existing.clock_fn is None
+                    and item.clock_fn is not None
+                ):
+                    unique[existing_idx] = item
                 return
-            seen_stores.add(store_key)
+            seen_stores[store_key] = len(unique)
         obj_key = id(item)
         if obj_key in seen_ids:
             return
@@ -1472,7 +1605,10 @@ __all__ = [
     "InMemoryRoleTurnEventSink",
     "JournalStoreRoleTurnEventSink",
     "NormalizedRole",
+    "ReplayHandleError",
     "ReplaySentinelCredentials",
+    "ReplaySequenceExhaustedError",
+    "ReplaySequenceFactory",
     "RoleTurnEventKind",
     "RoleTurnEventRecord",
     "RoleTurnEventSink",
@@ -1497,8 +1633,12 @@ __all__ = [
     "emit_ssh_attempts_to_sink",
     "extract_parent_context_from_runtime",
     "extract_telemetry_meta_dict",
+    "invoke_flexible_id_factory",
+    "is_replay_propagating_exception",
     "is_replay_sentinel_credentials",
     "make_journal_turn_event_sink",
+    "make_replay_sequence_factory",
+    "mark_replay_propagating_exception",
     "normalize_role_name",
     "normalize_ssh_attempt_outcome",
     "normalize_ssh_attempt_record",

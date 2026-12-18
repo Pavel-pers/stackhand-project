@@ -62,13 +62,17 @@ from .observability import (
     CompositeRoleTurnEventSink,
     InMemoryRoleTurnEventSink,
     JournalStoreRoleTurnEventSink,
+    ReplaySequenceExhaustedError,
+    ReplaySequenceFactory,
     RoleTurnEventSink,
     StateWritePhase,
     TelemetryParentContext,
     build_child_parent_context,
     call_with_supported_kwargs,
     compose_turn_event_sinks,
+    is_replay_propagating_exception,
     make_journal_turn_event_sink,
+    make_replay_sequence_factory,
     normalize_role_name,
     role_scope_for_role,
     safe_summary_sha256,
@@ -374,7 +378,7 @@ def compose_dispatch_sinks(*sinks: DispatchEventSink | None) -> DispatchEventSin
     """Combine non-None dispatch sinks while flattening composites and deduplicating identical sinks/stores."""
     unique: list[DispatchEventSink] = []
     seen_ids: set[int] = set()
-    seen_stores: set[int] = set()
+    seen_stores: dict[int, int] = {}
 
     def _add(item: DispatchEventSink | None) -> None:
         if item is None:
@@ -386,8 +390,16 @@ def compose_dispatch_sinks(*sinks: DispatchEventSink | None) -> DispatchEventSin
         if isinstance(item, JournalStoreDispatchSink):
             store_key = id(item.store)
             if store_key in seen_stores:
+                existing_idx = seen_stores[store_key]
+                existing = unique[existing_idx]
+                if (
+                    isinstance(existing, JournalStoreDispatchSink)
+                    and existing.clock_fn is None
+                    and item.clock_fn is not None
+                ):
+                    unique[existing_idx] = item
                 return
-            seen_stores.add(store_key)
+            seen_stores[store_key] = len(unique)
         obj_key = id(item)
         if obj_key in seen_ids:
             return
@@ -410,11 +422,19 @@ def make_journal_turn_observer(journal: JournalStore | None) -> TurnObserver | N
     return JournalStoreTurnObserver(journal)
 
 
-def make_journal_dispatch_sink(journal: JournalStore | None) -> DispatchEventSink | None:
+def make_journal_dispatch_sink(
+    journal: JournalStore | None,
+    *,
+    clock_fn: Callable[[], datetime] | None = None,
+) -> DispatchEventSink | None:
     """Wrap a U02 ``JournalStore`` in ``JournalStoreDispatchSink`` without double-closing."""
     if journal is None:
         return None
-    return JournalStoreDispatchSink(journal, close_session_on_system_error=False)
+    return JournalStoreDispatchSink(
+        journal,
+        close_session_on_system_error=False,
+        clock_fn=clock_fn,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -910,6 +930,7 @@ def begin_role_turn(
     session_id: str,
     turn_id: str,
     model_call_id: str | None = None,
+    model_call_id_factory: Callable[[], str] | None = None,
     session_state: WorkGraphState | None = None,
     scope_kind: str = "session",
     node_name: str | None = None,
@@ -917,6 +938,7 @@ def begin_role_turn(
     turn_sink: RoleTurnEventSink | None = None,
     parent_context: TelemetryParentContext | None = None,
     utc_now: Callable[[], datetime] = _default_utc_now,
+    clock_fn: Callable[[], datetime] | None = None,
 ) -> RoleTurnHandle:
     """Start one logical role turn AFTER open-session guard and BEFORE context assembly.
 
@@ -940,12 +962,19 @@ def begin_role_turn(
     if closed_reason is not None:
         raise InvalidStateError(f"Cannot begin role turn for closed session ({closed_reason})")
 
-    resolved_mc_id = model_call_id or _default_model_call_id()
+    effective_clock = clock_fn if clock_fn is not None else utc_now
+    resolved_mc_id = (
+        model_call_id
+        or (model_call_id_factory() if model_call_id_factory is not None else _default_model_call_id())
+    )
     run_id = state.run_id if isinstance(state, LocalAgentRunState) else None
     parent_call_id = state.parent_call_id if isinstance(state, LocalAgentRunState) else None
     server_id = state.server_id if isinstance(state, LocalAgentRunState) else None
     resolved_node = node_name or _default_node_name_for_role(role)
-    effective_sink = compose_turn_event_sinks(make_journal_turn_event_sink(journal), turn_sink)
+    effective_sink = compose_turn_event_sinks(
+        make_journal_turn_event_sink(journal, clock_fn=effective_clock),
+        turn_sink,
+    )
     started_mono_ns = time.monotonic_ns()
 
     started_res: Any = None
@@ -961,7 +990,7 @@ def begin_role_turn(
             node_name=resolved_node,
             started_mono_ns=started_mono_ns,
             process_instance_id=PROCESS_INSTANCE_ID,
-            ts=utc_now(),
+            ts=effective_clock(),
             parent_context=parent_context,
         )
 
@@ -999,7 +1028,7 @@ def begin_role_turn(
         parent_context=parent_context,
         child_parent_context=child_parent_ctx,
         turn_started_event_id=started_event_id,
-        utc_now=utc_now,
+        utc_now=effective_clock,
     )
 
 
@@ -1067,6 +1096,8 @@ async def execute_role_turn(
     session_id: str,
     turn_id: str,
     model_call_id: str | None = None,
+    model_call_id_factory: Callable[[], str] | None = None,
+    call_id_factory: Callable[[], str] | None = None,
     session_state: WorkGraphState | None = None,
     handle_catalog: HandleCatalogSource | None = None,
     executor: AsyncActionExecutor | None = None,
@@ -1083,6 +1114,7 @@ async def execute_role_turn(
     trace_id: str | None = None,
     span_id: str | None = None,
     utc_now: Callable[[], datetime] = _default_utc_now,
+    clock_fn: Callable[[], datetime] | None = None,
     invoke_executor_for_role_actions: bool = False,
 ) -> TurnExecutionResult:
     """Execute one complete A06 logical turn: turn.started -> A02 assembly -> I-3 `TurnRunner` -> A-02 dispatch.
@@ -1095,10 +1127,14 @@ async def execute_role_turn(
     if not isinstance(instruction, InstructionTemplate):
         raise TypeError(f"Expected InstructionTemplate, got {type(instruction).__name__}")
 
+    effective_clock = clock_fn if clock_fn is not None else utc_now
     role, mode, current_used, existing_closed, current_failures = _resolve_role_and_mode(
         state, session_state
     )
-    resolved_model_call_id = model_call_id or _default_model_call_id()
+    resolved_model_call_id = (
+        model_call_id
+        or (model_call_id_factory() if model_call_id_factory is not None else _default_model_call_id())
+    )
     call_limit = GRAPH_SPECS[mode].model_call_limit
 
     tracked = (
@@ -1142,7 +1178,7 @@ async def execute_role_turn(
                 break
 
     effective_turn_sink = compose_turn_event_sinks(
-        make_journal_turn_event_sink(inferred_journal),
+        make_journal_turn_event_sink(inferred_journal, clock_fn=effective_clock),
         turn_sink,
     )
 
@@ -1157,7 +1193,7 @@ async def execute_role_turn(
         journal=inferred_journal,
         turn_sink=effective_turn_sink,
         parent_context=parent_context,
-        utc_now=utc_now,
+        clock_fn=effective_clock,
     )
 
     run_id = state.run_id if isinstance(state, LocalAgentRunState) else None
@@ -1167,20 +1203,22 @@ async def execute_role_turn(
     before_shown_cards = (
         state.curator_quotas.shown_cards if isinstance(state, AddGraphState) else None
     )
-    meta = TurnMetadata(
-        session_id=session_id,
-        turn_id=turn_id,
-        model_call_id=resolved_model_call_id,
-        run_id=run_id,
-        parent_call_id=parent_call_id,
-        server_id=server_id,
-        ts=utc_now(),
-        is_fixture=is_fixture,
-        fixture_ref=fixture_ref,
-        trace_id=trace_id,
-        span_id=span_id,
-        parent_context=turn_handle.child_parent_context,
-    )
+
+    def _build_turn_meta() -> TurnMetadata:
+        return TurnMetadata(
+            session_id=session_id,
+            turn_id=turn_id,
+            model_call_id=resolved_model_call_id,
+            run_id=run_id,
+            parent_call_id=parent_call_id,
+            server_id=server_id,
+            ts=effective_clock() if (event_sink is not None or effective_turn_sink is not None) else None,
+            is_fixture=is_fixture,
+            fixture_ref=fixture_ref,
+            trace_id=trace_id,
+            span_id=span_id,
+            parent_context=turn_handle.child_parent_context,
+        )
 
     # Step 1: Deterministic A02 context assembly (before admission / POST).
     try:
@@ -1210,7 +1248,7 @@ async def execute_role_turn(
                 fmt_schema=None,
                 run_id=run_id,
                 context={"input_tokens": None},
-                meta=meta,
+                meta=_build_turn_meta(),
             )
         _mark_session_closed(state, session_state, "internal_error")
         turn_handle.record_state_write(
@@ -1313,7 +1351,7 @@ async def execute_role_turn(
                 fmt_schema=None,
                 run_id=run_id,
                 context={"input_tokens": input_tokens},
-                meta=meta,
+                meta=_build_turn_meta(),
             )
         _mark_session_closed(state, session_state, "internal_error")
         turn_handle.record_state_write(
@@ -1365,33 +1403,29 @@ async def execute_role_turn(
     at_ceiling = tracked.at_ceiling
 
     # Step 4: Dispatch outcome via A-02 unified executor (format-only on ceiling, no execution).
-    dispatch_meta = TurnMetadata(
-        session_id=session_id,
-        turn_id=turn_id,
-        model_call_id=resolved_model_call_id,
-        run_id=run_id,
-        parent_call_id=parent_call_id,
-        server_id=server_id,
-        ts=utc_now(),
-        is_fixture=is_fixture,
-        fixture_ref=fixture_ref,
-        trace_id=trace_id,
-        span_id=span_id,
-        parent_context=turn_handle.child_parent_context,
-    )
-    decision = await adispatch_turn(
-        outcome,
-        state=state,
-        tools=model_input.tools,
-        executor=executor,
-        session_state=session_state,
-        server_resolver=server_resolver,
-        at_model_call_ceiling=at_ceiling,
-        invoke_executor_for_role_actions=invoke_executor_for_role_actions,
-        event_sink=event_sink,
-        meta=dispatch_meta,
-        turn_sink=effective_turn_sink,
-    )
+    dispatch_meta = _build_turn_meta()
+    try:
+        decision = await adispatch_turn(
+            outcome,
+            state=state,
+            tools=model_input.tools,
+            executor=executor,
+            session_state=session_state,
+            server_resolver=server_resolver,
+            at_model_call_ceiling=at_ceiling,
+            invoke_executor_for_role_actions=invoke_executor_for_role_actions,
+            event_sink=event_sink,
+            meta=dispatch_meta,
+            turn_sink=effective_turn_sink,
+            call_id_factory=call_id_factory,
+        )
+    except asyncio.CancelledError:
+        turn_handle.finish(outcome="cancelled", error_code="cancelled")
+        raise
+    except Exception as exc:
+        if is_replay_propagating_exception(exc):
+            turn_handle.finish(outcome="error", error_code=type(exc).__name__)
+        raise
 
     next_node = _resolve_next_node_for_decision(
         role,
@@ -1536,6 +1570,8 @@ __all__ = [
     "CompositeTurnObserver",
     "InMemoryRoleTurnEventSink",
     "JournalStoreRoleTurnEventSink",
+    "ReplaySequenceExhaustedError",
+    "ReplaySequenceFactory",
     "RoleTurnEventSink",
     "RoleTurnHandle",
     "SessionBudgetRegistry",
@@ -1551,5 +1587,6 @@ __all__ = [
     "make_journal_dispatch_sink",
     "make_journal_turn_event_sink",
     "make_journal_turn_observer",
+    "make_replay_sequence_factory",
     "technical_message_for_close",
 ]
