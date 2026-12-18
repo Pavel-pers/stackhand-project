@@ -9,14 +9,13 @@
 - Senior O (Observability): `3ce46d6a-45c1-49ca-bbdd-d809845c8d6d`
 
 ## Status Summary
-- **Waves `I-1..I-14` COMPLETE!** (`289/289` in `pytests/inference/` [0 skips], `225/225` in `pytests/eval/` [0 skips], `ruff` & `mypy` 0 errors across 34 files, `CLEAN (0 leaks)`; merged cleanly atop `main@2d6a76d`; CP-O2 Peer Bug #1 fixed and verified against real `build_reproducible_manifest` across all 154 v0.5 leaves!).
+- **ALL Group I Waves (`I-1..I-14`, including live `I-12b` `O-02-T09`) 100% COMPLETE!** (`290/290` in `pytests/inference/` [0 skips], `ruff` & `mypy` 0 errors across 34 files, `CLEAN` zero-leak scan; `O-02-T09` live stand TTFT closed 100% on replacement L40 `Ollama 0.40.21` + `Phoenix 22.3.0` with persisted `o02_t09_live_ttft_report.{json,md}`!).
 
-## Active & Upcoming Triggers (`RD-008` Observability Batch)
-1. **Wave `I-12b` — Clean Live Run 2 Capture (`O-02-T09` Persisted Report, ~23:00 MSK):** Trigger: Root confirms replacement L40 VM & Phoenix tunnel (`127.0.0.1:11434` + `127.0.0.1:6006`) are online. Action: launch a fresh coder to run `LANGSMITH_TRACING=false uv run --no-sync python -m stackhand.inference.o02_t09_live` (~90s), persist sanitized `models/inference/stand_reports/o02_t09_live_ttft_report.{json,md}` + `<!-- O02_T09_LIVE_TTFT_SECTION -->` in `README.md`, and add the persisted-artifact assertion test in `pytests/inference/test_o02_t09_live.py`!
-2. **Worktree Note:** `coder-I/frontend/node_modules` lacks `echarts` (added in `O-05`), causing `test_u_p2_t16_openapi_regen_typescript_compile_and_protocol_examples` to fail in `coder-I` only; noted to Root for worktree `node_modules` APFS re-clone if needed.
-3. **Group O `O-06` Leader `3/2/1` Eval & `I12` Audit:** Ready to run full `O-06` `I12` reconciliation once the leader `3/2/1` cycle finishes.
+## Remaining Watchpoints (Post-Live `O-06` Eval)
+1. **Group O `O-06` Leader `3/2/1` Eval & `I12` Audit:** Ready to run full `stackhand.inference.baseline` reconciliation & hardware GPU audit on the live 489-run `O-06` leader `stackhand-qwen38-27b:q8` cycle once Group E/O finishes execution.
+2. **Worktree Note:** `coder-I/frontend/node_modules` lacks `echarts` (added in `O-05`) if full-repo TypeScript compile test is run inside `coder-I`.
 
 ## Closed Watchpoints
-- [x] `I-1..I-13` — ALL CLOSED & MERGED (`main@2d6a76d`).
-- [x] `I-14` (`CP-O2 Peer Bug #1` hotfix in `validate_strict_manifest_schedule_and_params` + real `build_reproducible_manifest` cross-group regression tests, `289/289` `pytests/inference`, `225/225` `pytests/eval`) — **CLOSED (`50b245e`, ready for merge)!**
+- [x] `I-1..I-14` — ALL CLOSED & MERGED (`main@f5b83c8`).
+- [x] `I-12b` (`O-02-T09` live 4-role TTFT capture `run_id=7d0b824dc2` on replacement L40 `Ollama 0.40.21` + `Phoenix 22.3.0`: 4/4 roles positive TTFT + exact parity, 4/4 live fault-injection modes, 4/4 Phoenix spans indexed, persisted `o02_t09_live_ttft_report.{json,md}` + offline gate `290/290`) — **CLOSED (`ff789ca`, ready for merge)!**
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
