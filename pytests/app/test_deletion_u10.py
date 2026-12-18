@@ -556,10 +556,14 @@ async def test_u_p6_t03_unreachable_timeout_exception_scrub_and_fallback_log(
         lines = [json.loads(line) for line in log_text.strip().splitlines() if line.strip()]
         assert len(lines) == 1
         assert lines[0]["event"] == "server.deleted.fallback"
-        assert lines[0]["server_id"] == sid_fb
-        assert lines[0]["install_operation_id"] == "op-t03-fb"
-        assert lines[0]["host_reachable"] is False
-        assert lines[0]["cleanup_outcome"] == "host_unreachable"
+        assert lines[0]["scope_kind"] == "operation"
+        assert lines[0]["scope_id"] == outcome.delete_operation_id
+        assert lines[0]["outcome"] == "host_unreachable"
+        assert lines[0]["reason_code"] == "storage_unavailable"
+        assert lines[0]["fallback"] is True
+        assert "seq" not in lines[0]
+        assert "ip" not in lines[0]
+        assert "warning" not in lines[0]
 
         await app.state.services.session_manager.shutdown()
         await app_timeout.state.services.session_manager.shutdown()

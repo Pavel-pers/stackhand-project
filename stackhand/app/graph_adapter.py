@@ -14,13 +14,18 @@ from datetime import date
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypedDict, cast, runtime_checkable
 from uuid import uuid4
 
+import langsmith
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Interrupt, interrupt
 
 from stackhand.agents.types import CloseReason, GraphMode, WaitKind
-from stackhand.app.journal import INTERNAL_ERROR_USER_MESSAGE, JournalStore
+from stackhand.app.journal import (
+    INTERNAL_ERROR_USER_MESSAGE,
+    JournalStore,
+    TelemetryParentContext,
+)
 from stackhand.app.schemas import PublicSpeaker, ServerCleanupOutcome
 from stackhand.app.servers import (
     InstallIntent,
@@ -243,6 +248,8 @@ class SessionRuntimeContext:
     transport_credentials: TransportCredentials | None
     emit_status: Callable[..., Awaitable[int]]
     emit_message: Callable[..., Awaitable[tuple[str, int]]]
+    telemetry_parent: TelemetryParentContext | None = None
+    request_id: str | None = None
 
 
 @runtime_checkable
@@ -382,7 +389,8 @@ class LangGraphSessionRunner:
                 "runtime": runtime,
             },
         }
-        raw_output = await graph.ainvoke(dict(initial_state), config=config)
+        with langsmith.tracing_context(enabled=False):
+            raw_output = await graph.ainvoke(dict(initial_state), config=config)
         return _parse_graph_output(raw_output)
 
     async def resume(
@@ -405,7 +413,8 @@ class LangGraphSessionRunner:
                 "runtime": runtime,
             },
         }
-        raw_output = await graph.ainvoke(Command(resume=dict(graph_input)), config=config)
+        with langsmith.tracing_context(enabled=False):
+            raw_output = await graph.ainvoke(Command(resume=dict(graph_input)), config=config)
         return _parse_graph_output(raw_output)
 
 

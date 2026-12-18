@@ -1318,10 +1318,13 @@ async def test_u_p2_t13_all_twelve_close_reasons_and_db_unavailable_fallback_log
     assert parsed_log["event"] == "system.error.fallback"
     assert parsed_log["scope_id"] == sid_down
     assert parsed_log["step"] == "graph_start"
-    assert "simulated_crash_with_db_down" in parsed_log["detail"]
-    assert parsed_log["exception_type"] == "RuntimeError"
-    assert parsed_log["close_reason"] == "internal_error"
-    assert parsed_log["user_message"] == INTERNAL_ERROR_USER_MESSAGE
+    assert parsed_log["outcome"] == "internal_error"
+    assert parsed_log["reason_code"] == "storage_unavailable"
+    assert parsed_log["fallback"] is True
+    assert "seq" not in parsed_log
+    assert "detail" not in parsed_log
+    assert "user_message" not in parsed_log
+    assert "simulated_crash_with_db_down" not in fallback_records[0]
     assert _TEST_KEY not in fallback_records[0]
 
     await app_down.state.services.session_manager.shutdown()

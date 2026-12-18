@@ -9,23 +9,25 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 from stackhand.app.db import utc_now_iso
 from stackhand.app.graph_adapter import ServerRemovalResult, ServerRemover
 from stackhand.app.install import DEFAULT_UNINSTALL_TIMEOUT_S
 from stackhand.app.journal import (
+    ActiveRequestHandle,
     JournalStorageError,
     JournalStore,
-    redact_secrets,
     scrub_secret_text,
 )
 from stackhand.app.schemas import ServerCleanupOutcome
 from stackhand.app.servers import ServerRepository, TransportCredentials
+from stackhand.observability.contracts import TraceMode, is_safe_technical_id
+from stackhand.observability.safe_log import SAFE_LOG_EXTRA_ATTR, SafeLogRecord
 
 UNREACHABLE_DELETE_WARNING = (
     "Хост был недоступен при удалении; запись удалена из списка, но логгеры остались на сервере. "
@@ -206,47 +208,44 @@ class ServerDeletionService:
         self,
         *,
         delete_operation_id: str,
-        server_id: str,
-        server_name: str,
-        ip: str,
-        install_operation_id: str,
-        manifest_version: str,
-        host_reachable: bool,
         cleanup_outcome: ServerCleanupOutcome,
-        residual: tuple[str, ...],
-        warning: str | None,
-        storage_error: Exception,
-        raw_secret: str | None,
+        request_id: str | None = None,
+        trace_id: str | None = None,
+        trace_mode: TraceMode | None = None,
+        duration_ns: int | None = None,
     ) -> None:
-        record = redact_secrets(
-            {
-                "ts": utc_now_iso(),
-                "level": "ERROR",
-                "event": "server.deleted.fallback",
-                "env": self._journal.env,
-                "series_id": self._journal.series_id,
-                "scope_kind": "operation",
-                "scope_id": delete_operation_id,
-                "delete_operation_id": delete_operation_id,
-                "server_id": server_id,
-                "server_name": server_name,
-                "ip": ip,
-                "install_operation_id": install_operation_id,
-                "manifest_version": manifest_version,
-                "host_reachable": host_reachable,
-                "cleanup_outcome": cleanup_outcome,
-                "residual": list(residual),
-                "warning": scrub_secret_text(warning, raw_secret=raw_secret)
-                if warning is not None
-                else None,
-                "storage_error_type": type(storage_error).__name__,
-            }
+        eff_env: Literal["client", "eval"] = "eval" if self._journal.env == "eval" else "client"
+        eff_mode: TraceMode | None = trace_mode
+        if eff_env == "client":
+            eff_mode = "local_client" if trace_id is not None else None
+        safe_entry = SafeLogRecord(
+            observed_at_utc=utc_now_iso(),
+            level="ERROR",
+            env=eff_env,
+            logger=self._journal.fallback_logger.name,
+            event="server.deleted.fallback",
+            trace_id=trace_id,
+            trace_mode=eff_mode,
+            request_id=request_id if (request_id and is_safe_technical_id(request_id)) else None,
+            scope_kind="operation",
+            scope_id=(
+                delete_operation_id
+                if is_safe_technical_id(delete_operation_id)
+                else None
+            ),
+            unbound=(request_id is None and trace_id is None),
+            step="server.delete",
+            outcome=cleanup_outcome,
+            reason_code="storage_unavailable",
+            seq=None,
+            fallback=True,
+            duration_ns=duration_ns if (duration_ns is not None and duration_ns >= 0) else None,
         )
-        serialized = scrub_secret_text(
-            json.dumps(record, ensure_ascii=False, sort_keys=True),
-            raw_secret=raw_secret,
+        self._journal.fallback_logger.log(
+            logging.ERROR,
+            safe_entry.model_dump_json(exclude_none=True),
+            extra={SAFE_LOG_EXTRA_ATTR: safe_entry},
         )
-        self._journal.fallback_logger.error(serialized)
 
     async def delete_server(
         self,
@@ -264,12 +263,27 @@ class ServerDeletionService:
                 creds = self._servers.get_transport_credentials(server_id)
                 raw_secret = creds.get_ssh_key()
 
-                # 2. Compute supported toolkit tags only (never pass unsupported:* as toolkit profiles).
+                # 2. Open standalone operation request root for server deletion (O-01 #2 / T02).
+                op_id = delete_operation_id or f"del-{uuid4().hex}"
+                start_mono = self._journal.now_monotonic_ns()
+                del_req: ActiveRequestHandle | None = None
+                try:
+                    del_req = self._journal.start_request(
+                        scope_kind="operation",
+                        scope_id=op_id,
+                        request_kind="delete",
+                        operation_id=op_id,
+                        started_mono_ns=start_mono,
+                    )
+                except (JournalStorageError, OSError):
+                    del_req = None
+
+                # 3. Compute supported toolkit tags only (never pass unsupported:* as toolkit profiles).
                 supported_tags = tuple(
                     t for t in public["tags"] if isinstance(t, str) and not t.startswith("unsupported:")
                 )
 
-                # 3. Invoke pluggable H14 ServerRemover bounded by RD-005 uninstall_timeout_s.
+                # 4. Invoke pluggable H14 ServerRemover bounded by RD-005 uninstall_timeout_s.
                 try:
                     raw_removal = await self._invoke_remover(
                         server_id=meta.server_id,
@@ -279,6 +293,8 @@ class ServerDeletionService:
                         supported_tags=supported_tags,
                     )
                 except asyncio.CancelledError:
+                    if del_req is not None:
+                        self._journal.release_request_spans(del_req.request_id, error_code="cancelled")
                     raise
                 except TimeoutError:
                     raw_removal = ServerRemovalResult(
@@ -295,7 +311,7 @@ class ServerDeletionService:
                         warning=UNREACHABLE_DELETE_WARNING,
                     )
 
-                # 4. Normalize outcome & secret-scrubbed Russian warning.
+                # 5. Normalize outcome & secret-scrubbed Russian warning.
                 host_reachable = bool(raw_removal.host_reachable)
                 residual = tuple(
                     scrub_secret_text(str(item), raw_secret=raw_secret)
@@ -320,11 +336,25 @@ class ServerDeletionService:
                         residual=residual,
                     )
 
-                # 5. Always delete the SQLite row & permanently retire server_id (freeing canonical IP).
-                deleted = self._servers.delete_server(server_id)
+                warning_code: str | None = None
+                if warning is not None:
+                    if not host_reachable:
+                        warning_code = "host_unreachable"
+                    elif cleanup_outcome == "partial" or residual:
+                        warning_code = "partial_cleanup"
+                    else:
+                        warning_code = "cleanup_failed"
 
-                # 6. Record `server.deleted` in its own operation scope (fallback JSON log on DB failure).
-                op_id = delete_operation_id or f"del-{uuid4().hex}"
+                # 6. Always delete the SQLite row & permanently retire server_id (freeing canonical IP).
+                try:
+                    deleted = self._servers.delete_server(server_id)
+                except BaseException:
+                    if del_req is not None:
+                        self._journal.release_request_spans(del_req.request_id, error_code="storage_unavailable")
+                    raise
+
+                # 7. Record `server.deleted` & finish operation request (safe JSON fallback on DB failure).
+                step_dur = max(0, self._journal.now_monotonic_ns() - start_mono)
                 journal_persisted = True
                 logged_to_fallback = False
                 try:
@@ -339,23 +369,32 @@ class ServerDeletionService:
                         cleanup_outcome=cleanup_outcome,
                         residual=residual,
                         warning=warning,
+                        db_deleted=True,
+                        warning_code=warning_code,
+                        warning_shown=(warning is not None),
+                        duration_ns=step_dur,
+                        parent_context=del_req.telemetry_parent if del_req is not None else None,
                     )
-                except (JournalStorageError, OSError) as exc:
+                    if del_req is not None:
+                        self._journal.finish_request(
+                            del_req.request_id,
+                            outcome=cleanup_outcome,
+                        )
+                except (JournalStorageError, OSError):
+                    if del_req is not None:
+                        self._journal.release_request_spans(
+                            del_req.request_id,
+                            error_code="journal_storage_error",
+                        )
                     journal_persisted = False
                     logged_to_fallback = True
                     self._log_deleted_fallback(
                         delete_operation_id=op_id,
-                        server_id=deleted.server_id,
-                        server_name=deleted.server_name,
-                        ip=deleted.ip,
-                        install_operation_id=deleted.operation_id,
-                        manifest_version=deleted.manifest_version,
-                        host_reachable=host_reachable,
                         cleanup_outcome=cleanup_outcome,
-                        residual=residual,
-                        warning=warning,
-                        storage_error=exc,
-                        raw_secret=raw_secret,
+                        request_id=del_req.request_id if del_req is not None else None,
+                        trace_id=del_req.trace_id if del_req is not None else None,
+                        trace_mode=del_req.trace_mode if del_req is not None else None,
+                        duration_ns=step_dur,
                     )
 
                 return DeleteServerOutcome(

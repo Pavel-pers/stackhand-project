@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ from stackhand.app.graph_adapter import (
 )
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
+    ActiveRequestHandle,
     JournalNotFoundError,
     JournalStorageError,
     JournalStore,
@@ -134,6 +136,8 @@ class _LiveSession:
     shutting_down: bool = False
     graph_started: bool = False
     task: asyncio.Task[None] | None = None
+    active_request: ActiveRequestHandle | None = None
+    last_assistant_message_id: str | None = None
     all_public_events: list[PublicStreamEvent] = field(default_factory=list)
     history_events: list[PublicStreamEvent] = field(default_factory=list)
     input_receipts: dict[str, _InputReceiptEntry] = field(default_factory=dict)
@@ -169,11 +173,15 @@ class SessionManager:
         journal: JournalStore,
         runner: SessionGraphRunner | None = None,
         installer: ToolkitInstaller | None = None,
+        clock_fn: Callable[[], datetime | str] | None = None,
+        clock_source: str | None = None,
     ) -> None:
         self._server_repo = server_repo
         self._journal = journal
         self._runner: SessionGraphRunner = runner or LangGraphSessionRunner()
         self._installer: ToolkitInstaller = installer or SuccessToolkitInstaller()
+        self._clock_fn = clock_fn
+        self._clock_source = clock_source
         self._lock = asyncio.Lock()
         self._reset_lock = asyncio.Lock()
         self._resetting: bool = False
@@ -181,6 +189,11 @@ class SessionManager:
         self._create_receipts: dict[str, _CreateReceiptEntry] = {}
         self._sessions: dict[str, _LiveSession] = {}
         self._active_session: _LiveSession | None = None
+
+    def _next_event_ts(self) -> tuple[datetime | str | None, str | None]:
+        if self._clock_fn is not None:
+            return self._clock_fn(), self._clock_source or "scenario_clock"
+        return None, self._clock_source
 
     @property
     def runner(self) -> SessionGraphRunner:
@@ -342,13 +355,41 @@ class SessionManager:
                 )
                 form_description = admission.form.description
 
+            add_request_handle: ActiveRequestHandle | None = None
             try:
+                if req.mode == "add":
+                    assert admission is not None
+                    req_ts, req_cs = self._next_event_ts()
+                    add_request_handle = self._journal.start_request(
+                        scope_kind="session",
+                        scope_id=new_session_id,
+                        request_kind="add_session",
+                        session_id=new_session_id,
+                        operation_id=operation_id,
+                        preflight_operation_id=admission.operation_id,
+                        command_id=req.command_id,
+                        ts=req_ts,
+                        clock_source=req_cs,
+                    )
+                open_ts, open_cs = self._next_event_ts()
                 self._journal.open_session(
                     new_session_id,
                     mode=req.mode,
                     operation_id=operation_id,
+                    parent_context=(
+                        add_request_handle.telemetry_parent
+                        if add_request_handle is not None
+                        else None
+                    ),
+                    ts=open_ts,
+                    clock_source=open_cs,
                 )
             except JournalStorageError as exc:
+                if add_request_handle is not None:
+                    self._journal.release_request_spans(
+                        add_request_handle.request_id,
+                        error_code="journal_storage_error",
+                    )
                 self._journal.record_system_error_safe(
                     scope_kind="operation",
                     scope_id=operation_id or f"op-create-{uuid4().hex}",
@@ -357,6 +398,12 @@ class SessionManager:
                     exception_type=type(exc).__name__,
                     context={"mode": req.mode},
                     close_session=False,
+                    request_id=add_request_handle.request_id if add_request_handle is not None else None,
+                    parent_context=(
+                        add_request_handle.telemetry_parent
+                        if add_request_handle is not None
+                        else None
+                    ),
                 )
                 raise
 
@@ -371,6 +418,7 @@ class SessionManager:
                 form_description=form_description,
                 cursor=0,
                 can_stop=True,
+                active_request=add_request_handle,
             )
 
             if req.mode == "work":
@@ -489,13 +537,26 @@ class SessionManager:
 
             # Atomically consume the wait before any side effect or task dispatch.
             consumed_wait_id = session.pending.id
+            consumed_wait_kind = session.pending.kind
             session.pending = None
 
             if isinstance(input_payload, ConfirmInput):
                 # Atomic transition into protected install phase (can_stop=false, status emitted).
                 session.protected_install = True
                 session.can_stop = False
+                req_parent = (
+                    session.active_request.telemetry_parent
+                    if session.active_request is not None
+                    else None
+                )
                 try:
+                    if consumed_wait_kind in ("question", "card") and session.active_request is not None:
+                        self._journal.record_wait_resolved(
+                            session.active_request.request_id,
+                            wait_id=consumed_wait_id,
+                            close_kind="confirm",
+                        )
+                    step_ts, step_cs = self._next_event_ts()
                     self._journal.record_add_step(
                         scope_kind="session",
                         scope_id=session_id,
@@ -506,12 +567,19 @@ class SessionManager:
                             "card_revision": session.last_card_revision,
                         },
                         operation_id=session.operation_id,
+                        parent_context=req_parent,
+                        ts=step_ts,
+                        clock_source=step_cs,
                     )
+                    st_ts, st_cs = self._next_event_ts()
                     pos = self._journal.record_status(
                         session_id,
                         text=INSTALL_STATUS_TEXT,
                         can_stop=False,
                         code="installing",
+                        parent_context=req_parent,
+                        ts=st_ts,
+                        clock_source=st_cs,
                     )
                 except JournalStorageError as exc:
                     # Storage unavailable BEFORE install started: NEVER invoke installer!
@@ -559,7 +627,19 @@ class SessionManager:
 
             if isinstance(input_payload, DeclineInput):
                 # Decline closes directly by code with `deny` (zero install, zero extra model calls).
+                req_parent = (
+                    session.active_request.telemetry_parent
+                    if session.active_request is not None
+                    else None
+                )
                 try:
+                    if consumed_wait_kind in ("question", "card") and session.active_request is not None:
+                        self._journal.record_wait_resolved(
+                            session.active_request.request_id,
+                            wait_id=consumed_wait_id,
+                            close_kind="decline",
+                        )
+                    step_ts, step_cs = self._next_event_ts()
                     self._journal.record_add_step(
                         scope_kind="session",
                         scope_id=session_id,
@@ -570,6 +650,9 @@ class SessionManager:
                             "card_revision": session.last_card_revision,
                         },
                         operation_id=session.operation_id,
+                        parent_context=req_parent,
+                        ts=step_ts,
+                        clock_source=step_cs,
                     )
                     self._close_session_immediately_locked(
                         session,
@@ -594,8 +677,36 @@ class SessionManager:
             assert isinstance(input_payload, (PromptInput, ReplyInput, RemarkInput))
             storage_step = "record_user_input"
             try:
+                if isinstance(input_payload, PromptInput):
+                    storage_step = "start_work_request"
+                    req_ts, req_cs = self._next_event_ts()
+                    prompt_handle = self._journal.start_request(
+                        scope_kind="session",
+                        scope_id=session_id,
+                        request_kind="work_prompt",
+                        session_id=session_id,
+                        command_id=req.command_id,
+                        ts=req_ts,
+                        clock_source=req_cs,
+                    )
+                    session.active_request = prompt_handle
+                    session.last_assistant_message_id = None
+                elif consumed_wait_kind in ("question", "card") and session.active_request is not None:
+                    storage_step = "resolve_request_wait"
+                    self._journal.record_wait_resolved(
+                        session.active_request.request_id,
+                        wait_id=consumed_wait_id,
+                        close_kind=input_payload.kind,
+                    )
+
+                req_parent = (
+                    session.active_request.telemetry_parent
+                    if session.active_request is not None
+                    else None
+                )
                 if isinstance(input_payload, RemarkInput):
                     storage_step = "record_remark_step"
+                    step_ts, step_cs = self._next_event_ts()
                     self._journal.record_add_step(
                         scope_kind="session",
                         scope_id=session_id,
@@ -606,12 +717,19 @@ class SessionManager:
                             "card_revision": session.last_card_revision,
                         },
                         operation_id=session.operation_id,
+                        parent_context=req_parent,
+                        ts=step_ts,
+                        clock_source=step_cs,
                     )
                 storage_step = "record_user_input"
+                msg_ts, msg_cs = self._next_event_ts()
                 msg_id, pos = self._journal.record_message(
                     session_id,
                     speaker="user",
                     text=input_payload.text,
+                    parent_context=req_parent,
+                    ts=msg_ts,
+                    clock_source=msg_cs,
                 )
                 assert pos.public_seq is not None
                 self._append_public_event_locked(
@@ -825,9 +943,12 @@ class SessionManager:
     async def shutdown(self) -> None:
         """Cancel in-flight background tasks on process exit WITHOUT fabricating close events."""
         tasks: list[asyncio.Task[None]] = []
+        active_req_ids: list[str] = []
         async with self._lock:
             for session in self._sessions.values():
                 session.shutting_down = True
+                if session.active_request is not None:
+                    active_req_ids.append(session.active_request.request_id)
                 for queue in list(session.subscribers):
                     queue.put_nowait(None)
                 session.subscribers.clear()
@@ -836,6 +957,8 @@ class SessionManager:
                     tasks.append(session.task)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        for req_id in active_req_ids:
+            self._journal.release_request_spans(req_id, error_code="process_shutdown")
 
     @asynccontextmanager
     async def reset_guard(self) -> AsyncIterator[None]:
@@ -886,6 +1009,7 @@ class SessionManager:
                 self._sessions.clear()
                 self._admissions.clear()
                 self._create_receipts.clear()
+            self._journal.reset_runtime_state()
         finally:
             async with self._lock:
                 self._resetting = prev_resetting
@@ -934,13 +1058,20 @@ class SessionManager:
         if session.task is not None and not session.task.done():
             session.task.cancel()
 
+        active_req = session.active_request
+        req_parent = active_req.telemetry_parent if active_req is not None else None
+
         if system_message is not None:
+            msg_ts, msg_cs = self._next_event_ts()
             mid, msg_pos = self._journal.record_message(
                 session.session_id,
                 speaker="system",
                 text=system_message,
                 step=step,
                 close_reason=reason,
+                parent_context=req_parent,
+                ts=msg_ts,
+                clock_source=msg_cs,
             )
             assert msg_pos.public_seq is not None
             self._append_public_event_locked(
@@ -957,7 +1088,14 @@ class SessionManager:
                 ),
             )
 
-        close_pos = self._journal.close_session(session.session_id, reason=reason)
+        close_ts, close_cs = self._next_event_ts()
+        close_pos = self._journal.close_session(
+            session.session_id,
+            reason=reason,
+            parent_context=req_parent,
+            ts=close_ts,
+            clock_source=close_cs,
+        )
         assert close_pos.public_seq is not None
         self._append_public_event_locked(
             session,
@@ -967,8 +1105,24 @@ class SessionManager:
                 data={"kind": "closed", "reason": reason},
             ),
         )
+        if active_req is not None:
+            fin_ts, fin_cs = self._next_event_ts()
+            self._journal.finish_request(
+                active_req.request_id,
+                outcome=reason,
+                close_reason=reason,
+                response_message_id=session.last_assistant_message_id,
+                ts=fin_ts,
+                clock_source=fin_cs,
+            )
+            session.active_request = None
+            session.last_assistant_message_id = None
 
     def _make_runtime_context(self, session: _LiveSession) -> SessionRuntimeContext:
+        captured_req = session.active_request
+        captured_parent = captured_req.telemetry_parent if captured_req is not None else None
+        captured_req_id = captured_req.request_id if captured_req is not None else None
+
         async def emit_status(
             text: str,
             *,
@@ -980,12 +1134,21 @@ class SessionManager:
                 if session.shutting_down or session.is_closed or session.cancel_reason is not None:
                     raise asyncio.CancelledError
                 effective_can_stop = False if session.protected_install else bool(can_stop)
+                req_parent = (
+                    session.active_request.telemetry_parent
+                    if session.active_request is not None
+                    else captured_parent
+                )
+                st_ts, st_cs = self._next_event_ts()
                 pos = self._journal.record_status(
                     session.session_id,
                     text=text,
                     can_stop=effective_can_stop,
                     code=code,
                     turn_id=turn_id,
+                    parent_context=req_parent,
+                    ts=st_ts,
+                    clock_source=st_cs,
                 )
                 assert pos.public_seq is not None
                 session.can_stop = effective_can_stop
@@ -1016,6 +1179,12 @@ class SessionManager:
             async with self._lock:
                 if session.shutting_down or session.is_closed or session.cancel_reason is not None:
                     raise asyncio.CancelledError
+                req_parent = (
+                    session.active_request.telemetry_parent
+                    if session.active_request is not None
+                    else captured_parent
+                )
+                msg_ts, msg_cs = self._next_event_ts()
                 mid, pos = self._journal.record_message(
                     session.session_id,
                     speaker=speaker,
@@ -1025,7 +1194,12 @@ class SessionManager:
                     model_call_id=model_call_id,
                     step=step,
                     close_reason=close_reason,
+                    parent_context=req_parent,
+                    ts=msg_ts,
+                    clock_source=msg_cs,
                 )
+                if speaker == "assistant":
+                    session.last_assistant_message_id = mid
                 assert pos.public_seq is not None
                 self._append_public_event_locked(
                     session,
@@ -1052,6 +1226,8 @@ class SessionManager:
             transport_credentials=session.transport_credentials,
             emit_status=emit_status,
             emit_message=emit_message,
+            telemetry_parent=captured_parent,
+            request_id=captured_req_id,
         )
 
     def _apply_interrupt_locked(
@@ -1059,6 +1235,9 @@ class SessionManager:
         session: _LiveSession,
         result: GraphInterruptResult,
     ) -> None:
+        active_req = session.active_request
+        req_parent = active_req.telemetry_parent if active_req is not None else None
+
         if result.wait_kind == "question":
             text = str(result.payload["text"])
             options = [str(opt) for opt in result.payload.get("options", ())]
@@ -1067,13 +1246,23 @@ class SessionManager:
             session.pending = PendingWait(id=result.wait_id, kind="question")
             session.current_status = None
             session.can_stop = True
+            q_ts, q_cs = self._next_event_ts()
             pos = self._journal.record_question(
                 session.session_id,
                 wait_id=result.wait_id,
                 text=text,
                 options=options,
                 role=str(role) if isinstance(role, str) else None,
+                parent_context=req_parent,
+                ts=q_ts,
+                clock_source=q_cs,
             )
+            if active_req is not None:
+                self._journal.record_wait_started(
+                    active_req.request_id,
+                    wait_id=result.wait_id,
+                    wait_kind="question",
+                )
             assert pos.public_seq is not None
             self._append_public_event_locked(
                 session,
@@ -1101,6 +1290,7 @@ class SessionManager:
             session.last_card_revision = revision
             session.current_status = None
             session.can_stop = True
+            step_ts, step_cs = self._next_event_ts()
             self._journal.record_add_step(
                 scope_kind="session",
                 scope_id=session.session_id,
@@ -1112,7 +1302,11 @@ class SessionManager:
                     "tags": list(validated_card["tags"]),
                 },
                 operation_id=session.operation_id,
+                parent_context=req_parent,
+                ts=step_ts,
+                clock_source=step_cs,
             )
+            card_ts, card_cs = self._next_event_ts()
             pos = self._journal.record_card(
                 session.session_id,
                 wait_id=result.wait_id,
@@ -1121,7 +1315,16 @@ class SessionManager:
                 consent_text=consent_text,
                 operation_id=session.operation_id,
                 role=str(role) if isinstance(role, str) else "curator",
+                parent_context=req_parent,
+                ts=card_ts,
+                clock_source=card_cs,
             )
+            if active_req is not None:
+                self._journal.record_wait_started(
+                    active_req.request_id,
+                    wait_id=result.wait_id,
+                    wait_kind="card",
+                )
             assert pos.public_seq is not None
             self._append_public_event_locked(
                 session,
@@ -1139,20 +1342,27 @@ class SessionManager:
             )
             return
 
-        # wait_kind == "prompt"
+        # wait_kind == "prompt": answer ready -> emit reply & finalize active work request!
         session.pending = PendingWait(id=result.wait_id, kind="prompt")
         session.current_status = None
         session.can_stop = True
+        response_mid = session.last_assistant_message_id
         reply_text = result.payload.get("reply_text")
         if isinstance(reply_text, str) and reply_text.strip():
             speaker = "assistant" if result.payload.get("speaker", "assistant") == "assistant" else "system"
             role = result.payload.get("role")
+            r_ts, r_cs = self._next_event_ts()
             mid, pos = self._journal.record_message(
                 session.session_id,
                 speaker=speaker,
                 text=reply_text,
                 role=str(role) if isinstance(role, str) else None,
+                parent_context=req_parent,
+                ts=r_ts,
+                clock_source=r_cs,
             )
+            if speaker == "assistant":
+                response_mid = mid
             assert pos.public_seq is not None
             self._append_public_event_locked(
                 session,
@@ -1167,19 +1377,39 @@ class SessionManager:
                     },
                 ),
             )
+        if active_req is not None:
+            fin_ts, fin_cs = self._next_event_ts()
+            self._journal.finish_request(
+                active_req.request_id,
+                outcome="answered",
+                response_message_id=response_mid,
+                ts=fin_ts,
+                clock_source=fin_cs,
+            )
+            session.active_request = None
+            session.last_assistant_message_id = None
 
     def _apply_completion_locked(
         self,
         session: _LiveSession,
         result: GraphCompletedResult,
     ) -> None:
+        active_req = session.active_request
+        req_parent = active_req.telemetry_parent if active_req is not None else None
+        response_mid = session.last_assistant_message_id
+
         if result.assistant_reply_before_close:
+            r_ts, r_cs = self._next_event_ts()
             mid, pos = self._journal.record_message(
                 session.session_id,
                 speaker="assistant",
                 text=result.assistant_reply_before_close,
                 role="orchestrator" if session.mode == "work" else None,
+                parent_context=req_parent,
+                ts=r_ts,
+                clock_source=r_cs,
             )
+            response_mid = mid
             assert pos.public_seq is not None
             self._append_public_event_locked(
                 session,
@@ -1200,13 +1430,19 @@ class SessionManager:
             final_text = INTERNAL_ERROR_USER_MESSAGE
 
         if final_text:
+            f_ts, f_cs = self._next_event_ts()
             mid, pos = self._journal.record_message(
                 session.session_id,
                 speaker=result.final_speaker,
                 text=final_text,
                 step=result.step or "close",
                 close_reason=result.close_reason,
+                parent_context=req_parent,
+                ts=f_ts,
+                clock_source=f_cs,
             )
+            if result.final_speaker == "assistant":
+                response_mid = mid
             assert pos.public_seq is not None
             self._append_public_event_locked(
                 session,
@@ -1230,7 +1466,14 @@ class SessionManager:
         if self._active_session is session:
             self._active_session = None
 
-        close_pos = self._journal.close_session(session.session_id, reason=result.close_reason)
+        c_ts, c_cs = self._next_event_ts()
+        close_pos = self._journal.close_session(
+            session.session_id,
+            reason=result.close_reason,
+            parent_context=req_parent,
+            ts=c_ts,
+            clock_source=c_cs,
+        )
         assert close_pos.public_seq is not None
         self._append_public_event_locked(
             session,
@@ -1240,6 +1483,18 @@ class SessionManager:
                 data={"kind": "closed", "reason": result.close_reason},
             ),
         )
+        if active_req is not None:
+            fin_ts, fin_cs = self._next_event_ts()
+            self._journal.finish_request(
+                active_req.request_id,
+                outcome=result.close_reason,
+                close_reason=result.close_reason,
+                response_message_id=response_mid,
+                ts=fin_ts,
+                clock_source=fin_cs,
+            )
+            session.active_request = None
+            session.last_assistant_message_id = None
 
     async def _run_graph_step(
         self,
@@ -1309,6 +1564,9 @@ class SessionManager:
             session.task.cancel()
 
         was_protected = session.protected_install
+        active_req = session.active_request
+        req_parent = active_req.telemetry_parent if active_req is not None else None
+        err_ts, err_cs = self._next_event_ts()
         outcome = self._journal.record_system_error_safe(
             scope_kind="session",
             scope_id=session.session_id,
@@ -1320,7 +1578,35 @@ class SessionManager:
                 "mode": session.mode,
                 "protected_install": was_protected,
             },
+            request_id=active_req.request_id if active_req is not None else None,
+            parent_context=req_parent,
+            ts=err_ts,
+            clock_source=err_cs,
         )
+        if active_req is not None:
+            if outcome.persisted:
+                try:
+                    fin_ts, fin_cs = self._next_event_ts()
+                    self._journal.finish_request(
+                        active_req.request_id,
+                        outcome="internal_error",
+                        close_reason="internal_error",
+                        response_message_id=session.last_assistant_message_id,
+                        ts=fin_ts,
+                        clock_source=fin_cs,
+                    )
+                except JournalStorageError:
+                    self._journal.release_request_spans(
+                        active_req.request_id,
+                        error_code="storage_unavailable",
+                    )
+            else:
+                self._journal.release_request_spans(
+                    active_req.request_id,
+                    error_code="storage_unavailable",
+                )
+            session.active_request = None
+            session.last_assistant_message_id = None
 
         session.closed_reason = "internal_error"
         session.pending = None
