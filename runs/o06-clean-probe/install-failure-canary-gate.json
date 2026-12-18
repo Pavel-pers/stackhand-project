@@ -1,0 +1,21 @@
+{
+  "gate": {
+    "canary_incomplete": false,
+    "clean_checked": true,
+    "clean_leftover_toolkit_files": [],
+    "clean_passed": true,
+    "clean_reasons": [],
+    "cleanliness_proven": true,
+    "release_blocked": false,
+    "residual_checked": true,
+    "residual_clears_clean_failure": false,
+    "residual_diagnostic_verified": true,
+    "residual_proves_clean_rollback": false,
+    "residual_reasons": [],
+    "residual_retained_path": "/etc/stackhand/manifest.json",
+    "toolkit_inventory_count": 34,
+    "toolkit_inventory_provided": true
+  },
+  "git_revision": "3472a61949f092a49006dcee6fa88e24b688bd78",
+  "run_id": "o06-qwen38-27b"
+}

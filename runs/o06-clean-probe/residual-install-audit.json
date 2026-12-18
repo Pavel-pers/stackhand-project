@@ -1,0 +1,33 @@
+{
+  "audit_kind": "residual",
+  "elapsed_s": 18.255,
+  "executed_at_utc": "2026-12-18T20:57:37.298803Z",
+  "fault_after_step": "write_telegraf_config",
+  "git_revision": "3472a61949f092a49006dcee6fa88e24b688bd78",
+  "host_alias": "clean-probe",
+  "new_server_records_count": 0,
+  "os_release": "Ubuntu 24.04.5 LTS",
+  "post_audit_restore_diff": {
+    "clean": false,
+    "present_toolkit_paths": [],
+    "total_changes": 2,
+    "valid": true
+  },
+  "receipt": {
+    "failure_step": "start_logger",
+    "operation_id": "op-o06-residual-rollback-01",
+    "outcome": "failed_residual",
+    "residual_paths": [
+      "/etc/stackhand",
+      "/etc/stackhand/manifest.json"
+    ],
+    "retained_file": "/etc/stackhand/manifest.json",
+    "server_id": "srv-o06-clean-probe-02",
+    "warning": "Установка компонентов мониторинга не завершена, сервер не добавлен. Предупреждение: на хосте остались компоненты (/etc/stackhand, /etc/stackhand/manifest.json)."
+  },
+  "retained_path": "/etc/stackhand/manifest.json",
+  "retention_mechanism": "chattr +i on /etc/stackhand/manifest.json after write_manifest_and_dirs, unlocked and verified 0-diff restored afterward",
+  "run_id": "o06-qwen38-27b",
+  "schema_version": "o06-install-failure-audit-v1",
+  "user_warning": "Установка компонентов мониторинга не завершена, сервер не добавлен. Предупреждение: на хосте остались компоненты (/etc/stackhand, /etc/stackhand/manifest.json)."
+}
