@@ -543,7 +543,7 @@ def validate_install_receipt(
                 "target": req.target,
                 "input": req.input,
                 "observed": chosen.observed if chosen is not None else None,
-                "new_write": chosen.new_write if chosen is not None else False,
+                "new_write": chosen.new_write if chosen is not None else None,
                 "matched": is_matched,
             }
         )

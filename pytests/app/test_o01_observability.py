@@ -2240,6 +2240,7 @@ async def test_o03_group_u_openinference_ssh_attempt_interrupted_delegate_mandat
             required_sources=(
                 RequiredSourceSpec(profile="host", src="cpu", kind="periodic", v="1"),
                 RequiredSourceSpec(profile="host", src="mem", kind="periodic", v="1"),
+                RequiredSourceSpec(profile="host", src="disk", kind="periodic", v="1"),
             ),
         )
         partial_receipt = InstallReceipt(
@@ -2272,10 +2273,14 @@ async def test_o03_group_u_openinference_ssh_attempt_interrupted_delegate_mandat
             manifest_spec=spec,
         )
         assert verdict.valid is False
-        assert len(verdict.mandatory_inputs) == 2
+        assert len(verdict.mandatory_inputs) == 3
         assert verdict.mandatory_inputs[0]["src"] == "cpu" and verdict.mandatory_inputs[0]["matched"] is True
+        assert verdict.mandatory_inputs[0]["new_write"] is True
         assert verdict.mandatory_inputs[1]["src"] == "mem" and verdict.mandatory_inputs[1]["matched"] is False
         assert verdict.mandatory_inputs[1]["new_write"] is False
+        assert verdict.mandatory_inputs[2]["src"] == "disk" and verdict.mandatory_inputs[2]["matched"] is False
+        assert verdict.mandatory_inputs[2]["observed"] is None
+        assert verdict.mandatory_inputs[2]["new_write"] is None
 
         # 5. ReplaySentinelCredentials rejected on ALL live production boundaries!
         sentinel = ReplaySentinelCredentials()
