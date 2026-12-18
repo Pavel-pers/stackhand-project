@@ -22,9 +22,7 @@ TraceMode = Literal["otel_eval", "local_client", "eval_untraced"]
 TRACE_MODES: frozenset[str] = frozenset({"otel_eval", "local_client", "eval_untraced"})
 
 ClockSource = Literal["wall_utc", "explicit_utc", "scenario_clock", "legacy_unknown"]
-CLOCK_SOURCES: frozenset[str] = frozenset(
-    {"wall_utc", "explicit_utc", "scenario_clock", "legacy_unknown"}
-)
+CLOCK_SOURCES: frozenset[str] = frozenset({"wall_utc", "explicit_utc", "scenario_clock", "legacy_unknown"})
 
 DurationReason = Literal[
     "boundary_lost",
@@ -75,9 +73,7 @@ NormalizedRole = Literal["orchestrator", "local", "inspector", "curator"]
 NORMALIZED_ROLES: frozenset[str] = frozenset({"orchestrator", "local", "inspector", "curator"})
 
 ToolClass = Literal["role_action", "delegate", "handle_a", "handle_b", "handle_insp"]
-TOOL_CLASSES: frozenset[str] = frozenset(
-    {"role_action", "delegate", "handle_a", "handle_b", "handle_insp"}
-)
+TOOL_CLASSES: frozenset[str] = frozenset({"role_action", "delegate", "handle_a", "handle_b", "handle_insp"})
 
 AgentOutcomeKind = Literal["answer", "escalate", "closed"]
 AGENT_OUTCOME_KINDS: frozenset[str] = frozenset({"answer", "escalate", "closed"})
@@ -104,6 +100,7 @@ SSH_ATTEMPT_OUTCOMES: frozenset[str] = frozenset(
 )
 
 TtftMissingReason = Literal[
+    # Canonical Group O (OD-002 / stackhand.observability.ttft) codes
     "attempt_id_missing",
     "attempt_id_mismatch",
     "clock_missing",
@@ -117,9 +114,28 @@ TtftMissingReason = Literal[
     "non_monotonic_order",
     "not_supported_fixture",
     "transport_error_no_response",
+    # Closed Group I (stackhand.inference.types / turn / scripted) codes
+    "missing_headers",
+    "missing_attempt_id",
+    "missing_clock",
+    "incompatible_clock",
+    "missing_measurer",
+    "unrecognized_measurer",
+    "missing_start_mark",
+    "malformed_start_mark",
+    "missing_first_token_mark",
+    "malformed_first_token_mark",
+    "attempt_cancelled",
+    "fixture_or_no_http",
+    "scripted_attempt",
+    "attempt_failed_network",
+    "attempt_failed_timeout",
+    "attempt_failed_http",
+    "attempt_failed_protocol",
 ]
 TTFT_MISSING_REASONS: frozenset[str] = frozenset(
     {
+        # Canonical Group O (OD-002 / stackhand.observability.ttft) codes
         "attempt_id_missing",
         "attempt_id_mismatch",
         "clock_missing",
@@ -133,6 +149,24 @@ TTFT_MISSING_REASONS: frozenset[str] = frozenset(
         "non_monotonic_order",
         "not_supported_fixture",
         "transport_error_no_response",
+        # Closed Group I (stackhand.inference.types / turn / scripted) codes
+        "missing_headers",
+        "missing_attempt_id",
+        "missing_clock",
+        "incompatible_clock",
+        "missing_measurer",
+        "unrecognized_measurer",
+        "missing_start_mark",
+        "malformed_start_mark",
+        "missing_first_token_mark",
+        "malformed_first_token_mark",
+        "attempt_cancelled",
+        "fixture_or_no_http",
+        "scripted_attempt",
+        "attempt_failed_network",
+        "attempt_failed_timeout",
+        "attempt_failed_http",
+        "attempt_failed_protocol",
     }
 )
 

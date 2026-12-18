@@ -946,7 +946,12 @@ def _make_mock_phoenix_transport(
                     "resourceSpans": [
                         {
                             "scopeSpans": [
-                                {"spans": [_to_otlp_span(sp, use_base64=(i % 2 == 0)) for i, sp in enumerate(chunk)]}
+                                {
+                                    "spans": [
+                                        _to_otlp_span(sp, use_base64=(i % 2 == 0))
+                                        for i, sp in enumerate(chunk)
+                                    ]
+                                }
                             ]
                         }
                     ],
@@ -1246,9 +1251,9 @@ class TestPhoenixSpanTreeVerifier:
                     self.wfile.write(body)
                     return
                 if parsed.path == "/v1/projects/default/spans":
-                    body = json.dumps({"data": [_to_rest_span(sp) for sp in expected], "next_cursor": None}).encode(
-                        "utf-8"
-                    )
+                    body = json.dumps(
+                        {"data": [_to_rest_span(sp) for sp in expected], "next_cursor": None}
+                    ).encode("utf-8")
                     self.send_response(200)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(body)))
@@ -1419,3 +1424,24 @@ class TestTtftHeaderParser:
         assert result.is_complete is False
         assert result.ttft_ns is None
         assert result.missing_reason == expected_reason
+
+    def test_safe_span_attributes_ttft_missing_reason_closed_allowlist(self) -> None:
+        from stackhand.observability.contracts import TTFT_MISSING_REASONS
+
+        assert len(TTFT_MISSING_REASONS) == 30
+        # Both canonical Group O OD-002 codes AND closed Group I technical codes validate cleanly
+        for code in sorted(TTFT_MISSING_REASONS):
+            attrs = SafeSpanAttributes.model_validate({"stackhand.ttft_missing_reason": code})
+            assert attrs.to_otel_dict()["stackhand.ttft_missing_reason"] == code
+
+        # Arbitrary strings, free text, and secret canaries remain strictly rejected
+        for forbidden in (
+            "arbitrary_reason",
+            "free text error message",
+            "CANARY_SECRET_TOKEN_999",
+            "192.0.2.10",
+            "-----BEGIN OPENSSH PRIVATE KEY-----",
+            "",
+        ):
+            with pytest.raises(ValidationError):
+                SafeSpanAttributes.model_validate({"stackhand.ttft_missing_reason": forbidden})
