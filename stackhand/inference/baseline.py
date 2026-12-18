@@ -30,11 +30,11 @@ import re
 import sqlite3
 import sys
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, TypeGuard
+from typing import Any, Literal, NoReturn, TypeGuard
 
 from stackhand.inference._artifacts import assert_artifact_clean, upsert_markdown_section
 
@@ -72,7 +72,18 @@ DEFAULT_LEGACY_REPEAT_SCHEDULE: str = "5x"
 DEFAULT_LEGACY_PLANNED_REPEATS: int = 5
 DEFAULT_LEGACY_PLANNED_UNITS_TOTAL: int = 1075
 SUPPORTED_REPEAT_SCHEDULES: frozenset[str] = frozenset({"5x", "3-2-1"})
+STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS: tuple[str, ...] = (
+    "repeat_schedule",
+    "repeat_schedule_version",
+    "repeat_schedule_hash",
+    "promoted_to_3x",
+    "repeats_by_test_id",
+    "planned_runs_by_repeat",
+    "planned_units_total",
+)
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_CANONICAL_POS_INT_STR_RE = re.compile(r"^[1-9][0-9]*$")
+_GPU_CATEGORIES: frozenset[str] = frozenset({"planned", "extra", "judge"})
 _FORMAT_METRIC_NAMES: frozenset[str] = frozenset({"fmt-json", "fmt-schema", "tool-call-validity"})
 _EF12_COVERAGE_KEYS: tuple[str, ...] = (
     "schedule_mode",
@@ -141,12 +152,14 @@ _FORMAT_SCHEMA_FAILURE_REASONS: frozenset[str] = frozenset(
 )
 
 _GPU_FIELD_UNITS: tuple[tuple[str, float, str], ...] = (
+    ("active_gpu_time_ns", 1e-9, "measured:active_gpu_time_ns"),
     ("gpu_time_ns", 1e-9, "measured:gpu_time_ns"),
     ("gpu_ns", 1e-9, "measured:gpu_ns"),
     ("gpu_ms", 1e-3, "measured:gpu_ms"),
     ("gpu_time_s", 1.0, "measured:gpu_time_s"),
     ("gpu_seconds", 1.0, "measured:gpu_seconds"),
 )
+_GPU_INT_NS_FIELDS: frozenset[str] = frozenset({"active_gpu_time_ns", "gpu_time_ns", "gpu_ns"})
 
 _BUILD_PARAM_KEYS: tuple[str, ...] = (
     "num_ctx",
@@ -179,6 +192,14 @@ def _is_non_neg_number(value: Any) -> TypeGuard[int | float]:
 
 def _is_non_neg_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_strict_non_neg_int(value: Any) -> TypeGuard[int]:
+    return type(value) is int and value >= 0
+
+
+def _is_strict_pos_int(value: Any) -> TypeGuard[int]:
+    return type(value) is int and value >= 1
 
 
 def _as_mapping(value: Any) -> Mapping[str, Any]:
@@ -342,6 +363,7 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
             "load_duration",
             "prompt_eval_duration",
             "eval_duration",
+            "active_gpu_time_ns",
             "gpu_time_ns",
             "gpu_ns",
             "gpu_ms",
@@ -350,6 +372,11 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
             "gpu_source",
             "gpu_measurement_source",
             "gpu_time_source",
+            "gpu_complete",
+            "gpu_missing_reason",
+            "missing_reason",
+            "attempt_id",
+            "category",
             "sent",
             "reason",
             "name",
@@ -364,7 +391,7 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
         attempt_no = int(attempt_raw) if _is_non_neg_int(attempt_raw) else None
         seq_raw = raw.get("seq", default_index + 1)
         seq = int(seq_raw) if isinstance(seq_raw, int) and not isinstance(seq_raw, bool) else default_index + 1
-        repeat_raw = raw.get("repeat")
+        repeat_raw = raw.get("repeat", payload.get("repeat"))
         repeat = int(repeat_raw) if _is_non_neg_int(repeat_raw) else None
 
         return BaselineEvent(
@@ -452,6 +479,8 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
 
         attempt_raw = getattr(raw, "attempt_no", payload.get("attempt_no"))
         attempt_no = int(attempt_raw) if _is_non_neg_int(attempt_raw) else None
+        repeat_raw = getattr(raw, "repeat", payload.get("repeat"))
+        repeat = int(repeat_raw) if _is_non_neg_int(repeat_raw) else None
         seq_raw = getattr(raw, "seq", default_index + 1)
         seq = int(seq_raw) if isinstance(seq_raw, int) and not isinstance(seq_raw, bool) else default_index + 1
         event_id = getattr(raw, "event_id", None) or f"{kind}-{getattr(raw, 'model_call_id', default_index)}-{attempt_no or 0}-{default_index}"
@@ -475,6 +504,7 @@ def normalize_baseline_event(raw: Any, *, default_index: int = 0) -> BaselineEve
             server_id=_optional_str(getattr(raw, "server_id", None)),
             is_fixture=bool(getattr(raw, "is_fixture", False)),
             fixture_ref=_optional_str(getattr(raw, "fixture_ref", None)),
+            repeat=repeat,
             payload=payload,
         )
 
@@ -1861,6 +1891,69 @@ class GpuMeasurementObservation:
     load_duration_ns: int | None = None
     total_duration_ns: int | None = None
     is_fixture: bool = False
+    gpu_ns: int | None = None
+    attempt_key: str | None = None
+    attempt_id: str | None = None
+    scope_kind: str | None = None
+    scope_id: str | None = None
+    model_call_id: str | None = None
+    attempt_no: int | None = None
+    category: str = "planned"
+    role: str | None = None
+    repeat: int | None = None
+    complete: bool | None = None
+    missing_reason: str | None = None
+    orphan_finished: bool = False
+
+    def __post_init__(self) -> None:
+        if self.category not in _GPU_CATEGORIES:
+            raise ValueError(
+                f"Unsupported GPU observation category {self.category!r}; "
+                f"expected one of {sorted(_GPU_CATEGORIES)}"
+            )
+        if self.repeat is not None and not _is_strict_pos_int(self.repeat):
+            raise ValueError(
+                f"GpuMeasurementObservation.repeat must be a positive int or None, got {self.repeat!r}"
+            )
+        if self.complete is not None and type(self.complete) is not bool:
+            raise TypeError(
+                f"GpuMeasurementObservation.complete must be bool or None, got {type(self.complete).__name__}"
+            )
+        if self.attempt_key is None:
+            if self.scope_kind and self.scope_id and self.model_call_id:
+                derived_key = (
+                    f"{self.scope_kind}:{self.scope_id}:{self.model_call_id}:a{self.attempt_no or 1}"
+                )
+            else:
+                derived_key = self.key
+            object.__setattr__(self, "attempt_key", derived_key)
+
+        gpu_ns = self.gpu_ns
+        gpu_s = self.gpu_seconds
+        if gpu_ns is not None:
+            if not _is_strict_non_neg_int(gpu_ns):
+                raise ValueError(
+                    f"GpuMeasurementObservation.gpu_ns must be a non-negative int or None, got {gpu_ns!r}"
+                )
+            if gpu_s is None:
+                gpu_s = float(gpu_ns) / 1e9
+                object.__setattr__(self, "gpu_seconds", gpu_s)
+        elif gpu_s is not None and _is_non_neg_number(gpu_s):
+            gpu_ns = round(float(gpu_s) * 1e9)
+            object.__setattr__(self, "gpu_ns", gpu_ns)
+
+        eff_missing = self.missing_reason if self.missing_reason is not None else self.gpu_missing_reason
+        if eff_missing is not None:
+            object.__setattr__(self, "missing_reason", eff_missing)
+            object.__setattr__(self, "gpu_missing_reason", eff_missing)
+
+        if self.complete is None:
+            inferred_complete = (
+                not self.is_fixture
+                and gpu_s is not None
+                and _is_non_neg_number(gpu_s)
+            )
+            object.__setattr__(self, "complete", inferred_complete)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -1917,11 +2010,26 @@ class GpuCostReport:
     missing_reasons: tuple[str, ...]
     engine_durations: EngineDurationSummary
 
+    @property
+    def covered_count(self) -> int:
+        return self.measured_count
+
+    @property
+    def total_count(self) -> int:
+        return self.total_attempts
+
+    @property
+    def coverage(self) -> float | None:
+        return (self.measured_count / self.total_attempts) if self.total_attempts > 0 else None
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "total_attempts": self.total_attempts,
             "measured_count": self.measured_count,
             "missing_count": self.missing_count,
+            "covered_count": self.covered_count,
+            "total_count": self.total_count,
+            "coverage": self.coverage,
             "excluded_fixture_count": self.excluded_fixture_count,
             "coverage_complete": self.coverage_complete,
             "coverage_label": self.coverage_label,
@@ -1942,33 +2050,70 @@ class GpuCostReport:
         }
 
 
+def _physical_attempt_key(ev: BaselineEvent) -> str:
+    """Derive deterministic physical attempt identity key anchored on ``(scope_kind, scope_id, model_call_id, attempt_no)``."""
+    attempt_no = ev.attempt_no if ev.attempt_no is not None else 1
+    if ev.model_call_id:
+        return f"{ev.scope_kind}:{ev.scope_id}:{ev.model_call_id}:a{attempt_no}"
+    attempt_id = _optional_str(ev.payload.get("attempt_id"))
+    if attempt_id is not None:
+        return f"{ev.scope_kind}:{ev.scope_id}:attempt:{attempt_id}"
+    return f"{ev.scope_kind}:{ev.scope_id}:{ev.event_id}:a{attempt_no}"
+
+
 def _extract_gpu_obs_from_mapping(
     raw: Mapping[str, Any],
     *,
     key: str,
     is_fixture: bool = False,
+    attempt_key: str | None = None,
+    attempt_id: str | None = None,
+    scope_kind: str | None = None,
+    scope_id: str | None = None,
+    model_call_id: str | None = None,
+    attempt_no: int | None = None,
+    category: str = "planned",
+    role: str | None = None,
+    repeat: int | None = None,
+    orphan_finished: bool = False,
 ) -> GpuMeasurementObservation:
     """Extract strictly measured GPU occupancy and separate Ollama engine durations from a mapping.
 
-    NEVER substitutes ``elapsed_ns`` or Ollama ``total_duration`` / ``prompt_eval_duration`` /
-    ``eval_duration`` / ``load_duration`` into ``gpu_seconds``.
+    NEVER substitutes ``elapsed_ns``, ``util_weighted_gpu_time_ns``, or Ollama ``total_duration`` /
+    ``prompt_eval_duration`` / ``eval_duration`` / ``load_duration`` into ``gpu_seconds``.
     """
+    explicit_incomplete = raw.get("gpu_complete") is False or raw.get("complete") is False
+    gpu_ns: int | None = None
     gpu_s: float | None = None
     inferred_source: str | None = None
-    for field_name, scale, default_src in _GPU_FIELD_UNITS:
-        val = raw.get(field_name)
-        if _is_non_neg_number(val):
-            gpu_s = float(val) * scale
-            inferred_source = default_src
-            break
+
+    if not explicit_incomplete:
+        for field_name, scale, default_src in _GPU_FIELD_UNITS:
+            val = raw.get(field_name)
+            if field_name in _GPU_INT_NS_FIELDS:
+                if _is_strict_non_neg_int(val):
+                    gpu_ns = int(val)
+                    gpu_s = float(val) * scale
+                    inferred_source = default_src
+                    break
+            elif _is_non_neg_number(val):
+                gpu_s = float(val) * scale
+                gpu_ns = round(gpu_s * 1e9)
+                inferred_source = default_src
+                break
 
     explicit_source = _optional_str(
         raw.get("gpu_measurement_source") or raw.get("gpu_source") or raw.get("gpu_time_source")
     )
     source = explicit_source if explicit_source is not None else (inferred_source if gpu_s is not None else None)
+
+    complete = (not is_fixture) and (not explicit_incomplete) and (gpu_s is not None)
     missing_reason: str | None = None
-    if gpu_s is None:
-        missing_reason = _optional_str(raw.get("gpu_missing_reason")) or "missing_measured_gpu_time"
+    if (not complete and not is_fixture) or explicit_incomplete:
+        missing_reason = (
+            _optional_str(raw.get("gpu_missing_reason") or raw.get("missing_reason"))
+            or "missing_gpu_measurement"
+        )
 
     elapsed_ns = int(raw["elapsed_ns"]) if _is_non_neg_int(raw.get("elapsed_ns")) else None
     pe_dur = int(raw["prompt_eval_duration"]) if _is_non_neg_int(raw.get("prompt_eval_duration")) else None
@@ -1976,10 +2121,17 @@ def _extract_gpu_obs_from_mapping(
     ld_dur = int(raw["load_duration"]) if _is_non_neg_int(raw.get("load_duration")) else None
     tot_dur = int(raw["total_duration"]) if _is_non_neg_int(raw.get("total_duration")) else None
 
+    raw_cat = _optional_str(raw.get("category"))
+    eff_category = category if category != "planned" else (raw_cat if raw_cat in _GPU_CATEGORIES else "planned")
+    eff_role = role if role is not None else _optional_str(raw.get("role"))
+    raw_repeat = raw.get("repeat")
+    eff_repeat = repeat if repeat is not None else (int(raw_repeat) if _is_strict_pos_int(raw_repeat) else None)
+    eff_attempt_id = attempt_id if attempt_id is not None else _optional_str(raw.get("attempt_id"))
+
     return GpuMeasurementObservation(
         key=key,
-        gpu_seconds=gpu_s,
-        gpu_measurement_source=source,
+        gpu_seconds=gpu_s if not explicit_incomplete else None,
+        gpu_measurement_source=source if not explicit_incomplete else None,
         gpu_missing_reason=missing_reason,
         elapsed_ns=elapsed_ns,
         prompt_eval_duration_ns=pe_dur,
@@ -1987,43 +2139,353 @@ def _extract_gpu_obs_from_mapping(
         load_duration_ns=ld_dur,
         total_duration_ns=tot_dur,
         is_fixture=is_fixture,
+        gpu_ns=gpu_ns if not explicit_incomplete else None,
+        attempt_key=attempt_key or key,
+        attempt_id=eff_attempt_id,
+        scope_kind=scope_kind,
+        scope_id=scope_id,
+        model_call_id=model_call_id,
+        attempt_no=attempt_no,
+        category=eff_category,
+        role=eff_role,
+        repeat=eff_repeat,
+        complete=complete,
+        missing_reason=missing_reason,
+        orphan_finished=orphan_finished,
     )
+
+
+def _gpu_obs_measurement_signature(obs: GpuMeasurementObservation) -> tuple[Any, ...]:
+    return (
+        obs.is_fixture,
+        obs.complete,
+        obs.gpu_ns,
+        obs.gpu_seconds,
+        obs.gpu_measurement_source,
+        obs.missing_reason,
+        obs.category,
+    )
+
+
+def _deduplicate_gpu_observations(
+    observations: Sequence[GpuMeasurementObservation],
+) -> tuple[list[GpuMeasurementObservation], int, list[str]]:
+    """Deduplicate ``GpuMeasurementObservation`` records by physical ``attempt_key`` (zero double-counting)."""
+    by_key: dict[str, GpuMeasurementObservation] = {}
+    order: list[str] = []
+    collapsed = 0
+    conflicts: list[str] = []
+
+    for obs in observations:
+        akey = obs.attempt_key or obs.key
+        prev = by_key.get(akey)
+        if prev is None:
+            by_key[akey] = obs
+            order.append(akey)
+            continue
+        if _gpu_obs_measurement_signature(prev) == _gpu_obs_measurement_signature(obs):
+            collapsed += 1
+            continue
+        conflicts.append(
+            f"Conflicting duplicate GPU observation for attempt_key={akey!r}"
+        )
+        by_key[akey] = GpuMeasurementObservation(
+            key=prev.key,
+            gpu_seconds=None,
+            gpu_measurement_source=None,
+            gpu_missing_reason="conflicting_duplicate_attempt",
+            elapsed_ns=prev.elapsed_ns,
+            prompt_eval_duration_ns=prev.prompt_eval_duration_ns,
+            eval_duration_ns=prev.eval_duration_ns,
+            load_duration_ns=prev.load_duration_ns,
+            total_duration_ns=prev.total_duration_ns,
+            is_fixture=prev.is_fixture or obs.is_fixture,
+            gpu_ns=None,
+            attempt_key=akey,
+            attempt_id=prev.attempt_id or obs.attempt_id,
+            scope_kind=prev.scope_kind or obs.scope_kind,
+            scope_id=prev.scope_id or obs.scope_id,
+            model_call_id=prev.model_call_id or obs.model_call_id,
+            attempt_no=prev.attempt_no or obs.attempt_no,
+            category=prev.category,
+            role=prev.role or obs.role,
+            repeat=prev.repeat if prev.repeat is not None else obs.repeat,
+            complete=False,
+            missing_reason="conflicting_duplicate_attempt",
+            orphan_finished=prev.orphan_finished and obs.orphan_finished,
+        )
+
+    return ([by_key[k] for k in order], collapsed, conflicts)
+
+
+def build_gpu_observations_from_model_events(
+    events: Sequence[Any],
+    *,
+    extra_attempt_keys: Collection[str] = (),
+    judge_attempt_keys: Collection[str] = (),
+) -> list[GpuMeasurementObservation]:
+    """Build start-anchored ``GpuMeasurementObservation`` records from journal/model events (O-06 06.7).
+
+    Invariants:
+    - Anchored on unique physical ``model.started`` attempts keyed by
+      ``(scope_kind, scope_id, model_call_id, attempt_no)`` (falling back to ``attempt_id`` / ``event_id``).
+    - Redelivered duplicate ``model.started`` or ``model.finished`` events are deduplicated (ZERO double-counting).
+    - Unterminated ``model.started`` attempts (no matching ``model.finished``) emit an explicit
+      ``GpuMeasurementObservation(gpu_ns=None, complete=False, missing_reason="unterminated_attempt")``
+      so coverage reflects e.g. ``1/2`` (50%) instead of a fabricated ``1/1`` (100%).
+    - Matching ``model.finished`` with ``gpu_complete=False`` or missing GPU time emits ``complete=False``.
+    - Orphan ``model.finished`` without a corresponding ``model.started`` is preserved once
+      (``orphan_finished=True``) so no real measurement is silently dropped while never double-counting.
+    """
+    extra_set = {str(k).strip() for k in extra_attempt_keys if str(k).strip()}
+    judge_set = {str(k).strip() for k in judge_attempt_keys if str(k).strip()}
+    overlap = extra_set & judge_set
+    if overlap:
+        raise ValueError(
+            "Attempt key(s) cannot belong to both extra_attempt_keys and judge_attempt_keys: "
+            + ", ".join(sorted(overlap))
+        )
+
+    dedup = deduplicate_events(events)
+    started_by_key: dict[str, BaselineEvent] = {}
+    started_order: list[str] = []
+    finished_by_key: dict[str, BaselineEvent] = {}
+    finished_order: list[str] = []
+    finished_conflicts: set[str] = set()
+    fixture_keys: set[str] = set()
+
+    for ev in dedup.events:
+        if ev.kind == "model.started":
+            akey = _physical_attempt_key(ev)
+            if ev.is_fixture:
+                fixture_keys.add(akey)
+            if akey not in started_by_key:
+                started_by_key[akey] = ev
+                started_order.append(akey)
+        elif ev.kind == "model.finished":
+            akey = _physical_attempt_key(ev)
+            if ev.is_fixture:
+                fixture_keys.add(akey)
+            prev_fin = finished_by_key.get(akey)
+            if prev_fin is None:
+                finished_by_key[akey] = ev
+                finished_order.append(akey)
+            else:
+                prev_obs = _extract_gpu_obs_from_mapping(prev_fin.payload, key=akey, is_fixture=prev_fin.is_fixture)
+                curr_obs = _extract_gpu_obs_from_mapping(ev.payload, key=akey, is_fixture=ev.is_fixture)
+                if _gpu_obs_measurement_signature(prev_obs) != _gpu_obs_measurement_signature(curr_obs):
+                    finished_conflicts.add(akey)
+
+    def _resolve_repeat(s_ev: BaselineEvent | None, f_ev: BaselineEvent | None) -> int | None:
+        for cand in (
+            s_ev.repeat if s_ev is not None else None,
+            f_ev.repeat if f_ev is not None else None,
+            s_ev.payload.get("repeat") if s_ev is not None else None,
+            f_ev.payload.get("repeat") if f_ev is not None else None,
+        ):
+            if _is_strict_pos_int(cand):
+                return int(cand)
+        return None
+
+    def _resolve_category(
+        akey: str,
+        attempt_id: str | None,
+        role: str | None,
+        s_ev: BaselineEvent | None,
+        f_ev: BaselineEvent | None,
+    ) -> str:
+        lookup_tokens = {akey}
+        if attempt_id is not None:
+            lookup_tokens.add(attempt_id)
+        if lookup_tokens & judge_set:
+            return "judge"
+        if lookup_tokens & extra_set:
+            return "extra"
+        for src_ev in (s_ev, f_ev):
+            if src_ev is not None:
+                raw_cat = _optional_str(src_ev.payload.get("category"))
+                if raw_cat in _GPU_CATEGORIES:
+                    return raw_cat
+        if (role or "").lower() == "judge":
+            return "judge"
+        return "planned"
+
+    out: list[GpuMeasurementObservation] = []
+
+    for akey in started_order:
+        s_ev = started_by_key[akey]
+        f_ev = finished_by_key.get(akey)
+        is_fixture = s_ev.is_fixture or (f_ev.is_fixture if f_ev is not None else False) or (akey in fixture_keys)
+        attempt_id = _optional_str(s_ev.payload.get("attempt_id")) or (
+            _optional_str(f_ev.payload.get("attempt_id")) if f_ev is not None else None
+        )
+        role = (
+            s_ev.role
+            or (f_ev.role if f_ev is not None else None)
+            or _optional_str(s_ev.payload.get("role"))
+            or (_optional_str(f_ev.payload.get("role")) if f_ev is not None else None)
+        )
+        repeat = _resolve_repeat(s_ev, f_ev)
+        category = _resolve_category(akey, attempt_id, role, s_ev, f_ev)
+        attempt_no = s_ev.attempt_no or (f_ev.attempt_no if f_ev is not None else None) or 1
+
+        if f_ev is None:
+            out.append(
+                GpuMeasurementObservation(
+                    key=akey,
+                    gpu_seconds=None,
+                    gpu_measurement_source=None,
+                    gpu_missing_reason="unterminated_attempt",
+                    is_fixture=is_fixture,
+                    gpu_ns=None,
+                    attempt_key=akey,
+                    attempt_id=attempt_id,
+                    scope_kind=s_ev.scope_kind,
+                    scope_id=s_ev.scope_id,
+                    model_call_id=s_ev.model_call_id,
+                    attempt_no=attempt_no,
+                    category=category,
+                    role=role,
+                    repeat=repeat,
+                    complete=False,
+                    missing_reason="unterminated_attempt",
+                    orphan_finished=False,
+                )
+            )
+        elif akey in finished_conflicts:
+            out.append(
+                GpuMeasurementObservation(
+                    key=akey,
+                    gpu_seconds=None,
+                    gpu_measurement_source=None,
+                    gpu_missing_reason="conflicting_duplicate_model_finished",
+                    is_fixture=is_fixture,
+                    gpu_ns=None,
+                    attempt_key=akey,
+                    attempt_id=attempt_id,
+                    scope_kind=s_ev.scope_kind,
+                    scope_id=s_ev.scope_id,
+                    model_call_id=s_ev.model_call_id,
+                    attempt_no=attempt_no,
+                    category=category,
+                    role=role,
+                    repeat=repeat,
+                    complete=False,
+                    missing_reason="conflicting_duplicate_model_finished",
+                    orphan_finished=False,
+                )
+            )
+        else:
+            out.append(
+                _extract_gpu_obs_from_mapping(
+                    f_ev.payload,
+                    key=akey,
+                    is_fixture=is_fixture,
+                    attempt_key=akey,
+                    attempt_id=attempt_id,
+                    scope_kind=s_ev.scope_kind,
+                    scope_id=s_ev.scope_id,
+                    model_call_id=s_ev.model_call_id,
+                    attempt_no=attempt_no,
+                    category=category,
+                    role=role,
+                    repeat=repeat,
+                    orphan_finished=False,
+                )
+            )
+
+    # Preserve orphan model.finished events (without a matching model.started) once without double-counting.
+    for akey in finished_order:
+        if akey in started_by_key:
+            continue
+        f_ev = finished_by_key[akey]
+        is_fixture = f_ev.is_fixture or (akey in fixture_keys)
+        attempt_id = _optional_str(f_ev.payload.get("attempt_id"))
+        role = f_ev.role or _optional_str(f_ev.payload.get("role"))
+        repeat = _resolve_repeat(None, f_ev)
+        category = _resolve_category(akey, attempt_id, role, None, f_ev)
+        attempt_no = f_ev.attempt_no or 1
+
+        if akey in finished_conflicts:
+            out.append(
+                GpuMeasurementObservation(
+                    key=akey,
+                    gpu_seconds=None,
+                    gpu_measurement_source=None,
+                    gpu_missing_reason="conflicting_duplicate_model_finished",
+                    is_fixture=is_fixture,
+                    gpu_ns=None,
+                    attempt_key=akey,
+                    attempt_id=attempt_id,
+                    scope_kind=f_ev.scope_kind,
+                    scope_id=f_ev.scope_id,
+                    model_call_id=f_ev.model_call_id,
+                    attempt_no=attempt_no,
+                    category=category,
+                    role=role,
+                    repeat=repeat,
+                    complete=False,
+                    missing_reason="conflicting_duplicate_model_finished",
+                    orphan_finished=True,
+                )
+            )
+        else:
+            out.append(
+                _extract_gpu_obs_from_mapping(
+                    f_ev.payload,
+                    key=akey,
+                    is_fixture=is_fixture,
+                    attempt_key=akey,
+                    attempt_id=attempt_id,
+                    scope_kind=f_ev.scope_kind,
+                    scope_id=f_ev.scope_id,
+                    model_call_id=f_ev.model_call_id,
+                    attempt_no=attempt_no,
+                    category=category,
+                    role=role,
+                    repeat=repeat,
+                    orphan_finished=True,
+                )
+            )
+
+    return out
 
 
 def _normalize_gpu_observations(
     observations: Sequence[GpuMeasurementObservation | BaselineEvent | Mapping[str, Any]],
+    *,
+    deduplicate: bool = True,
 ) -> list[GpuMeasurementObservation]:
-    """Normalize heterogeneous GPU records or journal events into ``GpuMeasurementObservation`` list."""
-    out: list[GpuMeasurementObservation] = []
-    # If inputs look like journal events, deduplicate and filter to model.finished records!
+    """Normalize heterogeneous GPU records or journal events into start-anchored ``GpuMeasurementObservation`` list."""
     looks_like_events = any(
-        isinstance(item, BaselineEvent) or (isinstance(item, Mapping) and "kind" in item)
+        isinstance(item, BaselineEvent)
+        or (isinstance(item, Mapping) and "kind" in item)
+        or (not isinstance(item, (GpuMeasurementObservation, Mapping)) and isinstance(getattr(item, "kind", None), str))
         for item in observations
     )
     if looks_like_events:
-        dedup = deduplicate_events(observations)
-        for ev in dedup.events:
-            if ev.kind != "model.finished":
-                continue
-            key = f"{ev.scope_kind}:{ev.scope_id}:{ev.model_call_id or ev.event_id}:a{ev.attempt_no or 1}"
-            out.append(_extract_gpu_obs_from_mapping(ev.payload, key=key, is_fixture=ev.is_fixture))
-        return out
+        return build_gpu_observations_from_model_events(observations)
 
+    out: list[GpuMeasurementObservation] = []
     for idx, item in enumerate(observations):
         if isinstance(item, GpuMeasurementObservation):
             out.append(item)
         elif isinstance(item, Mapping):
-            key = str(item.get("key") or item.get("model_call_id") or f"obs-{idx + 1}")
+            key = str(item.get("attempt_key") or item.get("key") or item.get("model_call_id") or f"obs-{idx + 1}")
             out.append(
                 _extract_gpu_obs_from_mapping(
                     item,
                     key=key,
+                    attempt_key=key,
                     is_fixture=bool(item.get("is_fixture", False)),
                 )
             )
         else:
             raise TypeError(f"Unsupported GPU observation type: {type(item).__name__}")
-    return out
+    if not deduplicate:
+        return out
+    deduped, _, _ = _deduplicate_gpu_observations(out)
+    return deduped
 
 
 def compute_gpu_cost(
@@ -2035,15 +2497,18 @@ def compute_gpu_cost(
 ) -> GpuCostReport:
     """Calculate measured GPU occupancy & USD cost (``gpu_seconds * hourly_rate_usd / 3600.0``).
 
-    Enforces Invariant 6:
+    Enforces Invariant 6 & O-06 06.7:
     - Strictly uses measured GPU occupancy only; NEVER substitutes client ``elapsed_ns`` or
       Ollama engine durations.
+    - Event inputs are anchored on unique physical ``model.started`` attempts so unterminated
+      attempts stay in the denominator (e.g. ``1/2`` coverage) and redeliveries never double-count.
     - Separately aggregates Ollama ``engine_compute_seconds`` (``prompt_eval_duration + eval_duration``),
       ``engine_load_seconds``, and ``engine_total_seconds``.
     - Missing tariff (``hourly_rate_usd=None``): reports ``total_gpu_seconds`` & ``total_gpu_hours``,
       sets ``total_cost_usd=None`` with reason ``"missing_tariff"``.
-    - Missing GPU measurement on any attempt: reports ``known_gpu_seconds``, ``missing_count``,
-      ``missing_reasons``, ``coverage_complete=False``, ``total_gpu_seconds=None``, ``total_cost_usd=None``.
+    - Incomplete or missing GPU measurement (``complete=False`` or ``gpu_seconds=None``): reports
+      ``known_gpu_seconds`` / ``known_cost_usd`` lower bound, ``missing_count``, ``missing_reasons``,
+      ``coverage_complete=False``, ``total_gpu_seconds=None``, ``total_cost_usd=None``.
     """
     if hourly_rate_usd is not None:
         if (
@@ -2081,13 +2546,15 @@ def compute_gpu_cost(
     known_total_dur_s = 0.0
 
     for obs in candidate_obs:
-        if obs.gpu_seconds is not None and _is_non_neg_number(obs.gpu_seconds):
+        if obs.complete is True and obs.gpu_seconds is not None and _is_non_neg_number(obs.gpu_seconds):
             measured_count += 1
             known_gpu_s += float(obs.gpu_seconds)
             sources.add(obs.gpu_measurement_source or "measured_gpu_seconds")
         else:
             missing_count += 1
-            missing_reasons.append(obs.gpu_missing_reason or "missing_measured_gpu_time")
+            missing_reasons.append(
+                obs.missing_reason or obs.gpu_missing_reason or "missing_gpu_measurement"
+            )
 
         if obs.prompt_eval_duration_ns is not None and obs.eval_duration_ns is not None:
             compute_covered += 1
@@ -2184,6 +2651,103 @@ def compute_gpu_cost(
         missing_reasons=uniq_reasons,
         engine_durations=engine_durations,
     )
+
+
+def summarize_cycle_gpu_costs(
+    observations: Sequence[GpuMeasurementObservation],
+    *,
+    rate_usd_per_hour: float | None = DEFAULT_GPU_HOURLY_RATE_USD,
+    rate_source: str | None = None,
+    currency: str = DEFAULT_GPU_RATE_CURRENCY,
+) -> dict[str, Any]:
+    """Partition unique physical GPU observations into ``planned``, ``extra``, and ``judge`` buckets (O-06 06.7).
+
+    Guarantees:
+    - Deduplicates by physical ``attempt_key`` BEFORE bucketing so no attempt is ever double-counted.
+    - Separates ``planned``, ``extra``, and ``judge`` BEFORE calling ``compute_gpu_cost`` so ``extra``
+      and ``judge`` attempts NEVER contaminate ``planned`` cost or coverage.
+    - Computes per-role (``planned_by_role``) and per-repeat (``planned_by_repeat``) breakdowns over
+      ``planned`` attempts only, plus an ``overall`` summary across all unique physical attempts.
+    """
+    raw_obs = _normalize_gpu_observations(observations, deduplicate=False)
+    unique_obs, duplicate_collapsed, duplicate_conflicts = _deduplicate_gpu_observations(raw_obs)
+
+    planned_obs = [obs for obs in unique_obs if obs.category == "planned"]
+    extra_obs = [obs for obs in unique_obs if obs.category == "extra"]
+    judge_obs = [obs for obs in unique_obs if obs.category == "judge"]
+
+    planned_rep = compute_gpu_cost(
+        planned_obs,
+        hourly_rate_usd=rate_usd_per_hour,
+        currency=currency,
+        rate_source=rate_source,
+    )
+    extra_rep = compute_gpu_cost(
+        extra_obs,
+        hourly_rate_usd=rate_usd_per_hour,
+        currency=currency,
+        rate_source=rate_source,
+    )
+    judge_rep = compute_gpu_cost(
+        judge_obs,
+        hourly_rate_usd=rate_usd_per_hour,
+        currency=currency,
+        rate_source=rate_source,
+    )
+    overall_rep = compute_gpu_cost(
+        unique_obs,
+        hourly_rate_usd=rate_usd_per_hour,
+        currency=currency,
+        rate_source=rate_source,
+    )
+
+    by_role_groups: dict[str, list[GpuMeasurementObservation]] = defaultdict(list)
+    by_repeat_groups: dict[str, list[GpuMeasurementObservation]] = defaultdict(list)
+    for obs in planned_obs:
+        by_role_groups[obs.role or "unknown"].append(obs)
+        by_repeat_groups[str(obs.repeat) if obs.repeat is not None else "unknown"].append(obs)
+
+    planned_by_role: dict[str, dict[str, Any]] = {
+        role_key: compute_gpu_cost(
+            by_role_groups[role_key],
+            hourly_rate_usd=rate_usd_per_hour,
+            currency=currency,
+            rate_source=rate_source,
+        ).to_dict()
+        for role_key in sorted(by_role_groups.keys())
+    }
+
+    def _repeat_sort_key(k: str) -> tuple[int, int, str]:
+        if _CANONICAL_POS_INT_STR_RE.fullmatch(k):
+            return (0, int(k), k)
+        return (1, 0, k)
+
+    planned_by_repeat: dict[str, dict[str, Any]] = {
+        rep_key: compute_gpu_cost(
+            by_repeat_groups[rep_key],
+            hourly_rate_usd=rate_usd_per_hour,
+            currency=currency,
+            rate_source=rate_source,
+        ).to_dict()
+        for rep_key in sorted(by_repeat_groups.keys(), key=_repeat_sort_key)
+    }
+
+    return {
+        "planned": planned_rep.to_dict(),
+        "extra": extra_rep.to_dict(),
+        "judge": judge_rep.to_dict(),
+        "overall": overall_rep.to_dict(),
+        "planned_by_role": planned_by_role,
+        "planned_by_repeat": planned_by_repeat,
+        "unique_attempts_total": len(unique_obs),
+        "bucket_attempt_counts": {
+            "planned": len(planned_obs),
+            "extra": len(extra_obs),
+            "judge": len(judge_obs),
+        },
+        "duplicate_attempts_collapsed": duplicate_collapsed,
+        "duplicate_attempt_conflicts": duplicate_conflicts,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -2480,7 +3044,7 @@ def compute_repeat_schedule_hash(
 ) -> str:
     """Compute 64-char lowercase SHA-256 of canonical sorted E-F12 / RD-007 schedule JSON."""
     payload = {
-        "promoted_to_3x": [str(item) for item in promoted_to_3x],
+        "promoted_to_3x": sorted({str(item).strip() for item in promoted_to_3x if str(item).strip()}),
         "repeat_schedule": str(repeat_schedule),
         "repeat_schedule_version": str(repeat_schedule_version),
         "repeats_by_test_id": {str(k): int(v) for k, v in sorted(repeats_by_test_id.items())},
@@ -2499,8 +3063,371 @@ def normalize_coverage_status(status: Any) -> str | None:
     return norm
 
 
-def extract_manifest_repeat_schedule(manifest: Mapping[str, Any]) -> RepeatScheduleSpec:
-    """Extract E-F12 / RD-007 repeat schedule from ``manifest.json`` with deterministic legacy ``5x`` fallback."""
+def _raise_strict_validation_error(prefix: str, detail: str) -> NoReturn:
+    raise ValueError(f"{prefix}: {detail}")
+
+
+def _extract_manifest_repeat_schedule_strict(
+    manifest: Mapping[str, Any],
+    *,
+    expected_repeat_schedule: str | None = None,
+    expected_repeat_schedule_hash: str | None = None,
+    expected_promoted_to_3x: Sequence[str] | None = None,
+    expected_repeats_by_test_id: Mapping[str, int] | None = None,
+) -> RepeatScheduleSpec:
+    """Strictly validate all 7 raw RD-007 / O-06 manifest schedule fields BEFORE any normalization."""
+    err_prefix = "Strict repeat schedule validation failed"
+    if not isinstance(manifest, Mapping):
+        _raise_strict_validation_error(err_prefix, f"manifest must be a Mapping, got {type(manifest).__name__}")
+
+    # 1. All 7 raw to_manifest_fields keys MUST be present and non-None BEFORE normalization.
+    missing_or_null = [
+        key for key in STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS if key not in manifest or manifest[key] is None
+    ]
+    if missing_or_null:
+        raise ValueError(
+            "Strict repeat schedule validation failed: missing or null required manifest key(s): "
+            + ", ".join(missing_or_null)
+        )
+
+    # 2. Strict type checks (NEVER accept bool as int, float as int, or non-string metadata).
+    raw_sched = manifest["repeat_schedule"]
+    if not isinstance(raw_sched, str) or not raw_sched.strip() or raw_sched != raw_sched.strip():
+        raise ValueError(
+            f"Strict repeat schedule validation failed: repeat_schedule must be a canonical non-empty str, got {raw_sched!r}"
+        )
+    if raw_sched not in SUPPORTED_REPEAT_SCHEDULES:
+        raise ValueError(
+            f"Strict repeat schedule validation failed: unsupported repeat_schedule {raw_sched!r}; "
+            f"expected one of {sorted(SUPPORTED_REPEAT_SCHEDULES)}"
+        )
+    repeat_schedule = raw_sched
+
+    raw_ver = manifest["repeat_schedule_version"]
+    if not isinstance(raw_ver, str) or not raw_ver.strip() or raw_ver != raw_ver.strip():
+        raise ValueError(
+            "Strict repeat schedule validation failed: repeat_schedule_version must be a non-empty str, "
+            f"got {raw_ver!r}"
+        )
+    repeat_schedule_version = raw_ver
+
+    raw_hash = manifest["repeat_schedule_hash"]
+    if not isinstance(raw_hash, str) or not _SHA256_HEX_RE.fullmatch(raw_hash):
+        raise ValueError(
+            "Strict repeat schedule validation failed: repeat_schedule_hash must be a 64-char lowercase hex sha256, "
+            f"got {raw_hash!r}"
+        )
+
+    raw_prom = manifest["promoted_to_3x"]
+    if not isinstance(raw_prom, (list, tuple)):
+        _raise_strict_validation_error(
+            err_prefix,
+            f"promoted_to_3x must be a list or tuple of distinct strings, got {type(raw_prom).__name__}",
+        )
+    seen_prom: set[str] = set()
+    prom_list: list[str] = []
+    for idx, entry in enumerate(raw_prom):
+        if not isinstance(entry, str) or not entry.strip() or entry != entry.strip():
+            raise ValueError(
+                f"Strict repeat schedule validation failed: promoted_to_3x[{idx}] must be a non-empty str, got {entry!r}"
+            )
+        if entry in seen_prom:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: duplicate test_id {entry!r} in promoted_to_3x"
+            )
+        seen_prom.add(entry)
+        prom_list.append(entry)
+    if repeat_schedule == "5x" and prom_list:
+        raise ValueError(
+            "Strict repeat schedule validation failed: promoted_to_3x must be empty for repeat_schedule='5x'"
+        )
+    promoted_to_3x = tuple(prom_list)
+
+    raw_rbt = manifest["repeats_by_test_id"]
+    if not isinstance(raw_rbt, Mapping) or len(raw_rbt) == 0:
+        raise ValueError(
+            "Strict repeat schedule validation failed: repeats_by_test_id must be a non-empty Mapping"
+        )
+    raw_repeats_by_test_id: dict[str, int] = {}
+    for k, v in raw_rbt.items():
+        if not isinstance(k, str) or not k.strip() or k != k.strip():
+            raise ValueError(
+                f"Strict repeat schedule validation failed: repeats_by_test_id key must be a non-empty str, got {k!r}"
+            )
+        if not _is_strict_pos_int(v):
+            raise ValueError(
+                f"Strict repeat schedule validation failed: repeats_by_test_id[{k!r}] must be a strict positive int "
+                f"(bool/float rejected), got {v!r} ({type(v).__name__})"
+            )
+        raw_repeats_by_test_id[k] = v
+
+    raw_pbr = manifest["planned_runs_by_repeat"]
+    if not isinstance(raw_pbr, Mapping) or len(raw_pbr) == 0:
+        raise ValueError(
+            "Strict repeat schedule validation failed: planned_runs_by_repeat must be a non-empty Mapping"
+        )
+    planned_runs_by_repeat_unsorted: dict[int, int] = {}
+    for rk, rv in raw_pbr.items():
+        if not isinstance(rk, str) or not _CANONICAL_POS_INT_STR_RE.fullmatch(rk):
+            raise ValueError(
+                "Strict repeat schedule validation failed: planned_runs_by_repeat key must be a canonical "
+                f"positive integer string ('1', '2', ...), got {rk!r} ({type(rk).__name__})"
+            )
+        if not _is_strict_non_neg_int(rv):
+            raise ValueError(
+                f"Strict repeat schedule validation failed: planned_runs_by_repeat[{rk!r}] must be a strict "
+                f"non-negative int (bool/float rejected), got {rv!r} ({type(rv).__name__})"
+            )
+        planned_runs_by_repeat_unsorted[int(rk)] = rv
+    planned_runs_by_repeat: dict[str, int] = {
+        str(rk_int): planned_runs_by_repeat_unsorted[rk_int]
+        for rk_int in sorted(planned_runs_by_repeat_unsorted.keys())
+    }
+
+    raw_put = manifest["planned_units_total"]
+    if not _is_strict_pos_int(raw_put):
+        raise ValueError(
+            "Strict repeat schedule validation failed: planned_units_total must be a strict positive int "
+            f"(bool/float rejected), got {raw_put!r} ({type(raw_put).__name__})"
+        )
+    planned_units_total = raw_put
+
+    # 3. Decode secret-safe hash:<test_hash> / hash:<sha256(test_id)> aliases via selection.selected_leaves.
+    hash_to_tid: dict[str, str] = {}
+    leaf_variant_counts: dict[str, int] = {}
+    sel_raw = manifest.get("selection")
+    if sel_raw is not None and not isinstance(sel_raw, Mapping):
+        raise ValueError(
+            f"Strict repeat schedule validation failed: selection must be a Mapping when present, got {type(sel_raw).__name__}"
+        )
+    sel = sel_raw if isinstance(sel_raw, Mapping) else {}
+    selected_leaves = sel.get("selected_leaves")
+    if selected_leaves is not None:
+        if not isinstance(selected_leaves, Sequence) or isinstance(selected_leaves, (str, bytes)):
+            raise ValueError(
+                "Strict repeat schedule validation failed: selection.selected_leaves must be a sequence when present"
+            )
+        if len(selected_leaves) == 0:
+            raise ValueError(
+                "Strict repeat schedule validation failed: selection.selected_leaves must be non-empty when present"
+            )
+        for idx, leaf in enumerate(selected_leaves):
+            if not isinstance(leaf, Mapping):
+                _raise_strict_validation_error(
+                    err_prefix,
+                    f"selection.selected_leaves[{idx}] must be a Mapping",
+                )
+            tid_raw = leaf.get("test_id")
+            if not isinstance(tid_raw, str) or not tid_raw.strip() or tid_raw != tid_raw.strip():
+                raise ValueError(
+                    f"Strict repeat schedule validation failed: selection.selected_leaves[{idx}].test_id must be a non-empty str"
+                )
+            if tid_raw in leaf_variant_counts:
+                raise ValueError(
+                    f"Strict repeat schedule validation failed: duplicate test_id {tid_raw!r} in selection.selected_leaves"
+                )
+            thash_opt = _optional_str(leaf.get("test_hash"))
+            if thash_opt is not None:
+                hash_to_tid[f"hash:{thash_opt}"] = tid_raw
+            hash_to_tid[f"hash:{hashlib.sha256(tid_raw.encode('utf-8')).hexdigest()}"] = tid_raw
+
+            app_vars = leaf.get("applicable_variants")
+            if app_vars is None:
+                leaf_variant_counts[tid_raw] = 1
+            else:
+                if not isinstance(app_vars, Sequence) or isinstance(app_vars, (str, bytes)) or len(app_vars) == 0:
+                    raise ValueError(
+                        f"Strict repeat schedule validation failed: selection.selected_leaves[{idx}].applicable_variants "
+                        "must be a non-empty sequence of strings"
+                    )
+                seen_vars: set[str] = set()
+                for var_entry in app_vars:
+                    if not isinstance(var_entry, str) or not var_entry.strip():
+                        raise ValueError(
+                            f"Strict repeat schedule validation failed: invalid variant {var_entry!r} for {tid_raw!r}"
+                        )
+                    if var_entry in seen_vars:
+                        raise ValueError(
+                            f"Strict repeat schedule validation failed: duplicate variant {var_entry!r} for {tid_raw!r}"
+                        )
+                    seen_vars.add(var_entry)
+                leaf_variant_counts[tid_raw] = len(seen_vars)
+
+    resolved_repeats_by_test_id: dict[str, int] = {}
+    for raw_k, rep_val in raw_repeats_by_test_id.items():
+        if raw_k.startswith("hash:"):
+            logical_tid = hash_to_tid.get(raw_k)
+            if logical_tid is None:
+                raise ValueError(
+                    f"Strict repeat schedule validation failed: unresolved secret-safe hash alias {raw_k!r} "
+                    "in repeats_by_test_id (cannot verify canonical repeat_schedule_hash without raw test_id)"
+                )
+        else:
+            logical_tid = raw_k
+        if logical_tid in resolved_repeats_by_test_id:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: duplicate logical test_id {logical_tid!r} "
+                "in repeats_by_test_id after decoding hash aliases"
+            )
+        resolved_repeats_by_test_id[logical_tid] = rep_val
+
+    # 4. Recompute canonical SHA-256 repeat_schedule_hash directly from decoded map + metadata.
+    expected_hash = compute_repeat_schedule_hash(
+        repeat_schedule=repeat_schedule,
+        repeat_schedule_version=repeat_schedule_version,
+        promoted_to_3x=promoted_to_3x,
+        repeats_by_test_id=resolved_repeats_by_test_id,
+    )
+    if raw_hash != expected_hash:
+        raise ValueError(
+            "Strict repeat schedule validation failed: repeat_schedule_hash mismatch "
+            f"(stored={raw_hash!r}, recomputed={expected_hash!r})"
+        )
+
+    # 5. Cross-check planned sums, repeat keys, promoted_to_3x, and selected_leaves consistency.
+    sum_pbr = sum(planned_runs_by_repeat.values())
+    if planned_units_total != sum_pbr:
+        raise ValueError(
+            "Strict repeat schedule validation failed: planned_units_total does not match "
+            f"sum(planned_runs_by_repeat.values()) ({planned_units_total} != {sum_pbr})"
+        )
+
+    for prom_tid in promoted_to_3x:
+        if prom_tid not in resolved_repeats_by_test_id:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: promoted_to_3x entry {prom_tid!r} "
+                "is missing from repeats_by_test_id"
+            )
+        if resolved_repeats_by_test_id[prom_tid] != 3:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: promoted_to_3x entry {prom_tid!r} "
+                f"must have repeat count 3, got {resolved_repeats_by_test_id[prom_tid]}"
+            )
+
+    max_rep_map = max(resolved_repeats_by_test_id.values())
+    expected_rep_keys = {str(r) for r in range(1, max_rep_map + 1)}
+    actual_rep_keys = set(planned_runs_by_repeat.keys())
+    if actual_rep_keys != expected_rep_keys:
+        raise ValueError(
+            "Strict repeat schedule validation failed: planned_runs_by_repeat keys mismatch "
+            f"(actual={sorted(actual_rep_keys)}, expected={sorted(expected_rep_keys)})"
+        )
+
+    for rep in range(1, max_rep_map + 1):
+        min_tests_at_rep = sum(1 for k_i in resolved_repeats_by_test_id.values() if k_i >= rep)
+        actual_at_rep = planned_runs_by_repeat[str(rep)]
+        if actual_at_rep < min_tests_at_rep:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: planned_runs_by_repeat[{str(rep)!r}]={actual_at_rep} "
+                f"is less than scheduled test count {min_tests_at_rep} at repeat {rep}"
+            )
+        if rep < max_rep_map and actual_at_rep < planned_runs_by_repeat[str(rep + 1)]:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: planned_runs_by_repeat is non-monotonic "
+                f"(R{rep}={actual_at_rep} < R{rep + 1}={planned_runs_by_repeat[str(rep + 1)]})"
+            )
+
+    if leaf_variant_counts:
+        missing_in_map = sorted(set(leaf_variant_counts.keys()) - set(resolved_repeats_by_test_id.keys()))
+        if missing_in_map:
+            raise ValueError(
+                "Strict repeat schedule validation failed: selection.selected_leaves test_id(s) missing from "
+                "repeats_by_test_id: " + ", ".join(missing_in_map)
+            )
+        extra_in_map = sorted(set(resolved_repeats_by_test_id.keys()) - set(leaf_variant_counts.keys()))
+        if extra_in_map:
+            raise ValueError(
+                "Strict repeat schedule validation failed: repeats_by_test_id test_id(s) missing from "
+                "selection.selected_leaves: " + ", ".join(extra_in_map)
+            )
+        expected_runs_by_repeat = {
+            str(r): sum(
+                leaf_variant_counts[tid]
+                for tid, k_i in resolved_repeats_by_test_id.items()
+                if k_i >= r
+            )
+            for r in range(1, max_rep_map + 1)
+        }
+        expected_units_total = sum(expected_runs_by_repeat.values())
+        if planned_runs_by_repeat != expected_runs_by_repeat:
+            raise ValueError(
+                "Strict repeat schedule validation failed: planned_runs_by_repeat mismatch against "
+                f"selection.selected_leaves (stored={planned_runs_by_repeat}, expected={expected_runs_by_repeat})"
+            )
+        if planned_units_total != expected_units_total:
+            raise ValueError(
+                "Strict repeat schedule validation failed: planned_units_total mismatch against "
+                f"selection.selected_leaves (stored={planned_units_total}, expected={expected_units_total})"
+            )
+
+    # Optional independent-plan cross-checks (for pre-send & --resume gates).
+    if expected_repeat_schedule is not None and repeat_schedule != expected_repeat_schedule:
+        raise ValueError(
+            f"Strict repeat schedule validation failed: repeat_schedule mismatch "
+            f"(stored={repeat_schedule!r}, expected={expected_repeat_schedule!r})"
+        )
+    if expected_repeat_schedule_hash is not None and raw_hash != expected_repeat_schedule_hash:
+        raise ValueError(
+            f"Strict repeat schedule validation failed: repeat_schedule_hash does not match expected plan "
+            f"(stored={raw_hash!r}, expected={expected_repeat_schedule_hash!r})"
+        )
+    if expected_promoted_to_3x is not None:
+        exp_prom_sorted = sorted({str(t).strip() for t in expected_promoted_to_3x if str(t).strip()})
+        if sorted(promoted_to_3x) != exp_prom_sorted:
+            raise ValueError(
+                f"Strict repeat schedule validation failed: promoted_to_3x mismatch "
+                f"(stored={sorted(promoted_to_3x)!r}, expected={exp_prom_sorted!r})"
+            )
+    if expected_repeats_by_test_id is not None:
+        exp_rbt = {str(k): int(v) for k, v in sorted(expected_repeats_by_test_id.items())}
+        if dict(sorted(resolved_repeats_by_test_id.items())) != exp_rbt:
+            raise ValueError(
+                "Strict repeat schedule validation failed: decoded repeats_by_test_id does not match expected plan"
+            )
+
+    return RepeatScheduleSpec(
+        repeat_schedule=repeat_schedule,
+        repeat_schedule_version=repeat_schedule_version,
+        repeat_schedule_hash=raw_hash,
+        expected_repeat_schedule_hash=expected_hash,
+        hash_valid=True,
+        is_legacy_default=False,
+        promoted_to_3x=promoted_to_3x,
+        repeats_by_test_id=dict(sorted(resolved_repeats_by_test_id.items())),
+        raw_repeats_by_test_id=dict(sorted(raw_repeats_by_test_id.items())),
+        planned_runs_by_repeat=planned_runs_by_repeat,
+        planned_repeats=max_rep_map,
+        planned_units_total=planned_units_total,
+    )
+
+
+def extract_manifest_repeat_schedule(
+    manifest: Mapping[str, Any],
+    *,
+    strict: bool = False,
+    expected_repeat_schedule: str | None = None,
+    expected_repeat_schedule_hash: str | None = None,
+    expected_promoted_to_3x: Sequence[str] | None = None,
+    expected_repeats_by_test_id: Mapping[str, int] | None = None,
+) -> RepeatScheduleSpec:
+    """Extract E-F12 / RD-007 repeat schedule from ``manifest.json``.
+
+    - ``strict=False`` (default): 100% backward-compatible with legacy pre-E-F12 manifests
+      lacking ``repeat_schedule`` (deterministic legacy ``5x`` / ``1075`` fallback).
+    - ``strict=True`` (O-06 pre-send & ``--resume`` gate): requires all 7 raw ``to_manifest_fields``
+      keys BEFORE normalization, enforces strict JSON integer/string types, decodes ``hash:``
+      secret-safe aliases, recomputes SHA-256 ``repeat_schedule_hash``, and cross-checks sums
+      and ``selection.selected_leaves`` consistency.
+    """
+    if strict:
+        return _extract_manifest_repeat_schedule_strict(
+            manifest,
+            expected_repeat_schedule=expected_repeat_schedule,
+            expected_repeat_schedule_hash=expected_repeat_schedule_hash,
+            expected_promoted_to_3x=expected_promoted_to_3x,
+            expected_repeats_by_test_id=expected_repeats_by_test_id,
+        )
+
     cov_d = _as_mapping(manifest.get("coverage_detail"))
     sel = _as_mapping(manifest.get("selection"))
 
@@ -2658,6 +3585,212 @@ def extract_manifest_repeat_schedule(manifest: Mapping[str, Any]) -> RepeatSched
         planned_repeats=planned_repeats,
         planned_units_total=planned_units_total,
     )
+
+
+def _validate_strict_seed_value(value: Any, *, location: str) -> None:
+    if not _is_strict_non_neg_int(value):
+        raise ValueError(
+            f"Strict manifest parameter validation failed: seed at {location} must be a strict non-negative int "
+            f"(bool/float rejected), got {value!r} ({type(value).__name__})"
+        )
+
+
+def _validate_strict_seeds_container(raw_seeds: Any, *, location: str) -> None:
+    if isinstance(raw_seeds, Mapping):
+        for k, v in raw_seeds.items():
+            if not isinstance(k, str) or not k.strip():
+                raise ValueError(
+                    f"Strict manifest parameter validation failed: invalid key {k!r} in {location}"
+                )
+            if isinstance(v, Mapping):
+                for rk, sv in v.items():
+                    if not isinstance(rk, str) or not _CANONICAL_POS_INT_STR_RE.fullmatch(rk):
+                        raise ValueError(
+                            f"Strict manifest parameter validation failed: repeat key {rk!r} at {location}[{k!r}] "
+                            "must be a canonical positive integer string"
+                        )
+                    _validate_strict_seed_value(sv, location=f"{location}[{k!r}][{rk!r}]")
+            elif isinstance(v, Sequence) and not isinstance(v, (str, bytes)):
+                for idx, sv in enumerate(v):
+                    _validate_strict_seed_value(sv, location=f"{location}[{k!r}][{idx}]")
+            else:
+                _validate_strict_seed_value(v, location=f"{location}[{k!r}]")
+    elif isinstance(raw_seeds, Sequence) and not isinstance(raw_seeds, (str, bytes)):
+        for idx, sv in enumerate(raw_seeds):
+            _validate_strict_seed_value(sv, location=f"{location}[{idx}]")
+    else:
+        _raise_strict_validation_error(
+            "Strict manifest parameter validation failed",
+            f"{location} must be a Mapping or Sequence of strict ints, got {type(raw_seeds).__name__}",
+        )
+
+
+def validate_strict_manifest_schedule_and_params(
+    manifest: Mapping[str, Any],
+    *,
+    expected_model_tag: str | None = None,
+    expected_digest: str | None = None,
+    expected_candidate_id: str | None = None,
+    expected_repeat_schedule: str | None = None,
+    expected_repeat_schedule_hash: str | None = None,
+    expected_promoted_to_3x: Sequence[str] | None = None,
+    expected_repeats_by_test_id: Mapping[str, int] | None = None,
+    require_positive_temperature: bool = True,
+) -> RepeatScheduleSpec:
+    """Strictly validate RD-007 schedule, model identity, sampling parameters, and seed/bool types (O-06-T01).
+
+    Designed for O-06 pre-send and ``--resume`` gates BEFORE any HTTP POST is dispatched:
+    - Enforces ``extract_manifest_repeat_schedule(manifest, strict=True)``.
+    - Rejects missing, bool, non-numeric, non-finite, or ``<= 0`` ``temperature``
+      (when ``require_positive_temperature=True``).
+    - Rejects ``bool`` or ``float`` (e.g. ``11.0``, ``True``, ``False``) in ``manifest["seeds"]``,
+      ``selection.selected_leaves`` seeds, and sampling/options ``seed`` fields.
+    - Rejects non-bool ``stream`` / ``truncate`` values (e.g. ``0`` instead of ``False``).
+    - Validates exact ``expected_model_tag``, ``expected_digest``, and ``expected_candidate_id`` when provided.
+    """
+    spec = extract_manifest_repeat_schedule(
+        manifest,
+        strict=True,
+        expected_repeat_schedule=expected_repeat_schedule,
+        expected_repeat_schedule_hash=expected_repeat_schedule_hash,
+        expected_promoted_to_3x=expected_promoted_to_3x,
+        expected_repeats_by_test_id=expected_repeats_by_test_id,
+    )
+
+    model_block = _as_mapping(manifest.get("model"))
+    prov_gate = _as_mapping(manifest.get("provenance_gate"))
+
+    if expected_model_tag is not None:
+        actual_tag = _optional_str(
+            model_block.get("model_tag") or model_block.get("model") or manifest.get("model_tag")
+        )
+        if actual_tag != expected_model_tag:
+            raise ValueError(
+                "Strict manifest parameter validation failed: model_tag mismatch "
+                f"(expected={expected_model_tag!r}, observed={actual_tag!r})"
+            )
+        ver_tag = _optional_str(model_block.get("version"))
+        if ver_tag is not None and ver_tag != expected_model_tag:
+            raise ValueError(
+                "Strict manifest parameter validation failed: model.version mismatch "
+                f"(expected={expected_model_tag!r}, observed={ver_tag!r})"
+            )
+        prov_tag = _optional_str(prov_gate.get("model_tag"))
+        if prov_tag is not None and prov_tag != expected_model_tag:
+            raise ValueError(
+                "Strict manifest parameter validation failed: provenance_gate.model_tag mismatch "
+                f"(expected={expected_model_tag!r}, observed={prov_tag!r})"
+            )
+
+    if expected_digest is not None:
+        actual_digest = _optional_str(
+            model_block.get("runtime_tag_digest")
+            or model_block.get("digest")
+            or manifest.get("runtime_tag_digest")
+        )
+        if actual_digest != expected_digest:
+            raise ValueError(
+                "Strict manifest parameter validation failed: runtime_tag_digest mismatch "
+                f"(expected={expected_digest!r}, observed={actual_digest!r})"
+            )
+        prov_digest = _optional_str(prov_gate.get("runtime_tag_digest"))
+        if prov_digest is not None and prov_digest != expected_digest:
+            raise ValueError(
+                "Strict manifest parameter validation failed: provenance_gate.runtime_tag_digest mismatch "
+                f"(expected={expected_digest!r}, observed={prov_digest!r})"
+            )
+
+    if expected_candidate_id is not None:
+        actual_cand = _optional_str(model_block.get("candidate_id") or manifest.get("candidate_id"))
+        if actual_cand != expected_candidate_id:
+            raise ValueError(
+                "Strict manifest parameter validation failed: candidate_id mismatch "
+                f"(expected={expected_candidate_id!r}, observed={actual_cand!r})"
+            )
+        prov_cand = _optional_str(prov_gate.get("candidate_id"))
+        if prov_cand is not None and prov_cand != expected_candidate_id:
+            raise ValueError(
+                "Strict manifest parameter validation failed: provenance_gate.candidate_id mismatch "
+                f"(expected={expected_candidate_id!r}, observed={prov_cand!r})"
+            )
+
+    req_body = _as_mapping(manifest.get("request_body"))
+    param_blocks: list[tuple[str, Mapping[str, Any]]] = [
+        ("manifest", manifest),
+        ("model", model_block),
+        ("model.sampling_params", _as_mapping(model_block.get("sampling_params"))),
+        ("model.parameters", _as_mapping(model_block.get("parameters"))),
+        ("model.options", _as_mapping(model_block.get("options"))),
+        ("sampling_params", _as_mapping(manifest.get("sampling_params"))),
+        ("parameters", _as_mapping(manifest.get("parameters"))),
+        ("options", _as_mapping(manifest.get("options"))),
+        ("request_body", req_body),
+        ("request_body.options", _as_mapping(req_body.get("options"))),
+    ]
+
+    observed_temps: list[tuple[str, float]] = []
+    for loc, block in param_blocks:
+        if not block:
+            continue
+        if "temperature" in block:
+            raw_temp = block["temperature"]
+            if (
+                isinstance(raw_temp, bool)
+                or not isinstance(raw_temp, (int, float))
+                or not math.isfinite(float(raw_temp))
+            ):
+                raise ValueError(
+                    f"Strict manifest parameter validation failed: temperature at {loc} must be a finite number "
+                    f"(bool rejected), got {raw_temp!r} ({type(raw_temp).__name__})"
+                )
+            temp_f = float(raw_temp)
+            if require_positive_temperature and temp_f <= 0.0:
+                raise ValueError(
+                    f"Strict manifest parameter validation failed: temperature at {loc} must be > 0, got {raw_temp!r}"
+                )
+            if not require_positive_temperature and temp_f < 0.0:
+                raise ValueError(
+                    f"Strict manifest parameter validation failed: temperature at {loc} must be >= 0, got {raw_temp!r}"
+                )
+            observed_temps.append((loc, temp_f))
+
+        for bool_key in ("stream", "truncate"):
+            if bool_key in block:
+                raw_b = block[bool_key]
+                if type(raw_b) is not bool:
+                    raise ValueError(
+                        f"Strict manifest parameter validation failed: {bool_key} at {loc} must be a strict bool "
+                        f"(int 0/1 rejected), got {raw_b!r} ({type(raw_b).__name__})"
+                    )
+
+        if "seed" in block and block["seed"] is not None:
+            _validate_strict_seed_value(block["seed"], location=f"{loc}.seed")
+
+    if not observed_temps:
+        raise ValueError(
+            "Strict manifest parameter validation failed: missing temperature in manifest/model sampling parameters"
+        )
+    distinct_temps = {val for _, val in observed_temps}
+    if len(distinct_temps) > 1:
+        raise ValueError(
+            f"Strict manifest parameter validation failed: inconsistent temperature values across blocks: {observed_temps!r}"
+        )
+
+    if "seeds" in manifest and manifest["seeds"] is not None:
+        _validate_strict_seeds_container(manifest["seeds"], location="manifest.seeds")
+
+    sel = _as_mapping(manifest.get("selection"))
+    selected_leaves = sel.get("selected_leaves")
+    if isinstance(selected_leaves, Sequence) and not isinstance(selected_leaves, (str, bytes)):
+        for idx, leaf in enumerate(selected_leaves):
+            if not isinstance(leaf, Mapping):
+                continue
+            if "seed" in leaf and leaf["seed"] is not None:
+                _validate_strict_seed_value(leaf["seed"], location=f"selection.selected_leaves[{idx}].seed")
+            if "seeds" in leaf and leaf["seeds"] is not None:
+                _validate_strict_seeds_container(leaf["seeds"], location=f"selection.selected_leaves[{idx}].seeds")
+
+    return spec
 
 
 def _is_pending_judge_record(rec: Mapping[str, Any]) -> bool:
@@ -9855,6 +10988,7 @@ __all__ = [
     "PERCENTILE_METHOD_DESCRIPTION",
     "PRIMARY_METRIC_THRESHOLDS",
     "REGRESSION_DROP_PP_THRESHOLD",
+    "STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS",
     "SUPPORTED_REPEAT_SCHEDULES",
     "TYPICAL_PATH_MAX_CALLS",
     "TYPICAL_PATH_MIN_CALLS",
@@ -9888,6 +11022,7 @@ __all__ = [
     "TokenUsageSummary",
     "analyze_eval_cycle",
     "assert_adr008_artifact_clean",
+    "build_gpu_observations_from_model_events",
     "build_i12_adr008_analysis",
     "build_schedule_diff",
     "compare_eval_cycles",
@@ -9911,8 +11046,10 @@ __all__ = [
     "render_baseline_table_markdown",
     "render_i12_adr008_markdown",
     "render_i12_readme_section",
+    "summarize_cycle_gpu_costs",
     "summarize_latency_series",
     "summarize_model_calls",
     "validate_series_integrity",
+    "validate_strict_manifest_schedule_and_params",
     "write_i12_adr008_artifacts",
 ]
