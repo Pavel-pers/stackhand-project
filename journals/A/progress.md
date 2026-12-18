@@ -1,9 +1,9 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Wave `A-12` (Observability Batch `O-02` & `O-03` + `04.6` Replay Sentinel under `RD-008` / `OD-002`)** — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `3bc503e` (cleanly merged with `main@8dfd00b`, incl. `stackhand/observability/` `f0c556a`, `H-P14` `a08cd14`, `I-11` `9fea9d8`, `E-F13` `ce49e90`; 0 edits outside `stackhand/agents/` + `pytests/agents/`)
-- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-12`)
+- **Active Wave:** **Wave `A-13` (`O-04` LangGraph Replay Seams + `O-03-T11` `SessionManager` Delegate Span Fix)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `a3d3455` (cleanly merged with `main@0a4c91a`, incl. Group U `O-01`/`O-03` `JournalStore`+`TelemetryRecorder`, Group O `replay_bundle.py`, Group E/I `O-06`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-13`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 & Observability Waves)
@@ -21,7 +21,23 @@
 | `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Merged** (`26ab274`) | `26ab274` | `8478929` | 278/278 offline Group A, 934/934 full repo CPU-only, `ruff` & `mypy` clean (57 files); 0 diff on prompts |
 | `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Merged** (`bd0c79a`) | `bd0c79a` | `17a1452` | 281/281 offline Group A + 153/153 `eval`+`integration`, `ruff` & `mypy` clean (57 files); default prompt tokens 6,023 → 4,479 (-25.6%); 0 `_build_manifest_for_intent` calls |
 | `A-11` | Public `SessionBudgetRegistry.clear()` for `U-P10` / Group S eval sandbox reset | **Merged** (`6350c7c`) | `6350c7c` | `b6ab3aa` | 283/283 offline Group A + 26/26 cross-group consumer tests, `ruff` & `mypy` clean (57 files) |
-| `A-12` | `O-02` & `O-03` (+ `04.6` replay sentinel) per `RD-008` / `OD-002` | **Completed (awaiting merge)** | `3bc503e` | `8dfd00b` | **296/296 offline Group A** (incl. 13 new tests in `test_observability_o02_o03.py`), **1235/1235 full repo CPU-only (0 failed)**, `ruff` & `mypy` clean (59 files); zero friction with `O-01`/`H-P14`/`I-11`/`E-F13`/`U` |
+| `A-12` | `O-02` & `O-03` (+ `04.6` replay sentinel) per `RD-008` / `OD-002` | **Merged** (`83fa4ab`) | `3bc503e` | `8dfd00b` | 296/296 offline Group A, 1235/1235 full repo CPU-only, `ruff` & `mypy` clean (59 files) |
+| `A-13` | `O-04` LangGraph replay seams (`04.2`, `04.5`, `04.6`) + CP-O1 `O-03-T11` delegate span fix | **Completed (awaiting merge)** | `a3d3455` | `0a4c91a` | **309/309 offline Group A** (+13 new tests: 12 in `test_o04_replay_seams.py` + 1 real-`SessionManager` O-03-T11 OTel test), **115/115 cross-group replay/observability/app/integration**, `ruff` & `mypy` clean (60 files); closed `DC-AObs-01` |
+
+## Latest Wave Verification Summary (`A-13`, `a3d3455` on `main@0a4c91a`, CPU-only)
+- **`04.2` Second-Prompt Work-Graph Seeding & Deterministic Factories (`work_graph.py`, `local_agent.py`, `add_graph.py`, `observability.py`, `dispatch.py`, `runtime.py`, `AD-024`):**
+  - Added `SeededWaitPromptSnapshot` and `seed_work_graph_at_wait_prompt(graph, config, snapshot_state, *, expected_wait_id=None, enter_interrupt=False)` empirically verified on pinned `langgraph==1.3.1` (`aupdate_state(..., as_node="prepare_wait")` -> `next == ("wait_prompt",)`, verified `wait_kind`, `wait_id`, `quotas`, both direct `Command(resume=...)` and `enter_interrupt=True` pause-before-resume).
+  - Added optional deterministic factories (`clock_fn`, `run_id_factory`, `turn_id_factory`, `model_call_id_factory`, `call_id_factory`, `wait_id_factory`, `operation_id_factory`, `server_id_factory`), `make_replay_sequence_factory` / `ReplaySequenceExhaustedError`, and `invoke_flexible_id_factory` verified live against `stackhand.observability.replay_bundle.{StrictReplayIdQueue,StrictSequenceClock}`.
+- **`04.5` Context-Aware Handle Replay & `04.6` Full 4-Stage `ReplaySentinelCredentials` (`executor.py`, `local_agent.py`, `work_graph.py`, `add_graph.py`, `AD-024`):**
+  - Added `HandleReplayCallContext` + `replay_handle_handler` / `FixtureHandleOverride.context_handler` across `LocalHandleDispatcher` and `InspectorHandleDispatcher`, propagating exact `(scope_kind, scope_id, run_id, call_id, parent_call_id, turn_id, model_call_id, server_id, role, handle_name, arguments)` AFTER `validate_handle_arguments` (`03.5`), NEVER falling back to live `HandleExecutor`, and propagating replay mismatch/exhaustion exceptions cleanly out of `executor.py` / `runtime.py` / `work_graph.py` (`is_replay_propagating_exception`).
+  - Enabled offline `host_reader_factory` routing in `work_graph.py:execute_delegate` without requiring live SSH keys (`O-04-T04`: pre-launch `TransportFailure` -> `infra` + 0 child runs; success -> real `local_agent` subgraph) and full 4-stage `ReplaySentinelCredentials` flow in `add_graph.py` (`inspector_turn` -> `verify_manifest_rights` -> `install_toolkit` -> `save_server`, `O-04-T05`).
+- **CP-O1 `O-03-T11` Delegate Span Fix (`work_graph.py:execute_delegate`, `AD-024`):**
+  - Deferred `turn_sink.on_close_interrupted_tool_span(..., closed_event_id=None)` to standalone (`runtime is None`) runs so `SessionManager`-managed (`runtime is not None`) runs let `JournalStore._finalize_telemetry_after_append` stamp the exact `stackhand.closed_event_id == session_closed_ev.event_id` on the exported `delegate` TOOL span (verified live with `InMemorySpanExporter`).
+- **Automated Verification (`a3d3455` on `main@0a4c91a`, 100% CPU-only):**
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 60 source files`
+  - `pytest pytests/agents --disable-warnings -r s` → **`309 passed, 4 skipped in 29.73s`** (4 skipped = opt-in `STACKHAND_LIVE_L40=1`)
+  - Cross-group (`test_o04_replay_seams.py`, `test_observability_o02_o03.py`, `pytests/observability`, `pytests/eval/test_replay.py`, `pytests/app/test_replay.py`, `pytests/app/test_o01_observability.py`, `pytests/integration`) → **`115 passed in 8.89s`**.
 
 ## Latest Wave Verification Summary (`A-12`, `3bc503e` on `main@8dfd00b`, CPU-only)
 - **Role Turns, Parent Context & State Observations (`stackhand/agents/{observability,runtime,projections,work_graph,local_agent,add_graph}.py`, `AD-023`):**
