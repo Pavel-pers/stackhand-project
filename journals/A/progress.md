@@ -1,12 +1,12 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Wave `A-11` (`SessionBudgetRegistry.clear()` Public Eval-Sandbox Reset API)** — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `6350c7c` (cleanly on top of `main@b6ab3aa`)
-- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-11`)
+- **Active Wave:** **Wave `A-12` (Observability Batch `O-02` & `O-03` + `04.6` Replay Sentinel under `RD-008` / `OD-002`)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `3bc503e` (cleanly merged with `main@8dfd00b`, incl. `stackhand/observability/` `f0c556a`, `H-P14` `a08cd14`, `I-11` `9fea9d8`, `E-F13` `ce49e90`; 0 edits outside `stackhand/agents/` + `pytests/agents/`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-12`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
-## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 Waves)
+## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 & Observability Waves)
 
 | Phase | Tasks | Status | Code Commit | Base `main` | Notes |
 |---|---|---|---|---|---|
@@ -20,7 +20,28 @@
 | `A-E17-Opt` | `context.py` fix + `actions.py` + 3 candidates | **Merged** (`392d1bf`) | `392d1bf` | `deb7419` | 267/267 offline Group A, 913/913 full repo CPU-only, `ruff` & `mypy` clean (56 files); 3 candidate sets screened live in `E-F08` |
 | `A-09` | Audit hygiene & dedup (`add_graph`, `executor`, `work_graph`, `__all__`, casts, logging) | **Merged** (`26ab274`) | `26ab274` | `8478929` | 278/278 offline Group A, 934/934 full repo CPU-only, `ruff` & `mypy` clean (57 files); 0 diff on prompts |
 | `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Merged** (`bd0c79a`) | `bd0c79a` | `17a1452` | 281/281 offline Group A + 153/153 `eval`+`integration`, `ruff` & `mypy` clean (57 files); default prompt tokens 6,023 → 4,479 (-25.6%); 0 `_build_manifest_for_intent` calls |
-| `A-11` | Public `SessionBudgetRegistry.clear()` for `U-P10` / Group S eval sandbox reset | **Completed (awaiting merge)** | `6350c7c` | `b6ab3aa` | **283/283 offline Group A + 26/26 cross-group consumer tests**, `ruff` & `mypy` clean (57 files) |
+| `A-11` | Public `SessionBudgetRegistry.clear()` for `U-P10` / Group S eval sandbox reset | **Merged** (`6350c7c`) | `6350c7c` | `b6ab3aa` | 283/283 offline Group A + 26/26 cross-group consumer tests, `ruff` & `mypy` clean (57 files) |
+| `A-12` | `O-02` & `O-03` (+ `04.6` replay sentinel) per `RD-008` / `OD-002` | **Completed (awaiting merge)** | `3bc503e` | `8dfd00b` | **296/296 offline Group A** (incl. 13 new tests in `test_observability_o02_o03.py`), **1235/1235 full repo CPU-only (0 failed)**, `ruff` & `mypy` clean (59 files); zero friction with `O-01`/`H-P14`/`I-11`/`E-F13`/`U` |
+
+## Latest Wave Verification Summary (`A-12`, `3bc503e` on `main@8dfd00b`, CPU-only)
+- **Role Turns, Parent Context & State Observations (`stackhand/agents/{observability,runtime,projections,work_graph,local_agent,add_graph}.py`, `AD-023`):**
+  - Added `stackhand/agents/observability.py` directly importing `stackhand.observability.contracts` (`TelemetryParentContext`, `normalize_role_name`, `ReplaySentinelCredentials`, `SshAttemptRecord`, `ToolClass`) and `stackhand.handles.telemetry` (`collect_ssh_attempts`, `SshConnectAttempt`, `HandleTelemetryMeta`, `HandleExecutionOutcome`, `build_validation_error_meta`).
+  - Extracted shared `begin_role_turn(...) -> RoleTurnHandle` (re-exported from `stackhand.agents`) called AFTER closed-session guard and BEFORE `assemble_*_input` (usable by both graphs and `eval/runner.py` `node-isolate`/`system`), emitting `turn.started`/`turn.finished`/`state.read`/`state.write` with normalized `"local"` role, zero SSH keys, and 1 turn + `system.error` + 0 POSTs on context-assembly failure (`O-02-T06`). `wait_*` nodes add 0 turns.
+  - Added `InspectorArtifact.artifact_version` + `submit_call_id` (`02.2`), staged Curator `current_card` (`proposed` -> `applied`/`rejected`) with `confirmation_remaining` + `shown_cards` rollback until `verify_manifest_rights` passes, and `last_card` `rejected` state write (`O-02-T12`).
+  - Strengthened `compose_turn_observers` / `compose_dispatch_sinks` / `compose_agent_run_sinks` / `compose_turn_event_sinks` to flatten nested composites and deduplicate by `id(item)` and `id(store)` (`02.3`).
+- **Delegation, `wire_str`, SSH Telemetry, `03.5` Fix, `O-03-T08` Guard & `04.6` Sentinel (`executor.py`, `local_agent.py`, `work_graph.py`, `add_graph.py`, `AD-023`):**
+  - Enriched `agent.finished` with top-level `outcome`, `escalation_kind`, `close_reason`, `closed_event_id`, `duration_ns`; on subgraph `model_limit` (`O-03-T11`), emits 0 synthetic `tool.finished`/escalations and calls `journal.close_interrupted_tool_span(...)`.
+  - Captured exact pre-`_canonical_json` `wire_str` (`ExecutedActionEvent.result_content == ToolMessage.content == wire_str`), `tool_class` (5 classes), monotonic `duration_ns`, allowlisted `safe_input`/`safe_output`, and `H-P14` `telemetry_meta` + `SshConnectAttempt` forwarding (`collect_ssh_attempts(observer=...)`) with backward-compatible optional kwargs (`EvalJournalDispatchSink` safe).
+  - Fixed `03.5` bug in `InspectorHandleDispatcher.execute` (early `invalid-param` now returns `is_fixture=False, fixture_ref=None`, 0 override calls — 100% parity with `LocalHandleDispatcher`).
+  - Fixed critical `O-03-T08` bug in `add_graph.py:save_server`: compensation executes ONLY when `tx_completed and reconciled.status == "absent" and reconciled.can_compensate and intent_present and intent_server_id_matches and intent_operation_id_matches`, logging full `OD-002` `mandatory_inputs` & `commit_reconcile`/`commit_compensate` details in `add.step`.
+  - Added `04.6` `ReplaySentinelCredentials` support ONLY when an offline replay adapter/installer is explicitly injected (strictly rejected on live `SystemToolkitInstaller`/`HostReader`; live `credentials=None` unchanged -> `internal_error`).
+  - Updated `test_add_commit_reconcile_and_invariants_a12.py:502` per Senior U's heads-up to validate both pre-U and strict `SafeLogRecord` fallback logs cleanly.
+- **Automated Verification (`3bc503e` on `main@8dfd00b`, 100% CPU-only):**
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 59 source files`
+  - `pytest -v pytests/agents/test_observability_o02_o03.py --disable-warnings` → **`13 passed in 1.69s`**
+  - `pytest pytests/agents --disable-warnings -r s` → **`296 passed, 4 skipped in 24.60s`** (4 skipped = opt-in `STACKHAND_LIVE_L40=1`)
+  - `pytest -q --disable-warnings` (entire repo) → **`1235 passed, 6 skipped, 0 failed in 5m25s`**.
 
 ## Latest Wave Verification Summary (`A-11`, `6350c7c` on `main@b6ab3aa`, CPU-only)
 - **Public Reset Contract (`stackhand/agents/runtime.py`, `AD-022`):**
