@@ -521,6 +521,46 @@ def assert_no_ssh_key_in_observability(
                 _check(str(tuple(row)), "sqlite.model_dispatch_validations")
 
 
+def resolve_session_install_operation_id(
+    journal: Any,
+    session_id: str,
+    *,
+    admission_op_id: str,
+    fallback_install_op_id: str | None = None,
+) -> str:
+    """Resolve the session's actual install ``operation_id`` and verify O-01-T02 separation if present.
+
+    Compatible BOTH before U-P13 merges (``SessionManager`` passes ``operation_id=admission.operation_id``
+    without ``preflight_operation_id``) AND after U-P13 merges (``SessionManager`` mints a distinct
+    ``op-install-...`` and passes ``preflight_operation_id=admission.operation_id``).
+    """
+    add_steps = journal.list_events(scope_kind="session", scope_id=session_id, kind="add.step")
+    step_op_ids = [
+        ev.operation_id
+        for ev in add_steps
+        if isinstance(ev.operation_id, str) and ev.operation_id.strip()
+    ]
+    if step_op_ids:
+        assert len(set(step_op_ids)) == 1, f"Inconsistent add.step operation_ids: {step_op_ids!r}"
+        install_op_id = step_op_ids[0]
+    elif fallback_install_op_id is not None:
+        install_op_id = fallback_install_op_id
+    else:
+        reqs = journal.list_request_records(session_id=session_id)
+        assert reqs and isinstance(reqs[0].operation_id, str) and reqs[0].operation_id.strip()
+        install_op_id = reqs[0].operation_id
+
+    preflight_ops = {
+        ev.payload.get("preflight_operation_id")
+        for ev in add_steps
+        if ev.payload.get("preflight_operation_id") is not None
+    }
+    if preflight_ops:
+        assert preflight_ops == {admission_op_id}
+        assert install_op_id != admission_op_id
+    return install_op_id
+
+
 __all__ = [
     "PlainNonReconcilableInstaller",
     "ScriptedReconcilableInstaller",
@@ -531,6 +571,7 @@ __all__ = [
     "make_single_card_steps",
     "make_three_revision_steps",
     "ready_records_for",
+    "resolve_session_install_operation_id",
     "run_live_uvicorn",
     "wait_for_http_snapshot",
 ]

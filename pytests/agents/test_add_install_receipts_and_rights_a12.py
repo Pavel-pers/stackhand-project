@@ -41,6 +41,7 @@ from .helpers_a06 import (
     build_portal_web_manifest,
     make_single_card_steps,
     ready_records_for,
+    resolve_session_install_operation_id,
 )
 
 
@@ -190,13 +191,18 @@ async def test_row5b_rights_revoked_after_confirm_h04_rechecker_and_host_reader(
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id=op_id,
+            )
             assert snap.closed is not None and snap.closed.reason == "install_failed"
             assert installer.install_calls == []
             assert installer.reconcile_calls == []
             assert installer.compensate_calls == []
             assert entered_nodes == ["install_toolkit"]  # save_server NEVER entered!
             assert repo.list_servers_public() == []
-            assert repo.get_install_intent(op_id).status == "failed_clean"
+            assert repo.get_install_intent(install_op_id).status == "failed_clean"
 
             steps = [
                 (ev.payload["step"], ev.payload["outcome"])
@@ -296,12 +302,18 @@ async def test_row6_duplicate_confirm_failed_clean_and_failed_residual_warning(
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id=op_id,
+            )
             assert snap.closed is not None and snap.closed.reason == "install_failed"
             assert len(installer.install_calls) == 1
+            assert installer.install_calls[0][0] == install_op_id
             assert installer.compensate_calls == []
             assert entered_nodes == ["install_toolkit"]  # save_server NEVER entered!
             assert repo.list_servers_public() == []
-            assert repo.get_install_intent(op_id).status == failure_mode
+            assert repo.get_install_intent(install_op_id).status == failure_mode
 
             # Inspect final user message & journal `add.step`
             final_msg = snap.events[-2].data
@@ -443,11 +455,17 @@ async def test_row7_portal_dual_input_front_and_api_valid_ready_commits_once(
             snap = await mgr.get_snapshot(sid)
             client.assert_complete()
 
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id="op-row7-portal",
+            )
             assert snap.closed is not None and snap.closed.reason == "added"
-            assert manifest_factory_calls == ["op-row7-portal"]
+            assert manifest_factory_calls == [install_op_id]
             assert entered_nodes == ["install_toolkit", "save_server"]
-            assert installer.install_calls == [("op-row7-portal", "srv-portal-01")]
+            assert installer.install_calls == [(install_op_id, "srv-portal-01")]
             assert len(repo.list_servers_public()) == 1
+            assert repo.get_server_lifecycle_meta("srv-portal-01").operation_id == install_op_id
             detail = repo.get_server_public("srv-portal-01")
             assert detail["server_name"] == "Портал Веб 01"
             assert detail["tags"] == ["host", "web"]
@@ -601,12 +619,18 @@ async def test_row8_duplicate_front_foreign_ids_and_contradictory_ready_block_sa
             client.assert_complete()
 
             # ZERO saves (`save_server` never entered!), ZERO automatic compensations, needs_reconciliation=True!
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id=op_id,
+            )
             assert snap.closed is not None and snap.closed.reason == "internal_error"
             assert len(installer.install_calls) == 1
+            assert installer.install_calls[0][0] == install_op_id
             assert installer.compensate_calls == []
             assert entered_nodes == ["install_toolkit"]
             assert repo.list_servers_public() == []
-            assert repo.get_install_intent(op_id).status == "unknown"
+            assert repo.get_install_intent(install_op_id).status == "unknown"
 
             unknown_steps = [
                 ev.payload

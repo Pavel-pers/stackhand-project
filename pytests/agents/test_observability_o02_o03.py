@@ -59,8 +59,10 @@ from pytests.agents.helpers_a06 import (
 from pytests.handles._ssh_fixture import FixtureHost
 from stackhand.agents import (
     ActionExecutionRequest,
+    AddConsentPayload,
     AddGraphDeps,
     AddGraphState,
+    ConsentHandoffResult,
     FixtureHandleOverride,
     InMemoryAgentRunSink,
     InMemoryDispatchEventSink,
@@ -74,6 +76,7 @@ from stackhand.agents import (
     LocalAgentRunState,
     LocalHandleDispatcher,
     ReplaySentinelCredentials,
+    ReplaySequenceFactory,
     SessionBudgetRegistry,
     TelemetryParentContext,
     TurnMetadata,
@@ -94,12 +97,15 @@ from stackhand.agents import (
     compile_work_graph,
     compose_turn_event_sinks,
     compose_turn_observers,
+    consent_payload_from_dict,
+    create_initial_add_state,
     execute_role_turn,
     is_replay_sentinel_credentials,
     load_orchestrator_prompt,
     make_journal_turn_observer,
     normalize_role_name,
     project_orchestrator_servers,
+    verified_install_from_dict,
     verified_install_to_dict,
 )
 from stackhand.agents.observability import REPLAY_SENTINEL_DB_KEY
@@ -2010,6 +2016,7 @@ async def test_03_6_o03_t06_t07_add_step_mandatory_inputs_duplicate_cannot_mask_
             {
                 "session_id": add_st_a.thread_id,
                 "operation_id": "op-t07",
+                "preflight_operation_id": "op-preflight-t07",
                 "add_state": add_state_to_dict(add_st_a),
                 "confirmed_wait_id": "w-card-1",
             },
@@ -2031,7 +2038,8 @@ async def test_03_6_o03_t06_t07_add_step_mandatory_inputs_duplicate_cannot_mask_
         assert det["card_revision"] == 1
         assert det["manifest_version"] == "v0.4-portal"
         assert det["operation_id"] == "op-t07"
-        assert det["preflight_operation_id"] == "op-t07"
+        assert det["preflight_operation_id"] == "op-preflight-t07"
+        assert det["preflight_operation_id"] != det["operation_id"]
         assert det["server_id"] == "srv-portal-1"
         assert det["reported_outcome"] == "ready"
         assert det["validated_outcome"] == "unknown"
@@ -2098,6 +2106,7 @@ async def test_03_6_o03_t06_t07_add_step_mandatory_inputs_duplicate_cannot_mask_
         assert det_b["card_revision"] == 1
         assert det_b["manifest_version"] == "v0.4-portal"
         assert det_b["operation_id"] == "op-t06"
+        assert det_b["preflight_operation_id"] is None
         assert det_b["server_id"] == "srv-portal-2"
         assert det_b["reported_outcome"] == "ready"
         assert det_b["validated_outcome"] == "ready"
@@ -2553,3 +2562,587 @@ async def test_04_6_replay_sentinel_allowed_only_on_offline_replay_and_rejected_
             sentinel,  # type: ignore[arg-type]
             HostRuntimeContext(),
         )
+
+
+# ===========================================================================
+# 11. Wave A-14 / O-01-T02 (CP-O1 Finding 4):
+#     Strict separation of preflight_operation_id vs install_operation_id
+# ===========================================================================
+
+
+class _PostUP13RuntimeStub:
+    """Structural runtime matching post-U-P13 SessionRuntimeContext (with preflight_operation_id)."""
+
+    def __init__(
+        self,
+        *,
+        session_id: str,
+        operation_id: str | None,
+        preflight_operation_id: str | None,
+        server_repo: Any,
+        journal: Any,
+        installer: Any,
+        transport_credentials: Any,
+    ) -> None:
+        self.session_id = session_id
+        self.operation_id = operation_id
+        self.preflight_operation_id = preflight_operation_id
+        self.server_repo = server_repo
+        self.journal = journal
+        self.installer = installer
+        self.transport_credentials = transport_credentials
+
+    async def emit_status(self, *args: Any, **kwargs: Any) -> int:
+        _ = (args, kwargs)
+        return 1
+
+    async def emit_message(self, *args: Any, **kwargs: Any) -> tuple[str, int]:
+        _ = (args, kwargs)
+        return ("msg-1", 1)
+
+
+class _PreUP13RuntimeStub:
+    """Structural runtime matching pre-U-P13 SessionRuntimeContext (NO preflight_operation_id attr)."""
+
+    def __init__(
+        self,
+        *,
+        session_id: str,
+        operation_id: str | None,
+        server_repo: Any,
+        journal: Any,
+        installer: Any,
+        transport_credentials: Any,
+    ) -> None:
+        self.session_id = session_id
+        self.operation_id = operation_id
+        self.server_repo = server_repo
+        self.journal = journal
+        self.installer = installer
+        self.transport_credentials = transport_credentials
+
+    async def emit_status(self, *args: Any, **kwargs: Any) -> int:
+        _ = (args, kwargs)
+        return 1
+
+    async def emit_message(self, *args: Any, **kwargs: Any) -> tuple[str, int]:
+        _ = (args, kwargs)
+        return ("msg-1", 1)
+
+
+def _make_full_add_scripted_client(fixture_ref: str) -> Any:
+    """Minimal 2-turn scripted client: inspector submits `host`, curator confirms card."""
+    return make_i06_client(
+        [
+            tool_reply(
+                "submit",
+                {
+                    "full-desc": "Боевой Linux-сервер приложений Ubuntu 24.04.",
+                    "tags": ["host"],
+                    "tags-full-desc": {"host": "Базовые системные метрики Linux."},
+                },
+                call_id="c-a14-submit",
+            ),
+            tool_reply(
+                "confirmation",
+                {
+                    "server-name": "prod-a14-1",
+                    "short-desc": "Боевой сервер приложений",
+                    "tags-short-desc": {"host": "Linux-хост"},
+                },
+                call_id="c-a14-confirm",
+            ),
+        ],
+        fixture_ref=fixture_ref,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_mode", ["state", "runtime"])
+async def test_a14_o01_t02_explicit_separated_preflight_and_install_operation_ids(
+    tmp_path: Path,
+    source_mode: str,
+) -> None:
+    """O-01-T02 / A-14 (Case 1): distinct preflight_operation_id & operation_id flow strictly separated across InstallIntent, installer, save_server, and every add.step."""
+    engine, repo, journal = make_sqlite_env(tmp_path, f"a14_explicit_{source_mode}.sqlite")
+    host_spec = build_host_only_manifest()
+    creds = _make_credentials(ip="192.0.2.114", user="stackhand")
+    recorded_intents: list[InstallIntent] = []
+
+    def _install_receipt(intent: InstallIntent) -> InstallReceipt:
+        recorded_intents.append(intent)
+        return InstallReceipt(
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            outcome="ready",
+            applied=("host",),
+            records=ready_records_for(host_spec),
+        )
+
+    installer = PlainNonReconcilableInstaller(install_receipt_factory=_install_receipt)
+    client = _make_full_add_scripted_client(f"a14-explicit-{source_mode}")
+
+    async def _noop_recheck(*args: Any, **kwargs: Any) -> None:
+        _ = (args, kwargs)
+
+    try:
+        deps = AddGraphDeps(
+            turn_runner=TurnRunner(client, get_real_qwen38_gate(), timeout_s=30.0),
+            journal=None if source_mode == "runtime" else journal,
+            server_repo=None if source_mode == "runtime" else repo,
+            installer=None if source_mode == "runtime" else installer,
+            transport_credentials=None if source_mode == "runtime" else creds,
+            rights_rechecker=_StubRightsRechecker(ok=True),
+            recheck_install_rights_handler=_noop_recheck,
+            host_reader_factory=lambda _form, _creds: None,  # type: ignore[arg-type,return-value]
+            manifest_spec=host_spec,
+            fixed_server_id="srv-a14-1",
+            utc_now=step_utc_clock(),
+            is_fixture=True,
+            fixture_ref=f"a14-explicit-{source_mode}",
+        )
+        graph = compile_add_graph(deps)
+        sid = f"sess-a14-explicit-{source_mode}"
+
+        runtime_stub = (
+            _PostUP13RuntimeStub(
+                session_id=sid,
+                operation_id="op-install-1",
+                preflight_operation_id="op-preflight-1",
+                server_repo=repo,
+                journal=journal,
+                installer=installer,
+                transport_credentials=creds,
+            )
+            if source_mode == "runtime"
+            else None
+        )
+        cfg: dict[str, Any] = {"configurable": {"thread_id": sid}}
+        if runtime_stub is not None:
+            cfg["configurable"]["runtime"] = runtime_stub
+
+        initial_state = create_initial_add_state(
+            session_id=sid,
+            form_ip="192.0.2.114",
+            form_user="stackhand",
+            form_description="Боевой сервер A-14",
+            operation_id="op-install-1" if source_mode == "state" else None,
+            preflight_operation_id="op-preflight-1" if source_mode == "state" else None,
+        )
+
+        mid_out = await graph.ainvoke(initial_state, config=cfg)
+        assert "__interrupt__" in mid_out
+        card_wait_id = mid_out["__interrupt__"][0].value["wait_id"]
+
+        final_out = await graph.ainvoke(
+            Command(
+                resume={
+                    "type": "confirm",
+                    "wait_id": card_wait_id,
+                    "command_id": "cmd-a14-confirm-1",
+                }
+            ),
+            config=cfg,
+        )
+        client.assert_complete()
+        assert final_out["close_reason"] == "added"
+        assert final_out["install_operation_id"] == "op-install-1"
+        assert final_out["preflight_operation_id"] == "op-preflight-1"
+
+        # InstallIntent & installer.install received exact install_operation_id != preflight_operation_id
+        assert len(recorded_intents) == 1
+        assert recorded_intents[0].operation_id == "op-install-1"
+        intent = repo.get_install_intent("op-install-1")
+        assert intent.operation_id == "op-install-1"
+        assert intent.server_id == "srv-a14-1"
+
+        # VerifiedInstallHandoff & AddConsentPayload carry distinct IDs
+        verified = verified_install_from_dict(final_out["verified_install"])
+        assert verified is not None
+        assert verified.operation_id == "op-install-1"
+        consent = consent_payload_from_dict(final_out["consent_handoff"])
+        assert consent is not None
+        assert consent.operation_id == "op-install-1"
+        assert consent.preflight_operation_id == "op-preflight-1"
+
+        # Committed server row uses install_operation_id (never preflight_operation_id)
+        committed_server = repo.get_server_lifecycle_meta("srv-a14-1")
+        assert committed_server.operation_id == "op-install-1"
+
+        # Every add.step event in the session records operation_id == "op-install-1"
+        # and details["preflight_operation_id"] == "op-preflight-1" (!= operation_id)
+        add_steps = [
+            e
+            for e in journal.list_events(scope_kind="session", scope_id=sid)
+            if e.kind == "add.step"
+        ]
+        step_names = {e.payload.get("step") for e in add_steps}
+        assert {"inspection", "recheck_install_rights", "card", "consent", "intent_saved", "recheck_rights", "install", "commit"} <= step_names
+        for ev in add_steps:
+            assert ev.operation_id == "op-install-1"
+            assert ev.payload["operation_id"] == "op-install-1"
+            assert ev.payload["preflight_operation_id"] == "op-preflight-1"
+            assert ev.payload["preflight_operation_id"] != ev.operation_id
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a14_o01_t02_colliding_or_missing_operation_id_mints_stable_distinct_install_id(
+    tmp_path: Path,
+) -> None:
+    """O-01-T02 / A-14 (Case 2): colliding operation_id==preflight_operation_id or operation_id=None auto-mints one stable install_operation_id across install_toolkit, save_server, reconcile_commit, and repeated confirm."""
+    host_spec = build_host_only_manifest()
+    creds = _make_credentials(ip="192.0.2.115", user="stackhand")
+
+    # (a) Colliding operation_id == preflight_operation_id with deterministic operation_id_factory
+    eng_a, repo_a, journal_a = make_sqlite_env(tmp_path, "a14_collide_factory.sqlite")
+    try:
+        recorded_a: list[InstallIntent] = []
+
+        def _receipt_a(intent: InstallIntent) -> InstallReceipt:
+            recorded_a.append(intent)
+            return InstallReceipt(
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                outcome="ready",
+                applied=("host",),
+                records=ready_records_for(host_spec),
+            )
+
+        installer_a = PlainNonReconcilableInstaller(install_receipt_factory=_receipt_a)
+        op_factory = ReplaySequenceFactory(["op-install-det-2"], label="a14-op")
+        client_a = _make_full_add_scripted_client("a14-collide-factory")
+
+        async def _noop_recheck(*args: Any, **kwargs: Any) -> None:
+            _ = (args, kwargs)
+
+        deps_a = AddGraphDeps(
+            turn_runner=TurnRunner(client_a, get_real_qwen38_gate(), timeout_s=30.0),
+            journal=journal_a,
+            server_repo=repo_a,
+            installer=installer_a,
+            transport_credentials=creds,
+            rights_rechecker=_StubRightsRechecker(ok=True),
+            recheck_install_rights_handler=_noop_recheck,
+            host_reader_factory=lambda _form, _creds: None,  # type: ignore[arg-type,return-value]
+            manifest_spec=host_spec,
+            fixed_server_id="srv-a14-2a",
+            operation_id_factory=op_factory,
+            utc_now=step_utc_clock(),
+            is_fixture=True,
+            fixture_ref="a14-collide-factory",
+        )
+        graph_a = compile_add_graph(deps_a)
+        sid_a = "sess-a14-collide-2a"
+        cfg_a = {"configurable": {"thread_id": sid_a}}
+
+        mid_a = await graph_a.ainvoke(
+            create_initial_add_state(
+                session_id=sid_a,
+                form_ip="192.0.2.115",
+                form_user="stackhand",
+                form_description="Colliding op test",
+                operation_id="op-preflight-2",
+                preflight_operation_id="op-preflight-2",
+            ),
+            config=cfg_a,
+        )
+        card_wait_a = mid_a["__interrupt__"][0].value["wait_id"]
+        final_a = await graph_a.ainvoke(
+            Command(resume={"type": "confirm", "wait_id": card_wait_a, "command_id": "cmd-a14-2a"}),
+            config=cfg_a,
+        )
+        client_a.assert_complete()
+        assert op_factory.remaining == 0
+        assert final_a["close_reason"] == "added"
+        assert final_a["install_operation_id"] == "op-install-det-2"
+        assert final_a["preflight_operation_id"] == "op-preflight-2"
+        assert len(recorded_a) == 1
+        assert recorded_a[0].operation_id == "op-install-det-2"
+        assert repo_a.get_server_lifecycle_meta("srv-a14-2a").operation_id == "op-install-det-2"
+        verified_a = verified_install_from_dict(final_a["verified_install"])
+        assert verified_a is not None and verified_a.operation_id == "op-install-det-2"
+        for ev in journal_a.list_events(scope_kind="session", scope_id=sid_a):
+            if ev.kind == "add.step":
+                assert ev.operation_id == "op-install-det-2"
+                assert ev.payload["operation_id"] == "op-install-det-2"
+                assert ev.payload["preflight_operation_id"] == "op-preflight-2"
+                assert ev.payload["preflight_operation_id"] != ev.operation_id
+    finally:
+        eng_a.dispose()
+
+    # (b) operation_id=None with preflight_operation_id="op-preflight-2" and NO factory ->
+    # auto-mints op-install-<hex>, stable across install_toolkit -> save_server (including reconcile_commit)
+    eng_b, repo_b, journal_b = make_sqlite_env(tmp_path, "a14_missing_op.sqlite")
+    try:
+        recorded_b: list[InstallIntent] = []
+
+        def _receipt_b(intent: InstallIntent) -> InstallReceipt:
+            recorded_b.append(intent)
+            return InstallReceipt(
+                operation_id=intent.operation_id,
+                server_id=intent.server_id,
+                outcome="ready",
+                applied=("host",),
+                records=ready_records_for(host_spec),
+            )
+
+        installer_b = PlainNonReconcilableInstaller(install_receipt_factory=_receipt_b)
+        reconcile_ops: list[str] = []
+        real_reconcile = repo_b.reconcile_commit
+
+        def _spy_reconcile(operation_id: str, server_id: str, *, conn_ip: str | None = None) -> Any:
+            reconcile_ops.append(operation_id)
+            return real_reconcile(operation_id, server_id, conn_ip=conn_ip)
+
+        def _commit_then_raise_lost_response(repo: Any, intent: InstallIntent) -> Any:
+            repo.commit_server_from_intent(intent.operation_id, intent.server_id, ready_verified=True)
+            raise OSError("simulated lost commit response")
+
+        deps_b = AddGraphDeps(
+            turn_runner=TurnRunner(make_i06_client([]), get_real_qwen38_gate(), timeout_s=30.0),
+            journal=journal_b,
+            server_repo=repo_b,
+            installer=installer_b,
+            transport_credentials=creds,
+            rights_rechecker=_StubRightsRechecker(ok=True),
+            manifest_spec=host_spec,
+            fixed_server_id="srv-a14-2b",
+            commit_hook=_commit_then_raise_lost_response,
+            utc_now=step_utc_clock(),
+        )
+        add_st_b = _make_admitted_add_state_ready_for_install()
+        compiled_b = build_add_graph(deps_b).compile()
+        install_out_b = await compiled_b.nodes["install_toolkit"].ainvoke(
+            {
+                "session_id": add_st_b.thread_id,
+                "operation_id": None,
+                "preflight_operation_id": "op-preflight-2",
+                "add_state": add_state_to_dict(add_st_b),
+                "confirmed_wait_id": "w-card-b",
+            },
+            config={"configurable": {"thread_id": add_st_b.thread_id}},
+        )
+        minted_op = install_out_b["install_operation_id"]
+        assert isinstance(minted_op, str) and minted_op.startswith("op-install-")
+        assert minted_op != "op-preflight-2"
+        assert install_out_b["preflight_operation_id"] == "op-preflight-2"
+        assert install_out_b["next_route"] == "save_server"
+        assert len(recorded_b) == 1 and recorded_b[0].operation_id == minted_op
+        verified_b = verified_install_from_dict(install_out_b["verified_install"])
+        assert verified_b is not None and verified_b.operation_id == minted_op
+
+        with patch.object(repo_b, "reconcile_commit", side_effect=_spy_reconcile):
+            save_out_b = await compiled_b.nodes["save_server"].ainvoke(
+                {
+                    "session_id": add_st_b.thread_id,
+                    **install_out_b,
+                },
+                config={"configurable": {"thread_id": add_st_b.thread_id}},
+            )
+        assert save_out_b["close_reason"] == "added"
+        assert save_out_b["install_operation_id"] == minted_op
+        assert save_out_b["preflight_operation_id"] == "op-preflight-2"
+        assert reconcile_ops == [minted_op]
+        assert repo_b.get_server_lifecycle_meta("srv-a14-2b").operation_id == minted_op
+        for ev in journal_b.list_events(scope_kind="session", scope_id=add_st_b.thread_id):
+            if ev.kind == "add.step":
+                assert ev.operation_id == minted_op
+                assert ev.payload["operation_id"] == minted_op
+                assert ev.payload["preflight_operation_id"] == "op-preflight-2"
+                assert ev.payload["preflight_operation_id"] != ev.operation_id
+    finally:
+        eng_b.dispose()
+
+    # (c) Colliding factory fallback + repeated confirm re-delivery reuses pinned install_operation_id
+    eng_c, repo_c, journal_c = make_sqlite_env(tmp_path, "a14_repeat_confirm.sqlite")
+    try:
+        consents_c: list[AddConsentPayload] = []
+
+        def _capture_consent(payload: AddConsentPayload, _rt: Any) -> ConsentHandoffResult:
+            consents_c.append(payload)
+            return ConsentHandoffResult(close_reason=None)
+
+        deps_c = AddGraphDeps(
+            turn_runner=TurnRunner(make_i06_client([]), get_real_qwen38_gate(), timeout_s=30.0),
+            journal=journal_c,
+            server_repo=repo_c,
+            consent_receiver=_capture_consent,
+            operation_id_factory=lambda: "op-preflight-2",  # collides! must fall back to op-install-*
+            utc_now=step_utc_clock(),
+        )
+        add_st_c = _make_admitted_add_state_ready_for_install()
+        compiled_c = build_add_graph(deps_c).compile()
+        first_c = await compiled_c.nodes["handle_consent"].ainvoke(
+            {
+                "session_id": add_st_c.thread_id,
+                "operation_id": "op-preflight-2",
+                "preflight_operation_id": "op-preflight-2",
+                "add_state": add_state_to_dict(add_st_c),
+                "confirmed_wait_id": "w-card-c",
+            },
+            config={"configurable": {"thread_id": add_st_c.thread_id}},
+        )
+        pinned_op = first_c["install_operation_id"]
+        assert isinstance(pinned_op, str) and pinned_op.startswith("op-install-")
+        assert pinned_op != "op-preflight-2"
+        assert first_c["preflight_operation_id"] == "op-preflight-2"
+
+        # Repeated confirm delivery on the pinned state MUST reuse the exact same install_operation_id!
+        second_c = await compiled_c.nodes["handle_consent"].ainvoke(
+            {
+                "session_id": add_st_c.thread_id,
+                **first_c,
+                "operation_id": "op-preflight-2",  # even if caller passes colliding raw operation_id again
+            },
+            config={"configurable": {"thread_id": add_st_c.thread_id}},
+        )
+        assert second_c["install_operation_id"] == pinned_op
+        assert len(consents_c) == 2
+        assert consents_c[0].operation_id == pinned_op
+        assert consents_c[1].operation_id == pinned_op
+        assert consents_c[0].preflight_operation_id == "op-preflight-2"
+        assert consents_c[1].preflight_operation_id == "op-preflight-2"
+    finally:
+        eng_c.dispose()
+
+    # (d) Negative security guard: save_server refuses forged VerifiedInstallHandoff with operation_id == preflight_operation_id
+    eng_d, repo_d, journal_d = make_sqlite_env(tmp_path, "a14_forged_save.sqlite")
+    try:
+        deps_d = AddGraphDeps(
+            turn_runner=TurnRunner(make_i06_client([]), get_real_qwen38_gate(), timeout_s=30.0),
+            journal=journal_d,
+            server_repo=repo_d,
+            installer=PlainNonReconcilableInstaller(
+                install_receipt_factory=lambda intent: InstallReceipt(
+                    operation_id=intent.operation_id,
+                    server_id=intent.server_id,
+                    outcome="ready",
+                    records=ready_records_for(host_spec),
+                )
+            ),
+            transport_credentials=creds,
+            utc_now=step_utc_clock(),
+        )
+        add_st_d = _make_admitted_add_state_ready_for_install()
+        out_d = await build_add_graph(deps_d).compile().nodes["save_server"].ainvoke(
+            {
+                "session_id": add_st_d.thread_id,
+                "preflight_operation_id": "op-preflight-2",
+                "add_state": add_state_to_dict(add_st_d),
+                "verified_install": verified_install_to_dict(
+                    VerifiedInstallHandoff(
+                        operation_id="op-preflight-2",
+                        server_id="srv-forged",
+                        manifest_version="v0.4-min",
+                        server_name="prod-web-1",
+                        ip="192.0.2.115",
+                        card_revision=1,
+                        applied=("host",),
+                        records_count=1,
+                        ready_verified=True,
+                    )
+                ),
+            },
+            config={"configurable": {"thread_id": add_st_d.thread_id}},
+        )
+        assert out_d["close_reason"] == "internal_error"
+        assert out_d["install_failure_step"] == "commit_precondition"
+        assert repo_d.list_servers_public() == []
+    finally:
+        eng_d.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a14_o01_t02_legacy_without_preflight_preserves_install_id_and_never_copies_preflight(
+    tmp_path: Path,
+) -> None:
+    """O-01-T02 / A-14 (Case 3): when preflight_operation_id is None (incl. pre-U-P13 runtime), legacy operation_id is used for install and NEVER copied into preflight_operation_id."""
+    engine, repo, journal = make_sqlite_env(tmp_path, "a14_legacy_no_preflight.sqlite")
+    host_spec = build_host_only_manifest()
+    creds = _make_credentials(ip="192.0.2.116", user="stackhand")
+    recorded_intents: list[InstallIntent] = []
+
+    def _receipt_legacy(intent: InstallIntent) -> InstallReceipt:
+        recorded_intents.append(intent)
+        return InstallReceipt(
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            outcome="ready",
+            applied=("host",),
+            records=ready_records_for(host_spec),
+        )
+
+    installer = PlainNonReconcilableInstaller(install_receipt_factory=_receipt_legacy)
+    try:
+        add_st = _make_admitted_add_state_ready_for_install()
+        # Use a pre-U-P13 runtime (has NO preflight_operation_id attribute at all!)
+        legacy_runtime = _PreUP13RuntimeStub(
+            session_id=add_st.thread_id,
+            operation_id="op-legacy-1",
+            server_repo=repo,
+            journal=journal,
+            installer=installer,
+            transport_credentials=creds,
+        )
+        deps = AddGraphDeps(
+            turn_runner=TurnRunner(make_i06_client([]), get_real_qwen38_gate(), timeout_s=30.0),
+            rights_rechecker=_StubRightsRechecker(ok=True),
+            manifest_spec=host_spec,
+            fixed_server_id="srv-a14-legacy",
+            utc_now=step_utc_clock(),
+        )
+        compiled = build_add_graph(deps).compile()
+        install_out = await compiled.nodes["install_toolkit"].ainvoke(
+            {
+                "session_id": add_st.thread_id,
+                "operation_id": "op-legacy-1",
+                "add_state": add_state_to_dict(add_st),
+                "confirmed_wait_id": "w-card-legacy",
+            },
+            config={
+                "configurable": {
+                    "thread_id": add_st.thread_id,
+                    "runtime": legacy_runtime,
+                }
+            },
+        )
+        assert install_out["next_route"] == "save_server"
+        assert install_out["install_operation_id"] == "op-legacy-1"
+        assert install_out["preflight_operation_id"] is None
+        consent = consent_payload_from_dict(install_out["consent_handoff"])
+        assert consent is not None
+        assert consent.operation_id == "op-legacy-1"
+        assert consent.preflight_operation_id is None
+
+        save_out = await compiled.nodes["save_server"].ainvoke(
+            {
+                "session_id": add_st.thread_id,
+                **install_out,
+            },
+            config={
+                "configurable": {
+                    "thread_id": add_st.thread_id,
+                    "runtime": legacy_runtime,
+                }
+            },
+        )
+        assert save_out["close_reason"] == "added"
+        assert save_out["install_operation_id"] == "op-legacy-1"
+        assert save_out["preflight_operation_id"] is None
+        assert len(recorded_intents) == 1 and recorded_intents[0].operation_id == "op-legacy-1"
+        assert repo.get_server_lifecycle_meta("srv-a14-legacy").operation_id == "op-legacy-1"
+
+        add_steps = [
+            e
+            for e in journal.list_events(scope_kind="session", scope_id=add_st.thread_id)
+            if e.kind == "add.step"
+        ]
+        assert len(add_steps) >= 5
+        for ev in add_steps:
+            assert ev.operation_id == "op-legacy-1"
+            assert ev.payload["operation_id"] == "op-legacy-1"
+            assert ev.payload["preflight_operation_id"] is None
+    finally:
+        engine.dispose()

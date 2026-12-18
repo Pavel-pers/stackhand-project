@@ -45,6 +45,7 @@ from .helpers_a06 import (
     iter_sse_frames,
     make_single_card_steps,
     make_three_revision_steps,
+    resolve_session_install_operation_id,
     run_live_uvicorn,
     wait_for_http_snapshot,
 )
@@ -297,21 +298,26 @@ async def test_landmark_and_row1_concurrent_confirm_and_post_close_replay_added(
                 }
 
             # Strict assertions across graph, installer, SQLite, journal, and model calls!
+            install_op_id = resolve_session_install_operation_id(
+                journal,
+                sid,
+                admission_op_id=op_id,
+            )
             client.assert_complete()
             assert len(client.snapshots) == calls_before_confirm  # 0 model calls after confirm!
             assert runner.get_thread_stats(sid).resumes == 3  # 2 remarks + strictly 1 confirm!
-            assert installer.install_calls == [(op_id, "srv-cafe-18")]
+            assert installer.install_calls == [(install_op_id, "srv-cafe-18")]
             assert installer.reconcile_calls == []
             assert installer.compensate_calls == []
             assert entered_nodes == ["install_toolkit", "save_server"]
 
             # Inspect persisted intent & server lifecycle metadata (`inspected_on`, `unsupported:*` excluded from manifest).
-            intent = repo.get_install_intent(op_id)
+            intent = repo.get_install_intent(install_op_id)
             assert intent.status == "committed"
             assert intent.install_spec is not None
             assert intent.install_spec["supported_tags"] == ["host"]
             meta = repo.get_server_lifecycle_meta("srv-cafe-18")
-            assert meta.operation_id == op_id
+            assert meta.operation_id == install_op_id
             assert meta.manifest_version == "v0.4-min"
             assert meta.inspected_on == date(2026, 12, 8)
             assert meta.tags == ("host", "unsupported:db")
