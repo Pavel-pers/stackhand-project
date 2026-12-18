@@ -86,6 +86,7 @@ from stackhand.observability.safe_log import (
     build_rejected_log_record,
     contains_secret_or_forbidden_material,
     emit_safe_log,
+    has_auth_scheme_secret,
     validate_span_event_attributes,
     validate_span_name,
 )
@@ -660,6 +661,56 @@ class TestSafeLogAndSpanValidation:
         rej = build_rejected_log_record(env="eval", logger_name="bad logger name!", reason_code="BAD CODE!")
         assert rej.logger == "stackhand.logging"
         assert rej.reason_code == "log_projection_failed"
+
+    @pytest.mark.parametrize(
+        "prose",
+        [
+            "Let me start with the basic checks that can be done in parallel.",
+            "basic metrics",
+            "basic info",
+            "basic authentication",
+            "basic system",
+            "basic inspection",
+            "basic Healthcheck",
+            "bearer token",
+            "bearer scheme",
+            "bearer Token",
+            "First I will gather the basic metrics.",
+            "Let me run basic inspection.",
+            "Verify basic authentication.",
+            "Never print a bearer token.",
+            "Using the bearer scheme.",
+        ],
+    )
+    def test_has_auth_scheme_secret_allows_natural_language_prose(self, prose: str) -> None:
+        assert has_auth_scheme_secret(prose) is False
+        assert contains_secret_or_forbidden_material(prose) is False
+
+    @pytest.mark.parametrize(
+        "secret_text",
+        [
+            "Bearer SECRET_CANARY_123",
+            "Bearer eyJhbGciOiJIUzI1NiJ9.abc",
+            "Bearer sk-abc123",
+            "Bearer abcdef123",
+            "Bearer my_token",
+            "Bearer aBcDeFg",
+            "Bearer ALLCAPS",
+            "Basic dXNlcjpwYXNz",
+            "Basic YWRtaW46cGFzcw==",
+            "Basic SECRET_CANARY",
+            "Authorization: Basic secret123",
+            "Authorization: Bearer lowercaseword",
+            "Authorization: Bearer abcdef",
+            "authorization=Bearer someword",
+            "Let me run basic checks then leak Bearer SECRET_CANARY_123",
+            "basic inspection before Basic dXNlcjpwYXNz",
+            "bearer bearer SECRET_CANARY_123",
+        ],
+    )
+    def test_has_auth_scheme_secret_rejects_real_http_credentials(self, secret_text: str) -> None:
+        assert has_auth_scheme_secret(secret_text) is True
+        assert contains_secret_or_forbidden_material(secret_text) is True
 
 
 # ===========================================================================

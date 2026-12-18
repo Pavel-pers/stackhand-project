@@ -49,7 +49,10 @@ from stackhand.observability.contracts import (
     is_safe_technical_id,
 )
 from stackhand.observability.pointer import strict_json_equal
-from stackhand.observability.safe_log import contains_secret_or_forbidden_material
+from stackhand.observability.safe_log import (
+    contains_secret_or_forbidden_material,
+    has_auth_scheme_secret,
+)
 
 # ---------------------------------------------------------------------------
 # Constants, Literals & Exceptions
@@ -152,7 +155,6 @@ _PEM_OR_OPENSSH_RE = re.compile(
     re.IGNORECASE,
 )
 _SSH_PUBLIC_KEY_RE = re.compile(r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}")
-_AUTH_SCHEME_RE = re.compile(r"\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE)
 
 _NO_REPLY_FAILURE_KINDS: frozenset[str] = frozenset(
     {"network", "timeout", "transport", "transport_error", "cancelled", "not_sent", "preflight_rejected"}
@@ -292,7 +294,7 @@ def _string_has_bundle_secret(text: str, *, raw_secrets: Sequence[str] = ()) -> 
         return True
     if _SSH_PUBLIC_KEY_RE.search(text):
         return True
-    if _AUTH_SCHEME_RE.search(text):
+    if has_auth_scheme_secret(text):
         return True
     for raw_secret in raw_secrets:
         if not isinstance(raw_secret, str) or not raw_secret:

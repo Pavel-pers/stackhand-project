@@ -117,7 +117,15 @@ _PEM_OR_OPENSSH_RE = re.compile(
     re.IGNORECASE,
 )
 _SSH_PUBLIC_KEY_RE = re.compile(r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}")
-_AUTH_SCHEME_RE = re.compile(r"\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE)
+_AUTH_HEADER_RE = re.compile(r"\bauthorization\s*[:=]\s*(?:bearer|basic)\s+\S+", re.IGNORECASE)
+_BEARER_TOKEN_RE = re.compile(
+    r"\bbearer(?=\s+([A-Za-z0-9._~+/=-]{6,}+)(?=\s|$|[,;)\"'\]}]))",
+    re.IGNORECASE,
+)
+_BASIC_CRED_RE = re.compile(
+    r"\bbasic(?=\s+([A-Za-z0-9._~+/=-]{8,}+)(?=\s|$|[,;)\"'\]}]))",
+    re.IGNORECASE,
+)
 _IPV4_RE = re.compile(
     r"(?<![0-9.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![0-9.])"
 )
@@ -199,6 +207,31 @@ def _has_control_or_newline(text: str) -> bool:
     return any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
 
 
+def has_auth_scheme_secret(text: str) -> bool:
+    """Return True if ``text`` contains an explicit Authorization header or Bearer/Basic secret token.
+
+    Eliminates false positives on ordinary English prose (e.g. ``"basic checks"``,
+    ``"basic metrics"``, ``"basic inspection."``, ``"bearer token"``) while catching:
+
+    - Explicit ``Authorization: Bearer ...`` / ``Authorization: Basic ...`` headers (``:`` or ``=``).
+    - ``Bearer <token>`` (length >= 6) where ``<token>`` is not a plain lowercase or TitleCase
+      alphabetic word (ignoring trailing sentence period(s)).
+    - ``Basic <credential>`` (length >= 8) where ``<credential>`` is not a plain lowercase or
+      TitleCase alphabetic word (ignoring trailing sentence period(s)).
+    """
+    if _AUTH_HEADER_RE.search(text):
+        return True
+    for pattern in (_BEARER_TOKEN_RE, _BASIC_CRED_RE):
+        for match in pattern.finditer(text):
+            token = match.group(1).rstrip(".")
+            if not token:
+                continue
+            if token.isalpha() and (token.islower() or token.istitle()):
+                continue
+            return True
+    return False
+
+
 def _string_contains_secret_or_forbidden(
     text: str,
     *,
@@ -209,7 +242,7 @@ def _string_contains_secret_or_forbidden(
         return True
     if _SSH_PUBLIC_KEY_RE.search(text):
         return True
-    if _AUTH_SCHEME_RE.search(text):
+    if has_auth_scheme_secret(text):
         return True
     if check_ipv4:
         if _IPV4_RE.search(text):
@@ -246,9 +279,7 @@ def contains_secret_or_forbidden_material(
     if value is None or isinstance(value, (bool, int, float)):
         return False
     cls_name = type(value).__name__
-    if cls_name in ("SecretStr", "SecretBytes", "TransportCredentials") or hasattr(
-        value, "get_secret_value"
-    ):
+    if cls_name in ("SecretStr", "SecretBytes", "TransportCredentials") or hasattr(value, "get_secret_value"):
         return True
     if isinstance(value, str):
         return _string_contains_secret_or_forbidden(
@@ -525,9 +556,7 @@ class SafeSpanAttributes(BaseModel):
     duration_ns: int | None = Field(default=None, ge=0, alias="stackhand.duration_ns")
     wait_ns: int | None = Field(default=None, ge=0, alias="stackhand.wait_ns")
     ttft_ns: int | None = Field(default=None, ge=0, alias="stackhand.ttft_ns")
-    ttft_missing_reason: TtftMissingReason | None = Field(
-        default=None, alias="stackhand.ttft_missing_reason"
-    )
+    ttft_missing_reason: TtftMissingReason | None = Field(default=None, alias="stackhand.ttft_missing_reason")
     gpu_ns: int | None = Field(default=None, ge=0, alias="stackhand.gpu_ns")
     http_status: int | None = Field(default=None, ge=100, le=599, alias="http.response.status_code")
     is_fixture: bool | None = Field(default=None, alias="stackhand.is_fixture")
@@ -719,7 +748,11 @@ def build_rejected_log_record(
     reason_code: str = "log_projection_failed",
 ) -> SafeLogRecord:
     """Build a constant-code safe rejection record containing ZERO bytes of untrusted input."""
-    ts = observed_at_utc if (observed_at_utc and _UTC_FIXED_RE.fullmatch(observed_at_utc)) else _utc_now_fixed()
+    ts = (
+        observed_at_utc
+        if (observed_at_utc and _UTC_FIXED_RE.fullmatch(observed_at_utc))
+        else _utc_now_fixed()
+    )
     safe_logger = _safe_logger_name(logger_name)
     safe_reason = (
         reason_code
@@ -771,9 +804,7 @@ def _project_uvicorn_record(
             raw_status = args[4]
             method = raw_method if isinstance(raw_method, str) and raw_method in _HTTP_METHODS else None
             route = _normalize_uvicorn_route(raw_path) if isinstance(raw_path, str) else None
-            status_int = (
-                raw_status if type(raw_status) is int and 100 <= raw_status <= 599 else None
-            )
+            status_int = raw_status if type(raw_status) is int and 100 <= raw_status <= 599 else None
             if method is not None and status_int is not None:
                 return SafeLogRecord(
                     log_version=LOG_SCHEMA_VERSION,
@@ -1012,6 +1043,7 @@ __all__ = [
     "build_rejected_log_record",
     "contains_secret_or_forbidden_material",
     "emit_safe_log",
+    "has_auth_scheme_secret",
     "is_forbidden_export_key",
     "validate_span_event_attributes",
     "validate_span_name",

@@ -1413,6 +1413,71 @@ def test_o04_t08_rejects_client_export_ssh_secrets_and_redacts_private_canary(
     assert isinstance(report.actual_ref, str) and report.actual_ref.startswith("sha256:")
 
 
+def test_o04_auth_scheme_detector_allows_prose_in_thinking_and_rejects_real_secrets(
+    tmp_path: Path,
+) -> None:
+    """O-Hotfix-1: natural-language prose in payload.thinking passes strict v2 bundle export/verify; real auth secrets fail."""
+    prose_samples = (
+        "Let me start with the basic checks that can be done in parallel.",
+        "Collect basic metrics, basic info, basic authentication, basic system, and basic inspection.",
+        "Check basic Healthcheck, bearer token, bearer scheme, and bearer Token handling.",
+        "First gather basic metrics. Then verify basic authentication. Never log a bearer token.",
+    )
+    prose_payloads = _make_valid_bundle_payloads()
+    prose_payloads["events"][3]["payload"]["thinking"] = "\n".join(prose_samples)
+    prose_dir = tmp_path / "prose_thinking_ok"
+    written = write_strict_replay_bundle(prose_dir, **prose_payloads)
+    anchor = BundleRegistryAnchor().with_anchor(TRACE_2, written.inventory_sha256)
+
+    verified = load_and_verify_replay_bundle(
+        prose_dir,
+        target_trace_id=TRACE_2,
+        registry_anchor=anchor,
+        runtime_manifest=prose_payloads["manifest"],
+    )
+    assert verified.ok is True
+    assert verified.full_replay_verified is True
+    assert verified.bundle is not None
+    ev_thinking = next(e for e in verified.bundle.target_events if e["event_id"] == "ev-004")
+    assert "basic checks" in ev_thinking["payload"]["thinking"]
+
+    # Every real HTTP Authorization / Bearer / Basic credential is rejected BEFORE writing AND on tampered load.
+    real_secrets = (
+        "Bearer SECRET_CANARY_123",
+        "Bearer eyJhbGciOiJIUzI1NiJ9.abc",
+        "Bearer sk-abc123",
+        "Bearer abcdef123",
+        "Bearer my_token",
+        "Bearer aBcDeFg",
+        "Basic dXNlcjpwYXNz",
+        "Basic YWRtaW46cGFzcw==",
+        "Basic SECRET_CANARY",
+        "Authorization: Basic secret123",
+        "Authorization: Bearer lowercaseword",
+    )
+    for idx, secret_text in enumerate(real_secrets):
+        bad_payloads = _make_valid_bundle_payloads()
+        bad_payloads["events"][3]["payload"]["thinking"] = (
+            f"Let me start with the basic checks: {secret_text}"
+        )
+        bad_dir = tmp_path / f"real_secret_rejected_{idx}"
+        with pytest.raises(BundleSecretLeakError):
+            write_strict_replay_bundle(bad_dir, **bad_payloads)
+        assert not bad_dir.exists()
+
+    # Tampered on-disk events.json injecting a real secret is also rejected on load.
+    tampered_secret_dir = tmp_path / "tampered_secret_on_disk"
+    _write_valid_bundle(tampered_secret_dir)
+    events_on_disk = json.loads((tampered_secret_dir / "events.json").read_text(encoding="utf-8"))
+    events_on_disk[3]["payload"]["thinking"] = "leaked Basic dXNlcjpwYXNz"
+    (tampered_secret_dir / "events.json").write_text(json.dumps(events_on_disk), encoding="utf-8")
+    _recompute_local_inventory(tampered_secret_dir)
+    res_secret_disk = load_and_verify_replay_bundle(tampered_secret_dir, target_trace_id=TRACE_2)
+    assert res_secret_disk.ok is False
+    assert res_secret_disk.inspect_only is False
+    assert "secret_material_detected" in res_secret_disk.error_codes
+
+
 def test_o04_t08_strict_sequence_clock_and_id_queue_exhaustion() -> None:
     t1 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
     t2 = datetime(2026, 1, 1, 0, 5, 0, tzinfo=UTC)
