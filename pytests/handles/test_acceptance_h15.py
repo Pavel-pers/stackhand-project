@@ -1759,8 +1759,17 @@ async def test_joint_h_p7_t09_lost_confirm_reply_idempotent_single_install_and_c
 
             assert receipt_retry.model_dump() == receipt_first.model_dump()
             assert receipt_post_close.model_dump() == receipt_first.model_dump()
+            request_records = journal.list_request_records(session_id=sid)
+            assert len(request_records) == 1
+            request_record = request_records[0]
+            install_op_id = request_record.operation_id
+            preflight_op_id = request_record.preflight_operation_id
+            assert preflight_op_id == "op-t09"
+            assert install_op_id is not None
+            assert install_op_id != "op-t09"
             assert installer.total_install_starts == 1
-            assert installer.install_starts_for("op-t09", "srv-t09") == 1
+            assert installer.install_starts_for(install_op_id, "srv-t09") == 1
+            assert installer.install_starts_for("op-t09", "srv-t09") == 0
 
             snap_done = await mgr.get_snapshot(sid)
             assert snap_done.closed is not None and snap_done.closed.reason == "added"
