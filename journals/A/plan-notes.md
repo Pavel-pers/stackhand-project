@@ -1,9 +1,9 @@
 # Group A — Plan Notes, Dependencies & Deferred Checks
 
 ## Phase Completion Summary
-- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt`, `A-09`, `A-10`, `A-11`, `A-12` are MERGED on `main`!**
-  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`), `A-10` (`bd0c79a`), `A-11` (`6350c7c`), `A-12` (`83fa4ab`).
-- **Wave `A-13` (`O-04` LangGraph Replay Seams + CP-O1 `O-03-T11` Delegate Span Fix, `group-A-code@a3d3455` on `main@0a4c91a`):** Completed CPU-only (**309/309 Group A**, **115/115 cross-group replay/observability/app/integration**, `ruff`/`mypy` clean across 60 files) and awaiting merge into `main`.
+- **All 7 Group A phases (`A-01..A-07`, tasks `A01..A18`) + `A-E17-Opt`, `A-09`, `A-10`, `A-11`, `A-12`, `A-13` are MERGED on `main`!**
+  - `A-01` (`4fdf7d4`), `A-02` (`fdc647a`), `A-03` (`5a87d6b`), `A-04` (`6ac1ce4`), `A-05` (`11fd6ea`), `A-06` (`0a71740`), `A-07` (`68b70c2`), `A-E17-Opt` (`392d1bf`), `A-09` (`26ab274`), `A-10` (`bd0c79a`), `A-11` (`6350c7c`), `A-12` (`83fa4ab`), `A-13` (`12dcc19`).
+- **Wave `A-14` (CP-O1 Finding 4 / `O-01-T02` distinct `install_operation_id` vs `preflight_operation_id`, `group-A-code@6505c99` on `main@effe3bf` incl. `U-P13`):** Completed CPU-only (**313/313 Group A**, **51/51 live `U-P13` cross-group**, `ruff`/`mypy` clean across 60 files) and awaiting immediate merge into `main`.
 
 ## Closure Ledger of All Group A Promises & Deferred Checks
 

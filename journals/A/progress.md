@@ -1,9 +1,9 @@
 # Group A — Progress Journal
 
 ## Current Status
-- **Active Wave:** **Wave `A-13` (`O-04` LangGraph Replay Seams + `O-03-T11` `SessionManager` Delegate Span Fix)** — **COMPLETED & ready for merge into `main`!**
-- **Code Branch:** `group-A-code` @ `a3d3455` (cleanly merged with `main@0a4c91a`, incl. Group U `O-01`/`O-03` `JournalStore`+`TelemetryRecorder`, Group O `replay_bundle.py`, Group E/I `O-06`)
-- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-13`)
+- **Active Wave:** **Wave `A-14` (CP-O1 Finding 4 / `O-01-T02`: Distinct `install_operation_id` vs `preflight_operation_id` in `add_graph.py`)** — **COMPLETED & ready for merge into `main`!**
+- **Code Branch:** `group-A-code` @ `6505c99` (cleanly merged with `main@effe3bf`, incl. live `U-P13` `19e0ef7`)
+- **Docs Branch:** `group-A-docs` (journals updated for Wave `A-14`)
 - **Owned Paths:** `stackhand/agents/`, `pytests/agents/`
 
 ## Phase Roadmap & History (18/18 Planned Tasks + Post-A-07 & Observability Waves)
@@ -22,7 +22,20 @@
 | `A-10` | Promote `cand_3_compact_zeroshot` + 3 cherry-picks; adopt public `build_manifest_for_intent` | **Merged** (`bd0c79a`) | `bd0c79a` | `17a1452` | 281/281 offline Group A + 153/153 `eval`+`integration`, `ruff` & `mypy` clean (57 files); default prompt tokens 6,023 → 4,479 (-25.6%); 0 `_build_manifest_for_intent` calls |
 | `A-11` | Public `SessionBudgetRegistry.clear()` for `U-P10` / Group S eval sandbox reset | **Merged** (`6350c7c`) | `6350c7c` | `b6ab3aa` | 283/283 offline Group A + 26/26 cross-group consumer tests, `ruff` & `mypy` clean (57 files) |
 | `A-12` | `O-02` & `O-03` (+ `04.6` replay sentinel) per `RD-008` / `OD-002` | **Merged** (`83fa4ab`) | `3bc503e` | `8dfd00b` | 296/296 offline Group A, 1235/1235 full repo CPU-only, `ruff` & `mypy` clean (59 files) |
-| `A-13` | `O-04` LangGraph replay seams (`04.2`, `04.5`, `04.6`) + CP-O1 `O-03-T11` delegate span fix | **Completed (awaiting merge)** | `a3d3455` | `0a4c91a` | **309/309 offline Group A** (+13 new tests: 12 in `test_o04_replay_seams.py` + 1 real-`SessionManager` O-03-T11 OTel test), **115/115 cross-group replay/observability/app/integration**, `ruff` & `mypy` clean (60 files); closed `DC-AObs-01` |
+| `A-13` | `O-04` LangGraph replay seams (`04.2`, `04.5`, `04.6`) + CP-O1 `O-03-T11` delegate span fix | **Merged** (`12dcc19`) | `a3d3455` | `0a4c91a` | 309/309 offline Group A, 115/115 cross-group replay/observability/app/integration, `ruff` & `mypy` clean (60 files); closed `DC-AObs-01` |
+| `A-14` | CP-O1 Finding 4 (`O-01-T02`): distinct `install_operation_id` vs `preflight_operation_id` in `add_graph` + 19 `U-P13` test updates | **Completed (awaiting merge)** | `6505c99` | `effe3bf` | **313/313 offline Group A + 51/51 live `U-P13` cross-group (`install_u09`, `o01`, `outcomes_u11`, `cp2`)**, `ruff` & `mypy` clean (60 files) |
+
+## Latest Wave Verification Summary (`A-14`, `6505c99` on `main@effe3bf`, CPU-only)
+- **Strict Separation of `preflight_operation_id` vs `install_operation_id` (`stackhand/agents/add_graph.py`, `AD-025`):**
+  - Added `preflight_operation_id: str | None` to `AddLangGraphState`, `AddGraphDeps`, `AddConsentPayload`, `create_initial_add_state(...)` (exported from `stackhand.agents`), and `if TYPE_CHECKING:` on `@runtime_checkable _AddRuntimeProtocol` (read via `getattr` so `isinstance` works pre- and post-`U-P13`).
+  - `_resolve_preflight_operation_id` reads strictly from `state`/`runtime`/`deps` (NEVER copying `operation_id`); `_resolve_install_operation_id` & `_mint_distinct_install_operation_id` guarantee a stable `install_operation_id != preflight_operation_id` (via `deps.operation_id_factory` or `f"op-install-{uuid4().hex}"`) persisted across `init_session` -> `wait_card(confirm)` -> `install_toolkit` -> `save_server`, and `save_server` rejects forged `verified.operation_id == preflight_operation_id`.
+  - Updated all 19 pre-existing `pytests/agents/` tests across 5 files (using `resolve_session_install_operation_id` in `helpers_a06.py`) + added 4 new `A-14 / O-01-T02` tests; verified live against merged `U-P13` (`main@effe3bf`) on first run!
+- **Automated Verification (`6505c99` on `main@effe3bf`, 100% CPU-only):**
+  - `git merge --no-edit main` → fast-forward to `effe3bf` (`U-P13`), clean
+  - `ruff check stackhand/agents pytests/agents` → `All checks passed!`
+  - `mypy stackhand/agents pytests/agents` → `Success: no issues found in 60 source files`
+  - `pytest pytests/agents --disable-warnings -r s` → **`313 passed, 4 skipped in 31.87s`**
+  - `pytest -q pytests/app/test_install_u09.py pytests/app/test_o01_observability.py pytests/app/test_outcomes_u11.py pytests/integration/test_cp2_fullstack_two_paths.py --disable-warnings -r s` → **`51 passed in 11s`**.
 
 ## Latest Wave Verification Summary (`A-13`, `a3d3455` on `main@0a4c91a`, CPU-only)
 - **`04.2` Second-Prompt Work-Graph Seeding & Deterministic Factories (`work_graph.py`, `local_agent.py`, `add_graph.py`, `observability.py`, `dispatch.py`, `runtime.py`, `AD-024`):**
