@@ -1655,7 +1655,9 @@ def build_holdout_live_stand_plan(
                     (
                         "LOGPATH=\"$(sudo docker inspect --format '{{.LogPath}}' billing-worker)\" && "
                         'test -n "$LOGPATH" && '
-                        f"printf '%s' {shlex.quote(docker_log_b64)} | base64 -d | sudo tee \"$LOGPATH\" >/dev/null"
+                        "sudo docker stop -t 0 billing-worker >/dev/null && "
+                        f"printf '%s' {shlex.quote(docker_log_b64)} | base64 -d | sudo tee \"$LOGPATH\" >/dev/null && "
+                        "sudo docker start billing-worker >/dev/null"
                     ),
                 ]
             )

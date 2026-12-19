@@ -1756,10 +1756,23 @@ async def test_holdout_live_stand_provisioning_dry_run_safety_and_clean_probe_gu
             assert "sh -c '/bin/busybox sleep 86400'" in setup_sh
             assert "/bin/sh" not in setup_sh
             log_match = re.search(
-                r"printf '%s' '?([A-Za-z0-9+/=]+)'? \| base64 -d \| sudo tee \"\$LOGPATH\"",
+                r"printf '%s' '?([A-Za-z0-9+/=]+)'? \| base64 -d \| sudo tee \"\$LOGPATH\" >/dev/null",
                 setup_sh,
             )
             assert log_match is not None
+            inspect_cmd = "sudo docker inspect --format '{{.LogPath}}' billing-worker"
+            stop_cmd = "sudo docker stop -t 0 billing-worker >/dev/null"
+            start_cmd = "sudo docker start billing-worker >/dev/null"
+            assert inspect_cmd in setup_sh
+            assert stop_cmd in setup_sh
+            assert start_cmd in setup_sh
+            assert (
+                setup_sh.index("sudo docker run -d --name billing-worker")
+                < setup_sh.index(inspect_cmd)
+                < setup_sh.index(stop_cmd)
+                < log_match.start()
+            )
+            assert log_match.end() < setup_sh.index(start_cmd)
             decoded_logs = base64.b64decode(log_match.group(1)).decode("utf-8")
             log_rows = [json.loads(ln) for ln in decoded_logs.splitlines() if ln.strip()]
             assert len(log_rows) == 3
