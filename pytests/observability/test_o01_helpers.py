@@ -62,8 +62,11 @@ from stackhand.observability.openinference import (
     build_tool_span_attributes,
 )
 from stackhand.observability.phoenix import (
+    PhoenixFetchResult,
+    build_phoenix_trace_url,
     fetch_phoenix_trace_spans,
     normalize_phoenix_span,
+    resolve_phoenix_project_node_id,
     verify_phoenix_span_exists,
     verify_span_tree,
 )
@@ -1367,6 +1370,490 @@ class TestPhoenixSpanTreeVerifier:
             )
             assert res_redir.ok is False
             assert res_redir.error_reason == "phoenix_redirect_blocked"
+
+    def test_span_node_ids_extraction_httpx_phoenix_client_and_backward_compat(self) -> None:
+        """O-Hotfix-3: span_node_ids maps lowercase 16-hex span_id -> Relay Global ID in both REST & client modes."""
+        # Backward-compatible positional construction (6-arg & 7-arg) defaults span_node_ids to {}
+        pos6 = PhoenixFetchResult(TRACE_HEX, "httpx_spans", (), 0, False, True)
+        pos7 = PhoenixFetchResult(TRACE_HEX, "httpx_spans", (), 0, False, False, "phoenix_unreachable")
+        assert pos6.error_reason is None
+        assert pos6.span_node_ids == {}
+        assert pos7.error_reason == "phoenix_unreachable"
+        assert pos7.span_node_ids == {}
+
+        span_a_upper = "F633543D0C79E6D4"
+        span_a_lower = span_a_upper.lower()
+        span_b = "0011223344556677"
+        span_c_no_id = "8899aabbccddeeff"
+        span_d_blank_id = "1122334455667788"
+        foreign_span = "deadbeefcafebabe"
+
+        rest_rows = [
+            {
+                "id": "U3BhbjoxMjg5MA==",
+                "name": "root",
+                "context": {"trace_id": TRACE_HEX.upper(), "span_id": span_a_upper},
+                "span_kind": "CHAIN",
+                "start_time": "2026-12-18T17:00:00Z",
+                "end_time": "2026-12-18T17:00:01Z",
+                "status_code": "OK",
+            },
+            {
+                "id": "U3BhbjoxMjg5MQ==",
+                "name": "child-1",
+                "context": {"trace_id": TRACE_HEX, "span_id": span_b},
+                "parent_id": span_a_lower,
+                "span_kind": "LLM",
+                "start_time": "2026-12-18T17:00:00Z",
+                "end_time": "2026-12-18T17:00:01Z",
+                "status_code": "OK",
+            },
+            {
+                "name": "child-no-relay-id",
+                "context": {"trace_id": TRACE_HEX, "span_id": span_c_no_id},
+                "parent_id": span_a_lower,
+                "span_kind": "TOOL",
+                "start_time": "2026-12-18T17:00:00Z",
+                "end_time": "2026-12-18T17:00:01Z",
+                "status_code": "OK",
+            },
+            {
+                "id": "   ",
+                "name": "child-blank-relay-id",
+                "context": {"trace_id": TRACE_HEX, "span_id": span_d_blank_id},
+                "parent_id": span_a_lower,
+                "span_kind": "TOOL",
+                "start_time": "2026-12-18T17:00:00Z",
+                "end_time": "2026-12-18T17:00:01Z",
+                "status_code": "OK",
+            },
+            {
+                "id": "U3Bhbjo5OTk5OQ==",
+                "name": "foreign-span",
+                "context": {"trace_id": FOREIGN_TRACE_HEX, "span_id": foreign_span},
+                "span_kind": "CHAIN",
+                "start_time": "2026-12-18T17:00:00Z",
+                "end_time": "2026-12-18T17:00:01Z",
+                "status_code": "OK",
+            },
+        ]
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            path = request.url.path
+            if path.endswith("/arize_phoenix_version"):
+                return httpx.Response(200, text="22.3.0")
+            if path.endswith("/spans/otlpv1"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "resourceSpans": [
+                            {
+                                "scopeSpans": [
+                                    {
+                                        "spans": [
+                                            _to_otlp_span(
+                                                SpanTriple(TRACE_HEX, span_a_lower, None),
+                                                use_base64=False,
+                                            )
+                                        ]
+                                    }
+                                ]
+                            }
+                        ],
+                        "next_cursor": None,
+                    },
+                )
+            if path.endswith("/spans"):
+                return httpx.Response(200, json={"data": rest_rows, "next_cursor": None})
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(_handler)
+        expected_node_ids = {
+            span_a_lower: "U3BhbjoxMjg5MA==",
+            span_b: "U3BhbjoxMjg5MQ==",
+        }
+
+        for mode in ("httpx", "phoenix_client"):
+            res = fetch_phoenix_trace_spans(
+                "http://127.0.0.1:6006",
+                trace_id=TRACE_HEX,
+                limit=10,
+                mode=mode,  # type: ignore[arg-type]
+                transport=transport,
+            )
+            assert res.ok is True
+            assert len(res.spans) == 4
+            assert dict(res.span_node_ids) == expected_node_ids
+            assert foreign_span not in res.span_node_ids
+            assert span_c_no_id not in res.span_node_ids
+            assert span_d_blank_id not in res.span_node_ids
+
+        # Limit truncation in httpx mode does not leak truncated spans into span_node_ids
+        res_limited = fetch_phoenix_trace_spans(
+            "http://127.0.0.1:6006",
+            trace_id=TRACE_HEX,
+            limit=1,
+            mode="httpx",
+            transport=transport,
+        )
+        assert res_limited.ok is True
+        assert res_limited.truncated_at_limit is True
+        assert len(res_limited.spans) == 1
+        assert dict(res_limited.span_node_ids) == {span_a_lower: "U3BhbjoxMjg5MA=="}
+
+        # OTLP spans have no Relay Global IDs -> span_node_ids stays empty
+        res_otlp = fetch_phoenix_trace_spans(
+            "http://127.0.0.1:6006",
+            trace_id=TRACE_HEX,
+            limit=10,
+            mode="httpx_otlpv1",
+            transport=transport,
+        )
+        assert res_otlp.ok is True
+        assert res_otlp.span_node_ids == {}
+
+    def test_resolve_phoenix_project_node_id_pagination_and_failures(self) -> None:
+        """O-Hotfix-3: resolve_phoenix_project_node_id handles happy path, pagination, and fail-soft errors."""
+        # 1) Happy path with /v1/traces base_url stripping + Relay ID passthrough
+        seen_urls: list[str] = []
+
+        def _single_page(request: httpx.Request) -> httpx.Response:
+            seen_urls.append(str(request.url))
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "UHJvamVjdDox", "name": "default", "description": "Default project"},
+                        {"id": "UHJvamVjdDoy", "name": "eval-prod"},
+                    ],
+                    "next_cursor": None,
+                },
+            )
+
+        t_single = httpx.MockTransport(_single_page)
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006/v1/traces/",
+                project_name="default",
+                transport=t_single,
+            )
+            == "UHJvamVjdDox"
+        )
+        assert seen_urls[-1] == "http://127.0.0.1:6006/v1/projects"
+        # Caller already passing a Relay Global ID resolves cleanly too
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="UHJvamVjdDox",
+                transport=t_single,
+            )
+            == "UHJvamVjdDox"
+        )
+        # Missing project -> None
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="nonexistent",
+                transport=t_single,
+            )
+            is None
+        )
+
+        # 2) Multi-page /v1/projects pagination via next_cursor
+        page_cursors: list[str | None] = []
+
+        def _multi_page(request: httpx.Request) -> httpx.Response:
+            params = parse_qs(request.url.query.decode("utf-8"))
+            cur = params.get("cursor", [None])[0]
+            page_cursors.append(cur)
+            if cur is None:
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [{"id": "UHJvamVjdDox", "name": "default"}],
+                        "next_cursor": "cursor-page-2",
+                    },
+                )
+            if cur == "cursor-page-2":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [{"id": "UHJvamVjdDoy", "name": "staging"}],
+                        "next_cursor": "cursor-page-3",
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"id": "UHJvamVjdDoz", "name": "target-project"}],
+                    "next_cursor": None,
+                },
+            )
+
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="target-project",
+                transport=httpx.MockTransport(_multi_page),
+            )
+            == "UHJvamVjdDoz"
+        )
+        assert page_cursors == [None, "cursor-page-2", "cursor-page-3"]
+
+        # 3) Repeated cursor terminates cleanly without spinning
+        repeat_calls = 0
+
+        def _loop_cursor(_request: httpx.Request) -> httpx.Response:
+            nonlocal repeat_calls
+            repeat_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"id": "UHJvamVjdDox", "name": "other"}],
+                    "next_cursor": "stuck-cursor",
+                },
+            )
+
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="missing",
+                transport=httpx.MockTransport(_loop_cursor),
+            )
+            is None
+        )
+        assert repeat_calls == 2
+
+        # 4) Blank inputs & failure modes return None cleanly (never raising!)
+        assert (
+            resolve_phoenix_project_node_id("http://127.0.0.1:6006", project_name="", transport=t_single)
+            is None
+        )
+        assert (
+            resolve_phoenix_project_node_id("http://127.0.0.1:6006", project_name="   ", transport=t_single)
+            is None
+        )
+        assert resolve_phoenix_project_node_id("", project_name="default", transport=t_single) is None
+        assert (
+            resolve_phoenix_project_node_id(
+                "ftp://127.0.0.1:6006", project_name="default", transport=t_single
+            )
+            is None
+        )
+
+        # HTTP 500
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="default",
+                transport=httpx.MockTransport(lambda _r: httpx.Response(500, text="server error")),
+            )
+            is None
+        )
+
+        # HTTP 302 redirect (blocked, Location never followed)
+        redirect_hits = 0
+
+        def _redirect_handler(_req: httpx.Request) -> httpx.Response:
+            nonlocal redirect_hits
+            redirect_hits += 1
+            return httpx.Response(302, headers={"Location": "http://127.0.0.1:9999/evil"})
+
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="default",
+                transport=httpx.MockTransport(_redirect_handler),
+            )
+            is None
+        )
+        assert redirect_hits == 1
+
+        # Network ConnectError & Timeout
+        def _connect_error(_req: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("refused")
+
+        def _read_timeout(_req: httpx.Request) -> httpx.Response:
+            raise httpx.ReadTimeout("timed out")
+
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="default",
+                transport=httpx.MockTransport(_connect_error),
+            )
+            is None
+        )
+        assert (
+            resolve_phoenix_project_node_id(
+                "http://127.0.0.1:6006",
+                project_name="default",
+                transport=httpx.MockTransport(_read_timeout),
+            )
+            is None
+        )
+
+        # Invalid JSON & malformed JSON shapes
+        for bad_resp in (
+            httpx.Response(200, text="<html>not json</html>"),
+            httpx.Response(200, json=["not-a-dict"]),
+            httpx.Response(200, json={"data": "not-a-list"}),
+            httpx.Response(200, json={"data": [{"id": "", "name": "default"}]}),
+        ):
+            assert (
+                resolve_phoenix_project_node_id(
+                    "http://127.0.0.1:6006",
+                    project_name="default",
+                    transport=httpx.MockTransport(lambda _r, resp=bad_resp: resp),
+                )
+                is None
+            )
+
+    def test_resolve_phoenix_project_node_id_proxy_and_env_header_firewall(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """O-Hotfix-3: resolve_phoenix_project_node_id ignores env proxies & env headers (0 leaks)."""
+        proxy_hits: list[int] = []
+        proxy_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        proxy_sock.bind(("127.0.0.1", 0))
+        proxy_sock.listen(5)
+        proxy_sock.settimeout(0.2)
+        proxy_port = proxy_sock.getsockname()[1]
+        stop_event = threading.Event()
+
+        def _proxy_trap() -> None:
+            while not stop_event.is_set():
+                try:
+                    conn, _ = proxy_sock.accept()
+                except TimeoutError:
+                    continue
+                except OSError:
+                    break
+                proxy_hits.append(1)
+                conn.close()
+
+        proxy_thread = threading.Thread(target=_proxy_trap, daemon=True)
+        proxy_thread.start()
+
+        seen_headers: list[dict[str, str]] = []
+
+        class _ProjectsHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+            def do_GET(self) -> None:
+                seen_headers.append({k.lower(): v for k, v in self.headers.items()})
+                if urlsplit(self.path).path == "/v1/projects":
+                    body = json.dumps(
+                        {
+                            "data": [{"id": "UHJvamVjdDox", "name": "default"}],
+                            "next_cursor": None,
+                        }
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        phoenix_srv = HTTPServer(("127.0.0.1", 0), _ProjectsHandler)
+        phoenix_port = phoenix_srv.server_address[1]
+        phoenix_thread = threading.Thread(target=phoenix_srv.serve_forever, daemon=True)
+        phoenix_thread.start()
+
+        env_canary = "CANARY_PROJECT_ENV_HEADER_LEAK"
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy_port}")
+        monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{proxy_port}")
+        monkeypatch.setenv("ALL_PROXY", f"http://127.0.0.1:{proxy_port}")
+        monkeypatch.setenv("PHOENIX_CLIENT_HEADERS", f"x-env-leak={env_canary}")
+        monkeypatch.setenv("PHOENIX_API_KEY", env_canary)
+        monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", f"authorization=Bearer {env_canary}")
+
+        try:
+            node_id = resolve_phoenix_project_node_id(
+                f"http://127.0.0.1:{phoenix_port}",
+                project_name="default",
+                headers={"Authorization": "Bearer explicit-ok", "X-Disallowed": "drop-me"},
+            )
+            assert node_id == "UHJvamVjdDox"
+        finally:
+            stop_event.set()
+            proxy_sock.close()
+            proxy_thread.join(timeout=2.0)
+            phoenix_srv.shutdown()
+            phoenix_srv.server_close()
+            phoenix_thread.join(timeout=2.0)
+
+        assert proxy_hits == []
+        assert len(seen_headers) == 1
+        hdrs = seen_headers[0]
+        assert env_canary not in json.dumps(hdrs)
+        assert "x-env-leak" not in hdrs
+        assert "x-disallowed" not in hdrs
+        assert hdrs.get("authorization") == "Bearer explicit-ok"
+
+    def test_build_phoenix_trace_url_formatting_and_validation(self) -> None:
+        """O-Hotfix-3: build_phoenix_trace_url builds exact Phoenix 22.3.0 Relay trace & span deep links."""
+        # Trace URL without span_node_id (also strips /v1/traces and lowercases trace_id)
+        assert (
+            build_phoenix_trace_url(
+                "http://127.0.0.1:6006/v1/traces/",
+                project_node_id="UHJvamVjdDox",
+                trace_id="588430C759ACCEA0CE47D630BCA6AEB9",
+            )
+            == "http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/588430c759accea0ce47d630bca6aeb9"
+        )
+
+        # Subpath base_url with /v1/traces + empty/whitespace span_node_id ignored
+        for empty_span in (None, "", "   "):
+            assert (
+                build_phoenix_trace_url(
+                    "https://phoenix.local/sub/v1/traces",
+                    project_node_id="UHJvamVjdDox",
+                    trace_id="ABCDEF0123456789ABCDEF0123456789",
+                    span_node_id=empty_span,
+                )
+                == "https://phoenix.local/sub/projects/UHJvamVjdDox/traces/abcdef0123456789abcdef0123456789"
+            )
+
+        # Span deep-link URL encodes == -> %3D%3D (and /, + in base64 Relay Global IDs)
+        assert (
+            build_phoenix_trace_url(
+                "http://127.0.0.1:6006",
+                project_node_id="UHJvamVjdDox",
+                trace_id="588430C759ACCEA0CE47D630BCA6AEB9",
+                span_node_id="U3BhbjoxMjg5MA==",
+            )
+            == "http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/588430c759accea0ce47d630bca6aeb9"
+            "?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D"
+        )
+        assert (
+            build_phoenix_trace_url(
+                "http://127.0.0.1:6006/",
+                project_node_id="UHJv/amVjd+Dox==",
+                trace_id="a" * 32,
+                span_node_id="U3Bh/bj+ox==",
+            )
+            == f"http://127.0.0.1:6006/projects/UHJv%2FamVjd%2BDox%3D%3D/traces/{'a' * 32}"
+            "?selectedSpanNodeId=U3Bh%2Fbj%2Box%3D%3D"
+        )
+
+        # Blank or invalid base_url / project_node_id / trace_id raise ValueError
+        for bad_base in ("", "   ", "ftp://127.0.0.1:6006", "not-a-url"):
+            with pytest.raises(ValueError):
+                build_phoenix_trace_url(bad_base, project_node_id="UHJvamVjdDox", trace_id="a" * 32)
+        for bad_proj in ("", "   "):
+            with pytest.raises(ValueError):
+                build_phoenix_trace_url("http://127.0.0.1:6006", project_node_id=bad_proj, trace_id="a" * 32)
+        for bad_trace in ("", "   "):
+            with pytest.raises(ValueError):
+                build_phoenix_trace_url(
+                    "http://127.0.0.1:6006", project_node_id="UHJvamVjdDox", trace_id=bad_trace
+                )
 
 
 # ===========================================================================

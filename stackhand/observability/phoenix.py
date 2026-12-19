@@ -19,9 +19,9 @@ import base64
 import math
 from collections import deque
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -30,6 +30,7 @@ from stackhand.observability.contracts import SpanTreeVerificationResult, SpanTr
 ALLOWED_PHOENIX_HEADERS: frozenset[str] = frozenset({"authorization", "accept", "x-api-key"})
 
 _ZERO_SPAN_ID = "0" * 16
+_MAX_PROJECT_PAGES = 50
 
 
 class _PhoenixRedirectBlockedError(Exception):
@@ -47,6 +48,7 @@ class PhoenixFetchResult:
     truncated_at_limit: bool
     ok: bool
     error_reason: str | None = None
+    span_node_ids: Mapping[str, str] = field(default_factory=dict)
 
 
 def _normalize_phoenix_base_url(base_url: str) -> str:
@@ -142,11 +144,7 @@ def normalize_phoenix_span(raw_span: Mapping[str, Any]) -> SpanTriple:
         raw_pid = (
             raw_span.get("parent_span_id")
             if "parent_span_id" in raw_span
-            else (
-                raw_span.get("parentSpanId")
-                if "parentSpanId" in raw_span
-                else raw_span.get("parent_id")
-            )
+            else (raw_span.get("parentSpanId") if "parentSpanId" in raw_span else raw_span.get("parent_id"))
         )
 
     trace_id = _normalize_hex_id(raw_tid, expected_bytes=16, allow_none=False)
@@ -204,6 +202,16 @@ def _extract_otlpv1_spans(payload: Mapping[str, Any]) -> list[Mapping[str, Any]]
     raise ValueError("Unrecognized OTLP spans response payload shape.")
 
 
+def _extract_span_node_id(raw_span: Mapping[str, Any]) -> str | None:
+    """Extract non-empty Relay Global ID string from a raw Phoenix REST span mapping."""
+    raw_id = raw_span.get("id")
+    if isinstance(raw_id, str):
+        cleaned = raw_id.strip()
+        if cleaned:
+            return cleaned
+    return None
+
+
 def _fetch_via_httpx_spans(
     http: httpx.Client,
     *,
@@ -214,6 +222,7 @@ def _fetch_via_httpx_spans(
     max_pages: int,
 ) -> PhoenixFetchResult:
     matched: list[SpanTriple] = []
+    span_node_ids: dict[str, str] = {}
     cursor: str | None = None
     pages = 0
     truncated = False
@@ -250,6 +259,9 @@ def _fetch_via_httpx_spans(
                     dropped_in_page = True
                     break
                 matched.append(triple)
+                node_id = _extract_span_node_id(item)
+                if node_id is not None:
+                    span_node_ids.setdefault(triple.span_id, node_id)
 
         next_cursor = body.get("next_cursor")
         has_next = isinstance(next_cursor, str) and bool(next_cursor)
@@ -270,6 +282,7 @@ def _fetch_via_httpx_spans(
         truncated_at_limit=truncated,
         ok=True,
         error_reason=None,
+        span_node_ids=span_node_ids,
     )
 
 
@@ -362,11 +375,16 @@ def _fetch_via_phoenix_client(
         limit=limit,
         timeout=timeout_int,
     )
-    normalized = tuple(
-        triple
-        for triple in (normalize_phoenix_span(sp) for sp in raw_spans)
-        if triple.trace_id == norm_trace_id
-    )
+    matched: list[SpanTriple] = []
+    span_node_ids: dict[str, str] = {}
+    for sp in raw_spans:
+        triple = normalize_phoenix_span(sp)
+        if triple.trace_id == norm_trace_id:
+            matched.append(triple)
+            node_id = _extract_span_node_id(sp)
+            if node_id is not None:
+                span_node_ids.setdefault(triple.span_id, node_id)
+    normalized = tuple(matched)
     pages_fetched = int(tracker.get("pages", 0))
     last_next_cursor = tracker.get("last_next_cursor")
     truncated = len(normalized) >= limit and bool(last_next_cursor)
@@ -378,6 +396,7 @@ def _fetch_via_phoenix_client(
         truncated_at_limit=truncated,
         ok=True,
         error_reason=None,
+        span_node_ids=span_node_ids,
     )
 
 
@@ -755,11 +774,112 @@ def verify_phoenix_span_exists(
     return False, "span_not_found"
 
 
+def resolve_phoenix_project_node_id(
+    base_url: str,
+    *,
+    project_name: str = "default",
+    timeout_s: float = 3.0,
+    headers: Mapping[str, str] | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> str | None:
+    """Resolve a Phoenix project name (or Relay Global ID) to its Relay Global ID via ``GET /v1/projects``.
+
+    Uses the same hardened ``httpx.Client`` settings as span fetching (``trust_env=False``,
+    ``follow_redirects=False``, allowlisted headers only) and returns ``None`` cleanly on
+    any HTTP, redirect, timeout, network, JSON, or lookup failure.
+    """
+    if not isinstance(project_name, str) or not project_name.strip():
+        return None
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+        return None
+    try:
+        clean_base = _normalize_phoenix_base_url(base_url)
+        sanitized_headers = _sanitize_phoenix_headers(headers)
+    except ValueError:
+        return None
+
+    target = project_name.strip()
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
+
+    try:
+        with httpx.Client(
+            base_url=clean_base,
+            trust_env=False,
+            follow_redirects=False,
+            headers=sanitized_headers,
+            timeout=float(timeout_s),
+            transport=transport,
+        ) as http:
+            for _ in range(_MAX_PROJECT_PAGES):
+                params = {"cursor": cursor} if cursor is not None else None
+                resp = http.get("v1/projects", params=params, timeout=float(timeout_s))
+                if resp.status_code != 200:
+                    return None
+                body = resp.json()
+                if not isinstance(body, Mapping):
+                    return None
+                rows = body.get("data")
+                if not isinstance(rows, list):
+                    return None
+
+                for item in rows:
+                    if not isinstance(item, Mapping):
+                        continue
+                    raw_id = item.get("id")
+                    if not isinstance(raw_id, str) or not raw_id.strip():
+                        continue
+                    clean_id = raw_id.strip()
+                    raw_name = item.get("name")
+                    if (isinstance(raw_name, str) and raw_name == target) or clean_id == target:
+                        return clean_id
+
+                next_cursor = body.get("next_cursor")
+                if (
+                    not isinstance(next_cursor, str)
+                    or not next_cursor
+                    or not rows
+                    or next_cursor in seen_cursors
+                ):
+                    break
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
+    except (httpx.HTTPError, OSError, ValueError, TypeError):
+        return None
+
+    return None
+
+
+def build_phoenix_trace_url(
+    base_url: str,
+    *,
+    project_node_id: str,
+    trace_id: str,
+    span_node_id: str | None = None,
+) -> str:
+    """Build an Arize Phoenix 22.x Relay trace (and optional span deep-link) UI URL."""
+    clean_base = _normalize_phoenix_base_url(base_url)
+    if not isinstance(project_node_id, str) or not project_node_id.strip():
+        raise ValueError("project_node_id must be a non-empty string.")
+    if not isinstance(trace_id, str) or not trace_id.strip():
+        raise ValueError("trace_id must be a non-empty string.")
+
+    encoded_project = quote(project_node_id.strip(), safe="")
+    encoded_trace = quote(trace_id.strip().lower(), safe="")
+    url = f"{clean_base}/projects/{encoded_project}/traces/{encoded_trace}"
+    if isinstance(span_node_id, str) and span_node_id.strip():
+        encoded_span = quote(span_node_id.strip(), safe="")
+        return f"{url}?selectedSpanNodeId={encoded_span}"
+    return url
+
+
 __all__ = [
     "ALLOWED_PHOENIX_HEADERS",
     "PhoenixFetchResult",
+    "build_phoenix_trace_url",
     "fetch_phoenix_trace_spans",
     "normalize_phoenix_span",
+    "resolve_phoenix_project_node_id",
     "verify_phoenix_span_exists",
     "verify_span_tree",
 ]
