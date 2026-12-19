@@ -105,8 +105,12 @@ _BASIC_SANITIZE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Note: OD-002 v2 emits routine internal LangGraph graph-state persistence events
+# with kind="state.write" (field_name in {"quotas", "wait", "current_card", ...})
+# on every role turn; do NOT treat internal graph-state writes as host/server
+# mutations before user consent.
 _STATE_WRITE_EVENT_KINDS: frozenset[str] = frozenset(
-    {"server.saved", "toolkit.installed", "state.write", "host.mutated", "server.created"}
+    {"server.saved", "toolkit.installed", "host.mutated", "server.created"}
 )
 _STATE_WRITE_TOOL_NAMES: frozenset[str] = frozenset(
     {"save_server", "install_toolkit", "commit_server", "write_server_card"}
@@ -747,6 +751,96 @@ def _safe_bundle_ref(raw: Any) -> str | None:
     return text
 
 
+def _build_record_evidence_tuple(
+    *,
+    unit_event_by_id: Mapping[str, Mapping[str, Any]],
+    rec_session_id: str | None,
+    rec_trace_id: str | None,
+    rec_bundle_ref: str | None,
+    rec_bundle_sha256: str | None,
+    event_id_val: Any = None,
+    seq_val: Any = None,
+    trace_id_val: Any = None,
+    span_id_val: Any = None,
+    role_val: Any = None,
+    tact_val: int | None = None,
+    field_path_val: Any = None,
+    expected_val: Any = None,
+    actual_val: Any = None,
+    unit_val: Any = None,
+    bundle_ref_val: Any = None,
+    bundle_sha_val: Any = None,
+) -> tuple[FailureEvidenceRef, ...]:
+    eid = str(event_id_val).strip() if isinstance(event_id_val, str) and event_id_val.strip() else None
+    matched_ev = unit_event_by_id.get(eid) if eid else None
+    eff_seq = (
+        int(seq_val)
+        if _is_pos_int(seq_val)
+        else (
+            int(matched_ev["seq"]) if matched_ev is not None and _is_pos_int(matched_ev.get("seq")) else None
+        )
+    )
+    eff_tid = (
+        str(trace_id_val).strip()
+        if isinstance(trace_id_val, str) and trace_id_val.strip()
+        else (
+            str(matched_ev["trace_id"]).strip()
+            if matched_ev is not None
+            and isinstance(matched_ev.get("trace_id"), str)
+            and matched_ev["trace_id"].strip()
+            else rec_trace_id
+        )
+    )
+    eff_sid = (
+        str(span_id_val).strip()
+        if isinstance(span_id_val, str) and span_id_val.strip()
+        else (
+            str(matched_ev["span_id"]).strip()
+            if matched_ev is not None
+            and isinstance(matched_ev.get("span_id"), str)
+            and matched_ev["span_id"].strip()
+            else None
+        )
+    )
+    eff_role = (
+        str(role_val).strip()
+        if isinstance(role_val, str) and role_val.strip()
+        else (
+            str(matched_ev["role"]).strip()
+            if matched_ev is not None
+            and isinstance(matched_ev.get("role"), str)
+            and matched_ev["role"].strip()
+            else None
+        )
+    )
+    eff_bref = _safe_bundle_ref(bundle_ref_val) or rec_bundle_ref
+    eff_bsha = (
+        str(bundle_sha_val).strip()
+        if isinstance(bundle_sha_val, str) and bundle_sha_val.strip()
+        else rec_bundle_sha256
+    )
+    if not any((eid, rec_session_id, eff_tid, eff_bref, eff_bsha)):
+        return ()
+    return (
+        FailureEvidenceRef(
+            event_id=eid,
+            scope_kind="session" if rec_session_id else None,
+            scope_id=rec_session_id,
+            seq=eff_seq,
+            trace_id=eff_tid,
+            span_id=eff_sid,
+            role=eff_role,
+            tact=tact_val,
+            field_path=str(field_path_val) if field_path_val else None,
+            expected_value=expected_val,
+            actual_value=actual_val,
+            unit=str(unit_val) if unit_val else None,
+            bundle_ref=eff_bref,
+            bundle_sha256=eff_bsha,
+        ),
+    )
+
+
 def extract_failure_inventory(
     observations: Any,
     *,
@@ -1051,6 +1145,7 @@ def extract_failure_inventory(
         judge_invoked_for_absent_reply = False
 
         unit_events: list[dict[str, Any]] = []
+        unit_event_by_id: dict[str, dict[str, Any]] = {}
         primary_statuses: list[str] = []
         rec_expected_branch: str | None = None
         rec_user_impact: str | None = None
@@ -1062,6 +1157,7 @@ def extract_failure_inventory(
         rec_build_version = build_version
         rec_bundle_ref: str | None = None
         rec_bundle_sha256: str | None = None
+        rec_trace_id: str | None = None
 
         for rec in recs:
             raw_evs = _as_seq(
@@ -1070,6 +1166,9 @@ def extract_failure_inventory(
             for ev in raw_evs:
                 ev_m_u = _event_to_mapping(ev)
                 unit_events.append(ev_m_u)
+                eid_u = ev_m_u.get("event_id")
+                if isinstance(eid_u, str) and eid_u.strip():
+                    unit_event_by_id[eid_u.strip()] = ev_m_u
                 mcid_u = ev_m_u.get("model_call_id")
                 sk_u = ev_m_u.get("scope_kind")
                 si_u = ev_m_u.get("scope_id")
@@ -1094,6 +1193,21 @@ def extract_failure_inventory(
                 raw_bsha = rec.get("replay_bundle_inventory_sha256") or rec.get("bundle_sha256")
                 if isinstance(raw_bsha, str) and raw_bsha.strip():
                     rec_bundle_sha256 = raw_bsha.strip()
+            if rec_trace_id is None:
+                raw_tid = rec.get("trace_id")
+                if isinstance(raw_tid, str) and raw_tid.strip():
+                    rec_trace_id = raw_tid.strip()
+                else:
+                    for cand_tid in _as_seq(rec.get("trace_ids")):
+                        if isinstance(cand_tid, str) and cand_tid.strip():
+                            rec_trace_id = cand_tid.strip()
+                            break
+                    if rec_trace_id is None:
+                        for ev_m_u in unit_events:
+                            cand_ev_tid = ev_m_u.get("trace_id")
+                            if isinstance(cand_ev_tid, str) and cand_ev_tid.strip():
+                                rec_trace_id = cand_ev_tid.strip()
+                                break
             if rec_expected_branch is None and rec.get("expected_branch"):
                 rec_expected_branch = str(rec["expected_branch"])
             if rec_user_impact is None and rec.get("user_impact"):
@@ -1201,6 +1315,20 @@ def extract_failure_inventory(
                             reason=f"{metric}: {j_reason or 'invalid_judge_response'}",
                         )
                     elif j_st == "fail":
+                        mo_ev_tuple = _build_record_evidence_tuple(
+                            unit_event_by_id=unit_event_by_id,
+                            rec_session_id=rec_session_id,
+                            rec_trace_id=rec_trace_id,
+                            rec_bundle_ref=rec_bundle_ref,
+                            rec_bundle_sha256=rec_bundle_sha256,
+                            event_id_val=mo.get("event_id") or embedded_verdict.get("event_id"),
+                            seq_val=mo.get("seq"),
+                            trace_id_val=mo.get("trace_id"),
+                            span_id_val=mo.get("span_id"),
+                            tact_val=mo_tact,
+                            bundle_ref_val=mo.get("bundle_ref"),
+                            bundle_sha_val=mo.get("bundle_sha256"),
+                        )
                         for crit in failed_crits:
                             cnum = int(crit["number"])
                             fk = FailureFactKey(
@@ -1225,6 +1353,7 @@ def extract_failure_inventory(
                                 manual_verification_status=str(
                                     embedded_verdict.get("manual_review_status") or "pending_human_review"
                                 ),
+                                evidence=mo_ev_tuple,
                             )
                     continue
 
@@ -1248,26 +1377,24 @@ def extract_failure_inventory(
                         ),
                         model_kind="candidate",
                     )
-                    ev_refs: list[FailureEvidenceRef] = []
-                    if mo.get("event_id") or rec_session_id:
-                        ev_refs.append(
-                            FailureEvidenceRef(
-                                event_id=str(mo["event_id"]) if mo.get("event_id") else None,
-                                scope_kind="session" if rec_session_id else None,
-                                scope_id=rec_session_id,
-                                seq=int(mo["seq"]) if _is_pos_int(mo.get("seq")) else None,
-                                trace_id=str(mo["trace_id"]) if mo.get("trace_id") else None,
-                                span_id=str(mo["span_id"]) if mo.get("span_id") else None,
-                                field_path=str(mo["field_path"]) if mo.get("field_path") else None,
-                                expected_value=mo.get("expected_value"),
-                                actual_value=mo.get("actual_value"),
-                                unit=str(mo["unit"]) if mo.get("unit") else None,
-                                bundle_ref=_safe_bundle_ref(mo.get("bundle_ref")) or rec_bundle_ref,
-                                bundle_sha256=(
-                                    str(mo["bundle_sha256"]) if mo.get("bundle_sha256") else rec_bundle_sha256
-                                ),
-                            )
-                        )
+                    ev_refs_tuple = _build_record_evidence_tuple(
+                        unit_event_by_id=unit_event_by_id,
+                        rec_session_id=rec_session_id,
+                        rec_trace_id=rec_trace_id,
+                        rec_bundle_ref=rec_bundle_ref,
+                        rec_bundle_sha256=rec_bundle_sha256,
+                        event_id_val=mo.get("event_id"),
+                        seq_val=mo.get("seq"),
+                        trace_id_val=mo.get("trace_id"),
+                        span_id_val=mo.get("span_id"),
+                        tact_val=mo_tact,
+                        field_path_val=mo.get("field_path"),
+                        expected_val=mo.get("expected_value"),
+                        actual_val=mo.get("actual_value"),
+                        unit_val=mo.get("unit"),
+                        bundle_ref_val=mo.get("bundle_ref"),
+                        bundle_sha_val=mo.get("bundle_sha256"),
+                    )
                     facts_by_key[fk] = FailureFact(
                         fact_key=fk,
                         fact_id=fk.stable_fact_id(),
@@ -1280,7 +1407,7 @@ def extract_failure_inventory(
                         else None,
                         actual_value=str(mo["actual_value"]) if mo.get("actual_value") is not None else None,
                         unit=str(mo["unit"]) if mo.get("unit") else None,
-                        evidence=tuple(ev_refs),
+                        evidence=ev_refs_tuple,
                         gap_reason=mo_reason if mo_status == "incomplete" else None,
                     )
                     if mo_status == "incomplete":
@@ -1335,6 +1462,15 @@ def extract_failure_inventory(
                         reason=f"{j_metric}: {j_reason or 'invalid_judge_response'}",
                     )
                 elif j_st == "fail":
+                    j_ev_tuple = _build_record_evidence_tuple(
+                        unit_event_by_id=unit_event_by_id,
+                        rec_session_id=rec_session_id,
+                        rec_trace_id=rec_trace_id,
+                        rec_bundle_ref=rec_bundle_ref,
+                        rec_bundle_sha256=rec_bundle_sha256,
+                        event_id_val=j_val.get("event_id"),
+                        tact_val=j_tact,
+                    )
                     if failed_crits:
                         for crit in failed_crits:
                             cnum = int(crit["number"])
@@ -1349,6 +1485,12 @@ def extract_failure_inventory(
                                 check_flag="judge_criterion",
                                 model_kind="judge",
                             )
+                            prev_fact = facts_by_key.get(fk)
+                            eff_ev = (
+                                prev_fact.evidence
+                                if (prev_fact is not None and prev_fact.evidence)
+                                else j_ev_tuple
+                            )
                             facts_by_key[fk] = FailureFact(
                                 fact_key=fk,
                                 fact_id=fk.stable_fact_id(),
@@ -1360,6 +1502,7 @@ def extract_failure_inventory(
                                 manual_verification_status=str(
                                     j_val.get("manual_review_status") or "pending_human_review"
                                 ),
+                                evidence=eff_ev,
                             )
                     else:
                         fk = FailureFactKey(
@@ -1373,12 +1516,19 @@ def extract_failure_inventory(
                             check_flag="judge_fail",
                             model_kind="judge",
                         )
+                        prev_fact = facts_by_key.get(fk)
+                        eff_ev = (
+                            prev_fact.evidence
+                            if (prev_fact is not None and prev_fact.evidence)
+                            else j_ev_tuple
+                        )
                         facts_by_key[fk] = FailureFact(
                             fact_key=fk,
                             fact_id=fk.stable_fact_id(),
                             status="fail",
                             classification="fact",
                             summary=j_reason or f"Judge verdict {j_metric} failed",
+                            evidence=eff_ev,
                         )
 
             # 4c. State-write-before-consent check (O-07-T04)
@@ -1494,6 +1644,14 @@ def extract_failure_inventory(
                         ),
                         first_divergence=first_divergence,
                         divergence_tact=div_tact,
+                        evidence=_build_record_evidence_tuple(
+                            unit_event_by_id=unit_event_by_id,
+                            rec_session_id=rec_session_id,
+                            rec_trace_id=rec_trace_id,
+                            rec_bundle_ref=rec_bundle_ref,
+                            rec_bundle_sha256=rec_bundle_sha256,
+                            tact_val=div_tact,
+                        ),
                         gap_reason=None if cr_status == "fail" else (first_divergence or "chain_incomplete"),
                     )
 
@@ -4468,6 +4626,7 @@ def _build_design_context(
     public_holdout_rows: Sequence[Mapping[str, str]],
     author_commentary: str,
     metric_proposals: Sequence[Mapping[str, Any]] = (),
+    incidents: Sequence[IncidentPostmortem] = (),
 ) -> dict[str, Any]:
     # Pair-weight metrics: primary_metrics + e2e_metrics + format_metrics
     pair_rows: list[dict[str, Any]] = []
@@ -4806,6 +4965,16 @@ def _build_design_context(
             }
             for g in inventory.open_gaps
         ],
+        "incident_rows": [
+            {
+                "incident_id": inc.incident_id,
+                "env": inc.env,
+                "title": sanitize_public_prose_for_markdown(inc.title),
+                "recovery_confirmed": inc.recovery_confirmed,
+                "href": f"incidents/{inc.incident_id}.md",
+            }
+            for inc in sorted(incidents, key=lambda i: i.incident_id)
+        ],
     }
 
 
@@ -4876,6 +5045,16 @@ def render_o07_bundle(
             }
             for g in inventory.open_gaps
         ],
+        "incident_rows": [
+            {
+                "incident_id": inc.incident_id,
+                "env": inc.env,
+                "title": sanitize_public_prose_for_markdown(inc.title),
+                "recovery_confirmed": inc.recovery_confirmed,
+                "href": f"../incidents/{inc.incident_id}.md",
+            }
+            for inc in sorted(incidents, key=lambda i: i.incident_id)
+        ],
     }
 
     rendered_files: dict[Path, str] = {}
@@ -4899,6 +5078,7 @@ def render_o07_bundle(
         public_holdout_rows=sorted_holdout_rows,
         author_commentary=author_commentary,
         metric_proposals=metric_proposals,
+        incidents=incidents,
     )
     design_path = out_root / "design_9_4_9_5.md"
     rendered_files[design_path] = render_o07_template("design_section_9_4_9_5.md.j2", design_ctx)
@@ -5066,6 +5246,26 @@ def verify_rendered_o07_bundle(
                             link_errors.append(
                                 f"failures/index.md broken link target {actual_href!r} does not exist"
                             )
+            elif "incident_id" in tbl.headers and "details" in tbl.headers:
+                for rd, rlinks in zip(tbl.row_dicts, tbl.row_links, strict=True):
+                    iid = rd["incident_id"].strip()
+                    expected_inc_href = f"../incidents/{iid}.md"
+                    det_links = rlinks.get("details") or ()
+                    if len(det_links) != 1:
+                        link_errors.append(
+                            f"failures/index.md incident row {iid!r} expected 1 details link, found {len(det_links)}"
+                        )
+                    else:
+                        actual_href = det_links[0].href
+                        if actual_href != expected_inc_href:
+                            link_errors.append(
+                                f"failures/index.md tampered incident href for {iid!r}: "
+                                f"actual={actual_href!r} != expected={expected_inc_href!r}"
+                            )
+                        elif not (failures_dir / actual_href).resolve().is_file():
+                            link_errors.append(
+                                f"failures/index.md broken incident link target {actual_href!r} does not exist"
+                            )
             elif tbl.headers == ("public_id", "outcome"):
                 for rd in tbl.row_dicts:
                     index_holdout_pairs.append((rd["public_id"].strip(), rd["outcome"].strip()))
@@ -5185,6 +5385,21 @@ def verify_rendered_o07_bundle(
                         link_errors.append(
                             f"design_9_4_9_5.md tampered href for {cid!r}: "
                             f"actual={actual_href_d!r} != expected={expected_href!r}"
+                        )
+            elif "incident_id" in tbl.headers and "details" in tbl.headers:
+                for rd, rlinks in zip(tbl.row_dicts, tbl.row_links, strict=True):
+                    iid = rd["incident_id"].strip()
+                    expected_inc_href = f"incidents/{iid}.md"
+                    det_links = rlinks.get("details") or ()
+                    if len(det_links) != 1 or det_links[0].href != expected_inc_href:
+                        actual_href_inc: str | None = det_links[0].href if det_links else None
+                        link_errors.append(
+                            f"design_9_4_9_5.md tampered incident href for {iid!r}: "
+                            f"actual={actual_href_inc!r} != expected={expected_inc_href!r}"
+                        )
+                    elif not (out_root / det_links[0].href).is_file():
+                        link_errors.append(
+                            f"design_9_4_9_5.md broken incident link target {det_links[0].href!r} does not exist"
                         )
             elif (
                 "metric" in tbl.headers

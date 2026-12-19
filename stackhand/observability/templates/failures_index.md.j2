@@ -68,3 +68,13 @@ _No extra-observation failure documents in this cycle._
 {% else -%}
 _No open gaps recorded._
 {% endif %}
+{% if incident_rows | default([]) %}
+
+## Incident Postmortems
+
+| incident_id | env | title | recovery_confirmed | details |
+| --- | --- | --- | --- | --- |
+{% for inc in incident_rows -%}
+| `{{ inc.incident_id | md_cell }}` | {{ inc.env | md_cell }} | {{ inc.title | md_cell }} | {{ inc.recovery_confirmed }} | {{ m.case_link(inc.incident_id, inc.href) }} |
+{% endfor -%}
+{% endif %}
