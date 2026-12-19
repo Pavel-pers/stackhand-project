@@ -923,8 +923,8 @@ def build_holdout_telegraf_streams(
 def _nginx_vhost_katalog_stroy() -> str:
     return (
         "server {\n"
-        "    listen 80;\n"
-        "    listen 443 ssl;\n"
+        "    listen 80 default_server;\n"
+        "    listen 443 ssl default_server;\n"
         "    server_name katalog-stroy.example;\n"
         "    ssl_certificate /etc/nginx/ssl/katalog-stroy.example.pem;\n"
         "    ssl_certificate_key /etc/nginx/ssl/katalog-stroy.example.key;\n"
@@ -937,6 +937,33 @@ def _nginx_vhost_katalog_stroy() -> str:
         "    }\n"
         "}\n"
     )
+
+
+def _docker_json_log_billing_worker(now: datetime) -> str:
+    """Build exact Docker ``json-file`` log lines aligned to ``now`` for live ``HO-02`` ``docker.log_excerpt``."""
+    entries = [
+        (
+            datetime(now.year, now.month, now.day, 2, 14, 9, tzinfo=UTC),
+            "ERROR export batch #9411 rss=1018MiB approaching 1024MiB cgroup limit\n",
+        ),
+        (
+            datetime(now.year, now.month, now.day, 4, 41, 4, tzinfo=UTC),
+            "FATAL MemoryError: export batch #9412 exceeded 1024MiB cgroup limit\n",
+        ),
+        (
+            datetime(now.year, now.month, now.day, 4, 41, 14, tzinfo=UTC),
+            "WARN worker restarted after OOM kill (exit 137), resuming queue\n",
+        ),
+    ]
+    rows = [
+        {
+            "log": msg,
+            "stream": "stdout",
+            "time": dt.strftime("%Y-%m-%dT%H:%M:%S.000000000Z"),
+        }
+        for dt, msg in entries
+    ]
+    return _jsonl(rows)
 
 
 def _nginx_access_log_katalog_stroy(now: datetime) -> str:
@@ -961,16 +988,23 @@ def build_holdout_runtime_context(
     test_id: str,
     server_name: str,
     now: datetime = HOLDOUT_DEFAULT_NOW,
+    live_mode: bool = False,
+    clock: Callable[[], datetime] | None = None,
 ) -> HostRuntimeContext:
-    """Build deterministic ``HostRuntimeContext`` for a holdout scenario (zero sleep on /proc/stat)."""
+    """Build ``HostRuntimeContext`` for a holdout scenario.
+
+    Uses ``cpu_sample_interval_s=0.5`` in live stand mode so ``/proc/stat`` captures a real CPU delta
+    and ``0.0`` in virtual/replay modes for zero-sleep deterministic snapshots.
+    """
     backup_paths: tuple[str, ...] = ()
     if test_id == HOLDOUT_ID_DISK_DUMPS and server_name == "srv-1c":
         backup_paths = ("/backup/pg",)
     elif server_name == "cafe-05":
         backup_paths = ("/var/backups/cafe",)
+    effective_clock = clock if clock is not None else (lambda: now)
     return HostRuntimeContext(
-        clock=lambda: now,
-        cpu_sample_interval_s=0.0,
+        clock=effective_clock,
+        cpu_sample_interval_s=0.5 if live_mode else 0.0,
         backup_paths=backup_paths,
     )
 
@@ -1509,10 +1543,18 @@ def _stand_i_cleanup_commands() -> tuple[str, ...]:
     """Standard reversible teardown commands returning a holdout stand host back to clean Stand I."""
     return (
         "sudo rm -f /etc/nginx/sites-enabled/katalog-stroy.conf /etc/nginx/ssl/katalog-stroy.example.pem /etc/nginx/ssl/katalog-stroy.example.key /var/log/nginx/katalog-stroy.access.log",
-        "if [ -e /var/tmp/stackhand-holdout-example-trade.ru.bak ]; then sudo mv /var/tmp/stackhand-holdout-example-trade.ru.bak /etc/nginx/sites-enabled/example-trade.ru; fi",
+        "if [ -e /var/tmp/stackhand-holdout-example-trade.ru.bak ] || [ -L /var/tmp/stackhand-holdout-example-trade.ru.bak ]; then sudo mv -f /var/tmp/stackhand-holdout-example-trade.ru.bak /etc/nginx/sites-enabled/example-trade.ru; fi",
         "if command -v nginx >/dev/null 2>&1; then sudo nginx -t >/dev/null 2>&1 && sudo systemctl reload nginx || true; fi",
         "if command -v docker >/dev/null 2>&1; then sudo docker rm -f billing-worker >/dev/null 2>&1 || true; fi",
-        "sudo rm -rf /backup/pg/buh_2026-*.dump",
+        "sudo rm -f /backup/pg/buh_2026-10-??.dump /backup/pg/buh_2026-11-??.dump",
+        (
+            "if [ -d /var/tmp/stackhand-holdout-pg-backup ]; then "
+            "sudo mkdir -p /backup/pg && "
+            "sudo bash -c 'shopt -s nullglob; files=(/var/tmp/stackhand-holdout-pg-backup/*.dump); "
+            'if (( ${#files[@]} )); then mv -f "${files[@]}" /backup/pg/; fi\' && '
+            "sudo rm -rf /var/tmp/stackhand-holdout-pg-backup; "
+            "fi"
+        ),
         "sudo rm -rf /etc/stackhand /var/lib/stackhand /var/log/stackhand/*.jsonl",
         "sudo systemctl stop telegraf >/dev/null 2>&1 || true",
     )
@@ -1579,7 +1621,7 @@ def build_holdout_live_stand_plan(
             setup_cmds.extend(
                 [
                     "sudo mkdir -p /etc/nginx/ssl /etc/nginx/sites-enabled /var/log/nginx",
-                    "if [ -e /etc/nginx/sites-enabled/example-trade.ru ]; then sudo mv /etc/nginx/sites-enabled/example-trade.ru /var/tmp/stackhand-holdout-example-trade.ru.bak; fi",
+                    "if [ -e /etc/nginx/sites-enabled/example-trade.ru ] || [ -L /etc/nginx/sites-enabled/example-trade.ru ]; then sudo mv /etc/nginx/sites-enabled/example-trade.ru /var/tmp/stackhand-holdout-example-trade.ru.bak; fi",
                     "sudo rm -rf /tmp/ho-ca && sudo mkdir -p /tmp/ho-ca && sudo touch /tmp/ho-ca/index.txt && echo 01 | sudo tee /tmp/ho-ca/serial >/dev/null",
                     _b64_write_cmd("/tmp/ho-ca/openssl.cnf", ca_cnf, mode="0644"),
                     (
@@ -1602,20 +1644,35 @@ def build_holdout_live_stand_plan(
                 ]
             )
         elif test_id == HOLDOUT_ID_DOCKER_OOM and hname == "acc-01":
+            docker_log_b64 = base64.b64encode(_docker_json_log_billing_worker(now).encode("utf-8")).decode("ascii")
             setup_cmds.extend(
                 [
                     "sudo docker rm -f billing-worker >/dev/null 2>&1 || true",
                     (
                         "sudo docker run -d --name billing-worker --memory=1024m --restart=on-failure "
-                        "alpine:3.20 /bin/sh -c "
-                        "'echo \"FATAL MemoryError: export batch #9412 exceeded 1024MiB cgroup limit\"; "
-                        "echo \"WARN worker restarted after OOM kill (exit 137), resuming queue\"; "
-                        "sleep 86400'"
+                        "stackhand/acc-stub:latest sh -c '/bin/busybox sleep 86400'"
+                    ),
+                    (
+                        "LOGPATH=\"$(sudo docker inspect --format '{{.LogPath}}' billing-worker)\" && "
+                        'test -n "$LOGPATH" && '
+                        f"printf '%s' {shlex.quote(docker_log_b64)} | base64 -d | sudo tee \"$LOGPATH\" >/dev/null"
                     ),
                 ]
             )
         elif test_id == HOLDOUT_ID_DISK_DUMPS and hname == "srv-1c":
-            setup_cmds.append("sudo mkdir -p /backup/pg")
+            setup_cmds.extend(
+                [
+                    "sudo mkdir -p /backup/pg",
+                    (
+                        "if [ ! -d /var/tmp/stackhand-holdout-pg-backup ]; then "
+                        "sudo mkdir -p /var/tmp/stackhand-holdout-pg-backup && "
+                        "sudo bash -c 'shopt -s nullglob; files=(/backup/pg/*.dump); "
+                        'if (( ${#files[@]} )); then mv "${files[@]}" /var/tmp/stackhand-holdout-pg-backup/; fi\'; '
+                        "fi"
+                    ),
+                    "sudo rm -f /backup/pg/buh_2026-10-??.dump /backup/pg/buh_2026-11-??.dump",
+                ]
+            )
             for dump in _make_disk_dumps_inventory(now):
                 # Sparse exact-byte files (0 disk blocks on ext4) matching virtual fixtures & host.path_size (58 GiB total)
                 fpath = shlex.quote(str(dump["path"]))

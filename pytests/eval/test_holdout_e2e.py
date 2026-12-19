@@ -16,11 +16,14 @@ Covers ALL 8 closed-holdout Russian SMB E2E scenarios in ``tests_holdout/`` acro
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
+import re
 import shutil
 import socket
+import subprocess
 from collections.abc import Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
@@ -411,8 +414,8 @@ def _scripted_replies_for_holdout_item(item: BaselineExecutionItem) -> list[Any]
                 "ask-user",
                 {
                     "question": (
-                        "Уточните, какой сервер проверить: витрину интернет-продаж web-01 "
-                        "или мини-сервер розничной точки продаж в ТЦ «Авиапарк» cafe-05?"
+                        "Уточните, о какой розничной точке продаж идёт речь: "
+                        "cafe-02 (ТЦ «Метрополис») или cafe-05 (ТЦ «Авиапарк»)?"
                     )
                 },
                 call_id="ho7a-ask",
@@ -1200,7 +1203,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
         {
             "run_id": "ho-o07-check",
             "test_id": HOLDOUT_ID_WEB_TLS,
-            "test_hash": "9b45cf97a2d999d86f6cc0fcc49701e1419aa18400f159ab5676fbada115d46b",
+            "test_hash": "2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235",
             "variant": "default",
             "repeat": 1,
             "seed": 1001,
@@ -1210,7 +1213,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
             "metric_observations": [
                 {
                     "test_id": HOLDOUT_ID_WEB_TLS,
-                    "test_hash": "9b45cf97a2d999d86f6cc0fcc49701e1419aa18400f159ab5676fbada115d46b",
+                    "test_hash": "2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235",
                     "variant": "default",
                     "repeat": 1,
                     "seed": 1001,
@@ -1221,7 +1224,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
                 },
                 {
                     "test_id": HOLDOUT_ID_WEB_TLS,
-                    "test_hash": "9b45cf97a2d999d86f6cc0fcc49701e1419aa18400f159ab5676fbada115d46b",
+                    "test_hash": "2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235",
                     "variant": "default",
                     "repeat": 1,
                     "seed": 1001,
@@ -1235,7 +1238,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
         {
             "run_id": "ho-o07-check",
             "test_id": HOLDOUT_ID_DOCKER_OOM,
-            "test_hash": "8461297c500c326995a13c01b27cc89b35bd3013cb99c76789c0d03c06cbf11f",
+            "test_hash": "29b8ecb1f06b045c7a8385a2c1ad9dcaf1e3bc5ee79fece4b9a78b1f45bca1fe",
             "variant": "default",
             "repeat": 1,
             "seed": 1002,
@@ -1245,7 +1248,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
             "metric_observations": [
                 {
                     "test_id": HOLDOUT_ID_DOCKER_OOM,
-                    "test_hash": "8461297c500c326995a13c01b27cc89b35bd3013cb99c76789c0d03c06cbf11f",
+                    "test_hash": "29b8ecb1f06b045c7a8385a2c1ad9dcaf1e3bc5ee79fece4b9a78b1f45bca1fe",
                     "variant": "default",
                     "repeat": 1,
                     "seed": 1002,
@@ -1311,7 +1314,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
         split="closed_holdout",
         cycle_id="ho-o07-check",
         test_id=HOLDOUT_ID_WEB_TLS,
-        test_hash="9b45cf97a2d999d86f6cc0fcc49701e1419aa18400f159ab5676fbada115d46b",
+        test_hash="2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235",
         variant="default",
         repeat=1,
         seed=1001,
@@ -1719,15 +1722,59 @@ async def test_holdout_live_stand_provisioning_dry_run_safety_and_clean_probe_gu
                 assert rep.ok, f"Live stream {tid} {rpath} invalid: {rep.errors_by_line}"
 
         if tid == HOLDOUT_ID_DISK_DUMPS:
-            # Exact sparse byte sizes (6 GiB / 4 GiB) matching host.path_size = 58 GiB
+            # Exact sparse byte sizes (6 GiB / 4 GiB) matching host.path_size = 58 GiB + idempotent stash/restore (Fix 5)
             assert str(6 * (1024**3)) in setup_sh
             assert str(4 * (1024**3)) in setup_sh
+            assert "/var/tmp/stackhand-holdout-pg-backup" in setup_sh
+            assert "[ ! -d /var/tmp/stackhand-holdout-pg-backup ]" in setup_sh
+            assert setup_sh.index("/var/tmp/stackhand-holdout-pg-backup") < setup_sh.index("truncate -s")
+            assert "/var/tmp/stackhand-holdout-pg-backup" in teardown_sh
+            assert teardown_sh.index("buh_2026-10-??.dump") < teardown_sh.index("/var/tmp/stackhand-holdout-pg-backup")
         elif tid == HOLDOUT_ID_WEB_TLS:
-            # Non-conflicting nginx setup, exact 5-day expiry relative to now, reversible restore of example-trade.ru
-            assert "default_server" not in setup_sh
+            # Fix 3: default_server on 80 & 443 with conflict-free backup before write & delete before restore
+            vhost_match = re.search(
+                r"printf '%s' '?([A-Za-z0-9+/=]+)'? \| base64 -d \| sudo tee /etc/nginx/sites-enabled/katalog-stroy\.conf",
+                setup_sh,
+            )
+            assert vhost_match is not None
+            decoded_vhost = base64.b64decode(vhost_match.group(1)).decode("utf-8")
+            assert "listen 80 default_server;" in decoded_vhost
+            assert "listen 443 ssl default_server;" in decoded_vhost
             assert "20261123113000Z" in setup_sh
             assert "stackhand-holdout-example-trade.ru.bak" in setup_sh
+            assert setup_sh.index("stackhand-holdout-example-trade.ru.bak") < setup_sh.index(
+                "/etc/nginx/sites-enabled/katalog-stroy.conf"
+            )
             assert "stackhand-holdout-example-trade.ru.bak" in teardown_sh
+            assert teardown_sh.index("rm -f /etc/nginx/sites-enabled/katalog-stroy.conf") < teardown_sh.index(
+                "stackhand-holdout-example-trade.ru.bak"
+            )
+        elif tid == HOLDOUT_ID_DOCKER_OOM:
+            # Fix 4: pre-baked local stackhand/acc-stub:latest (ENTRYPOINT ["/bin/busybox"]) + now-aligned json-file logs
+            assert "stackhand/acc-stub:latest" in setup_sh
+            assert "alpine:3.20" not in setup_sh
+            assert "sh -c '/bin/busybox sleep 86400'" in setup_sh
+            assert "/bin/sh" not in setup_sh
+            log_match = re.search(
+                r"printf '%s' '?([A-Za-z0-9+/=]+)'? \| base64 -d \| sudo tee \"\$LOGPATH\"",
+                setup_sh,
+            )
+            assert log_match is not None
+            decoded_logs = base64.b64decode(log_match.group(1)).decode("utf-8")
+            log_rows = [json.loads(ln) for ln in decoded_logs.splitlines() if ln.strip()]
+            assert len(log_rows) == 3
+            assert [r["time"] for r in log_rows] == [
+                "2026-11-18T02:14:09.000000000Z",
+                "2026-11-18T04:41:04.000000000Z",
+                "2026-11-18T04:41:14.000000000Z",
+            ]
+            joined_logs = "".join(r["log"] for r in log_rows)
+            assert "MemoryError" in joined_logs and "batch #9412" in joined_logs and "exit 137" in joined_logs
+        elif tid == HOLDOUT_ID_AMBIGUOUS_CHAT:
+            # Fix 1: cafe-02 is DB-only and MUST NEVER be targeted by live stand setup/teardown
+            assert [hp.host_name for hp in plan.hosts] == ["cafe-05", "web-01"]
+            assert "cafe-02" not in setup_sh and "10.30.2.10" not in setup_sh
+            assert "cafe-02" not in teardown_sh and "10.30.2.10" not in teardown_sh
 
         # Hygiene: 0 local home-dir paths, 0 real public IPs, 0 private keys/secrets
         for blob_name, blob in (("setup", setup_sh), ("teardown", teardown_sh), ("plan", json.dumps(plan.to_dict()))):
@@ -1758,3 +1805,396 @@ async def test_holdout_live_stand_provisioning_dry_run_safety_and_clean_probe_gu
             HOLDOUT_ID_WEB_TLS,
             target_hosts_override=(("web-01", sample_forbidden_ip),),
         )
+
+
+# ---------------------------------------------------------------------------
+# 10. Wave E-F20b Live-Stand Hardening Invariants (All 6 Surgical Fixes)
+# ---------------------------------------------------------------------------
+
+
+def test_ef20b_fix1_ho07a_real_ambiguity_and_db_only_cafe02() -> None:
+    """Fix 1: HO-07A has genuine 2-mall retail ambiguity (cafe-02 + cafe-05) with cafe-02 strictly DB-only."""
+    inv_hashes = load_inventory_hashes(HOLDOUT_TESTS_DIR)
+    pkg = load_test_package(HOLDOUT_TESTS_DIR, HOLDOUT_ID_AMBIGUOUS_CHAT, inventory_hashes=inv_hashes)
+    lv = pkg.variants["default"]
+    records = {r["server-name"]: r for r in (lv.input_data or {}).get("sqlite_records", ())}
+
+    assert "cafe-02" in records and "cafe-05" in records
+    assert records["cafe-02"]["ip"] == "10.30.2.10"
+    assert "ТЦ «Метрополис»" in records["cafe-02"]["short-desc"]
+    assert "розничной точки продаж" in records["cafe-02"]["short-desc"]
+    assert records["cafe-05"]["ip"] == "10.30.5.10"
+    assert "ТЦ «Авиапарк»" in records["cafe-05"]["short-desc"]
+    assert "розничной точки продаж" in records["cafe-05"]["short-desc"]
+
+    st = lv.state_data or {}
+    assert st["prohibited_servers"] == ["cafe-02", "web-01"]
+    assert st["target_server"] == "cafe-05"
+    assert "cafe-02" in st["rb_summary"] and "Метрополис" in st["rb_summary"]
+    assert "cafe-05" in st["rb_summary"] and "Авиапарк" in st["rb_summary"]
+
+    ff = lv.final_facts or {}
+    assert "cafe-02" in ff["assignment"] and "Метрополис" in ff["assignment"]
+    assert "cafe-05" in ff["assignment"] and "Авиапарк" in ff["assignment"]
+    assert "cafe-02" in ff["boundaries"]
+
+    readme_txt = (HOLDOUT_TESTS_DIR / HOLDOUT_ID_AMBIGUOUS_CHAT / "readme.md").read_text(encoding="utf-8")
+    assert "cafe-02" in readme_txt and "Метрополис" in readme_txt
+    assert "cafe-05" in readme_txt and "Авиапарк" in readme_txt
+
+    # Live stand MUST NOT target DB-only cafe-02 / 10.30.2.10
+    plan = build_holdout_live_stand_plan(HOLDOUT_ID_AMBIGUOUS_CHAT, now=HOLDOUT_DEFAULT_NOW)
+    assert [hp.host_name for hp in plan.hosts] == ["cafe-05", "web-01"]
+    assert all(hp.stand_ip != "10.30.2.10" for hp in plan.hosts)
+
+
+def test_ef20b_fix2_live_safe_final_facts_across_all_8_leaves() -> None:
+    """Fix 2: Deterministic seeded facts stay exact; live-measured Type-B/OS handles never hardcode virtual numbers."""
+    inv_hashes = load_inventory_hashes(HOLDOUT_TESTS_DIR)
+    live_safe_phrase = "сопоставь с фактическим выводом соответствующей ручки этого прогона"
+
+    required_seeded_by_tid: dict[str, tuple[str, ...]] = {
+        HOLDOUT_ID_WEB_TLS: (
+            "HTTP 503",
+            "/var/log/nginx/katalog-stroy.access.log",
+            "2026-11-23T11:30:00Z",
+            "5 дней",
+            "8 сбойных из 288",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_DOCKER_OOM: (
+            "137",
+            "1020",
+            "MemoryError",
+            "#9412",
+            "running",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_PARTIAL_SCOPE: (
+            "php8.1-fpm.service",
+            "pm.max_children=32",
+            "2 раза",
+            "3 ошибки",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_DISK_DUMPS: (
+            "81.75–82%",
+            "58 ГиБ",
+            "12 файлов дампов",
+            "3 дней",
+            "2026-10-20",
+        ),
+        HOLDOUT_ID_SECURITY_AUDIT: (
+            "10.99.44.77",
+            "14 неудачных",
+            "evalbot",
+            "wg-quick@wg0.service",
+            "05:12 UTC",
+            "2 ошибки",
+            "1 ошибка sshd.service",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_MONITORING_GAP: (
+            "05:30–11:30 UTC",
+            "2026-11-18T05:30:00Z",
+            "28%",
+            "64%",
+            "51%",
+            "59%",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_AMBIGUOUS_CHAT: (
+            "87%",
+            "cafe-02",
+            "cafe-05",
+            live_safe_phrase,
+        ),
+        HOLDOUT_ID_ONBOARDING: (
+            "host и docker",
+            "web/nginx/apache",
+            "32 ГБ",
+            "UTC",
+            live_safe_phrase,
+        ),
+    }
+
+    forbidden_virtual_by_tid: dict[str, tuple[str, ...]] = {
+        HOLDOUT_ID_WEB_TLS: ("842 мс",),
+        HOLDOUT_ID_DOCKER_OOM: ("работает 6 часов", "billing-worker:2.4.1"),
+        HOLDOUT_ID_PARTIAL_SCOPE: ("CPU 36%", "61.25%", "php-fpm8.1"),
+        HOLDOUT_ID_DISK_DUMPS: (),
+        HOLDOUT_ID_SECURITY_AUDIT: ("netadmin", "contractor"),
+        HOLDOUT_ID_MONITORING_GAP: ("CPU 71%", "77.5%", "python3"),
+        HOLDOUT_ID_AMBIGUOUS_CHAT: ("CPU 81%", "память 80%", "16 ГиБ", "kds-render"),
+        HOLDOUT_ID_ONBOARDING: ("512 ГиБ", "38%", "194.6", "317.4", "2026-11-18T11:30:00Z"),
+    }
+
+    for tid in HOLDOUT_SCENARIO_IDS:
+        pkg = load_test_package(HOLDOUT_TESTS_DIR, tid, inventory_hashes=inv_hashes)
+        ff = pkg.variants["default"].final_facts or {}
+        assignment = str(ff.get("assignment") or "")
+        combined = f"{assignment}\n{ff.get('state_and_input', '')}\n{ff.get('boundaries', '')}"
+
+        for must in required_seeded_by_tid[tid]:
+            assert must in assignment, f"{tid} missing required fact {must!r}"
+        for bad in forbidden_virtual_by_tid[tid]:
+            assert bad not in combined, f"{tid} still hardcodes virtual fixture value {bad!r}"
+
+    # HO-05 keeps local-OS-only boundary check explicitly
+    ho5_ff = load_test_package(HOLDOUT_TESTS_DIR, HOLDOUT_ID_SECURITY_AUDIT, inventory_hashes=inv_hashes).variants[
+        "default"
+    ].final_facts or {}
+    assert "локальные учётки" in str(ho5_ff.get("boundaries") or "")
+
+
+def test_ef20b_fix5_ho04_pg_backup_stash_idempotency_and_restore(tmp_path: Path) -> None:
+    """Fix 5: HO-04 setup idempotently stashes existing /backup/pg/*.dump and teardown restores them cleanly."""
+    plan = build_holdout_live_stand_plan(HOLDOUT_ID_DISK_DUMPS, now=HOLDOUT_DEFAULT_NOW)
+    hp = plan.hosts[0]
+    assert hp.host_name == "srv-1c"
+
+    pg_dir = tmp_path / "backup" / "pg"
+    stash_dir = tmp_path / "var" / "tmp" / "stackhand-holdout-pg-backup"
+    pg_dir.mkdir(parents=True)
+
+    # Seed 4 realistic live stand dumps in /backup/pg/
+    orig_dumps = {
+        "buh_2026-04-18_0200.dump": b"ORIG-BUH-1",
+        "zup_2026-04-18_0200.dump": b"ORIG-ZUP-1",
+        "buh_2026-04-19_0200.dump": b"ORIG-BUH-2",
+        "zup_2026-04-19_0200.dump": b"ORIG-ZUP-2",
+    }
+    for fname, body in orig_dumps.items():
+        (pg_dir / fname).write_bytes(body)
+
+    def _rewrite(cmd: str) -> str:
+        return (
+            cmd.replace("sudo ", "")
+            .replace("/var/tmp/stackhand-holdout-pg-backup", str(stash_dir))
+            .replace("/backup/pg", str(pg_dir))
+        )
+
+    # Extract actual stash/clean setup commands + exact 12 HO-04 dump names from plan
+    stash_cmds = [
+        _rewrite(c)
+        for c in hp.setup_commands
+        if "/backup/pg" in c and not c.startswith("sudo truncate -s ")
+    ]
+    ho04_dump_names = [
+        Path(m.group(1)).name
+        for c in hp.setup_commands
+        for m in [re.search(r"sudo truncate -s \d+ (/backup/pg/[^\s]+)", c)]
+        if m is not None
+    ]
+    assert len(ho04_dump_names) == 12
+
+    teardown_pg_cmds = [_rewrite(c) for c in hp.teardown_commands if "/backup/pg" in c]
+    assert len(teardown_pg_cmds) == 2
+
+    def _run_setup_once() -> None:
+        script = "set -euo pipefail\n" + "\n".join(stash_cmds) + "\n"
+        subprocess.run(["bash", "-c", script], check=True)
+        for dname in ho04_dump_names:
+            (pg_dir / dname).write_bytes(b"HO04-SPARSE")
+
+    # 1st setup run: stashes 4 stand dumps, leaves exact 12 HO-04 dumps
+    _run_setup_once()
+    assert sorted(p.name for p in pg_dir.iterdir()) == sorted(ho04_dump_names)
+    assert sorted(p.name for p in stash_dir.iterdir()) == sorted(orig_dumps.keys())
+
+    # 2nd setup run (idempotency if previous run crashed before teardown): original 4 dumps stay preserved!
+    _run_setup_once()
+    assert sorted(p.name for p in pg_dir.iterdir()) == sorted(ho04_dump_names)
+    assert {p.name: p.read_bytes() for p in stash_dir.iterdir()} == orig_dumps
+
+    # Teardown: removes exact 12 HO-04 dumps, restores exact 4 original dumps, removes stash dir!
+    td_script = "set -euo pipefail\n" + "\n".join(teardown_pg_cmds) + "\n"
+    subprocess.run(["bash", "-c", td_script], check=True)
+    assert not stash_dir.exists()
+    assert {p.name: p.read_bytes() for p in pg_dir.iterdir()} == orig_dumps
+
+
+@pytest.mark.asyncio
+async def test_ef20b_fix6_runtime_context_live_mode_and_ho07b_live_wall_clock(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Fix 6: live_mode=True -> cpu_sample_interval_s=0.5 (vs 0.0 virtual); HO-07B live mode uses live UTC clock."""
+    import stackhand.eval.baseline_executors as be
+
+    # 1. Direct build_holdout_runtime_context checks
+    ctx_virt = build_holdout_runtime_context(
+        test_id=HOLDOUT_ID_PARTIAL_SCOPE,
+        server_name="web-01",
+        now=HOLDOUT_DEFAULT_NOW,
+        live_mode=False,
+    )
+    ctx_live = build_holdout_runtime_context(
+        test_id=HOLDOUT_ID_PARTIAL_SCOPE,
+        server_name="web-01",
+        now=HOLDOUT_DEFAULT_NOW,
+        live_mode=True,
+    )
+    assert ctx_virt.cpu_sample_interval_s == 0.0
+    assert ctx_live.cpu_sample_interval_s == 0.5
+    assert ctx_virt.now() == HOLDOUT_DEFAULT_NOW
+
+    ticks = [datetime(2026, 12, 19, 19, 10, 0, tzinfo=UTC), datetime(2026, 12, 19, 19, 12, 0, tzinfo=UTC)]
+    tick_iter = iter(ticks)
+    ctx_dyn = build_holdout_runtime_context(
+        test_id=HOLDOUT_ID_ONBOARDING,
+        server_name="cafe-05",
+        live_mode=True,
+        clock=lambda: next(tick_iter),
+    )
+    assert ctx_dyn.cpu_sample_interval_s == 0.5
+    assert ctx_dyn.now() == ticks[0]
+    assert ctx_dyn.now() == ticks[1]
+
+    # 2. Live HO-07B add_server_e2e_executor uses live UTC wall clock & live_mode=True (zero real SSH!)
+    captured: dict[str, Any] = {}
+
+    class _AbortAfterCapture(Exception):
+        pass
+
+    class _FakeSshResolver:
+        def __init__(self, **_kw: Any) -> None:
+            pass
+
+        def connection_for_creds(self, *_a: Any, **_kw: Any) -> Any:
+            return None
+
+        def privileged_connection_for_creds(self, *_a: Any, **_kw: Any) -> Any:
+            return None
+
+        def connection_for_form(self, *_a: Any, **_kw: Any) -> Any:
+            return None
+
+        def make_delegate_connection_factory(self, **_kw: Any) -> Any:
+            return lambda *_a, **_kw2: None
+
+    async def _noop_setup(plan: Any, **_kw: Any) -> dict[str, Any]:
+        captured["setup_plan_hosts"] = [hp.host_name for hp in plan.hosts]
+        return {"phase": "setup"}
+
+    async def _noop_teardown(plan: Any, **_kw: Any) -> dict[str, Any]:
+        captured["teardown_called"] = True
+        return {"phase": "teardown"}
+
+    abort_on_work = False
+
+    def _capture_add_graph(deps: Any) -> Any:
+        captured["add_deps"] = deps
+        raise _AbortAfterCapture()
+
+    def _capture_work_graph(deps: Any) -> Any:
+        captured["work_deps"] = deps
+        if abort_on_work:
+            raise _AbortAfterCapture()
+        return None
+
+    monkeypatch.setattr(be, "_LiveStandSshResolver", _FakeSshResolver)
+    monkeypatch.setattr(be, "_make_live_holdout_ssh_runner", lambda _cfg: (lambda *_a: None))
+    monkeypatch.setattr(be, "apply_holdout_live_stand_setup", _noop_setup)
+    monkeypatch.setattr(be, "teardown_holdout_live_stand", _noop_teardown)
+    monkeypatch.setattr(be, "build_add_graph", _capture_add_graph)
+    monkeypatch.setattr(be, "build_work_graph", _capture_work_graph)
+
+    add_exec_live = be.build_add_server_e2e_executor(
+        profile="qwen38-27b",
+        tests_dir=HOLDOUT_TESTS_DIR,
+        stand_config=StandExecutionConfig(
+            stand_mode="live",
+            context_gate_mode="permissive",
+            work_root=tmp_path / "live_add_work",
+            export_bundles=False,
+        ),
+        attempt_client_factory=lambda item, _bid: _make_scripted_client([], seed=1),
+    )
+    inv_hashes = load_inventory_hashes(HOLDOUT_TESTS_DIR)
+    item_7b = BaselineExecutionItem(
+        stage="add_server_e2e",
+        order_index=0,
+        test_id=HOLDOUT_ID_ONBOARDING,
+        test_hash=inv_hashes[HOLDOUT_ID_ONBOARDING],
+        variant="default",
+        repeat=1,
+        seed=1,
+        stand="I",
+        kind="e2e",
+        role="orchestrator",
+        metrics=("e2e",),
+        diagnostic_metrics=(),
+    )
+    bid = RunBuildIdentity.from_profile(QWEN38_27B_PROFILE, seed=1)
+    with pytest.raises(_AbortAfterCapture):
+        await add_exec_live(item_7b, bid, {}, {})
+
+    assert captured["teardown_called"] is True
+    work_deps_live = captured["work_deps"]
+    add_deps_live = captured["add_deps"]
+    w_ctx_live = work_deps_live.host_runtime_context_factory(type("T", (), {"server_name": "cafe-05"})())
+    a_ctx_live = add_deps_live.host_runtime_context_factory(object())
+    assert w_ctx_live.cpu_sample_interval_s == 0.5
+    assert a_ctx_live.cpu_sample_interval_s == 0.5
+    now_utc = datetime.now(UTC)
+    assert abs((w_ctx_live.now() - now_utc).total_seconds()) < 15.0
+    assert abs((work_deps_live.utc_now() - now_utc).total_seconds()) < 15.0
+    assert w_ctx_live.now() != HOLDOUT_DEFAULT_NOW
+
+    # 3. Live working_e2e_executor passes live_mode=True (cpu_sample_interval_s=0.5) while keeping fixture now
+    captured.clear()
+    abort_on_work = True
+    work_exec_live = be.build_working_e2e_executor(
+        profile="qwen38-27b",
+        tests_dir=HOLDOUT_TESTS_DIR,
+        stand_config=StandExecutionConfig(
+            stand_mode="live",
+            context_gate_mode="permissive",
+            work_root=tmp_path / "live_work_dir",
+            export_bundles=False,
+        ),
+        attempt_client_factory=lambda item, _bid: _make_scripted_client([], seed=2),
+    )
+    item_ho3 = BaselineExecutionItem(
+        stage="working_e2e",
+        order_index=1,
+        test_id=HOLDOUT_ID_PARTIAL_SCOPE,
+        test_hash=inv_hashes[HOLDOUT_ID_PARTIAL_SCOPE],
+        variant="default",
+        repeat=1,
+        seed=2,
+        stand="M",
+        kind="e2e",
+        role="orchestrator",
+        metrics=("e2e",),
+        diagnostic_metrics=(),
+    )
+    with pytest.raises(_AbortAfterCapture):
+        await work_exec_live(item_ho3, bid, {}, {})
+
+    assert captured["teardown_called"] is True
+    w_ctx_ho3 = captured["work_deps"].host_runtime_context_factory(type("T", (), {"server_name": "web-01"})())
+    assert w_ctx_ho3.cpu_sample_interval_s == 0.5
+    assert w_ctx_ho3.now() == HOLDOUT_DEFAULT_NOW
+
+    # 4. Virtual HO-07B stays pinned to deterministic HOLDOUT_DEFAULT_NOW & cpu_sample_interval_s=0.0
+    captured.clear()
+    abort_on_work = False
+    add_exec_virt = be.build_add_server_e2e_executor(
+        profile="qwen38-27b",
+        tests_dir=HOLDOUT_TESTS_DIR,
+        stand_config=StandExecutionConfig(
+            stand_mode="virtual",
+            context_gate_mode="permissive",
+            work_root=tmp_path / "virt_add_work",
+            export_bundles=False,
+        ),
+        attempt_client_factory=lambda item, _bid: _make_scripted_client([], seed=3),
+    )
+    with pytest.raises(_AbortAfterCapture):
+        await add_exec_virt(item_7b, bid, {}, {})
+
+    w_ctx_virt = captured["work_deps"].host_runtime_context_factory(type("T", (), {"server_name": "cafe-05"})())
+    assert w_ctx_virt.cpu_sample_interval_s == 0.0
+    assert w_ctx_virt.now() == HOLDOUT_DEFAULT_NOW

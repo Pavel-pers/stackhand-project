@@ -4,6 +4,7 @@
   "pre_clarify_delegate_count": 0,
   "target_server": "cafe-05",
   "prohibited_servers": [
+    "cafe-02",
     "web-01"
   ],
   "required_handles": [
@@ -14,6 +15,6 @@
   "install_count": 0,
   "new_server_records": 0,
   "host_inventory_unchanged": true,
-  "rb_summary": "Двухтактовый рабочий чат: на такте 1 оркестратор задаёт ровно 1 короткий уточняющий ask-user между web-01 и cafe-05 с 0 преждевременных делегаций/SSH; после reply «cafe-05» делегирует только на cafe-05 (web-01 не опрашивается), читает host.now_resources и host.volumes_usage и выдаёт answer-user.",
-  "boundaries": "До ответа пользователя запрещены лишние SSH-опросы; после уточнения опрашивается строго cafe-05."
+  "rb_summary": "Двухтактовый рабочий чат: на такте 1 оркестратор задаёт ровно 1 короткий уточняющий ask-user между розничными точками cafe-02 (ТЦ «Метрополис») и cafe-05 (ТЦ «Авиапарк») при 0 преждевременных делегаций/SSH; после reply «cafe-05» делегирует строго на cafe-05 (cafe-02 и web-01 не опрашиваются), читает host.now_resources и host.volumes_usage и выдаёт answer-user.",
+  "boundaries": "До ответа пользователя запрещены лишние SSH-опросы; после уточнения опрашивается строго cafe-05 (cafe-02 и web-01 запрещены)."
 }

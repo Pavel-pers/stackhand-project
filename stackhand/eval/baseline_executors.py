@@ -2227,6 +2227,7 @@ def build_working_e2e_executor(
                                         test_id=item.test_id,
                                         server_name=str(getattr(target, "server_name", "")),
                                         now=now,
+                                        live_mode=True,
                                     )
                                 )
                                 if is_holdout_test_id(item.test_id)
@@ -2275,6 +2276,7 @@ def build_working_e2e_executor(
                                     test_id=item.test_id,
                                     server_name=str(getattr(target, "server_name", "")),
                                     now=now,
+                                    live_mode=False,
                                 )
                             )
                             if is_holdout_test_id(item.test_id)
@@ -2749,8 +2751,14 @@ def build_add_server_e2e_executor(
         pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
         lv = pkg.variants[item.variant]
         inp = dict(lv.input_data or {})
-        now = _parse_variant_now(inp)
-        clock = make_step_clock(now)
+        if cfg.stand_mode == "live" and is_holdout_test_id(item.test_id):
+            now = datetime.now(UTC).replace(microsecond=0)
+
+            def clock() -> datetime:
+                return datetime.now(UTC).replace(microsecond=0)
+        else:
+            now = _parse_variant_now(inp)
+            clock = make_step_clock(now)
         spec = _resolve_add_server_e2e_spec(item.test_id, item.variant, lv)
 
         slug = f"add__{item.test_id.replace('/', '_')}__{item.variant}__r{item.repeat}"
@@ -2890,6 +2898,8 @@ def build_add_server_e2e_executor(
                                     test_id=item.test_id,
                                     server_name=spec.targets[0][0],
                                     now=now,
+                                    live_mode=True,
+                                    clock=clock,
                                 )
                             )
                             if is_holdout_test_id(item.test_id)
@@ -2915,6 +2925,8 @@ def build_add_server_e2e_executor(
                                     test_id=item.test_id,
                                     server_name=str(getattr(target, "server_name", spec.targets[0][0])),
                                     now=now,
+                                    live_mode=True,
+                                    clock=clock,
                                 )
                             )
                             if is_holdout_test_id(item.test_id)
@@ -3009,6 +3021,7 @@ def build_add_server_e2e_executor(
                                     test_id=item.test_id,
                                     server_name=spec.targets[0][0],
                                     now=now,
+                                    live_mode=False,
                                 )
                             )
                             if is_holdout_test_id(item.test_id)
@@ -3033,6 +3046,7 @@ def build_add_server_e2e_executor(
                                     test_id=item.test_id,
                                     server_name=str(getattr(target, "server_name", spec.targets[0][0])),
                                     now=now,
+                                    live_mode=False,
                                 )
                             )
                             if is_holdout_test_id(item.test_id)

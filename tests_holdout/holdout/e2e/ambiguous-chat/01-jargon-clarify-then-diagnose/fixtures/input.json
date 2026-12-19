@@ -77,6 +77,25 @@
       }
     },
     {
+      "server-name": "cafe-02",
+      "ip": "10.30.2.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "docker"
+      ],
+      "short-desc": "Мини-сервер розничной точки продаж в ТЦ «Метрополис»: касса, меню и табло кухни в Docker",
+      "full-desc": "Локальный мини-ПК розничной точки продаж в ТЦ «Метрополис»: контейнеры pos-menu, pos-orders, kds-screen и локальная БД.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 4 ядра Intel N100, 16 ГБ ОЗУ, NVMe 512 ГБ",
+        "docker": "контейнеры pos-menu, pos-orders и kds-screen для обслуживания торговой точки"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, Intel N100 (4 ядра), 16 ГБ ОЗУ, NVMe 512 ГБ, выгрузка резервной копии в /var/backups/cafe.",
+        "docker": "Docker Engine: pos-menu (8080), pos-orders (8081), kds-screen (8082)."
+      }
+    },
+    {
       "server-name": "cafe-05",
       "ip": "10.30.5.10",
       "user": "evalbot",
