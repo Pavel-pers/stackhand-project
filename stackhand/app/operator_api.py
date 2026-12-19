@@ -671,6 +671,7 @@ def _project_safe_trace_step(
     mdv_by_key: Mapping[tuple[str, str, str], Mapping[str, Any]],
     verified_span_ids: set[str] | None,
     phoenix_trace_url: str | None,
+    phoenix_span_urls: Mapping[str, str] | None = None,
 ) -> OperatorTraceStepResponse:
     """Project ONE journal event into strictly safe technical fields (ZERO prompts/text/keys/IPs/raw outputs)."""
     kind = str(ev["kind"])
@@ -807,14 +808,20 @@ def _project_safe_trace_step(
         outcome = "error"
         error_code = _safe_code(p.get("code"))
 
-    span_id = str(ev["span_id"]) if ev.get("span_id") is not None else None
+    raw_span_id = ev.get("span_id")
+    span_id = str(raw_span_id).strip() if raw_span_id is not None and str(raw_span_id).strip() else None
     parent_span_id = str(ev["parent_span_id"]) if ev.get("parent_span_id") is not None else None
     phx_span_verified: bool | None = None
     phx_span_url: str | None = None
-    if verified_span_ids is not None and span_id is not None:
-        phx_span_verified = span_id.lower() in verified_span_ids
-        if phx_span_verified and phoenix_trace_url is not None:
-            phx_span_url = f"{phoenix_trace_url}?selectedSpanId={span_id.lower()}"
+    if span_id is not None:
+        lower_sid = span_id.lower()
+        if verified_span_ids is not None:
+            phx_span_verified = lower_sid in verified_span_ids
+        if phoenix_trace_url is not None:
+            if phoenix_span_urls is not None and lower_sid in phoenix_span_urls:
+                phx_span_url = phoenix_span_urls[lower_sid]
+            else:
+                phx_span_url = phoenix_trace_url
 
     step = OperatorTraceStepResponse(
         event_id=str(ev["event_id"]),
@@ -1194,6 +1201,7 @@ def build_operator_router(
             "http_error",
         ]
         phoenix_url: str | None = None
+        phoenix_span_urls: dict[str, str] | None = None
         phoenix_err_reason: str | None = None
         verified_span_ids: set[str] | None = None
 
@@ -1205,18 +1213,22 @@ def build_operator_router(
                 phoenix_status = "unconfigured"
             else:
                 from stackhand.observability.phoenix import (
+                    build_phoenix_trace_url,
                     fetch_phoenix_trace_spans,
+                    resolve_phoenix_project_node_id,
                     verify_phoenix_span_exists,
                 )
 
+                project_identifier = "default"
+                phx_timeout_s = 3.0
                 phx_headers = _derive_phoenix_headers(services)
                 phx_transport = getattr(services, "phoenix_transport", None)
                 fetch_res = fetch_phoenix_trace_spans(
                     phx_base,
-                    project_identifier="default",
+                    project_identifier=project_identifier,
                     trace_id=clean_tid,
                     limit=1000,
-                    timeout_s=3.0,
+                    timeout_s=phx_timeout_s,
                     headers=phx_headers,
                     mode="auto",
                     transport=phx_transport,
@@ -1251,10 +1263,10 @@ def build_operator_router(
                     if root_span_id is not None and root_span_id not in verified_span_ids:
                         exists_ok, exists_err = verify_phoenix_span_exists(
                             phx_base,
-                            project_identifier="default",
+                            project_identifier=project_identifier,
                             trace_id=clean_tid,
                             span_id=root_span_id,
-                            timeout_s=3.0,
+                            timeout_s=phx_timeout_s,
                             headers=phx_headers,
                             mode="auto",
                             transport=phx_transport,
@@ -1267,7 +1279,32 @@ def build_operator_router(
 
                     if span_found:
                         phoenix_status = "verified"
-                        phoenix_url = f"{phx_base}/projects/default/traces/{clean_tid.lower()}"
+                        project_node_id = resolve_phoenix_project_node_id(
+                            phx_base,
+                            project_name=project_identifier,
+                            timeout_s=min(phx_timeout_s, 3.0),
+                            headers=phx_headers,
+                            transport=phx_transport,
+                        )
+                        if project_node_id:
+                            phoenix_url = build_phoenix_trace_url(
+                                phx_base,
+                                project_node_id=project_node_id,
+                                trace_id=clean_tid,
+                            )
+                            phoenix_span_urls = {
+                                sid.lower(): build_phoenix_trace_url(
+                                    phx_base,
+                                    project_node_id=project_node_id,
+                                    trace_id=clean_tid,
+                                    span_node_id=node_id,
+                                )
+                                for sid, node_id in fetch_res.span_node_ids.items()
+                                if isinstance(sid, str)
+                                and sid.strip()
+                                and isinstance(node_id, str)
+                                and node_id.strip()
+                            }
                     else:
                         phoenix_status = "missing_in_phoenix"
                         phoenix_err_reason = "span_not_found"
@@ -1288,6 +1325,7 @@ def build_operator_router(
                 mdv_by_key=mdv_map,
                 verified_span_ids=verified_span_ids,
                 phoenix_trace_url=phoenix_url,
+                phoenix_span_urls=phoenix_span_urls,
             )
             for ev in norm_events
         ]

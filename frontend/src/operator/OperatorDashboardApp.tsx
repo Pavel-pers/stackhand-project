@@ -1,8 +1,30 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { createOperatorApiClient, type OperatorApiClient } from "./api";
 import { EChartSvg, type EChartClickPayload, type OperatorChartOption } from "./EChartSvg";
+import { OutcomeEnumPill, PathEnumPill, RequestsEnumLegend } from "./EnumBadges";
+import {
+  classifyEventFamily,
+  isKeyTraceEventKind,
+  lookupOutcomeEnum,
+  lookupPathEnum,
+} from "./enums";
+import {
+  fmtNum,
+  fmtPct,
+  fmtSecondsFromMs,
+  fmtUsd,
+  fmtUtcShort,
+} from "./formatters";
 import "./operator.css";
+import { OperatorTraceDetailView } from "./OperatorTraceDetailView";
+import {
+  OPERATOR_OVERVIEW_PATH,
+  buildOperatorTracePath,
+  extractTraceIdFromClickData,
+  isEditableKeyboardTarget,
+  parseOperatorTraceIdFromPathname,
+} from "./routing";
 import type {
   OperatorOverviewResponse,
   OperatorPathFilter,
@@ -14,45 +36,19 @@ import type {
   OperatorTraceDetailResponse,
 } from "./types";
 
+export {
+  buildOperatorTracePath,
+  classifyEventFamily,
+  isKeyTraceEventKind,
+  lookupOutcomeEnum,
+  lookupPathEnum,
+  parseOperatorTraceIdFromPathname,
+};
+
 type PeriodPreset = "all" | "24h" | "7d" | "30d" | "custom";
 
 export interface OperatorDashboardAppProps {
   apiClient?: OperatorApiClient;
-}
-
-function fmtPct(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) {
-    return "н/д";
-  }
-  return `${val.toFixed(1)}%`;
-}
-
-function fmtNum(val: number | null, digits = 1): string {
-  if (val === null || !Number.isFinite(val)) {
-    return "н/д";
-  }
-  return val.toFixed(digits);
-}
-
-function fmtUsd(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) {
-    return "н/д";
-  }
-  return `$${val.toFixed(4)}`;
-}
-
-function fmtSecondsFromMs(ms: number | null): string {
-  if (ms === null || !Number.isFinite(ms)) {
-    return "н/д";
-  }
-  return `${(ms / 1000).toFixed(2)} с`;
-}
-
-function fmtUtcShort(iso: string | null): string {
-  if (!iso) {
-    return "н/д";
-  }
-  return iso.replace("T", " ").replace(/\.\d+Z$/, " UTC").replace(/Z$/, " UTC");
 }
 
 function phoenixBadgeLabel(status: OperatorPhoenixOverviewStatus): {
@@ -101,25 +97,13 @@ function computePresetBounds(preset: PeriodPreset): { fromUtc: string; toUtc: st
   };
 }
 
-function extractTraceIdFromClickData(data: unknown): string | null {
-  if (typeof data !== "object" || data === null) {
-    return null;
-  }
-  const rec = data as Record<string, unknown>;
-  if (typeof rec["traceId"] === "string" && rec["traceId"].length > 0) {
-    return rec["traceId"];
-  }
-  const list = rec["traceIds"];
-  if (Array.isArray(list) && typeof list[0] === "string" && list[0].length > 0) {
-    return list[0];
-  }
-  return null;
-}
-
 export function OperatorDashboardApp({
   apiClient,
 }: OperatorDashboardAppProps): React.ReactElement {
   const client = useMemo(() => apiClient ?? createOperatorApiClient(), [apiClient]);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const overviewLoadedClientRef = useRef<OperatorApiClient | null>(null);
+  const traceRequestSeqRef = useRef<number>(0);
 
   // Query filter inputs
   const [preset, setPreset] = useState<PeriodPreset>("all");
@@ -143,11 +127,21 @@ export function OperatorDashboardApp({
   const [sortBy, setSortBy] = useState<OperatorSortKey>("observed_at_utc");
   const [sortDir, setSortDir] = useState<OperatorSortDir>("desc");
 
-  // Trace drill-down drawer state
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+  // Full-page trace detail route state (`/operator` <-> `/operator/traces/<trace_id>`)
+  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(() =>
+    typeof window !== "undefined"
+      ? parseOperatorTraceIdFromPathname(window.location.pathname)
+      : null,
+  );
   const [traceDetail, setTraceDetail] = useState<OperatorTraceDetailResponse | null>(null);
   const [traceLoading, setTraceLoading] = useState<boolean>(false);
   const [traceError, setTraceError] = useState<string | null>(null);
+
+  const scrollShellToTop = useCallback((): void => {
+    if (shellRef.current) {
+      shellRef.current.scrollTop = 0;
+    }
+  }, []);
 
   const buildCurrentQuery = useCallback((): OperatorQueryParams => {
     const q: OperatorQueryParams = {
@@ -198,30 +192,111 @@ export function OperatorDashboardApp({
     [buildCurrentQuery, client, sortBy, sortDir],
   );
 
+  // Load overview snapshot once on initial `/operator` view (or when returning from a direct trace URL)
   useEffect(() => {
-    void loadSnapshot({ path: "all", include_eval_mixed: false });
-    // Load initial snapshot once on mount; subsequent updates happen on explicit Refresh/Apply.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client]);
+    if (selectedTraceId === null && overviewLoadedClientRef.current !== client) {
+      overviewLoadedClientRef.current = client;
+      void loadSnapshot({ path: "all", include_eval_mixed: false });
+    }
+  }, [client, loadSnapshot, selectedTraceId]);
 
-  const openTrace = useCallback(
+  const fetchTraceDetail = useCallback(
     async (traceId: string): Promise<void> => {
-      setSelectedTraceId(traceId);
-      setTraceDetail(null);
+      const seq = ++traceRequestSeqRef.current;
+      setTraceDetail((prev) => (prev?.trace_id === traceId ? prev : null));
       setTraceError(null);
       setTraceLoading(true);
       try {
         const detail = await client.getTraceDetail(traceId);
-        setTraceDetail(detail);
+        if (traceRequestSeqRef.current === seq) {
+          setTraceDetail(detail);
+        }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Не удалось загрузить шаги трейса.";
-        setTraceError(msg);
+        if (traceRequestSeqRef.current === seq) {
+          const msg = err instanceof Error ? err.message : "Не удалось загрузить шаги трейса.";
+          setTraceError(msg);
+        }
       } finally {
-        setTraceLoading(false);
+        if (traceRequestSeqRef.current === seq) {
+          setTraceLoading(false);
+        }
       }
     },
     [client],
   );
+
+  // Load trace detail whenever active route selects a trace ID (direct URL, click, or popstate)
+  useEffect(() => {
+    if (selectedTraceId !== null) {
+      void fetchTraceDetail(selectedTraceId);
+      return () => {
+        traceRequestSeqRef.current += 1;
+      };
+    }
+    traceRequestSeqRef.current += 1;
+    setTraceLoading(false);
+    setTraceError(null);
+    return undefined;
+  }, [fetchTraceDetail, selectedTraceId]);
+
+  const openTrace = useCallback(
+    (traceId: string): void => {
+      const targetPath = buildOperatorTracePath(traceId);
+      if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+        window.history.pushState({ traceId }, "", targetPath);
+      }
+      setSelectedTraceId(traceId);
+      scrollShellToTop();
+    },
+    [scrollShellToTop],
+  );
+
+  const closeTrace = useCallback((): void => {
+    if (typeof window !== "undefined" && window.location.pathname !== OPERATOR_OVERVIEW_PATH) {
+      window.history.pushState(null, "", OPERATOR_OVERVIEW_PATH);
+    }
+    setSelectedTraceId(null);
+    scrollShellToTop();
+  }, [scrollShellToTop]);
+
+  // Synchronize with browser Back / Forward navigation
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return undefined;
+    }
+    const handlePopState = (): void => {
+      const nextTraceId = parseOperatorTraceIdFromPathname(window.location.pathname);
+      setSelectedTraceId(nextTraceId);
+      scrollShellToTop();
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [scrollShellToTop]);
+
+  // Escape shortcut to return from full-page Trace Detail View back to `/operator`
+  useEffect(() => {
+    if (selectedTraceId === null || typeof window === "undefined") {
+      return undefined;
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
+      }
+      if (
+        isEditableKeyboardTarget(event.target) ||
+        isEditableKeyboardTarget(document.activeElement)
+      ) {
+        return;
+      }
+      closeTrace();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [closeTrace, selectedTraceId]);
 
   const handleSelectPreset = (nextPreset: PeriodPreset): void => {
     setPreset(nextPreset);
@@ -317,6 +392,8 @@ export function OperatorDashboardApp({
     const barData = dist.map((b) => ({
       value: b.count,
       steps: b.steps,
+      trace_id: b.trace_ids[0] ?? null,
+      trace_ids: b.trace_ids,
       traceId: b.trace_ids[0] ?? null,
       traceIds: b.trace_ids,
       itemStyle: {
@@ -381,6 +458,7 @@ export function OperatorDashboardApp({
       const isTail = p95s !== null && durS >= p95s;
       return {
         value: [idx + 1, durS],
+        trace_id: r.trace_id,
         traceId: r.trace_id,
         requestId: r.request_id,
         path: r.path,
@@ -478,7 +556,7 @@ export function OperatorDashboardApp({
     (payload: EChartClickPayload): void => {
       const tid = extractTraceIdFromClickData(payload.data);
       if (tid) {
-        void openTrace(tid);
+        openTrace(tid);
       }
     },
     [openTrace],
@@ -487,8 +565,21 @@ export function OperatorDashboardApp({
   const phxBadge = overview ? phoenixBadgeLabel(overview.phoenix_status) : null;
 
   return (
-    <div className="op-shell" data-testid="operator-dashboard">
-      <div className="op-container">
+    <div className="op-shell" ref={shellRef} data-testid="operator-dashboard">
+      {selectedTraceId !== null ? (
+        <OperatorTraceDetailView
+          traceId={selectedTraceId}
+          traceDetail={traceDetail}
+          loading={traceLoading}
+          error={traceError}
+          gpuHourlyRateUsd={overview?.gpu_and_cost.gpu_hourly_rate_usd ?? null}
+          onBack={closeTrace}
+          onRefresh={() => {
+            void fetchTraceDetail(selectedTraceId);
+          }}
+        />
+      ) : (
+        <div className="op-container">
         {/* Header */}
         <header className="op-header">
           <div className="op-header-left">
@@ -944,7 +1035,7 @@ export function OperatorDashboardApp({
                       type="button"
                       className="op-exemplar-chip"
                       data-testid={`steps-exemplar-${ex.trace_id}`}
-                      onClick={() => void openTrace(ex.trace_id)}
+                      onClick={() => openTrace(ex.trace_id)}
                     >
                       <span>{ex.steps} шагов</span>
                       <span className="op-mono">{ex.trace_id.slice(0, 12)}</span>
@@ -978,7 +1069,7 @@ export function OperatorDashboardApp({
                       type="button"
                       className="op-exemplar-chip"
                       data-testid={`latency-exemplar-${ex.trace_id}`}
-                      onClick={() => void openTrace(ex.trace_id)}
+                      onClick={() => openTrace(ex.trace_id)}
                     >
                       <span>{ex.duration_s.toFixed(1)} с</span>
                       <span className="op-mono">{ex.trace_id.slice(0, 12)}</span>
@@ -1039,11 +1130,14 @@ export function OperatorDashboardApp({
             </div>
           </div>
 
+          {/* Visible Structured Enum Legend ABOVE Requests Table */}
+          <RequestsEnumLegend />
+
           <div className="op-table-wrap">
             {displayedRequests.length === 0 ? (
               <div className="op-empty">Нет задач в выбранном срезе.</div>
             ) : (
-              <table className="op-table" data-testid="operator-requests-table">
+              <table className="op-table op-requests-table" data-testid="operator-requests-table">
                 <thead>
                   <tr>
                     <th>
@@ -1057,7 +1151,7 @@ export function OperatorDashboardApp({
                       </button>
                     </th>
                     <th>Путь</th>
-                    <th>Исход</th>
+                    <th className="op-group-end">Исход</th>
                     <th>
                       <button
                         type="button"
@@ -1069,7 +1163,7 @@ export function OperatorDashboardApp({
                       </button>
                     </th>
                     <th>Вызовы / Отпр.</th>
-                    <th>
+                    <th className="op-group-end">
                       <button
                         type="button"
                         className="op-sort-btn"
@@ -1100,7 +1194,7 @@ export function OperatorDashboardApp({
                       </button>
                     </th>
                     <th>Ошибки ручек</th>
-                    <th>Эск.</th>
+                    <th className="op-group-end">Эск.</th>
                     <th>
                       <button
                         type="button"
@@ -1120,25 +1214,26 @@ export function OperatorDashboardApp({
                       key={`${item.trace_id}::${item.request_id}`}
                       data-testid={`request-row-${item.trace_id}`}
                       className={selectedTraceId === item.trace_id ? "is-selected" : ""}
-                      onClick={() => void openTrace(item.trace_id)}
+                      onClick={() => openTrace(item.trace_id)}
                     >
                       <td className="op-mono">{fmtUtcShort(item.observed_at_utc)}</td>
-                      <td>{item.path}</td>
                       <td>
-                        {item.outcome ?? "в работе"}
-                        {item.has_fixture_events && (
-                          <>
-                            {" "}
+                        <PathEnumPill value={item.path} />
+                      </td>
+                      <td className="op-group-end">
+                        <div className="op-req-outcome-cell">
+                          <OutcomeEnumPill value={item.outcome ?? "in_progress"} />
+                          {item.has_fixture_events && (
                             <span className="op-fixture-tag">fixture</span>
-                          </>
-                        )}
+                          )}
+                        </div>
                       </td>
                       <td>{item.steps}</td>
                       <td>
                         {item.logical_calls} / {item.physical_sends}
                         {item.retries > 0 ? ` (+${item.retries})` : ""}
                       </td>
-                      <td>
+                      <td className="op-group-end">
                         {item.ttft_p50_ms !== null ? fmtNum(item.ttft_p50_ms) : "н/д"} ({item.ttft_coverage})
                       </td>
                       <td>
@@ -1150,7 +1245,7 @@ export function OperatorDashboardApp({
                       <td>
                         {item.tool_errors}/{item.tool_calls}
                       </td>
-                      <td>{item.escalations}</td>
+                      <td className="op-group-end">{item.escalations}</td>
                       <td>
                         {item.gpu_cost_usd !== null
                           ? fmtUsd(item.gpu_cost_usd)
@@ -1165,7 +1260,7 @@ export function OperatorDashboardApp({
                           data-testid={`open-trace-${item.trace_id}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            void openTrace(item.trace_id);
+                            openTrace(item.trace_id);
                           }}
                         >
                           Открыть
@@ -1179,221 +1274,6 @@ export function OperatorDashboardApp({
           </div>
         </section>
       </div>
-
-      {/* Trace Drill-Down Drawer */}
-      {selectedTraceId !== null && (
-        <div
-          className="op-drawer-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Детализация трейса"
-          data-testid="operator-trace-drawer"
-          onClick={() => {
-            setSelectedTraceId(null);
-            setTraceDetail(null);
-          }}
-        >
-          <div className="op-drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="op-drawer-head">
-              <div>
-                <h2 className="op-panel-title">Трейс задачи</h2>
-                <div className="op-mono" style={{ fontSize: "12px", color: "var(--muted)" }}>
-                  {selectedTraceId}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="sh-btn sh-secondary"
-                data-testid="close-trace-drawer-btn"
-                onClick={() => {
-                  setSelectedTraceId(null);
-                  setTraceDetail(null);
-                }}
-              >
-                Закрыть
-              </button>
-            </div>
-
-            <div className="op-drawer-body">
-              {traceLoading && <div className="op-empty">Загрузка шагов из SQLite...</div>}
-              {traceError && (
-                <div className="op-banner op-banner-error" role="alert">
-                  {traceError}
-                </div>
-              )}
-
-              {traceDetail && (
-                <>
-                  <div className="op-detail-grid">
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">Request ID</span>
-                      <span className="op-detail-v op-mono">{traceDetail.request_id ?? "н/д"}</span>
-                    </div>
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">Сессия</span>
-                      <span className="op-detail-v op-mono">{traceDetail.session_id ?? "н/д"}</span>
-                    </div>
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">Путь / Исход</span>
-                      <span className="op-detail-v">
-                        {traceDetail.path ?? "н/д"} · {traceDetail.outcome ?? "н/д"}
-                      </span>
-                    </div>
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">Уникальных ходов</span>
-                      <span className="op-detail-v" data-testid="drawer-steps-count">
-                        {traceDetail.steps_count}
-                      </span>
-                    </div>
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">e2e / Ожидание</span>
-                      <span className="op-detail-v">
-                        {fmtSecondsFromMs(traceDetail.duration_ms)} / {fmtSecondsFromMs(traceDetail.wait_ms)}
-                      </span>
-                    </div>
-                    <div className="op-detail-cell">
-                      <span className="op-detail-k">Корреляция</span>
-                      <span className="op-detail-v">{traceDetail.correlation_status}</span>
-                    </div>
-                  </div>
-
-                  {/* Phoenix link or local-only notice */}
-                  <div className="op-detail-cell" data-testid="drawer-phoenix-section">
-                    <span className="op-detail-k">Arize Phoenix</span>
-                    {traceDetail.phoenix_status === "disabled_client" && (
-                      <span className="op-detail-v">
-                        Локальный просмотр SQLite (в клиентском контуре экспорт и внешние запросы отключены).
-                      </span>
-                    )}
-                    {traceDetail.phoenix_status === "verified" && traceDetail.phoenix_url && (
-                      <a
-                        className="op-phoenix-link"
-                        href={traceDetail.phoenix_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        data-testid="drawer-phoenix-link"
-                      >
-                        Открыть проверенный трейс в Arize Phoenix
-                      </a>
-                    )}
-                    {traceDetail.phoenix_status === "unreachable" && (
-                      <span className="op-card-reason">
-                        Phoenix недоступен ({traceDetail.phoenix_error_reason ?? "unreachable"}) — показаны
-                        локальные шаги из SQLite.
-                      </span>
-                    )}
-                    {traceDetail.phoenix_status === "http_error" && (
-                      <span className="op-card-reason">
-                        Ошибка HTTP при обращении к Phoenix — показаны локальные шаги из SQLite.
-                      </span>
-                    )}
-                    {traceDetail.phoenix_status === "missing_in_phoenix" && (
-                      <span className="op-card-reason">
-                        Спан не найден в Phoenix — показаны локальные шаги из SQLite.
-                      </span>
-                    )}
-                    {traceDetail.phoenix_status === "unconfigured" && (
-                      <span className="op-detail-v">Phoenix не настроен для этой сессии.</span>
-                    )}
-                  </div>
-
-                  {traceDetail.gaps.length > 0 && (
-                    <div className="op-banner op-banner-gaps">
-                      <strong>Пробелы трейса:</strong>
-                      <ul className="op-gaps-list">
-                        {traceDetail.gaps.map((g, i) => (
-                          <li key={`${g.code}-${i}`}>
-                            <span className="op-mono">{g.code}</span>: {g.reason}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div className="op-table-wrap">
-                    <table className="op-table" data-testid="drawer-steps-table">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Событие</th>
-                          <th>Роль / Ход</th>
-                          <th>Инструмент / Попытка</th>
-                          <th>Исход / Формат</th>
-                          <th>TTFT / Длит.</th>
-                          <th>GPU / Токены</th>
-                          <th>Источник</th>
-                          <th>event_id</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {traceDetail.steps.map((st) => (
-                          <tr key={st.event_id}>
-                            <td>{st.seq}</td>
-                            <td className="op-mono">{st.kind}</td>
-                            <td>
-                              {st.role ?? "—"}
-                              {st.turn_id ? ` / ${st.turn_id}` : ""}
-                            </td>
-                            <td>
-                              {st.tool_name
-                                ? `${st.tool_name} (${st.tool_class ?? "?"})`
-                                : st.model_call_id
-                                  ? `${st.model_call_id} #${st.attempt_no ?? 1}`
-                                  : st.add_step ?? "—"}
-                            </td>
-                            <td>
-                              {st.outcome ?? st.status ?? st.close_reason ?? "—"}
-                              {st.error_code ? ` [${st.error_code}${st.error_subcode ? `/${st.error_subcode}` : ""}]` : ""}
-                              {st.escalation_kind ? ` (эск: ${st.escalation_kind})` : ""}
-                              {st.format_valid !== null
-                                ? ` · fmt=${st.format_valid ? "ok" : "fail"}`
-                                : ""}
-                            </td>
-                            <td>
-                              {st.ttft_ms !== null ? `TTFT ${fmtNum(st.ttft_ms)} мс` : ""}
-                              {st.duration_ms !== null
-                                ? `${st.ttft_ms !== null ? " · " : ""}${fmtNum(st.duration_ms)} мс`
-                                : st.ttft_ms === null
-                                  ? "—"
-                                  : ""}
-                            </td>
-                            <td>
-                              {st.gpu_seconds !== null ? `${fmtNum(st.gpu_seconds, 2)} с` : "—"}
-                              {st.prompt_eval_count !== null || st.eval_count !== null
-                                ? ` · ${st.prompt_eval_count ?? "?"}/${st.eval_count ?? "?"}`
-                                : ""}
-                            </td>
-                            <td>
-                              {st.is_fixture ? (
-                                <span className="op-fixture-tag">fixture</span>
-                              ) : (
-                                <span className="op-live-tag">live</span>
-                              )}
-                            </td>
-                            <td className="op-mono">
-                              {st.phoenix_span_url ? (
-                                <a
-                                  className="op-phoenix-link"
-                                  href={st.phoenix_span_url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {st.event_id}
-                                </a>
-                              ) : (
-                                st.event_id
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

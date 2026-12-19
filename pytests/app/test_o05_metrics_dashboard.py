@@ -1207,12 +1207,23 @@ async def test_o05_t10_readonly_snapshot_isolation_phoenix_fallback_proxy_and_cl
                 return httpx.Response(200, json={"ok": True})
             if request.url.path == "/arize_phoenix_version":
                 return httpx.Response(200, text="13.10.0")
+            if request.url.path == "/v1/projects":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {"id": "UHJvamVjdDox", "name": "default"},
+                        ],
+                        "next_cursor": None,
+                    },
+                )
             if request.url.path.endswith("/spans"):
                 return httpx.Response(
                     200,
                     json={
                         "data": [
                             {
+                                "id": "U3BhbjoxMjg5MA==",
                                 "context": {
                                     "trace_id": r1.trace_id,
                                     "span_id": r1.root_span_id,
@@ -1266,7 +1277,16 @@ async def test_o05_t10_readonly_snapshot_isolation_phoenix_fallback_proxy_and_cl
             assert tr_resp.headers["cache-control"] == "no-store"
             tr_json = tr_resp.json()
             assert tr_json["phoenix_status"] == "verified"
-            assert tr_json["phoenix_url"] == f"http://phoenix.local:6006/projects/default/traces/{r1.trace_id}"
+            expected_trace_url = f"http://phoenix.local:6006/projects/UHJvamVjdDox/traces/{r1.trace_id}"
+            assert tr_json["phoenix_url"] == expected_trace_url
+            assert "/projects/default/" not in tr_resp.text
+            assert "selectedSpanId=" not in tr_resp.text
+            root_steps = [s for s in tr_json["steps"] if s["span_id"] == r1.root_span_id]
+            assert root_steps
+            assert all(
+                s["phoenix_span_url"] == f"{expected_trace_url}?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D"
+                for s in root_steps
+            )
 
             # Verify ZERO secret / PII / prompt / thinking / chat text / IP leakage in ANY operator endpoint!
             for resp_text in (ov_resp.text, tr_resp.text):
@@ -1696,3 +1716,249 @@ def test_cp_o1_tool_span_turn_id_and_terminal_event_id_attributes(tmp_path: Path
     finally:
         telemetry.shutdown()
         engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# U-P14b: Phoenix 22.3.0 Relay Global ID Deep-Links & Strict Fallbacks
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_u_p14b_phoenix_relay_global_id_deeplinks_and_fallbacks(tmp_path: Path) -> None:
+    """U-P14b: Relay project/span node IDs, missing span_node_id fallback, unresolved project->None, client zero-import."""
+    import sys
+
+    db_path = tmp_path / "u_p14b_eval.sqlite"
+    engine = create_sqlite_engine(f"sqlite:///{db_path}")
+    telemetry = TelemetryRecorder(env="eval", enabled=True, span_exporter=InMemorySpanExporter())
+    try:
+        create_schema(engine)
+        store = JournalStore(engine, env="eval", telemetry=telemetry)
+        store.open_session("s-p14b", mode="work")
+        req = store.start_request(
+            scope_kind="session",
+            scope_id="s-p14b",
+            request_kind="work_prompt",
+            request_id="req-p14b",
+        )
+        span_with_node_id = "1111222233334444"
+        span_without_node_id = "5555666677778888"
+
+        # Seed three distinct journal steps on the same trace via real JournalStore APIs:
+        # 1) span_id present WITH Relay span_node_id in Phoenix response -> ?selectedSpanNodeId=...
+        # 2) span_id present WITHOUT Relay span_node_id in Phoenix response -> trace URL (NO ?selectedSpanId=)
+        # 3) span_id is None -> phoenix_span_url is None
+        store.record_turn_started(
+            "session",
+            "s-p14b",
+            role="orchestrator",
+            turn_id="t-1",
+            event_id="evt-p14b-with-node",
+            parent_context=req.telemetry_parent,
+        )
+        store.record_turn_finished(
+            "session",
+            "s-p14b",
+            role="orchestrator",
+            turn_id="t-1",
+            outcome="continue",
+            event_id="evt-p14b-missing-node",
+            parent_context=req.telemetry_parent,
+        )
+        store.record_state_read(
+            "session",
+            "s-p14b",
+            scope="session",
+            role="orchestrator",
+            turn_id="t-1",
+            field_name="servers",
+            source="sqlite",
+            event_id="evt-p14b-no-span",
+            parent_context=req.telemetry_parent,
+        )
+        store.finish_request(req.request_id, outcome="answered")
+
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE journal_events SET span_id = :sid, trace_id = :tid, request_id = :rid "
+                    "WHERE event_id = :eid"
+                ),
+                {
+                    "sid": span_with_node_id,
+                    "tid": req.trace_id,
+                    "rid": req.request_id,
+                    "eid": "evt-p14b-with-node",
+                },
+            )
+            conn.execute(
+                text(
+                    "UPDATE journal_events SET span_id = :sid, trace_id = :tid, request_id = :rid "
+                    "WHERE event_id = :eid"
+                ),
+                {
+                    "sid": span_without_node_id,
+                    "tid": req.trace_id,
+                    "rid": req.request_id,
+                    "eid": "evt-p14b-missing-node",
+                },
+            )
+            conn.execute(
+                text(
+                    "UPDATE journal_events SET span_id = NULL, trace_id = :tid, request_id = :rid "
+                    "WHERE event_id = :eid"
+                ),
+                {
+                    "tid": req.trace_id,
+                    "rid": req.request_id,
+                    "eid": "evt-p14b-no-span",
+                },
+            )
+
+        projects_mode = "ok"  # "ok" | "404" | "missing_default"
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/arize_phoenix_version":
+                return httpx.Response(200, text="22.3.0")
+            if request.url.path == "/v1/projects":
+                if projects_mode == "404":
+                    return httpx.Response(404, json={"detail": "not found"})
+                if projects_mode == "missing_default":
+                    return httpx.Response(
+                        200,
+                        json={"data": [{"id": "UHJvamVjdDoy", "name": "other"}], "next_cursor": None},
+                    )
+                return httpx.Response(
+                    200,
+                    json={"data": [{"id": "UHJvamVjdDox", "name": "default"}], "next_cursor": None},
+                )
+            if request.url.path.endswith("/spans"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {
+                                "id": "U3BhbjoxMDA=",
+                                "context": {"trace_id": req.trace_id, "span_id": req.root_span_id},
+                                "parent_id": None,
+                            },
+                            {
+                                "id": "U3BhbjoxMjg5MA==",
+                                "context": {"trace_id": req.trace_id, "span_id": span_with_node_id},
+                                "parent_id": req.root_span_id,
+                            },
+                            {
+                                # Deliberately NO "id" field -> span_node_id absent!
+                                "context": {"trace_id": req.trace_id, "span_id": span_without_node_id},
+                                "parent_id": req.root_span_id,
+                            },
+                        ],
+                        "next_cursor": None,
+                    },
+                )
+            return httpx.Response(404)
+
+        eval_cfg = build_stand_config(
+            db_url=f"sqlite:///{db_path}",
+            tracing_enabled=True,
+            phoenix_otlp_endpoint="http://phoenix.local:6006/v1/traces",
+        )
+        app = create_app(
+            engine=engine,
+            journal=store,
+            config=eval_cfg,
+            telemetry=telemetry,
+            phoenix_base_url="http://phoenix.local:6006",
+            phoenix_transport=httpx.MockTransport(_handler),
+        )
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            # 1 & 2. Resolved project_node_id + mixed span_node_id presence
+            resp_ok = await client.get(f"/api/operator/traces/{req.trace_id}")
+            assert resp_ok.status_code == 200
+            data_ok = resp_ok.json()
+            expected_base = f"http://phoenix.local:6006/projects/UHJvamVjdDox/traces/{req.trace_id}"
+            assert data_ok["phoenix_status"] == "verified"
+            assert data_ok["phoenix_url"] == expected_base
+            assert "/projects/default/" not in resp_ok.text
+            assert "selectedSpanId=" not in resp_ok.text
+
+            steps_by_id = {s["event_id"]: s for s in data_ok["steps"]}
+            assert (
+                steps_by_id["evt-p14b-with-node"]["phoenix_span_url"]
+                == f"{expected_base}?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D"
+            )
+            assert steps_by_id["evt-p14b-with-node"]["phoenix_span_verified"] is True
+            assert steps_by_id["evt-p14b-missing-node"]["phoenix_span_url"] == expected_base
+            assert steps_by_id["evt-p14b-missing-node"]["phoenix_span_verified"] is True
+            assert steps_by_id["evt-p14b-no-span"]["phoenix_span_url"] is None
+
+            # 3a. Unresolved project_node_id (/v1/projects 404) -> trace & ALL step URLs MUST be None!
+            projects_mode = "404"
+            resp_404 = await client.get(f"/api/operator/traces/{req.trace_id}")
+            assert resp_404.status_code == 200
+            data_404 = resp_404.json()
+            assert data_404["phoenix_url"] is None
+            assert all(s["phoenix_span_url"] is None for s in data_404["steps"])
+            assert "/projects/default/" not in resp_404.text
+            assert "selectedSpanId=" not in resp_404.text
+
+            # 3b. Unresolved project_node_id (project "default" absent) -> trace & ALL step URLs MUST be None!
+            projects_mode = "missing_default"
+            resp_missing = await client.get(f"/api/operator/traces/{req.trace_id}")
+            assert resp_missing.status_code == 200
+            data_missing = resp_missing.json()
+            assert data_missing["phoenix_url"] is None
+            assert all(s["phoenix_span_url"] is None for s in data_missing["steps"])
+            assert "/projects/default/" not in resp_missing.text
+
+        await app.state.services.session_manager.shutdown()
+        telemetry.shutdown()
+    finally:
+        engine.dispose()
+
+    # 4. Client mode: ZERO network sockets AND ZERO lazy import of `stackhand.observability.phoenix`!
+    saved_phoenix_mod = sys.modules.pop("stackhand.observability.phoenix", None)
+    client_db = tmp_path / "u_p14b_client.sqlite"
+    c_engine = create_sqlite_engine(f"sqlite:///{client_db}")
+    try:
+        create_schema(c_engine)
+        c_store = JournalStore(c_engine, env="client")
+        c_store.open_session("s-p14b-cli", mode="work")
+        c_req = c_store.start_request(
+            scope_kind="session",
+            scope_id="s-p14b-cli",
+            request_kind="work_prompt",
+            request_id="req-p14b-cli",
+        )
+        c_store.finish_request(c_req.request_id, outcome="answered")
+        c_app = create_app(
+            engine=c_engine,
+            journal=c_store,
+            config=build_client_config(db_url=f"sqlite:///{client_db}"),
+        )
+
+        pytest_socket.disable_socket()
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=c_app),
+                base_url="http://testserver",
+            ) as c_client:
+                c_tr = await c_client.get(f"/api/operator/traces/{c_req.trace_id}")
+                assert c_tr.status_code == 200
+                c_data = c_tr.json()
+                assert c_data["phoenix_status"] == "disabled_client"
+                assert c_data["phoenix_url"] is None
+                assert all(s["phoenix_span_url"] is None for s in c_data["steps"])
+        finally:
+            pytest_socket.enable_socket()
+
+        assert "stackhand.observability.phoenix" not in sys.modules
+        await c_app.state.services.session_manager.shutdown()
+    finally:
+        if saved_phoenix_mod is not None:
+            sys.modules["stackhand.observability.phoenix"] = saved_phoenix_mod
+        c_engine.dispose()

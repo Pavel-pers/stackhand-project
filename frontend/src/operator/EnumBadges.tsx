@@ -1,0 +1,133 @@
+import React from "react";
+
+import {
+  REQUESTS_OUTCOME_LEGEND_ITEMS,
+  REQUESTS_PATH_LEGEND_ITEMS,
+  TRACE_ENUM_LEGEND_SECTIONS,
+  lookupOutcomeEnum,
+  lookupPathEnum,
+  type OperatorEnumTone,
+  type OperatorLegendItem,
+} from "./enums";
+
+function toneClass(tone: OperatorEnumTone): string {
+  switch (tone) {
+    case "ok":
+      return "op-enum-tone-ok";
+    case "warn":
+      return "op-enum-tone-warn";
+    case "fail":
+      return "op-enum-tone-fail";
+    case "info":
+      return "op-enum-tone-info";
+    case "neutral":
+      return "op-enum-tone-neutral";
+  }
+}
+
+export function OutcomeEnumPill({
+  value,
+  compact = false,
+}: {
+  value: string;
+  compact?: boolean;
+}): React.ReactElement {
+  const meta = lookupOutcomeEnum(value);
+  return (
+    <span
+      className={`op-enum-pill ${toneClass(meta.tone)}${compact ? " op-enum-pill-stacked" : ""}`}
+      title={`${meta.code}: ${meta.descriptionRu}`}
+      data-enum-code={meta.code}
+    >
+      <span className="op-enum-code op-mono">{meta.code}</span>
+      {meta.shortRu && <span className="op-enum-ru">{meta.shortRu}</span>}
+    </span>
+  );
+}
+
+export function PathEnumPill({ value }: { value: string }): React.ReactElement {
+  const meta = lookupPathEnum(value);
+  return (
+    <span
+      className={`op-enum-pill op-enum-pill-inline ${toneClass(meta.tone)}`}
+      title={`${meta.code}: ${meta.descriptionRu}`}
+      data-enum-code={meta.code}
+    >
+      <span className="op-enum-code op-mono">{meta.code}</span>
+      {meta.shortRu && <span className="op-enum-ru">{meta.shortRu}</span>}
+    </span>
+  );
+}
+
+function LegendChip({ item }: { item: OperatorLegendItem }): React.ReactElement {
+  return (
+    <span className="op-legend-entry">
+      <span className={`op-legend-code op-mono ${toneClass(item.tone)}`}>
+        {item.codes.join(" / ")}
+      </span>
+      <span className="op-legend-desc">{item.descriptionRu}</span>
+    </span>
+  );
+}
+
+export function RequestsEnumLegend(): React.ReactElement {
+  return (
+    <section
+      className="op-legend-card op-legend-requests"
+      aria-label="Справочник обозначений таблицы задач"
+      data-testid="requests-enum-legend"
+    >
+      <div className="op-legend-row">
+        <span className="op-legend-row-label">
+          Путь <span className="op-mono">(path)</span>
+        </span>
+        <div className="op-legend-items">
+          {REQUESTS_PATH_LEGEND_ITEMS.map((item) => (
+            <LegendChip key={item.codes.join("/")} item={item} />
+          ))}
+        </div>
+      </div>
+      <div className="op-legend-row">
+        <span className="op-legend-row-label">
+          Исход <span className="op-mono">(outcome)</span>
+        </span>
+        <div className="op-legend-items">
+          {REQUESTS_OUTCOME_LEGEND_ITEMS.map((item) => (
+            <LegendChip key={item.codes.join("/")} item={item} />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function TraceEnumLegend(): React.ReactElement {
+  return (
+    <section
+      className="op-legend-card op-legend-trace"
+      aria-label="Справочник статусов и переходов трейса"
+      data-testid="trace-enum-legend"
+    >
+      <div className="op-legend-trace-grid">
+        {TRACE_ENUM_LEGEND_SECTIONS.map((sec) => (
+          <div key={sec.id} className="op-legend-col" data-testid={`trace-legend-${sec.id}`}>
+            <div className="op-legend-col-head">
+              <span className="op-legend-col-title">{sec.title}</span>
+              <span className="op-legend-col-sub op-mono">{sec.subtitle}</span>
+            </div>
+            <ul className="op-legend-list">
+              {sec.items.map((item) => (
+                <li key={item.codes.join("/")} className="op-legend-list-item">
+                  <span className={`op-legend-code op-mono ${toneClass(item.tone)}`}>
+                    {item.codes.join(" / ")}
+                  </span>
+                  <span className="op-legend-desc">{item.descriptionRu}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

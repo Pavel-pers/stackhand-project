@@ -56,7 +56,14 @@ vi.mock("../App", () => ({
 }));
 
 import { RootEntry, isOperatorPathname } from "../main";
-import { OperatorDashboardApp } from "../operator/OperatorDashboardApp";
+import {
+  OperatorDashboardApp,
+  buildOperatorTracePath,
+  isKeyTraceEventKind,
+  lookupOutcomeEnum,
+  lookupPathEnum,
+  parseOperatorTraceIdFromPathname,
+} from "../operator/OperatorDashboardApp";
 import type { OperatorApiClient } from "../operator/api";
 import type {
   OperatorOverviewResponse,
@@ -458,7 +465,7 @@ function makeNineTurnTraceDetail(
     escalation_kind: null,
     close_reason: null,
     phoenix_span_verified: true,
-    phoenix_span_url: `http://127.0.0.1:6006/projects/stackhand/traces/${traceId}?spanId=000000000000000${i + 1}`,
+    phoenix_span_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceId}?selectedSpanNodeId=U3BhbjoxMDAw${i + 1}`,
   }));
 
   return {
@@ -483,7 +490,7 @@ function makeNineTurnTraceDetail(
     wait_reason: null,
     steps_count: 9,
     phoenix_status: "verified",
-    phoenix_url: `http://127.0.0.1:6006/projects/stackhand/traces/${traceId}`,
+    phoenix_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceId}`,
     phoenix_error_reason: null,
     steps,
     gaps: [],
@@ -492,13 +499,226 @@ function makeNineTurnTraceDetail(
   };
 }
 
-describe("Operator Dashboard (O-05 / RD-008)", () => {
+function makeRichDiagnosticTraceDetail(
+  traceId: string,
+  overrides: Partial<OperatorTraceDetailResponse> = {},
+): OperatorTraceDetailResponse {
+  const baseStep: Omit<OperatorTraceStep, "event_id" | "seq" | "kind"> = {
+    observed_at_utc: "2026-10-20T12:00:01.234Z",
+    role: "orchestrator",
+    turn_id: "turn-1",
+    run_id: null,
+    call_id: null,
+    parent_call_id: null,
+    model_call_id: null,
+    attempt_no: null,
+    span_id: "0000000000000001",
+    parent_span_id: null,
+    duration_ms: 120,
+    duration_reason: null,
+    is_fixture: false,
+    tool_name: null,
+    tool_class: null,
+    outcome: null,
+    status: null,
+    http_status: null,
+    error_code: null,
+    error_subcode: null,
+    reject_reason: null,
+    ttft_ms: null,
+    ttft_missing_reason: null,
+    gpu_seconds: null,
+    gpu_complete: null,
+    prompt_eval_count: null,
+    eval_count: null,
+    format_valid: null,
+    fmt_json: null,
+    fmt_schema: null,
+    executed: null,
+    ssh_outcome: null,
+    add_step: null,
+    escalation_kind: null,
+    close_reason: null,
+    phoenix_span_verified: true,
+    phoenix_span_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceId}?selectedSpanNodeId=U3Bhbjox`,
+  };
+
+  const steps: OperatorTraceStep[] = [
+    {
+      ...baseStep,
+      event_id: "evt-state-read-0001",
+      seq: 1,
+      kind: "state.read",
+      role: "orchestrator",
+      observed_at_utc: "2026-10-20T12:00:00.100Z",
+      outcome: null,
+      phoenix_span_url: null,
+    },
+    {
+      ...baseStep,
+      event_id: "evt-turn-continue-0002",
+      seq: 2,
+      kind: "turn.finished",
+      role: "orchestrator",
+      observed_at_utc: "2026-10-20T12:00:01.234Z",
+      outcome: "continue",
+      duration_ms: 450,
+    },
+    {
+      ...baseStep,
+      event_id: "evt-model-retry-0003",
+      seq: 3,
+      kind: "model.attempt.finished",
+      role: "orchestrator",
+      observed_at_utc: "2026-10-20T12:00:02.500Z",
+      model_call_id: "mc-42",
+      attempt_no: 1,
+      outcome: "retry",
+      ttft_ms: 185.0,
+      duration_ms: 1420,
+      prompt_eval_count: 512,
+      eval_count: 128,
+      gpu_seconds: 1.42,
+      gpu_complete: true,
+      format_valid: false,
+      fmt_json: true,
+      fmt_schema: false,
+      phoenix_span_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceId}?selectedSpanNodeId=U3Bhbjoz`,
+    },
+    {
+      ...baseStep,
+      event_id: "evt-tool-rejected-0004",
+      seq: 4,
+      kind: "tool.rejected",
+      role: "local",
+      observed_at_utc: "2026-10-20T12:00:03.050Z",
+      tool_name: "run_cmd",
+      tool_class: "handle_a",
+      outcome: "rejected",
+      http_status: 422,
+      error_code: "policy",
+      error_subcode: "quota",
+      reject_reason: "quota_exceeded",
+      is_fixture: true,
+      phoenix_span_url: null,
+    },
+    {
+      ...baseStep,
+      event_id: "evt-turn-wait-0005",
+      seq: 5,
+      kind: "turn.finished",
+      role: "local",
+      observed_at_utc: "2026-10-20T12:00:04.000Z",
+      outcome: "wait",
+    },
+    {
+      ...baseStep,
+      event_id: "evt-state-write-0006",
+      seq: 6,
+      kind: "state.write",
+      role: "local",
+      observed_at_utc: "2026-10-20T12:00:04.100Z",
+      outcome: null,
+      phoenix_span_url: null,
+    },
+    {
+      ...baseStep,
+      event_id: "evt-status-chatter-0007",
+      seq: 7,
+      kind: "status",
+      role: "system",
+      observed_at_utc: "2026-10-20T12:00:04.200Z",
+      outcome: "custom_unseen_state",
+      phoenix_span_url: null,
+    },
+  ];
+
+  return {
+    snapshot_id: "snap-rich-1",
+    captured_at_utc: "2026-10-20T12:00:05Z",
+    trace_id: traceId,
+    trace_mode: "eval_traced",
+    env: "eval",
+    request_id: "req-rich",
+    scope_kind: "session",
+    scope_id: "sess-rich",
+    session_id: "sess-rich",
+    path: "work",
+    outcome: "answered",
+    close_reason: null,
+    correlation_status: "verified",
+    complete: true,
+    incomplete: false,
+    duration_ms: 4200,
+    duration_reason: null,
+    wait_ms: 500,
+    wait_reason: null,
+    steps_count: 2,
+    phoenix_status: "verified",
+    phoenix_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceId}`,
+    phoenix_error_reason: null,
+    steps,
+    gaps: [],
+    incomplete_reasons: [],
+    ...overrides,
+  };
+}
+
+describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
   beforeEach(() => {
     mockChartRecords.length = 0;
+    window.history.replaceState(null, "", "/operator");
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    window.history.replaceState(null, "", "/operator");
+  });
+
+  it("parses and builds operator trace URLs safely and classifies enums/key events cleanly", () => {
+    expect(parseOperatorTraceIdFromPathname("/operator")).toBeNull();
+    expect(parseOperatorTraceIdFromPathname("/operator/")).toBeNull();
+    expect(parseOperatorTraceIdFromPathname("/operator/traces/")).toBeNull();
+    expect(parseOperatorTraceIdFromPathname("/operator/traces/a/b")).toBeNull();
+    expect(parseOperatorTraceIdFromPathname("/operator/traces/%E0%A4%A")).toBeNull();
+    expect(parseOperatorTraceIdFromPathname("/operator/traces/99999999999999999999999999999999")).toBe(
+      "99999999999999999999999999999999",
+    );
+    expect(parseOperatorTraceIdFromPathname("/operator/traces/abc123/")).toBe("abc123");
+    expect(buildOperatorTracePath("trace/with space")).toBe(
+      "/operator/traces/trace%2Fwith%20space",
+    );
+    expect(parseOperatorTraceIdFromPathname(buildOperatorTracePath("trace/with space"))).toBe(
+      "trace/with space",
+    );
+
+    expect(isKeyTraceEventKind("turn.finished")).toBe(true);
+    expect(isKeyTraceEventKind("model.attempt.finished")).toBe(true);
+    expect(isKeyTraceEventKind("tool.rejected")).toBe(true);
+    expect(isKeyTraceEventKind("add.step")).toBe(true);
+    expect(isKeyTraceEventKind("ssh.attempt")).toBe(true);
+    expect(isKeyTraceEventKind("server.deleted")).toBe(true);
+    expect(isKeyTraceEventKind("system.error")).toBe(true);
+    expect(isKeyTraceEventKind("feedback")).toBe(true);
+    expect(isKeyTraceEventKind("message")).toBe(true);
+    expect(isKeyTraceEventKind("state.read")).toBe(false);
+    expect(isKeyTraceEventKind("state.write")).toBe(false);
+    expect(isKeyTraceEventKind("status")).toBe(false);
+
+    expect(lookupOutcomeEnum("continue")).toMatchObject({
+      code: "continue",
+      shortRu: "след. шаг",
+      tone: "info",
+    });
+    expect(lookupOutcomeEnum("unseen_custom_code")).toMatchObject({
+      code: "unseen_custom_code",
+      shortRu: null,
+      tone: "neutral",
+    });
+    expect(lookupPathEnum("work")).toMatchObject({
+      code: "work",
+      descriptionRu: "рабочий чат",
+    });
   });
 
   it("isolates /operator route from user chat / route without leaking operator elements", async () => {
@@ -709,15 +929,18 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
       }
     }
 
-    // Trigger ECharts click on the 9-turn bar in the steps distribution chart (reading params.data.traceId!)
+    // Trigger ECharts click on the 9-turn bar in the steps distribution chart (reading params.data.trace_id!)
     const stepsRecord = mockChartRecords.find(
       (r) => r.container.getAttribute("data-testid") === "echart-steps",
     );
     expect(stepsRecord).toBeDefined();
     const stepsOpt = stepsRecord!.lastOption as {
-      series: Array<{ data: Array<{ steps: number; traceId: string; traceIds: string[] }> }>;
+      series: Array<{
+        data: Array<{ steps: number; trace_id: string; traceId: string; traceIds: string[] }>;
+      }>;
     };
     const bar9 = stepsOpt.series[0]?.data.find((d) => d.steps === 9);
+    expect(bar9?.trace_id).toBe(trace9);
     expect(bar9?.traceId).toBe(trace9);
 
     for (const handler of stepsRecord!.clickHandlers) {
@@ -725,20 +948,26 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
     }
 
     await waitFor(() => {
-      expect(screen.getByTestId("operator-trace-drawer")).toBeInTheDocument();
-      expect(screen.getByTestId("drawer-steps-count")).toHaveTextContent("9");
+      expect(screen.getByTestId("operator-trace-page")).toBeInTheDocument();
+      expect(screen.getByTestId("trace-steps-count")).toHaveTextContent("9");
     });
 
+    // URL pushed cleanly to /operator/traces/<trace_id>, and ZERO narrow slide-over drawer exists!
+    expect(window.location.pathname).toBe(`/operator/traces/${trace9}`);
+    expect(document.querySelector(".op-drawer")).toBeNull();
+    expect(document.querySelector(".op-drawer-backdrop")).toBeNull();
+
     expect(getTraceDetail).toHaveBeenCalledWith(trace9);
-    const stepRows = within(screen.getByTestId("drawer-steps-table")).getAllByRole("row");
-    // 1 header row + 9 distinct turn rows
-    expect(stepRows).toHaveLength(10);
-    expect(screen.getByTestId("drawer-phoenix-link")).toHaveAttribute(
+    const stepsTable = screen.getByTestId("trace-steps-table");
+    // 2 grouped header rows + 9 distinct turn body rows = 11 rows total
+    expect(within(stepsTable).getAllByRole("row")).toHaveLength(11);
+    expect(stepsTable.querySelectorAll("tbody tr")).toHaveLength(9);
+    expect(screen.getByTestId("trace-phoenix-link")).toHaveAttribute(
       "href",
-      `http://127.0.0.1:6006/projects/stackhand/traces/${trace9}`,
+      `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${trace9}`,
     );
 
-    // Unmounting disposes every ECharts instance cleanly
+    // Navigating away from overview already disposed all 3 ECharts instances cleanly (no leaks on unmount)
     unmount();
     for (const rec of mockChartRecords) {
       expect(rec.dispose).toHaveBeenCalledTimes(1);
@@ -798,6 +1027,17 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
       expect(screen.getByTestId(`request-row-${traceBeta}`)).toBeInTheDocument();
     });
 
+    // Visible structured enum legend renders ABOVE the Requests table
+    const reqLegend = screen.getByTestId("requests-enum-legend");
+    expect(reqLegend).toHaveTextContent("work");
+    expect(reqLegend).toHaveTextContent("рабочий чат");
+    expect(reqLegend).toHaveTextContent("add");
+    expect(reqLegend).toHaveTextContent("preflight");
+    expect(reqLegend).toHaveTextContent("delete");
+    expect(reqLegend).toHaveTextContent("answered");
+    expect(reqLegend).toHaveTextContent("internal_error");
+    expect(reqLegend).toHaveTextContent("exhausted");
+
     // Sort by steps descending then ascending
     fireEvent.click(screen.getByTestId("sort-steps"));
     let bodyRows = within(screen.getByTestId("operator-requests-table"))
@@ -822,20 +1062,27 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
     expect(screen.getByTestId("kpi-format-valid")).toHaveTextContent("75.0%");
     expect(screen.getByTestId("kpi-format-valid")).toHaveTextContent("Валидных: 3/4");
 
-    // Clear filter and click each identical-duration task -> each opens its OWN exact trace_id
+    // Clear filter and click each identical-duration task -> each opens its OWN full-page trace URL
     fireEvent.change(screen.getByTestId("operator-table-search"), { target: { value: "" } });
     fireEvent.click(screen.getByTestId(`request-row-${traceAlpha}`));
     await waitFor(() => {
-      expect(screen.getByTestId("operator-trace-drawer")).toHaveTextContent(traceAlpha);
-      expect(screen.getByTestId("operator-trace-drawer")).toHaveTextContent("req-alpha");
+      expect(screen.getByTestId("operator-trace-page")).toHaveTextContent(traceAlpha);
+      expect(screen.getByTestId("operator-trace-page")).toHaveTextContent("req-alpha");
     });
+    expect(window.location.pathname).toBe(`/operator/traces/${traceAlpha}`);
 
-    fireEvent.click(screen.getByTestId("close-trace-drawer-btn"));
+    fireEvent.click(screen.getByTestId("trace-back-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId(`request-row-${traceBeta}`)).toBeInTheDocument();
+    });
+    expect(window.location.pathname).toBe("/operator");
+
     fireEvent.click(screen.getByTestId(`request-row-${traceBeta}`));
     await waitFor(() => {
-      expect(screen.getByTestId("operator-trace-drawer")).toHaveTextContent(traceBeta);
-      expect(screen.getByTestId("operator-trace-drawer")).toHaveTextContent("req-beta");
+      expect(screen.getByTestId("operator-trace-page")).toHaveTextContent(traceBeta);
+      expect(screen.getByTestId("operator-trace-page")).toHaveTextContent("req-beta");
     });
+    expect(window.location.pathname).toBe(`/operator/traces/${traceBeta}`);
     expect(getTraceDetail).toHaveBeenNthCalledWith(1, traceAlpha);
     expect(getTraceDetail).toHaveBeenNthCalledWith(2, traceBeta);
   });
@@ -896,6 +1143,11 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
         phoenix_status: "unreachable",
         phoenix_url: null,
         phoenix_error_reason: "connect_error:connection refused",
+        steps: makeNineTurnTraceDetail(tid).steps.map((s) => ({
+          ...s,
+          phoenix_span_verified: false,
+          phoenix_span_url: null,
+        })),
       }),
     );
 
@@ -925,11 +1177,241 @@ describe("Operator Dashboard (O-05 / RD-008)", () => {
     });
     expect(screen.getByTestId("operator-snapshot-ts")).toHaveTextContent("2026-10-20 12:05:00 UTC");
 
-    // Opening drill-down while Phoenix is unreachable STILL displays local SQLite steps + explicit notice
+    // Opening drill-down while Phoenix is unreachable STILL displays local SQLite steps + degraded notice
+    // and NEVER renders external or synthesized /projects/default/... Phoenix links!
     fireEvent.click(screen.getByTestId("request-row-22222222222222222222222222222222"));
     await waitFor(() => {
-      expect(screen.getByTestId("drawer-phoenix-section")).toHaveTextContent("Phoenix недоступен");
-      expect(screen.getByTestId("drawer-steps-table")).toBeInTheDocument();
+      expect(screen.getByTestId("trace-phoenix-status-badge")).toHaveTextContent("Phoenix недоступен");
+      expect(screen.getByTestId("trace-gaps-alert")).toHaveTextContent("Arize Phoenix недоступен");
+      expect(screen.getByTestId("trace-steps-table")).toBeInTheDocument();
     });
+    expect(screen.queryByTestId("trace-phoenix-link")).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("/projects/default/");
+  });
+
+  it("loads trace directly on /operator/traces/<trace_id> and fetches overview cleanly on Back", async () => {
+    const directTraceId = "588430c759accea0ce47d630bca6aeb9";
+    window.history.replaceState(null, "", `/operator/traces/${directTraceId}`);
+
+    const getOverview = vi.fn(async () => makeOverview({ snapshot_id: "snap-after-back" }));
+    const getRequests = vi.fn(async () => ({
+      snapshot_id: "snap-after-back",
+      captured_at_utc: "2026-10-20T12:00:00Z",
+      total_count: 1,
+      items: [makeRequestItem({ trace_id: directTraceId, request_id: "req-direct" })],
+    }));
+    const getTraceDetail = vi.fn(async (tid: string) =>
+      makeRichDiagnosticTraceDetail(tid, {
+        phoenix_status: "disabled_client",
+        phoenix_url: null,
+        steps: makeRichDiagnosticTraceDetail(tid).steps.map((s) => ({
+          ...s,
+          phoenix_span_url: null,
+          phoenix_span_verified: null,
+        })),
+      }),
+    );
+
+    render(<OperatorDashboardApp apiClient={{ getOverview, getRequests, getTraceDetail }} />);
+
+    // Immediately loads trace detail WITHOUT calling overview first!
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-trace-page")).toBeInTheDocument();
+      expect(screen.getByTestId("trace-detail-id")).toHaveTextContent(directTraceId);
+    });
+    expect(getTraceDetail).toHaveBeenCalledTimes(1);
+    expect(getTraceDetail).toHaveBeenCalledWith(directTraceId);
+    expect(getOverview).not.toHaveBeenCalled();
+
+    // Client-only trace renders local-only badge and zero external Phoenix links
+    expect(screen.getByTestId("trace-phoenix-status-badge")).toHaveTextContent("Локально (SQLite)");
+    expect(screen.queryByTestId("trace-phoenix-link")).not.toBeInTheDocument();
+
+    // Clicking "← Назад к сводке" navigates to /operator and loads overview cleanly on demand
+    fireEvent.click(screen.getByTestId("trace-back-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-snapshot-id")).toHaveTextContent("ID: snap-after-back");
+    });
+    expect(window.location.pathname).toBe("/operator");
+    expect(getOverview).toHaveBeenCalledTimes(1);
+    expect(getRequests).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports P95 exemplar chip click, Escape shortcut (ignoring inputs), and popstate Back/Forward while preserving overview filters & snapshot", async () => {
+    const trace9 = "99999999999999999999999999999999";
+    const getOverview = vi.fn(async () => makeOverview({ snapshot_id: "snap-preserved" }));
+    const getRequests = vi.fn(async () => ({
+      snapshot_id: "snap-preserved",
+      captured_at_utc: "2026-10-20T12:00:00Z",
+      total_count: 1,
+      items: [makeRequestItem({ trace_id: trace9, request_id: "req-9", steps: 9 })],
+    }));
+    const getTraceDetail = vi.fn(async (tid: string) => makeRichDiagnosticTraceDetail(tid));
+
+    render(<OperatorDashboardApp apiClient={{ getOverview, getRequests, getTraceDetail }} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`steps-exemplar-${trace9}`)).toBeInTheDocument();
+    });
+
+    // Mutate overview table search filter before navigating into trace
+    fireEvent.change(screen.getByTestId("operator-table-search"), {
+      target: { value: "req-9" },
+    });
+
+    // Click P95 exemplar chip -> navigates to /operator/traces/<trace9>
+    fireEvent.click(screen.getByTestId(`steps-exemplar-${trace9}`));
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-trace-page")).toBeInTheDocument();
+    });
+    expect(window.location.pathname).toBe(`/operator/traces/${trace9}`);
+
+    // Pressing Escape inside a <select> MUST NOT navigate away!
+    const roleSelect = screen.getByTestId("trace-role-filter");
+    roleSelect.focus();
+    fireEvent.keyDown(roleSelect, { key: "Escape" });
+    expect(screen.getByTestId("operator-trace-page")).toBeInTheDocument();
+    expect(window.location.pathname).toBe(`/operator/traces/${trace9}`);
+
+    // Blur editable element and press Escape -> returns cleanly to /operator preserving filters & snapshot!
+    roleSelect.blur();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-snapshot-id")).toHaveTextContent("ID: snap-preserved");
+    });
+    expect(window.location.pathname).toBe("/operator");
+    expect(screen.getByTestId("operator-table-search")).toHaveValue("req-9");
+    expect(getOverview).toHaveBeenCalledTimes(1);
+
+    // Browser Forward (popstate to /operator/traces/<trace9>) re-opens trace page
+    window.history.replaceState({ traceId: trace9 }, "", `/operator/traces/${trace9}`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-trace-page")).toBeInTheDocument();
+    });
+
+    // Browser Back (popstate to /operator) returns to overview preserving filters & snapshot!
+    window.history.replaceState(null, "", "/operator");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(screen.getByTestId("operator-snapshot-id")).toHaveTextContent("ID: snap-preserved");
+    });
+    expect(screen.getByTestId("operator-table-search")).toHaveValue("req-9");
+    expect(getOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders visible 3-column enum legend, 12-col grouped chronology, semantic outcome pills, and quick filters without mutating KPIs", async () => {
+    const traceRich = "cccccccccccccccccccccccccccccccc";
+    window.history.replaceState(null, "", `/operator/traces/${traceRich}`);
+
+    const getTraceDetail = vi.fn(async (tid: string) => makeRichDiagnosticTraceDetail(tid));
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail,
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("trace-steps-table")).toBeInTheDocument();
+    });
+
+    // 1. Visible 3-column enum legend ABOVE Trace Chronology table
+    const legend = screen.getByTestId("trace-enum-legend");
+    expect(legend).toHaveTextContent("continue");
+    expect(legend).toHaveTextContent("retry");
+    expect(legend).toHaveTextContent("wait");
+    expect(legend).toHaveTextContent("delegate");
+    expect(legend).toHaveTextContent("handoff");
+    expect(legend).toHaveTextContent("escalate");
+    expect(legend).toHaveTextContent("ok");
+    expect(legend).toHaveTextContent("rejected");
+    expect(legend).toHaveTextContent("interrupted");
+    expect(legend).toHaveTextContent("added");
+    expect(legend).toHaveTextContent("deny");
+    expect(legend).toHaveTextContent("failed_clean");
+
+    // 2. Two-row grouped headers & exact 12 columns
+    const table = screen.getByTestId("trace-steps-table");
+    const groupHeaderRow = table.querySelector("thead tr.op-thead-groups");
+    const colHeaderRow = table.querySelector("thead tr.op-thead-cols");
+    expect(groupHeaderRow).toHaveTextContent("Хронология");
+    expect(groupHeaderRow).toHaveTextContent("Шаг");
+    expect(groupHeaderRow).toHaveTextContent("Результат");
+    expect(groupHeaderRow).toHaveTextContent("Метрики");
+    expect(groupHeaderRow).toHaveTextContent("Трасса");
+    expect(colHeaderRow?.querySelectorAll("th")).toHaveLength(12);
+
+    // 3. Semantic outcome pills render BOTH enum code AND Russian label + title tooltip
+    const rowContinue = screen.getByTestId("trace-step-row-evt-turn-continue-0002");
+    expect(rowContinue).toHaveTextContent("continue");
+    expect(rowContinue).toHaveTextContent("след. шаг");
+    expect(rowContinue.querySelector('[data-enum-code="continue"]')).toHaveAttribute(
+      "title",
+      expect.stringContaining("следующий шаг"),
+    );
+
+    const rowRetry = screen.getByTestId("trace-step-row-evt-model-retry-0003");
+    expect(rowRetry).toHaveTextContent("retry");
+    expect(rowRetry).toHaveTextContent("повтор");
+    expect(rowRetry).toHaveTextContent("512/128");
+    expect(rowRetry).toHaveTextContent("1.42 с");
+    expect(rowRetry).toHaveTextContent("FAIL");
+    expect(rowRetry).toHaveTextContent("JSON✓");
+    expect(rowRetry).toHaveTextContent("SCH✗");
+    expect(screen.getByTestId("step-phoenix-link-evt-model-retry-0003")).toHaveAttribute(
+      "href",
+      `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceRich}?selectedSpanNodeId=U3Bhbjoz`,
+    );
+
+    const rowRejected = screen.getByTestId("trace-step-row-evt-tool-rejected-0004");
+    expect(rowRejected).toHaveTextContent("rejected");
+    expect(rowRejected).toHaveTextContent("отклонён");
+    expect(rowRejected).toHaveTextContent("HTTP 422");
+    expect(rowRejected).toHaveTextContent("policy/quota");
+    expect(rowRejected).toHaveTextContent("fixture");
+    expect(screen.queryByTestId("step-phoenix-link-evt-tool-rejected-0004")).not.toBeInTheDocument();
+
+    const rowWait = screen.getByTestId("trace-step-row-evt-turn-wait-0005");
+    expect(rowWait).toHaveTextContent("wait");
+    expect(rowWait).toHaveTextContent("ждёт");
+
+    // Unseen enum string falls back cleanly without crashing
+    const rowUnknown = screen.getByTestId("trace-step-row-evt-status-chatter-0007");
+    expect(rowUnknown).toHaveTextContent("custom_unseen_state");
+
+    // 4. Quick-filter default is "Все события (7)" -> all 7 rows visible
+    expect(screen.getByTestId("trace-filter-all")).toHaveTextContent("Все события (7)");
+    expect(screen.getByTestId("trace-filter-key")).toHaveTextContent("Ключевые шаги (4)");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
+
+    // Switch to "Ключевые шаги (4)" -> hides state.read, state.write, status!
+    fireEvent.click(screen.getByTestId("trace-filter-key"));
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(4);
+    expect(screen.queryByTestId("trace-step-row-evt-state-read-0001")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-state-write-0006")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-status-chatter-0007")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-model-retry-0003")).toBeInTheDocument();
+    // Header KPIs MUST remain invariant!
+    expect(screen.getByTestId("trace-steps-count")).toHaveTextContent("2");
+    expect(screen.getByTestId("trace-total-events-count")).toHaveTextContent("событий в журнале: 7");
+
+    // Apply Role filter ("local") on top of "Ключевые шаги" -> only 2 local key steps remain!
+    fireEvent.change(screen.getByTestId("trace-role-filter"), { target: { value: "local" } });
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(screen.getByTestId("trace-step-row-evt-tool-rejected-0004")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-turn-wait-0005")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-model-retry-0003")).not.toBeInTheDocument();
+    expect(screen.getByTestId("trace-steps-count")).toHaveTextContent("2");
+
+    // Reset quick filters restores all 7 rows
+    fireEvent.click(screen.getByTestId("trace-filter-reset"));
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
   });
 });
