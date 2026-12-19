@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import json
 import re
 import tempfile
@@ -47,9 +48,9 @@ from stackhand.agents.acceptance import (
     extract_wait_point,
 )
 from stackhand.app.db import create_sqlite_engine
-from stackhand.app.graph_adapter import LangGraphSessionRunner
+from stackhand.app.graph_adapter import GraphStepResult, LangGraphSessionRunner, SessionRuntimeContext
 from stackhand.app.install import H04RightsRechecker, InstallManifestSpec
-from stackhand.app.journal import JournalStore
+from stackhand.app.journal import JournalStore, redact_secrets
 from stackhand.app.replay import BuildIdentity, ManifestIdentity
 from stackhand.app.schemas import CreateSessionRequest
 from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
@@ -1193,6 +1194,395 @@ class _CollectedSessionExport:
     model_dispatch_validations: list[dict[str, Any]]
 
 
+def _snapshot_local_server_projections(repo: ServerRepository | None) -> dict[str, dict[str, Any]]:
+    """Capture secret-free local-agent server projections keyed by server_id, name@ip, and server_name."""
+    if repo is None:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for srv in repo.list_servers_public():
+        sid = str(srv["server_id"])
+        sname = str(srv["server_name"])
+        sip = str(srv["ip"])
+        loc = repo.get_local_agent_projection(sid)
+        entry: dict[str, Any] = {
+            "server_id": loc.server_id,
+            "server-name": sname,
+            "ip": sip,
+            "full-desc": loc.full_desc,
+            "tags": list(loc.tags),
+            "tags-full-desc": dict(loc.tags_full_desc),
+        }
+        out[sid] = copy.deepcopy(entry)
+        out[f"{sname}@{sip}"] = copy.deepcopy(entry)
+        out.setdefault(sname, copy.deepcopy(entry))
+    return out
+
+
+def _snapshot_curator_others(repo: ServerRepository | None) -> list[dict[str, Any]]:
+    """Capture secret-free 3-field curator ``others`` projections matching ``ServerRepository.build_curator_projection``."""
+    if repo is None:
+        return []
+    others: list[dict[str, Any]] = []
+    for proj in repo.list_orchestrator_projections():
+        others.append(
+            {
+                "server-name": str(proj["server-name"]),
+                "tags": list(proj["tags"]),
+                "short-desc": str(proj["short-desc"]),
+            }
+        )
+    return others
+
+
+def _resolve_trace_id_from_runtime(
+    runtime: SessionRuntimeContext,
+    session_id: str,
+) -> str | None:
+    parent = getattr(runtime, "telemetry_parent", None)
+    if parent is not None and isinstance(getattr(parent, "trace_id", None), str) and parent.trace_id.strip():
+        return parent.trace_id.strip()
+    journal = getattr(runtime, "journal", None)
+    if journal is not None:
+        events = journal.list_events(scope_kind="session", scope_id=session_id)
+        for ev in reversed(events):
+            if ev.kind == "request.started" and isinstance(ev.trace_id, str) and ev.trace_id.strip():
+                return ev.trace_id.strip()
+        for ev in reversed(events):
+            if isinstance(ev.trace_id, str) and ev.trace_id.strip():
+                return ev.trace_id.strip()
+    return None
+
+
+class _ReplaySnapshotRecorder:
+    """Collects strict v2 ``work_initial``, ``wait_prompt``, ``add_initial`` snapshots & receipts (Wave ``E-F19b``)."""
+
+    def __init__(
+        self,
+        *,
+        orchestrator_instruction: InstructionTemplate | None = None,
+        local_agent_instruction: InstructionTemplate | None = None,
+        inspector_instruction: InstructionTemplate | None = None,
+        curator_instruction: InstructionTemplate | None = None,
+        inspected_on_iso: str | None = None,
+        manifest_version: str = "1",
+    ) -> None:
+        self.orchestrator_instruction = orchestrator_instruction.text if orchestrator_instruction is not None else None
+        self.local_agent_instruction = local_agent_instruction.text if local_agent_instruction is not None else None
+        self.inspector_instruction = inspector_instruction.text if inspector_instruction is not None else None
+        self.curator_instruction = curator_instruction.text if curator_instruction is not None else None
+        self.inspected_on_iso = inspected_on_iso
+        self.manifest_version = manifest_version
+        self.snapshots: list[dict[str, Any]] = []
+        self.receipts: list[dict[str, Any]] = []
+        self._active_snap_by_session: dict[str, dict[str, Any]] = {}
+        self.active_trace_id: str | None = None
+
+    def record_receipt(self, receipt_dict: Mapping[str, Any]) -> None:
+        entry = copy.deepcopy(dict(receipt_dict))
+        if self.active_trace_id and not entry.get("trace_id"):
+            entry["trace_id"] = self.active_trace_id
+        self.receipts.append(entry)
+
+    def register_snapshot(self, session_id: str, snap: dict[str, Any]) -> dict[str, Any]:
+        self.snapshots.append(snap)
+        self._active_snap_by_session[session_id] = snap
+        return snap
+
+    def get_active_snapshot(self, session_id: str) -> dict[str, Any] | None:
+        return self._active_snap_by_session.get(session_id)
+
+
+class _RecordingRightsRechecker:
+    """Transparent pass-through wrapper recording ``RightsRecheckResult`` entries for strict offline replay."""
+
+    def __init__(self, inner: Any, recorder: _ReplaySnapshotRecorder) -> None:
+        self._inner = inner
+        self._recorder = recorder
+
+    async def recheck(self, credentials: Any, supported_tags: Sequence[str]) -> Any:
+        res = await self._inner.recheck(credentials, supported_tags)
+        self._recorder.record_receipt(
+            {
+                "receipt_kind": "rights_recheck",
+                "ok": bool(getattr(res, "ok", True)),
+                "code": getattr(res, "code", None),
+                "detail": str(getattr(res, "detail", "") or ""),
+            }
+        )
+        return res
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _RecordingToolkitInstaller:
+    """Transparent pass-through wrapper recording install/compensation receipts for strict offline replay."""
+
+    def __init__(self, inner: Any, recorder: _ReplaySnapshotRecorder) -> None:
+        self._inner = inner
+        self._recorder = recorder
+
+    async def install(self, *, intent: Any, credentials: Any) -> Any:
+        rec = await self._inner.install(intent=intent, credentials=credentials)
+        self._recorder.record_receipt(
+            {
+                "receipt_kind": "install_receipt",
+                "operation_id": str(rec.operation_id),
+                "server_id": str(rec.server_id),
+                "outcome": str(rec.outcome),
+                "records": [dict(r) for r in (rec.records or ()) if isinstance(r, Mapping)],
+                "applied": [str(x) for x in (rec.applied or ())],
+                "residual": [str(x) for x in (rec.residual or ())],
+                "failure_step": str(rec.failure_step) if rec.failure_step is not None else None,
+                "warning": str(rec.warning) if rec.warning is not None else None,
+            }
+        )
+        return rec
+
+    async def compensate(self, *, intent: Any, credentials: Any) -> Any:
+        outcome, residual = await self._inner.compensate(intent=intent, credentials=credentials)
+        self._recorder.record_receipt(
+            {
+                "receipt_kind": "compensation_receipt",
+                "operation_id": str(getattr(intent, "operation_id", "")),
+                "server_id": str(getattr(intent, "server_id", "")),
+                "outcome": str(outcome),
+                "residual": [str(x) for x in (residual or ())],
+                "detail": "",
+            }
+        )
+        return outcome, residual
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _wrap_manifest_spec_factory_for_replay(
+    inner: Callable[[Any], InstallManifestSpec],
+    recorder: _ReplaySnapshotRecorder,
+) -> Callable[[Any], InstallManifestSpec]:
+    def _wrapped(payload: Any) -> InstallManifestSpec:
+        spec = inner(payload)
+        recorder.record_receipt(
+            {
+                "receipt_kind": "install_manifest_spec",
+                "manifest_version": str(spec.manifest_version),
+                "supported_tags": [str(t) for t in spec.supported_tags],
+                "required_sources": [
+                    {
+                        "profile": str(s.profile),
+                        "src": str(s.src),
+                        "kind": str(s.kind),
+                        "v": str(s.v),
+                        "site": s.site,
+                        "target": s.target,
+                        "input": s.input,
+                    }
+                    for s in spec.required_sources
+                ],
+            }
+        )
+        return spec
+
+    return _wrapped
+
+
+class _RecordingSessionGraphRunner(LangGraphSessionRunner):
+    """``LangGraphSessionRunner`` subclass capturing exact ``work_initial`` / ``wait_prompt`` / ``add_initial`` snapshots."""
+
+    def __init__(
+        self,
+        *,
+        recorder: _ReplaySnapshotRecorder,
+        work_graph: Any = None,
+        add_graph: Any = None,
+        checkpointer: Any = None,
+        recursion_limit: int = 1000,
+    ) -> None:
+        super().__init__(
+            work_graph=work_graph,
+            add_graph=add_graph,
+            checkpointer=checkpointer,
+            recursion_limit=recursion_limit,
+        )
+        self._recorder = recorder
+
+    async def start(
+        self,
+        *,
+        session_id: str,
+        mode: Literal["work", "add"],
+        initial_state: Mapping[str, Any],
+        runtime: SessionRuntimeContext,
+    ) -> GraphStepResult:
+        trace_id = _resolve_trace_id_from_runtime(runtime, session_id)
+        self._recorder.active_trace_id = trace_id
+        init_copy = copy.deepcopy(dict(initial_state))
+        if mode == "work":
+            local_projs = _snapshot_local_server_projections(runtime.server_repo)
+            result = await super().start(
+                session_id=session_id,
+                mode=mode,
+                initial_state=initial_state,
+                runtime=runtime,
+            )
+            with contextlib.suppress(AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+                post_snap = await self._work_app.aget_state({"configurable": {"thread_id": session_id}})
+                ws_dict = post_snap.values.get("work_state") if isinstance(post_snap.values, Mapping) else None
+                if isinstance(ws_dict, Mapping):
+                    rec_at = ws_dict.get("initial_prompt_received_at")
+                    if isinstance(rec_at, str) and rec_at.strip():
+                        init_copy["initial_prompt_received_at"] = rec_at
+            snap: dict[str, Any] = {
+                "kind": "work_initial",
+                "trace_id": trace_id,
+                "session_id": session_id,
+                "initial_state": init_copy,
+                "local_server_projections": local_projs,
+                "user_inputs": [],
+            }
+            if self._recorder.orchestrator_instruction is not None:
+                snap["orchestrator_instruction"] = self._recorder.orchestrator_instruction
+            if self._recorder.local_agent_instruction is not None:
+                snap["local_agent_instruction"] = self._recorder.local_agent_instruction
+            self._recorder.register_snapshot(session_id, snap)
+            return result
+
+        others_snap = _snapshot_curator_others(runtime.server_repo)
+        result = await super().start(
+            session_id=session_id,
+            mode=mode,
+            initial_state=initial_state,
+            runtime=runtime,
+        )
+        add_snap: dict[str, Any] = {
+            "kind": "add_initial",
+            "trace_id": trace_id,
+            "session_id": session_id,
+            "initial_state": init_copy,
+            "others": others_snap,
+            "manifest_version": self._recorder.manifest_version,
+            "user_inputs": [],
+        }
+        if self._recorder.inspected_on_iso is not None:
+            add_snap["inspected_on"] = self._recorder.inspected_on_iso
+        if self._recorder.inspector_instruction is not None:
+            add_snap["inspector_instruction"] = self._recorder.inspector_instruction
+        if self._recorder.curator_instruction is not None:
+            add_snap["curator_instruction"] = self._recorder.curator_instruction
+        self._recorder.register_snapshot(session_id, add_snap)
+        return result
+
+    async def resume(
+        self,
+        *,
+        session_id: str,
+        mode: Literal["work", "add"],
+        graph_input: Mapping[str, Any],
+        runtime: SessionRuntimeContext,
+    ) -> GraphStepResult:
+        trace_id = _resolve_trace_id_from_runtime(runtime, session_id)
+        self._recorder.active_trace_id = trace_id
+        cfg = {"configurable": {"thread_id": session_id}}
+
+        if mode == "work":
+            pre_values: dict[str, Any] = {}
+            pre_hist_len = 0
+            with contextlib.suppress(AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+                pre_snap = await self._work_app.aget_state(cfg)
+                if isinstance(pre_snap.values, Mapping):
+                    pre_values = copy.deepcopy(dict(pre_snap.values))
+                    pre_ws = pre_values.get("work_state")
+                    if isinstance(pre_ws, Mapping):
+                        pre_hist_len = len(pre_ws.get("history") or ())
+
+            active_snap = self._recorder.get_active_snapshot(session_id)
+            if (
+                trace_id is not None
+                and active_snap is not None
+                and active_snap.get("trace_id") != trace_id
+                and pre_values
+            ):
+                pre_ws_obj = pre_values.get("work_state") if isinstance(pre_values.get("work_state"), Mapping) else {}
+                wp_snap: dict[str, Any] = {
+                    "kind": "wait_prompt",
+                    "trace_id": trace_id,
+                    "session_id": session_id,
+                    "expected_wait_id": graph_input.get("wait_id"),
+                    "snapshot_state": pre_values,
+                    "initial_model_calls": int(pre_ws_obj.get("session_model_calls") or 0),
+                    "local_server_projections": _snapshot_local_server_projections(runtime.server_repo),
+                    "user_inputs": [],
+                }
+                if self._recorder.orchestrator_instruction is not None:
+                    wp_snap["orchestrator_instruction"] = self._recorder.orchestrator_instruction
+                if self._recorder.local_agent_instruction is not None:
+                    wp_snap["local_agent_instruction"] = self._recorder.local_agent_instruction
+                active_snap = self._recorder.register_snapshot(session_id, wp_snap)
+
+            result = await super().resume(
+                session_id=session_id,
+                mode=mode,
+                graph_input=graph_input,
+                runtime=runtime,
+            )
+
+            u_inp = copy.deepcopy(dict(graph_input))
+            with contextlib.suppress(AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+                post_snap = await self._work_app.aget_state(cfg)
+                post_ws = post_snap.values.get("work_state") if isinstance(post_snap.values, Mapping) else None
+                if isinstance(post_ws, Mapping):
+                    post_hist = post_ws.get("history") or ()
+                    for ev_item in post_hist[pre_hist_len:]:
+                        if isinstance(ev_item, Mapping) and isinstance(ev_item.get("received_at"), str):
+                            u_inp["received_at"] = ev_item["received_at"]
+                            break
+
+            if active_snap is not None:
+                active_snap.setdefault("user_inputs", []).append(u_inp)
+            return result
+
+        # mode == "add"
+        pre_insp_len = 0
+        pre_cur_len = 0
+        with contextlib.suppress(AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+            pre_snap = await self._add_app.aget_state(cfg)
+            pre_as = pre_snap.values.get("add_state") if isinstance(pre_snap.values, Mapping) else None
+            if isinstance(pre_as, Mapping):
+                pre_insp_len = len(pre_as.get("inspector_history") or ())
+                pre_cur_len = len(pre_as.get("curator_history") or ())
+
+        result = await super().resume(
+            session_id=session_id,
+            mode=mode,
+            graph_input=graph_input,
+            runtime=runtime,
+        )
+
+        u_inp = copy.deepcopy(dict(graph_input))
+        with contextlib.suppress(AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+            post_snap = await self._add_app.aget_state(cfg)
+            post_as = post_snap.values.get("add_state") if isinstance(post_snap.values, Mapping) else None
+            if isinstance(post_as, Mapping):
+                for hist_key, prev_len in (
+                    ("inspector_history", pre_insp_len),
+                    ("curator_history", pre_cur_len),
+                ):
+                    post_h = post_as.get(hist_key) or ()
+                    if len(post_h) > prev_len:
+                        for ev_item in post_h[prev_len:]:
+                            if isinstance(ev_item, Mapping) and isinstance(ev_item.get("received_at"), str):
+                                u_inp["received_at"] = ev_item["received_at"]
+                                break
+                        if "received_at" in u_inp:
+                            break
+
+        active_snap = self._recorder.get_active_snapshot(session_id)
+        if active_snap is not None:
+            active_snap.setdefault("user_inputs", []).append(u_inp)
+        return result
+
+
 def _collect_sessions_events_and_export(
     *,
     sqlite_path: Path,
@@ -1201,6 +1591,8 @@ def _collect_sessions_events_and_export(
     export_dir: Path | None,
     manifest: ManifestIdentity,
     extra_state: Mapping[str, Any] | None = None,
+    state_snapshots: Sequence[Mapping[str, Any]] | None = None,
+    receipts: Sequence[Mapping[str, Any]] | None = None,
     relative_bundle_path: str | None = None,
     bundle_id: str | None = None,
 ) -> _CollectedSessionExport:
@@ -1256,13 +1648,22 @@ def _collect_sessions_events_and_export(
         if isinstance(manifest.build.model_version, str) and manifest.build.model_version.strip():
             manifest_extra.setdefault("model_tag", manifest.build.model_version.strip())
         snaps: list[dict[str, Any]] = []
+        if state_snapshots:
+            for snap_item in state_snapshots:
+                if isinstance(snap_item, Mapping):
+                    snaps.append(redact_secrets(scrub_public_ips(copy.deepcopy(dict(snap_item)), ip_map)))
         if extra_state is not None:
             snaps.append(
                 {
                     "kind": "unit_extra_state",
-                    "state": scrub_public_ips(dict(extra_state), ip_map),
+                    "state": redact_secrets(scrub_public_ips(dict(extra_state), ip_map)),
                 }
             )
+        scrubbed_receipts: list[dict[str, Any]] = []
+        if receipts:
+            for rc in receipts:
+                if isinstance(rc, Mapping):
+                    scrubbed_receipts.append(redact_secrets(scrub_public_ips(copy.deepcopy(dict(rc)), ip_map)))
         strict_res = export_strict_v2_replay_bundle_from_journal(
             journal,
             output_dir=export_dir,
@@ -1270,6 +1671,7 @@ def _collect_sessions_events_and_export(
             bundle_id=bundle_id or f"{manifest.run_id}-{manifest.test_id.replace('/', '_')}-{manifest.variant}-r{manifest.repeat}",
             manifest_extra=manifest_extra,
             state_snapshots=snaps,
+            receipts=scrubbed_receipts or None,
             overwrite=True,
         )
         replay_bundle_inv_sha256 = strict_res.inventory_sha256
@@ -1799,10 +2201,17 @@ def build_working_e2e_executor(
                         utc_now=clock,
                     )
 
+                replay_recorder = _ReplaySnapshotRecorder(
+                    orchestrator_instruction=orch_instr,
+                    local_agent_instruction=local_instr,
+                )
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(work_graph=build_work_graph(work_deps)),
+                    runner=_RecordingSessionGraphRunner(
+                        recorder=replay_recorder,
+                        work_graph=build_work_graph(work_deps),
+                    ),
                 )
 
                 user_prompt = str(inp.get("user_prompt") or "")
@@ -1846,6 +2255,8 @@ def build_working_e2e_executor(
                     manifest=manifest_id,
                     relative_bundle_path=rel_bundle_path,
                     bundle_id=_unit_bundle_slug(item),
+                    state_snapshots=replay_recorder.snapshots,
+                    receipts=replay_recorder.receipts,
                     extra_state={
                         "stand": eff_stand,
                         "stand_mode": cfg.stand_mode,
@@ -2237,26 +2648,44 @@ def build_add_server_e2e_executor(
                     timeout_s=cfg.request_timeout_s,
                 )
 
+                replay_recorder = _ReplaySnapshotRecorder(
+                    orchestrator_instruction=orch_instr,
+                    local_agent_instruction=local_instr,
+                    inspector_instruction=insp_instr,
+                    curator_instruction=cur_instr,
+                    inspected_on_iso=date(now.year, now.month, now.day).isoformat(),
+                    manifest_version="1",
+                )
+
                 # Configure AddGraphDeps & WorkGraphDeps for live vs virtual mode
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
-                    rights_rechecker: Any = H04RightsRechecker(
-                        known_hosts=str(cfg.known_hosts_path),
-                        connection_resolver=ssh_resolver.connection_for_creds,
-                    )
-                    installer: Any = SystemToolkitInstaller(
-                        known_hosts=str(cfg.known_hosts_path),
-                        catalog=ToolkitCatalogRegistry(active_version="1"),
-                        observation_profile_resolver=lambda intent: HostObservationProfile(
-                            tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
-                            docker_available=("docker" in intent.tags),
+                    rights_rechecker: Any = _RecordingRightsRechecker(
+                        H04RightsRechecker(
+                            known_hosts=str(cfg.known_hosts_path),
+                            connection_resolver=ssh_resolver.connection_for_creds,
                         ),
-                        rights_rechecker=rights_rechecker,
-                        connection_resolver=ssh_resolver.connection_for_creds,
-                        privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
-                        sftp_connection_resolver=ssh_resolver.connection_for_creds,
+                        replay_recorder,
                     )
-                    manifest_factory = build_live_manifest_spec_factory(manifest_version="1")
+                    installer: Any = _RecordingToolkitInstaller(
+                        SystemToolkitInstaller(
+                            known_hosts=str(cfg.known_hosts_path),
+                            catalog=ToolkitCatalogRegistry(active_version="1"),
+                            observation_profile_resolver=lambda intent: HostObservationProfile(
+                                tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
+                                docker_available=("docker" in intent.tags),
+                            ),
+                            rights_rechecker=rights_rechecker,
+                            connection_resolver=ssh_resolver.connection_for_creds,
+                            privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
+                            sftp_connection_resolver=ssh_resolver.connection_for_creds,
+                        ),
+                        replay_recorder,
+                    )
+                    manifest_factory = _wrap_manifest_spec_factory_for_replay(
+                        build_live_manifest_spec_factory(manifest_version="1"),
+                        replay_recorder,
+                    )
                     work_conn_factory = ssh_resolver.make_delegate_connection_factory(
                         test_id=item.test_id,
                         variant=item.variant,
@@ -2319,9 +2748,18 @@ def build_add_server_e2e_executor(
                         now_epoch=now.timestamp(),
                     )
                     h13_hosts["default"] = sandbox_host
-                    rights_rechecker = TrackingRightsRechecker(ok=True)
-                    installer = sandbox_host.build_installer(rights_rechecker=rights_rechecker)
-                    manifest_factory = sandbox_host.make_manifest_spec_factory(manifest_version="1")
+                    rights_rechecker = _RecordingRightsRechecker(
+                        TrackingRightsRechecker(ok=True),
+                        replay_recorder,
+                    )
+                    installer = _RecordingToolkitInstaller(
+                        sandbox_host.build_installer(rights_rechecker=rights_rechecker),
+                        replay_recorder,
+                    )
+                    manifest_factory = _wrap_manifest_spec_factory_for_replay(
+                        sandbox_host.make_manifest_spec_factory(manifest_version="1"),
+                        replay_recorder,
+                    )
 
                     target_ip_to_name = {ip: hname for hname, ip, _ in spec.targets}
                     insp_readers: dict[str, VirtualHostReader] = {}
@@ -2390,7 +2828,8 @@ def build_add_server_e2e_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(
+                    runner=_RecordingSessionGraphRunner(
+                        recorder=replay_recorder,
                         work_graph=build_work_graph(work_deps),
                         add_graph=build_add_graph(add_deps),
                     ),
@@ -2554,6 +2993,8 @@ def build_add_server_e2e_executor(
                     manifest=manifest_id,
                     relative_bundle_path=rel_bundle_path,
                     bundle_id=_unit_bundle_slug(item),
+                    state_snapshots=replay_recorder.snapshots,
+                    receipts=replay_recorder.receipts,
                     extra_state={
                         "stand": spec.stand,
                         "stand_mode": cfg.stand_mode,
@@ -2828,23 +3269,42 @@ def build_chains_executor(
                             known_hosts_path=cfg.known_hosts_path,
                         )
 
+                replay_recorder = _ReplaySnapshotRecorder(
+                    orchestrator_instruction=orch_instr,
+                    local_agent_instruction=local_instr,
+                    inspector_instruction=insp_instr,
+                    curator_instruction=cur_instr,
+                    inspected_on_iso=date(now.year, now.month, now.day).isoformat(),
+                    manifest_version="1",
+                )
+
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
-                    rights_rechecker: Any = H04RightsRechecker(
-                        known_hosts=str(cfg.known_hosts_path),
-                        connection_resolver=ssh_resolver.connection_for_creds,
-                    )
-                    installer: Any = SystemToolkitInstaller(
-                        known_hosts=str(cfg.known_hosts_path),
-                        catalog=ToolkitCatalogRegistry(active_version="1"),
-                        observation_profile_resolver=lambda intent: HostObservationProfile(
-                            tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
-                            docker_available=("docker" in intent.tags),
+                    rights_rechecker: Any = _RecordingRightsRechecker(
+                        H04RightsRechecker(
+                            known_hosts=str(cfg.known_hosts_path),
+                            connection_resolver=ssh_resolver.connection_for_creds,
                         ),
-                        rights_rechecker=rights_rechecker,
-                        connection_resolver=ssh_resolver.connection_for_creds,
-                        privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
-                        sftp_connection_resolver=ssh_resolver.connection_for_creds,
+                        replay_recorder,
+                    )
+                    installer: Any = _RecordingToolkitInstaller(
+                        SystemToolkitInstaller(
+                            known_hosts=str(cfg.known_hosts_path),
+                            catalog=ToolkitCatalogRegistry(active_version="1"),
+                            observation_profile_resolver=lambda intent: HostObservationProfile(
+                                tags=tuple(t for t in intent.tags if not str(t).startswith("unsupported:")) or ("host",),
+                                docker_available=("docker" in intent.tags),
+                            ),
+                            rights_rechecker=rights_rechecker,
+                            connection_resolver=ssh_resolver.connection_for_creds,
+                            privileged_connection_resolver=ssh_resolver.privileged_connection_for_creds,
+                            sftp_connection_resolver=ssh_resolver.connection_for_creds,
+                        ),
+                        replay_recorder,
+                    )
+                    ch_manifest_factory = _wrap_manifest_spec_factory_for_replay(
+                        build_live_manifest_spec_factory(manifest_version="1"),
+                        replay_recorder,
                     )
                     ch_work_conn_factory = ssh_resolver.make_delegate_connection_factory(
                         test_id=item.test_id,
@@ -2882,7 +3342,7 @@ def build_chains_executor(
                         installer=installer,
                         rights_rechecker=rights_rechecker,
                         manifest_version="1",
-                        manifest_spec_factory=build_live_manifest_spec_factory(manifest_version="1"),
+                        manifest_spec_factory=ch_manifest_factory,
                         known_hosts=str(cfg.known_hosts_path),
                         host_reader_factory=_live_pooled_ch_insp_reader,
                         host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
@@ -2910,8 +3370,18 @@ def build_chains_executor(
                         work_dir / "sandbox_h13_host",
                         now_epoch=now.timestamp(),
                     )
-                    rights_rechecker = TrackingRightsRechecker(ok=True)
-                    installer = sandbox_host.build_installer(rights_rechecker=rights_rechecker)
+                    rights_rechecker = _RecordingRightsRechecker(
+                        TrackingRightsRechecker(ok=True),
+                        replay_recorder,
+                    )
+                    installer = _RecordingToolkitInstaller(
+                        sandbox_host.build_installer(rights_rechecker=rights_rechecker),
+                        replay_recorder,
+                    )
+                    ch_virt_manifest_factory = _wrap_manifest_spec_factory_for_replay(
+                        sandbox_host.make_manifest_spec_factory(manifest_version="1"),
+                        replay_recorder,
+                    )
                     add_target_info = _CHAIN_ADD_TARGET.get(item.test_id)
                     add_host_name = add_target_info[0] if add_target_info else "srv-1c"
                     insp_reader_cache: dict[str, VirtualHostReader] = {}
@@ -2953,7 +3423,7 @@ def build_chains_executor(
                         installer=installer,
                         rights_rechecker=rights_rechecker,
                         manifest_version="1",
-                        manifest_spec_factory=sandbox_host.make_manifest_spec_factory(manifest_version="1"),
+                        manifest_spec_factory=ch_virt_manifest_factory,
                         host_reader_factory=_virt_insp_reader,
                         host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
                         inspected_on_factory=lambda: date(now.year, now.month, now.day),
@@ -2978,7 +3448,8 @@ def build_chains_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(
+                    runner=_RecordingSessionGraphRunner(
+                        recorder=replay_recorder,
                         work_graph=build_work_graph(work_deps),
                         add_graph=build_add_graph(add_deps),
                     ),
@@ -3238,6 +3709,8 @@ def build_chains_executor(
                     manifest=manifest_id,
                     relative_bundle_path=rel_bundle_path,
                     bundle_id=_unit_bundle_slug(item),
+                    state_snapshots=replay_recorder.snapshots,
+                    receipts=replay_recorder.receipts,
                     extra_state={
                         "chain_id": item.test_id,
                         "variant": item.variant,

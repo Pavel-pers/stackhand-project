@@ -29,7 +29,7 @@ import json
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
@@ -74,7 +74,7 @@ from stackhand.app.journal import (
     assert_no_secrets,
     redact_secrets,
 )
-from stackhand.app.servers import ServerRepository
+from stackhand.app.servers import LocalAgentProjection, ServerRepository
 from stackhand.eval.package import LoadedPackage, LoadedVariant
 from stackhand.eval.runner import (
     read_dispatch_validations_from_journal,
@@ -784,12 +784,19 @@ def export_strict_v2_replay_bundle_from_journal(
     if state_snapshots:
         for snap in state_snapshots:
             clean_snap = redact_secrets(dict(snap))
-            if isinstance(clean_snap.get("snapshot_state"), Mapping) and "snapshot_state_raw_json" not in clean_snap:
-                clean_snap["snapshot_state_raw_json"] = json.dumps(
-                    clean_snap["snapshot_state"],
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
+            for field_name, raw_field_name in (
+                ("snapshot_state", "snapshot_state_raw_json"),
+                ("initial_state", "initial_state_raw_json"),
+                ("local_server_projections", "local_server_projections_raw_json"),
+                ("others", "others_raw_json"),
+            ):
+                field_val = clean_snap.get(field_name)
+                if isinstance(field_val, (Mapping, list)) and raw_field_name not in clean_snap:
+                    clean_snap[raw_field_name] = json.dumps(
+                        field_val,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
             snaps_out.append(clean_snap)
     if direct_entry_snapshot is not None:
         de_copy = redact_secrets(dict(direct_entry_snapshot))
@@ -1662,12 +1669,54 @@ class StrictHandleReplayAdapter:
                 detail=f"Handle {handle_name!r} ({call_id!r}) {mismatch_field} diverged before advancing cursor.",
             )
 
-        # 4. Reconstruct exact Observation or HandleError
+        # 4. Reconstruct exact Observation or HandleError.
+        # Because write_strict_replay_bundle serializes events.json with sort_keys=True,
+        # rec.result_obj / rec.error_obj have alphabetically sorted nested dict keys, whereas
+        # rec.wire_str is an embedded JSON string preserving the original wire key order verbatim.
+        # Prefer parsing rec.wire_str for model_validate while strictly verifying semantic parity
+        # with rec.result_obj / rec.error_obj (if present) and keeping byte-for-byte wire checks strict!
+        parsed_wire_obj: dict[str, Any] | None = None
+        if isinstance(rec.wire_str, str) and rec.wire_str.strip():
+            try:
+                loaded_wire = json.loads(rec.wire_str)
+                if isinstance(loaded_wire, dict):
+                    parsed_wire_obj = loaded_wire
+            except json.JSONDecodeError:
+                parsed_wire_obj = None
+
         if rec.outcome == "error":
-            raw_err = rec.error_obj or (json.loads(rec.wire_str) if rec.wire_str else {"code": "infra"})
+            if parsed_wire_obj is not None:
+                if rec.error_obj is not None and not strict_json_equal(rec.error_obj, parsed_wire_obj):
+                    raise StrictReplayDivergenceError(
+                        step_index=step_idx,
+                        step_id=rec.event_id,
+                        field="handle.error_vs_wire_str",
+                        divergence_kind="wire_str_semantic",
+                        expected_ref=_safe_ref_for_report(rec.error_obj),
+                        actual_ref=_safe_ref_for_report(parsed_wire_obj),
+                        detail=f"Handle {handle_name!r} error payload semantically disagrees with recorded wire_str.",
+                        detected_before_next_model=True,
+                    )
+                raw_err: Mapping[str, Any] = parsed_wire_obj
+            else:
+                raw_err = rec.error_obj or {"code": "infra"}
             typed: Observation | HandleError = HandleError.model_validate(raw_err)
         else:
-            raw_obs = rec.result_obj or (json.loads(rec.wire_str) if rec.wire_str else {})
+            if parsed_wire_obj is not None:
+                if rec.result_obj is not None and not strict_json_equal(rec.result_obj, parsed_wire_obj):
+                    raise StrictReplayDivergenceError(
+                        step_index=step_idx,
+                        step_id=rec.event_id,
+                        field="handle.result_vs_wire_str",
+                        divergence_kind="wire_str_semantic",
+                        expected_ref=_safe_ref_for_report(rec.result_obj),
+                        actual_ref=_safe_ref_for_report(parsed_wire_obj),
+                        detail=f"Handle {handle_name!r} result payload semantically disagrees with recorded wire_str.",
+                        detected_before_next_model=True,
+                    )
+                raw_obs: Mapping[str, Any] = parsed_wire_obj
+            else:
+                raw_obs = rec.result_obj or {}
             typed = Observation.model_validate(raw_obs)
 
         actual_wire = self._wire_override_by_call_id.get(call_id, typed.wire())
@@ -2399,7 +2448,8 @@ def _make_model_config_from_manifest(manifest: Mapping[str, Any]) -> ModelConfig
 def _parse_receipt_objects(
     receipts_raw: Sequence[Mapping[str, Any]],
 ) -> tuple[list[InstallReceipt], list[CompensationReceipt], list[RightsRecheckResult], InstallManifestSpec | None]:
-    install_receipts: list[InstallReceipt] = []
+    explicit_install_receipts: list[InstallReceipt] = []
+    fallback_install_receipts: list[InstallReceipt] = []
     comp_receipts: list[CompensationReceipt] = []
     recheck_results: list[RightsRecheckResult] = []
     manifest_spec: InstallManifestSpec | None = None
@@ -2408,8 +2458,21 @@ def _parse_receipt_objects(
         if not isinstance(item, Mapping):
             continue
         rkind = str(item.get("receipt_kind") or item.get("kind") or item.get("step") or "")
-        if rkind == "install_receipt" or (rkind == "install_toolkit" and ("outcome" in item or "reported_outcome" in item)):
-            install_receipts.append(
+        if rkind == "install_receipt":
+            explicit_install_receipts.append(
+                InstallReceipt(
+                    operation_id=str(item["operation_id"]),
+                    server_id=str(item["server_id"]),
+                    outcome=str(item.get("outcome") or item.get("reported_outcome") or "ready"),  # type: ignore[arg-type]
+                    records=tuple(dict(r) for r in (item.get("records") or ()) if isinstance(r, Mapping)),
+                    applied=tuple(str(x) for x in (item.get("applied") or ())),
+                    residual=tuple(str(x) for x in (item.get("residual") or ())),
+                    failure_step=str(item["failure_step"]) if item.get("failure_step") is not None else None,
+                    warning=str(item["warning"]) if item.get("warning") is not None else None,
+                )
+            )
+        elif rkind == "install_toolkit" and ("outcome" in item or "reported_outcome" in item):
+            fallback_install_receipts.append(
                 InstallReceipt(
                     operation_id=str(item["operation_id"]),
                     server_id=str(item["server_id"]),
@@ -2457,7 +2520,83 @@ def _parse_receipt_objects(
                 required_sources=req_sources,
             )
 
+    install_receipts = explicit_install_receipts if explicit_install_receipts else fallback_install_receipts
     return install_receipts, comp_receipts, recheck_results, manifest_spec
+
+
+def _load_snapshot_json_field(
+    snap: Mapping[str, Any],
+    field_name: str,
+    raw_field_name: str,
+    *,
+    default: Any,
+) -> Any:
+    """Load snapshot field preferring key-order-preserving ``*_raw_json`` string when present."""
+    raw_str = snap.get(raw_field_name)
+    if isinstance(raw_str, str) and raw_str.strip():
+        try:
+            return json.loads(raw_str)
+        except json.JSONDecodeError:
+            pass
+    val = snap.get(field_name)
+    return val if val is not None else default
+
+
+def _restore_legacy_direct_entry_input_data(
+    ni_input: Mapping[str, Any],
+    bundle_events: Sequence[Mapping[str, Any]],
+    *,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Restore original key order for pre-``E-F18`` ``direct_entry`` snapshots lacking ``input_data_raw_json``.
+
+    Pre-``E-F18`` strict bundles serialized ``direct_entry.input_data`` via ``sort_keys=True``,
+    alphabetically reordering:
+    1. Pre-seeded ``tool_calls[*].result`` nested dicts (restored strictly from the bundle's own
+       recorded pre-seeded ``tool.finished`` ``wire_str`` when semantically identical).
+    2. Pre-seeded ``tool_calls[*].arguments`` dicts (restored strictly to the handle's declared
+       Pydantic argument field order when semantically identical).
+
+    NEVER weakens ``request_body_sha256`` or ``compare_json_and_raw_bytes`` checks — any value/type
+    or byte mismatch still halts replay immediately before consuming the next model response.
+    """
+    restored: dict[str, Any] = json.loads(json.dumps(dict(ni_input), ensure_ascii=False))
+    tcs = restored.get("tool_calls")
+    if not isinstance(tcs, list):
+        return restored
+
+    pre_wire_by_cid: dict[str, str] = {}
+    for ev in bundle_events:
+        if session_id is not None and ev.get("scope_id") not in (None, session_id):
+            continue
+        if ev.get("kind") == "tool.finished" and ev.get("is_fixture"):
+            cid = ev.get("call_id")
+            payload = _extract_event_payload(ev)
+            wstr = payload.get("wire_str")
+            if isinstance(cid, str) and cid and isinstance(wstr, str) and wstr.strip():
+                pre_wire_by_cid.setdefault(cid, wstr)
+
+    for tc in tcs:
+        if not isinstance(tc, dict):
+            continue
+        cid = tc.get("call_id")
+        if isinstance(cid, str) and cid in pre_wire_by_cid and isinstance(tc.get("result"), dict):
+            try:
+                parsed_wire = json.loads(pre_wire_by_cid[cid])
+                if isinstance(parsed_wire, dict) and strict_json_equal(tc["result"], parsed_wire):
+                    tc["result"] = parsed_wire
+            except json.JSONDecodeError:
+                pass
+        hname = str(tc.get("handle") or tc.get("name") or "")
+        args = tc.get("arguments")
+        if hname in HANDLES_BY_NAME and isinstance(args, dict) and args:
+            with contextlib.suppress(KeyError, TypeError, ValueError):
+                spec = get_handle(hname)
+                parsed_args = spec.arguments.model_validate(args)
+                dumped_args = parsed_args.model_dump(mode="json", exclude_unset=True)
+                if isinstance(dumped_args, dict) and strict_json_equal(dumped_args, args):
+                    tc["arguments"] = dumped_args
+    return restored
 
 
 def _select_snapshot_for_trace(
@@ -2809,17 +2948,21 @@ async def areplay_trace_strict(
             if replay_mode == "eval_node_isolate" and direct_snap is not None:
                 entered_graph = True
                 role = str(direct_snap.get("role") or "local")
+                ni_session_id = str(direct_snap.get("session_id") or replay_session_id)
                 raw_ni_input_json = direct_snap.get("input_data_raw_json")
                 if isinstance(raw_ni_input_json, str) and raw_ni_input_json.strip():
                     ni_input = json.loads(raw_ni_input_json)
                 else:
-                    ni_input = dict(direct_snap.get("input_data") or {})
+                    ni_input = _restore_legacy_direct_entry_input_data(
+                        dict(direct_snap.get("input_data") or {}),
+                        all_bundle_events,
+                        session_id=ni_session_id,
+                    )
                 ni_test_id = str(direct_snap.get("test_id") or "replay/node-isolate")
                 ni_variant = str(direct_snap.get("variant") or "A")
                 ni_repeat = int(direct_snap.get("repeat") or 1)
                 ni_prompt = str(direct_snap.get("prompt_text") or f"Role instruction for {role}")
                 ni_prompt_hash = str(direct_snap.get("prompt_hash") or "")
-                ni_session_id = str(direct_snap.get("session_id") or replay_session_id)
                 ni_run_id = str(direct_snap.get("run_id") or (id_buckets["run_ids"][0] if id_buckets["run_ids"] else "run-replay"))
                 ni_req_id = str(direct_snap.get("request_id") or f"req-replay-{ni_repeat}")
                 replay_session_id = ni_session_id
@@ -2958,12 +3101,28 @@ async def areplay_trace_strict(
 
                 # Resolve prompt instructions (respecting snapshot overrides if provided)
                 orch_instr = (
-                    InstructionTemplate(role="orchestrator", text=str(snap_obj["orchestrator_instruction"]))
+                    InstructionTemplate(
+                        role="orchestrator",
+                        text=str(snap_obj["orchestrator_instruction"]),
+                        version_hash=str(
+                            snap_obj.get("orchestrator_instruction_hash")
+                            or _sha256_text(str(snap_obj["orchestrator_instruction"]))
+                            or ""
+                        ),
+                    )
                     if isinstance(snap_obj.get("orchestrator_instruction"), str)
                     else load_orchestrator_prompt()
                 )
                 local_instr = (
-                    InstructionTemplate(role="local_agent", text=str(snap_obj["local_agent_instruction"]))
+                    InstructionTemplate(
+                        role="local_agent",
+                        text=str(snap_obj["local_agent_instruction"]),
+                        version_hash=str(
+                            snap_obj.get("local_agent_instruction_hash")
+                            or _sha256_text(str(snap_obj["local_agent_instruction"]))
+                            or ""
+                        ),
+                    )
                     if isinstance(snap_obj.get("local_agent_instruction"), str)
                     else load_local_agent_prompt()
                 )
@@ -2984,15 +3143,39 @@ async def areplay_trace_strict(
                 host_reader = StrictReplayHostReader(
                     before_delegate_outcomes=before_delegate_outcomes,
                 )
-                local_projs = (
-                    dict(snap_obj.get("local_server_projections") or {})
-                    if isinstance(snap_obj.get("local_server_projections"), Mapping)
-                    else {}
+                raw_local_projs = _load_snapshot_json_field(
+                    snap_obj,
+                    "local_server_projections",
+                    "local_server_projections_raw_json",
+                    default={},
                 )
+                local_projs = dict(raw_local_projs) if isinstance(raw_local_projs, Mapping) else {}
 
-                def _proj_loader(target: Any) -> dict[str, Any]:
-                    if target.server_name in local_projs:
-                        return dict(local_projs[target.server_name])
+                def _proj_loader(target: Any) -> Any:
+                    found_proj: Mapping[str, Any] | None = None
+                    tid_key = getattr(target, "server_id", None)
+                    name_ip_key = f"{target.server_name}@{target.ip}"
+                    for cand_key in (tid_key, name_ip_key, target.server_name):
+                        if isinstance(cand_key, str) and cand_key in local_projs:
+                            cand_val = local_projs[cand_key]
+                            if isinstance(cand_val, Mapping):
+                                found_proj = cand_val
+                                break
+                    if found_proj is not None:
+                        if (
+                            isinstance(found_proj.get("server_id"), str)
+                            and isinstance(found_proj.get("full-desc"), str)
+                            and isinstance(found_proj.get("tags-full-desc"), Mapping)
+                        ):
+                            return LocalAgentProjection(
+                                server_id=str(found_proj["server_id"]),
+                                full_desc=str(found_proj["full-desc"]),
+                                tags=tuple(str(t) for t in (found_proj.get("tags") or target.tags or ("host",))),
+                                tags_full_desc={
+                                    str(k): str(v) for k, v in found_proj["tags-full-desc"].items()
+                                },
+                            )
+                        return dict(found_proj)
                     return {
                         "server-name": target.server_name,
                         "ip": target.ip,
@@ -3077,7 +3260,13 @@ async def areplay_trace_strict(
                                 res_out = await graph.ainvoke(Command(resume=dict(u_inp)), config=cfg)
                             return res_out
 
-                        init_state = dict(snap_obj.get("initial_state") or {})
+                        loaded_init_state = _load_snapshot_json_field(
+                            snap_obj,
+                            "initial_state",
+                            "initial_state_raw_json",
+                            default={},
+                        )
+                        init_state = dict(loaded_init_state) if isinstance(loaded_init_state, Mapping) else {}
                         init_state.setdefault("session_id", session_id)
                         res_out = await graph.ainvoke(init_state, config=cfg)
                         for u_inp in user_inputs:
@@ -3138,8 +3327,19 @@ async def areplay_trace_strict(
                     env="eval",
                 )
 
+                trace_receipts = [
+                    r
+                    for r in plain_receipts
+                    if isinstance(r, Mapping) and r.get("trace_id") == trace_id
+                ]
+                untagged_receipts = [
+                    r
+                    for r in plain_receipts
+                    if isinstance(r, Mapping) and not r.get("trace_id")
+                ]
+                effective_receipts = trace_receipts + untagged_receipts if trace_receipts else plain_receipts
                 install_receipts, comp_receipts, recheck_results, spec_from_receipts = (
-                    _parse_receipt_objects(plain_receipts)
+                    _parse_receipt_objects(effective_receipts)
                 )
                 replay_installer = StrictReplayInstaller(
                     install_receipts=install_receipts,
@@ -3165,12 +3365,28 @@ async def areplay_trace_strict(
                     )
 
                 insp_instr = (
-                    InstructionTemplate(role="inspector", text=str(add_init_snap["inspector_instruction"]))
+                    InstructionTemplate(
+                        role="inspector",
+                        text=str(add_init_snap["inspector_instruction"]),
+                        version_hash=str(
+                            add_init_snap.get("inspector_instruction_hash")
+                            or _sha256_text(str(add_init_snap["inspector_instruction"]))
+                            or ""
+                        ),
+                    )
                     if isinstance(add_init_snap.get("inspector_instruction"), str)
                     else load_inspector_prompt()
                 )
                 cur_instr = (
-                    InstructionTemplate(role="curator", text=str(add_init_snap["curator_instruction"]))
+                    InstructionTemplate(
+                        role="curator",
+                        text=str(add_init_snap["curator_instruction"]),
+                        version_hash=str(
+                            add_init_snap.get("curator_instruction_hash")
+                            or _sha256_text(str(add_init_snap["curator_instruction"]))
+                            or ""
+                        ),
+                    )
                     if isinstance(add_init_snap.get("curator_instruction"), str)
                     else load_curator_prompt()
                 )
@@ -3228,12 +3444,34 @@ async def areplay_trace_strict(
                         add_deps_kwargs["operation_id_factory"] = op_id_f
                     if srv_id_f is not None:
                         add_deps_kwargs["server_id_factory"] = srv_id_f
+                    if "others" in add_init_snap or "others_raw_json" in add_init_snap:
+                        loaded_others = _load_snapshot_json_field(
+                            add_init_snap,
+                            "others",
+                            "others_raw_json",
+                            default=[],
+                        )
+                        if isinstance(loaded_others, list):
+                            add_deps_kwargs["others_loader"] = lambda _o=list(loaded_others): list(_o)
+                    raw_inspected_on = add_init_snap.get("inspected_on")
+                    if isinstance(raw_inspected_on, str) and raw_inspected_on.strip():
+                        parsed_insp_date = date.fromisoformat(raw_inspected_on.strip())
+                        add_deps_kwargs["inspected_on_factory"] = lambda _d=parsed_insp_date: _d
+                    raw_manifest_ver = add_init_snap.get("manifest_version")
+                    if isinstance(raw_manifest_ver, str) and raw_manifest_ver.strip():
+                        add_deps_kwargs["manifest_version"] = raw_manifest_ver.strip()
 
                     add_deps = AddGraphDeps(**add_deps_kwargs)
                     add_graph = compile_add_graph(add_deps, checkpointer=InMemorySaver())
                     cfg_add: dict[str, Any] = {"configurable": {"thread_id": session_id}}
 
-                    init_add_state = dict(add_init_snap.get("initial_state") or {})
+                    loaded_add_init = _load_snapshot_json_field(
+                        add_init_snap,
+                        "initial_state",
+                        "initial_state_raw_json",
+                        default={},
+                    )
+                    init_add_state = dict(loaded_add_init) if isinstance(loaded_add_init, Mapping) else {}
                     init_add_state.setdefault("session_id", session_id)
                     final_add_out = await add_graph.ainvoke(init_add_state, config=cfg_add)
 
