@@ -2,11 +2,11 @@
 
 **Owner:** Senior Agent U (`848e266a-f518-46d9-a396-1b56b8155b2b`)
 **Scope:** Interface, Storage, Session API & Observability (`stackhand/app/`, `frontend/`, `pytests/app/`)
-**Latest `main` synced:** `e437698` (includes `U-P1..U-P13`, `A-01..A-14`, `H-P1..H-P14`, `I-1..I-12`, `E-F01..E-F19`, `S-P1..S-P5`, `O-01..O-07` + `O-Hotfix-3`)
+**Latest `main` synced:** `3a6c8c9` (includes `U-P1..U-P15`, `A-01..A-14`, `H-P1..H-P14`, `I-1..I-12`, `E-F01..E-F19`, `S-P1..S-P5`, `O-01..O-07` + `O-Hotfix-3`/`4`)
 
 ## Current Status
-- **Wave `U-P14` + Wave `U-P15` (Full-Page Operator Trace Detail View, Visible Enum Legends, Phoenix `22.3.0` Relay Deep-Links & Full Tester-Grade Trace Inspector):** **Complete & awaiting Root merge into `main`!**
-- **`group-U-code` HEAD:** `9ea65b09d26289748059e127c7b72e4165e3c8f4` (`9ea65b0`, stacked cleanly atop `U-P14` `e326e47` and `main@e437698`)
+- **Wave `U-P16` (Live Chromium Visual & Tester-UX Polish on `/operator` & `/operator/traces/<id>`):** **Complete & awaiting Root merge into `main`!**
+- **`group-U-code` HEAD:** `8be335233df26e6452e674baa186bf9598858ed0` (`8be3352`, direct fast-forward on `main@3a6c8c9`)
 
 ## Completed Phases
 
@@ -49,32 +49,18 @@
 ### Wave `U-P13` (CP-O1 Findings 4 & 5 + `/operator` P95 Label Polish)
 - **Merged on `main`:** `effe3bf` (code `19e0ef7`, docs `65071d9`; `ReplayToolRecord.wire_str`, distinct `install_operation_id != preflight_operation_id`, `/operator` P95 `insideEndTop`).
 
-### Wave `U-P14` (`U-P14a` Full-Page Operator Trace View + UX Enum Legends + `U-P14b` Phoenix 22.3.0 Relay Deep-Links)
-- **Code commit (`group-U-code`):** `e326e47` (atop `main@e437698` / `O-Hotfix-3`; strictly `stackhand/app/operator_api.py`, `frontend/src/operator/`, `frontend/src/__tests__/`, `pytests/app/`)
-- **Delivered:**
-  - **Full-Page Trace Detail View (`frontend/src/operator/{routing,formatters,enums,EnumBadges,OperatorTraceDetailView,OperatorDashboardApp}.tsx`, `operator.css`):** Replaced narrow `.op-drawer` with dedicated full-width (`max-width: 1600px`) `/operator/traces/<trace_id>` view supporting `pushState`/`popstate`, direct URL / F5 load, **"← Назад к сводке"** + `Escape` shortcut preserving active filters/snapshot, visible grouped Russian Enum Legend cards above BOTH tables, 2-row grouped 12-col desktop-zero-overflow chronology table with vertical group dividers & event-family row accents, color-coded semantic `Исход` pills (`code` + Russian meaning + `title` tooltip), and quick-filter bar (`Все события` / `Ключевые шаги` + Role filter).
-  - **Phoenix 22.3.0 Relay Global ID Deep-Links (`stackhand/app/operator_api.py`):** Wired eval-only lazy `resolve_phoenix_project_node_id`, `PhoenixFetchResult.span_node_ids`, and `build_phoenix_trace_url` (ZERO `/projects/default/traces/...` or `?selectedSpanId=` anywhere; `None` when `/v1/projects` fails; `phoenix_url` fallback without `?selectedSpanId=` if span lacks Relay ID; zero network/imports in `client`).
-  - **Verified live read-only against Arize Phoenix `22.3.0` (`http://127.0.0.1:6006`, trace `588430c759accea0ce47d630bca6aeb9`):** `phoenix_url=http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/588430c759accea0ce47d630bca6aeb9`, `step.phoenix_span_url=...?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D` (`48/48` spans).
-- **Verified checks on `e326e47`:**
-  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: `Success: no issues found in 41 source files`.
-  - `pytest pytests/app -v`: **`179 passed`** (0 failed); `pytest pytests/observability`: `151 passed, 1 skipped` + 1 pre-O-Hotfix-3 test (`test_cp_o2_acceptance.py:1708`, already coordinated with Senior O).
-  - Frontend: `tsc --noEmit` 0 errors, `vitest run` **`8 files / 57 passed (57)`**, `vite build` 0 errors (`1.36s`, `CDN_CHECK=CLEAN`).
+### Wave `U-P14` + Wave `U-P15` — Full-Page `/operator/traces/<id>`, Enum Legends, Phoenix `22.3.0` Relay Deep-Links & Full Tester-Grade Trace Inspector
+- **Merged on `main`:** `ad38301` (code `e326e47` + `9ea65b0`, docs `2917338` + `ca30e62`; `O-Hotfix-4` synced `test_cp_o2_acceptance.py` on `main@3a6c8c9`).
 
-### Wave `U-P15` — Full Tester-Grade Operator Trace Inspector (`operator_api.py` + `/operator/traces/<trace_id>`)
-- **Code commit (`group-U-code`):** `9ea65b0` (clean commit directly atop `U-P14` `e326e47`; strictly `stackhand/app/{operator_api,__init__}.py`, `frontend/src/operator/`, `pytests/app/`, `frontend/src/__tests__/`)
-- **Delivered (per Direct User Override for `/operator/traces/{trace_id}`):**
-  - **Backend (`stackhand/app/operator_api.py`, `__init__.py`):**
-    - Replaced over-broad `assert_no_secrets` on `/api/operator/traces/{trace_id}` ONLY with targeted `_scrub_private_keys_only` (redacting raw PEM private key blocks & key-material fields `ssh_key`/`conn-ssh-key`/`private_key`/`phoenix_api_key`, while keeping `/api/operator/overview`, `/api/operator/requests`, JSON logs, OTel spans & `/` chat strictly minimized!).
-    - Extended `OperatorTraceStepResponse` with rich optional PEM-scrubbed tester fields: `thinking`, `model_output`, `model_input_messages` (normalized across LangChain `type`->`role` & `sent_http_json`), `tool_args`, `tool_result`, `tool_wire_str`, `tool_error`, `first_problem` (from payload AND joined `model_dispatch_validations.first_problem`), `message_kind`/`message_content` (text, questions, structured cards), and `raw_payload`.
-    - Added top-level `OperatorTaskDigestResponse` (`task_digest`: `user_prompts`, `final_reply`, `cards_shown`, `questions_asked`, `agents_invoked`, `tools_invoked_count`, `model_calls_count`, `format_retries_count`, `errors_count`, single-source `total_gpu_seconds` & `total_gpu_cost_usd` @ `$0.50/h` with honest `None` when incomplete).
-  - **Frontend (`frontend/src/operator/{types.ts,traceHelpers.ts,OperatorTraceDetailView.tsx,operator.css}`):**
-    - Top header with 1-click Copy `trace_id` («Скопировано»), KPI strip with Agent flow chips (`inspector → curator` / `orchestrator → local_agent`), working Phoenix `22.3.0` Relay deep-link button, and collapsible **«Суть задачи: Вход → Ответ / Карточка»** card (expanded by default when non-empty).
-    - Actionable tester toolbar right above the Chronology table: **«Ключевые шаги (N)»** (**DEFAULT ON**, hiding `state.read`/`state.write`/`status`) | **«Все события (M)»**, quick category chips (`Все`, `Модель (LLM)`, `Ручки и SSH`, `Сообщения`, `Ошибки и отказы (K)`), Role filter, and **«Развернуть все детали» / «Свернуть все»**.
-    - Inline `Действие / Аргументы / Кратко` preview right inside every row + smooth expandable full-width row inspector panels (`thinking` + Copy, `model_output`, red `first_problem`, per-message collapsible prompt `messages` with `system` collapsed by default, `tool_args` + `tool_result`/`tool_wire_str` + `tool_error`, structured server card, and `raw_payload`), zero `dangerouslySetInnerHTML`, zero horizontal scrolling on `1280px–1920px`.
-- **Verified checks on `9ea65b0`:**
-  - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: `Success: no issues found in 41 source files`.
-  - `pytest pytests/app -v`: **`180 passed`** (0 failed); full repo `pytest pytests/ -q`: **`1,412 passed, 6 skipped`** + ONLY Group O's `pytests/observability/test_cp_o2_acceptance.py:1707-1723` (already coordinated with Senior O for post-merge update).
-  - Frontend: `tsc --noEmit` 0 errors, `vitest run` **`8 files / 59 passed (59)`**, `vite build` `✓ built in 1.37s` (`ZERO CDN URLs`, `ZERO dangerouslySetInnerHTML`).
+### Wave `U-P16` — Live Chromium Visual & Tester-UX Polish (`frontend/src/operator/`)
+- **Code commit (`group-U-code`):** `8be3352` (direct fast-forward on `main@3a6c8c9`; strictly 6 files in `frontend/src/operator/` + `frontend/src/__tests__/operator_dashboard.test.tsx`)
+- **Delivered (4 fixes from Root's live `1440×900` & `1280×800` Chromium screenshots):**
+  1. **No mid-word enum code splits & 4×2 KPI strip (`operator.css`):** Added `white-space: nowrap; word-break: normal; overflow-wrap: normal;` on `.op-enum-code` (`white-space: nowrap;` on `.op-enum-ru`) and switched `.op-trace-kpi-grid` from cramped 8 columns to `repeat(4, minmax(0, 1fr))` desktop (`repeat(2, minmax(0, 1fr))` `< 900px`, `1fr` `< 560px`).
+  2. **Non-breaking `н/д` Overview chip & wider Requests search input (`OperatorDashboardApp.tsx`, `operator.css`):** Added `white-space: nowrap; flex-shrink: 0;` on `.op-badge-ok`/`.op-badge-fail`/`.op-badge-na`, `.op-nowrap` + `\u00A0` on `Мин. путь ≤ 120 с: н/д`, and widened `.op-table-search-input` (`width: 320px; min-width: 280px;` desktop, `flex: 1 1 260px` narrow) so the placeholder never clips.
+  3. **Multi-card «Суть задачи» ergonomics & collapsible `<TraceEnumLegend />` (`OperatorTraceDetailView.tsx`, `EnumBadges.tsx`, `operator.css`):** When `cards_shown.length > 1`, latest revision renders expanded directly (`Актуальная ревизия (#N)`) while earlier revisions collapse cleanly into `<details>` strips (`Ревизия #1 — <server_name>`, etc.); `<TraceEnumLegend />` stays expanded by default (`aria-expanded="true"`) with an optional `Свернуть справку` / `Показать справку` toggle button.
+  4. **Amber `ok · формат ✗` pill on `model.finished` format failures (`enums.ts`, `EnumBadges.tsx`, `OperatorTraceDetailView.tsx`):** Added `resolveStepOutcomeMeta` so `model.finished`/`model.attempt.finished` with `status/outcome="ok"` AND `format_valid === false` renders amber `.op-enum-tone-warn` (`ok` + `формат ✗`, full tooltip retaining `status=ok`, HTTP status & `format_valid=false`) instead of bright green `ok успех`.
+- **Verified checks on `8be3352`:**
+  - `tsc --noEmit`: 0 errors; `vitest run`: **`8 files / 63 passed (63)`** (`15/15` in `operator_dashboard.test.tsx` incl. 4 dedicated `U-P16` Fix 1–4 tests); `npm run build` (`vite build`): `✓ built in 1.34s` (`CLEAN: zero CDN URLs`, `CLEAN: zero dangerouslySetInnerHTML`).
 
 ## Complete Phase Roadmap
 | Phase | Tasks | Status | Code Commit | Docs Commit | Notes |
@@ -92,5 +78,6 @@
 | U-P11 | `O-01` + `O-03` Group U (`RD-008` / `OD-002`) | **Merged** | `88f5935` | `b7046ea` | `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` |
 | U-P12 | `O-05` SLI/Dashboard + CP-O1 span links | **Merged** | `5fc85a3` | `98b2467` | `O-05-T01..T12` + CP-O1 PASS; `1345 passed` full pytest, 53/53 Vitest |
 | U-P13 | CP-O1 Findings 4 & 5 + `/operator` P95 polish | **Merged** | `19e0ef7` | `65071d9` | `wire_str` exact replay, distinct `install_operation_id`, `insideEndTop` |
-| U-P14 | Full-page `/operator/traces/<id>`, enum legends & Phoenix 22.3.0 Relay deep-links | **Complete (pending Root merge)** | `e326e47` | `2917338` | 179/179 `pytests/app`, 57/57 Vitest, live Phoenix `22.3.0` verified |
-| U-P15 | Tester-grade `/operator/traces/<id>` inspector (`thinking`/`args`/`result`/`task_digest`) | **Complete (pending Root merge)** | `9ea65b0` | *(this commit)* | 180/180 `pytests/app`, 59/59 Vitest, `1,412 passed` full pytest, PEM-only scrub |
+| U-P14 | Full-page `/operator/traces/<id>`, enum legends & Phoenix 22.3.0 Relay deep-links | **Merged** | `e326e47` | `2917338` | 179/179 `pytests/app`, 57/57 Vitest, live Phoenix `22.3.0` verified |
+| U-P15 | Tester-grade `/operator/traces/<id>` inspector (`thinking`/`args`/`result`/`task_digest`) | **Merged** | `9ea65b0` | `ca30e62` | 180/180 `pytests/app`, 59/59 Vitest, `1,412 passed`, PEM-only scrub |
+| U-P16 | Live Chromium visual & tester-UX polish (`4×2` KPI, nowrap, `<details>`, amber pill) | **Complete (pending Root merge)** | `8be3352` | *(this commit)* | 63/63 Vitest, `vite build` 1.34s, 0 CDN, 0 XSS |
