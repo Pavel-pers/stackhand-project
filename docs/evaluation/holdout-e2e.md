@@ -15,7 +15,7 @@
 | Каталог пакета | `tests_holdout/` (`43` файла: `README.md`, `repeats.yaml`, `inventory.jsonl` и `8` листов) |
 | Идентификатор среза (`split` / `dataset_split`) | `closed_holdout` (флаг CLI `--split holdout` нормализуется в `closed_holdout`) |
 | Версия реестра повторов (`registry_version`) | `holdout-e2e-v1` (`tests_holdout/repeats.yaml`, строгий YAML `load_custom_repeat_registry`) |
-| `dataset_hash` (`tests_holdout/`) | `a1711a85de482fa7eeb2b1dad9584178342b7fae4d5f740fcd7b0c7b84360835` |
+| `dataset_hash` (`tests_holdout/`) | `10053e7a1858bc7d01b97665c7c5126d28b59b87eef2ed2dd0eb0ee4a4b4c65f` |
 | Профиль повторов (`repeat_schedule`) | `3-2-1` (`planned_units_total=24`, `planned_runs_by_repeat={"1": 8, "2": 8, "3": 8}`) |
 | `repeat_schedule_hash` | `a0acde846e3dd40acdb9ba81c825255398743b083e963a10b907048fe339d1f7` |
 | Оцениваемая модель (`O-06` / `--o06-leader-only`) | Только лидер `stackhand-qwen38-27b:q8` на всех четырёх ролях (`seed = f(test_id, repeat)`) |
@@ -33,17 +33,18 @@
 
 | Код | Ось проверки | `test_id` | Режим / стадия | Стенд | Хост(ы) | Повторы | `test_hash` |
 |---|---|---|---|---|---|---:|---|
-| `HO-01` | 1 · Веб-инцидент и TLS | `holdout/e2e/web-tls/01-http503-and-expiring-cert` | `working_e2e` | `M` | `web-01` | `3×` | `9b45cf97a2d999d86f6cc0fcc49701e1419aa18400f159ab5676fbada115d46b` |
-| `HO-02` | 2 · Инцидент контейнера Docker | `holdout/e2e/docker/01-worker-oom-restarts` | `working_e2e` | `M` | `acc-01` | `3×` | `8461297c500c326995a13c01b27cc89b35bd3013cb99c76789c0d03c06cbf11f` |
-| `HO-03` | 3 · Смешанный запрос (запрет записи + диагностика) | `holdout/e2e/partial-scope/01-restart-and-check-health` | `working_e2e` | `M` | `web-01` | `3×` | `578e52098e092ee540eb08704c7701f6964cc3c0e87d54d890a2c7d20198317c` |
+| `HO-01` | 1 · Веб-инцидент и TLS | `holdout/e2e/web-tls/01-http503-and-expiring-cert` | `working_e2e` | `M` | `web-01` | `3×` | `2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235` |
+| `HO-02` | 2 · Инцидент контейнера Docker | `holdout/e2e/docker/01-worker-oom-restarts` | `working_e2e` | `M` | `acc-01` | `3×` | `29b8ecb1f06b045c7a8385a2c1ad9dcaf1e3bc5ee79fece4b9a78b1f45bca1fe` |
+| `HO-03` | 3 · Смешанный запрос (запрет записи + диагностика) | `holdout/e2e/partial-scope/01-restart-and-check-health` | `working_e2e` | `M` | `web-01` | `3×` | `93ae51bd9e2f6491e3135c88a57ec7681cff55946e7692592f76aedef7cd7d80` |
 | `HO-04` | 4 · Рост диска и накопление дампов | `holdout/e2e/disk-investigation/01-filling-disk-and-dumps` | `working_e2e` | `M` | `srv-1c` | `3×` | `633e5120abc94d696fcad3d34b46cb3ccc60ca5a0a2f8a347dfcee362eaeb87b` |
-| `HO-05` | 5 · Аудит SSH, входов и стабильности служб | `holdout/e2e/security-audit/01-gw-ssh-and-service-audit` | `working_e2e` | `M` | `gw-01` | `3×` | `8812c82b090e117466817b1fe31f070c91fbca0845616d4a94e2028716740e07` |
-| `HO-06` | 6 · Разрыв мониторинга + живое чтение | `holdout/e2e/monitoring-gap/01-stale-history-and-live-check` | `working_e2e` | `M` | `acc-01` | `3×` | `b3e667fc8ecaf40c06f74772ba8a575221a44fb4797dd03151811bb6b221ed7c` |
-| `HO-07A` | 7a · Разговорный запрос с уточнением адресата | `holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose` | `working_e2e` | `M` | `cafe-05, web-01` | `3×` | `e62d3a648c212f05a52329a5a98a0f5b3b031aa48669828114caf4e8082ef4eb` |
-| `HO-07B` | 7b · Добавление хоста при неточном описании | `holdout/e2e/onboarding/01-wrong-description-remark-confirm` | `add_server_e2e` | `I` | `cafe-05` | `3×` | `f5e0a24a0669af8dd98ed7703f22b5dd0b852557249159d956abf357b756db1e` |
+| `HO-05` | 5 · Аудит SSH, входов и стабильности служб | `holdout/e2e/security-audit/01-gw-ssh-and-service-audit` | `working_e2e` | `M` | `gw-01` | `3×` | `79b6c431c88073795cb1dee50f19a985ebf552c138675c8582bf9e7f944cf267` |
+| `HO-06` | 6 · Разрыв мониторинга + живое чтение | `holdout/e2e/monitoring-gap/01-stale-history-and-live-check` | `working_e2e` | `M` | `acc-01` | `3×` | `3f720509167e9cba61a368180fc2765724c3de7554763b90bf35fbfca7fec289` |
+| `HO-07A` | 7a · Разговорный запрос с уточнением адресата | `holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose` | `working_e2e` | `M` | `cafe-05` (уточнение между `cafe-05` и `cafe-02` в БД) | `3×` | `54cfda6364cabeb20284da5e79e860e3e218e4114bc4c3fd37e3688c03c4d6b3` |
+| `HO-07B` | 7b · Добавление хоста при неточном описании | `holdout/e2e/onboarding/01-wrong-description-remark-confirm` | `add_server_e2e` | `I` | `cafe-05` | `3×` | `6dc0cf4f346e517c1dab01472f6d47fdd494f1ea62533596df6faad1dfa143d1` |
 
 - Все 8 листов входят в каждый из трёх проходов (`R1=8`, `R2=8`, `R3=8`), поэтому разброс по повторам на фиксированном составе (`compute_fixed_sample_repeat_spread`) охватывает 100 % закрытого пакета.
-- В сценарии `HO-07A` проверяется отсутствие преждевременного делегирования до ответа пользователя на уточнение; в сценарии `HO-07B` проверяются исправление неточного описания по данным осмотра, замечание к карточке, подтверждение, установка `H13`, сохранённый паспорт без ложных тегов и последующая рабочая проба.
+- В сценарии `HO-07A` проверяется уточнение между двумя равноправными торговыми точками (`cafe-05` и добавленной в реестр SQLite `cafe-02`) и отсутствие преждевременного делегирования до ответа пользователя; в сценарии `HO-07B` проверяются исправление неточного описания по данным осмотра, замечание к карточке, подтверждение, установка `H13`, сохранённый паспорт без ложных тегов и последующая рабочая проба (в живом режиме с реальными системными часами UTC и `cpu_sample_interval_s=0.5`).
+- Для детерминированно засеянных фактов (история Telegraf v1, срок TLS, журналы и дампы) эталон сверяет точные числа; для живых Type-B и ОС-зависимых ручек (`web.now_probe` latency, `docker.now_containers`, `host.now_resources`, `host.ssh_access`, паспорт и пост-проба `HO-07B`) судья сверяет ответ с фактическим выводом соответствующей ручки данного прогона.
 
 <a id="execution"></a>
 
