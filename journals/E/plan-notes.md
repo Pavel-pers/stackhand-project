@@ -1,6 +1,6 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
-## Completed Group E Roadmap (`E-F01` .. `E-F19`)
+## Completed Group E Roadmap (`E-F01` .. `E-F20`)
 - **E-F01..E-F06:** Merged onto `main` (`E01`–`E16` complete, `canon-E-codex-judge` merged `main@3a059d0`).
 - **E-F07..E-F09:** Merged onto `main` (`CP4-baseline` `E17`/`E18`, `E-F08` L40 prompt/catalog shootout leading to `A-10`, `canon-adr008-rd005` co-signed `APPROVED`, `E-F09` hygiene cleanup).
 - **E-F10..E-F11:** Merged onto `main` (External Audit Findings #2 & #3 closed, `reconcile_chain_report_with_judge` across `infer`/`judge`/`recompute`, `e19-a10` `3/2/1` rebuilt package audited read-only `PASS` with `739/739` Group I `I-9` parity).
@@ -11,17 +11,18 @@
 - **E-F16 (`CP-O2 Peer Bug #2` — 3-Way GPU Parity Hotfix):** Merged onto `main@cc2dd3a` (`e97aa55` code + `1599ab9` docs; 18-case 3-way GPU parity `E==U==I` verified in CP-O2).
 - **E-F17 (`CP-O2 Final Bug #6` — `run_system_i06_scenario` `manifest_extra` & Non-42/Zero-Seed Replay Parity):** Merged onto `main@9c3a05f` (`2626a37` code + `d2410df` docs; CP-O2 113/113 green).
 - **E-F18 (Live `O-06` Hotfix at `110/489` — `bundle_anchors.json` `"entries"` + `--resume` backfill + `*ssh-key*` dict-key audit):** Merged onto `main@52ee7f4` (`1a52d89` code + `ce33b8c` docs; unblocked live `O-06` through `220/489`).
-- **E-F19 (Live `O-06` Hardening & Strict Replay Fixes — `470d9c1`, Ready for merge):**
-  - `E-F19a`: `InfrastructureOutageError` + `classify_infrastructure_outage` + `max_consecutive_infra_failures=2` (spotless `observations.jsonl`/`bundle_anchors.json`, zero false trips on legitimate timeouts).
-  - `E-F19b`: `_ReplaySnapshotRecorder` capturing `work_initial`/`wait_prompt`/`add_initial` + receipts across `working_e2e`, `add_server_e2e`, `chains` (`>=10` fresh traces `matched` offline under `ReplayIsolationGuard` + `pytest-socket` + `pytest-httpx`).
-  - `E-F19c`: diagnosed & fixed all 3 `key_order_or_formatting_diff` root causes (**`155/155`** live `node_isolate` bundles `matched` read-only, `O-04-T07` unchanged, 0 Group O changes needed, `--resume` 100% compatible with `runs/o06-qwen38-27b/manifest.json`).
-  - Verified: **`386 passed, 1 skipped`** (`pytests/eval` + `pytests/observability`), **`1,089`** Python sibling tests 0 failures, **`ruff` clean**, hygiene clean.
+- **E-F19 (Live `O-06` Hardening & Strict Replay Fixes):** Merged onto `main@a4233a5` (`470d9c1` code + `b5da346` docs; Batch O CP-O3 closed with `489/489` live `runs/o06-qwen38-27b/` reconciled `2,801/2,801` by Group I `I-15`).
+- **E-F20 (Closed Holdout E2E Dataset `tests_holdout/` + Full Holdout Execution, Replay, Release-Gate & Canon Sync — `aa064b7`, Ready for merge):**
+  - Created `tests_holdout/` (`holdout-e2e-v1`, 8 realistic Russian SMB E2E scenarios × `3×` = 24 planned runs, `dataset_hash=a1711a85…`, `repeat_schedule_hash=a0acde84…`, `check_holdout_contamination ok=True`, frozen `tests/` 0-byte diff).
+  - Implemented `stackhand/eval/holdout.py` (symmetric virtual + reversible live-stand setup with `assert_not_clean_probe`), `--split holdout|closed_holdout`, `--holdout-tests-dir`, `--holdout-run-dir`, `closed_split_status` in `release_gate.py`, and `_derive_replay_host_runtime_context` in `strict_replay.py`.
+  - Verified offline: **`9/9`** `test_holdout_e2e.py` (all 8 scenarios E2E + strict `O-04` replay `matched`, `O-07` `PublicHoldoutOutcomeRow` firewall, Group I `extract_manifest_repeat_schedule` hash parity), **`402 passed, 1 skipped`** (`pytests/eval`+`pytests/observability`), **`1,104`** Python sibling tests 0 failures, **`ruff check stackhand pytests` clean**.
+  - Synced `docs/evaluation/holdout-e2e.md` + 6 Group E canon/eval docs (independently reviewed `APPROVED`).
 
-## Post-Release Future Work & Active Watchpoints (Updated for `RD-008`)
+## Post-Release Future Work & Active Watchpoints (Updated for `E-F20` & `RD-008`)
 - **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
-- **P-E06 (Updated 2026-12-18 per `RD-008` — Observability Batch `O-06` & Release Gate):** Under `RD-008`, `3/2/1` (`489` runs on open frozen `0.5`, plus optional `--promote-to-3x`) is now the **single final profile** for both evaluation and release — **no separate `5×` release cycle is required** (`--repeat-schedule 5x` is retained strictly for backward compatibility). Mandatory release gates remain: full `3/2/1` on leader **`stackhand-qwen38-27b:q8`** (`O-06`), blocking `system` suite, toolkit install/rollback audit (`clean`/`residual`), Package-E self-check, exported R1 manual-verification ledger (`0/N` awaiting authors), and honest `partial` disclosure of the absent closed/holdout split in `0.5` until a separately versioned holdout package is agreed and added.
-- **Upcoming Live Execution (`O-06` 489-Run Leader Cycle + `O-07` Evidence Handoff):** Upon Root's merge of `E-F15` and exclusive L40 + 6-VPS stand handoff, Group E is ready to run the strict `--o06-leader-only --repeat-schedule 3-2-1` cycle on `stackhand-qwen38-27b:q8` with live pre-reset strict v2 `O-04` bundles, TTFT + HW GPU attribution, Codex CLI judging, R1 full-key ledger export (`0/N` pending authors), `system` 40/40 canary, and clean stand restore audit, handing artifacts cleanly to Group O (`O-07`) & Group I (`I12`).
-- **Worktree Hygiene Note for Root:** `coder-E/frontend/node_modules` needs `echarts` synced from `main` (Group U's newly merged `frontend/src/operator/EChartSvg.tsx`) so `pytests/app/test_openapi_ts.py` passes inside `coder-E` too.
+- **P-E06 (Updated 2026-12-19 — Closed Holdout `holdout-e2e-v1` Live Run):** Once `E-F20` is merged on `main` and L40 GPU is provided, execute `stackhand-eval baseline --o06-leader-only --split holdout --repeat-schedule 3-2-1` (24 planned runs on `stackhand-qwen38-27b:q8` across the 5 stand VPSes) with strict pre-reset v2 `O-04` bundles, Codex CLI judging, R1 ledger export, clean `Stand I` restore audit, and `evaluate_release_canary(..., holdout_run_dir=...)` transitioning `closed_split_status` from `partial` to `complete`.
+- **Multi-Variant Cartesian Applicability Polish (Trigger: next `recompute` polish pass if Root schedules):** Noted from Group I `I-15` (`o06_27b_reconciliation.md`): on 3 open `0.5` multi-variant leaves (`log-summary`, `03-too-many-servers`, `16-two-servers-composition`), disjoint variants apply to different metrics; restricting `build_expected_units_by_metric_from_plan` to applicable variant keys rather than leaf Cartesian expansion will close those 4 `None` vs observed-variant notes cleanly.
+- **Worktree Hygiene Note for Root:** `coder-E/frontend/node_modules` lacks `echarts` types from `O-05` (`test_openapi_ts.py` only; 0 Python failures).
 - **Frozen v0.5 Dataset Generator Backlog:** Populate prior `history` on the 3 frozen generated leaves (`clarify/03-c-connection-timeout`, `clarify/04-c-ssh-key-rejected`, `delegated/11-cafe-by-address`) in a future v0.6 dataset release (keeping v0.5 `dataset_hash` `a3774a04…` invariant).
 
 ## Closed Promises
