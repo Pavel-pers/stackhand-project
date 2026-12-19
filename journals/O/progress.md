@@ -4,9 +4,16 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **`O-Hotfix-1` COMPLETE (`group-O-code@0fb9e23` atop `main@17e011a`) — unblocking live 489-run `O-06` 27B evaluation!**
+- Active status: **`O-Hotfix-2` COMPLETE (`group-O-code@885edf2` atop `main@52ee7f4`) — verified read-only on live `runs/o06-qwen38-27b/` (`213/213` files, `0` leaks, `ok=True`, `584/584` facts)! Ready for final live `O-07` generation once live `O-06` reaches `489/489`.**
 
-## 2026-12-18 22:06 UTC — Live Hotfix `O-Hotfix-1` (Auth-Scheme Secret Detector False Positive Fix)
+## 2026-12-19 08:08 UTC — Live Dry-Run Hotfix `O-Hotfix-2` (Public O-07 Prose Sanitization)
+- **Code commit (`group-O-code`):** `885edf2` (`885edf26d780581ef69f8073410d450958491718`) — `fix(O): sanitize IPv4 and secret patterns in O-07 public Markdown prose (O-Hotfix-2)` (atop `main@52ee7f4`).
+- **Delivered:** `sanitize_public_prose_for_markdown` applied at untrusted free-text public rendering boundaries in `stackhand/observability/failures.py` (`safe_log.py` & `scan_public_markdown_for_leaks` strictly untouched/unweakened) + `incidents/*.md` scan in `verify_rendered_o07_bundle` + 2 comprehensive regression tests in `pytests/observability/test_o07_failures.py` (`OD-009`).
+- **Verified checks:**
+  - Read-only live dry-run on `runs/o06-qwen38-27b/` (rendered to `/tmp`, cleaned up): `213` files rendered with `enforce_leak_check=True` -> `verify_rendered_o07_bundle` **`ok=True`**, `index/file/design_doc_parity=211/211`, `fact_parity=584/584`, `link_errors=()`, `value_errors=()`, **`leak_findings=()` (0 leaks)** (`4` IP-redacted files, `0` false-positive `[redacted]` files).
+  - `ruff format --check` (`2 files already formatted`), `ruff check` (`All checks passed!`), `mypy --follow-imports=silent stackhand/observability pytests/observability` (`Success: no issues found in 16 source files`), `pytest pytests/observability/ -v` (**`148 passed, 1 skipped in 13.70s`**).
+
+## 2026-12-18 22:06 UTC — Live Hotfix `O-Hotfix-1` (Auth-Scheme Secret Detector False Positive Fix) — MERGED (`main@9c3a05f`)
 - **Code commit (`group-O-code`):** `0fb9e23` (`0fb9e2306e5379f77131bb3e0c97234d4d67b58c`) — `fix(O): tighten auth-scheme secret detector to avoid natural-language false positives (O-Hotfix-1)`.
 - **Delivered:** Single shared `has_auth_scheme_secret` in `stackhand/observability/safe_log.py` (re-exported in `__init__.py`, reused in `replay_bundle.py`, 0 duplicate `_AUTH_SCHEME_RE` remaining) + 33 prose & real-credential regression tests in `test_o01_helpers.py` & `test_o04_bundle.py` (`OD-008`).
 - **Verified checks:** `ruff format --check` (`5 files already formatted`), `ruff check` (`All checks passed!`), `mypy --follow-imports=silent stackhand/observability pytests/observability` (`Success: no issues found in 16 source files`), `pytest pytests/observability/ pytests/app/test_o01_observability.py pytests/app/test_secret_scrubbing.py` (`162 passed, 1 skipped in 15.26s`).
