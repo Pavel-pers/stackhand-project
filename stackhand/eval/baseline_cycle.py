@@ -28,12 +28,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import inspect
 import json
 import math
 import os
 import re
+import socket
 import stat
 import sys
 from collections import Counter
@@ -43,7 +45,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic_ns
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
 
 from stackhand.app.journal import assert_no_secrets
 from stackhand.eval.baseline_executors import (
@@ -254,6 +256,320 @@ class O06PreSendValidationError(ResumeCompatibilityError):
 
 class CompatibilityBlockedError(RuntimeError):
     """Raised when launching a canonical low-mode baseline on a build failing F07-T01 gate."""
+
+
+class InfrastructureOutageError(RuntimeError):
+    """Raised when consecutive infer units hit remote LLM/GPU infrastructure outage (Wave ``E-F19a``)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        consecutive_failures: int,
+        threshold: int,
+        unit_key: tuple[str, str, int],
+        reason: str,
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.consecutive_failures: int = int(consecutive_failures)
+        self.threshold: int = int(threshold)
+        self.unit_key: tuple[str, str, int] = unit_key
+        self.reason: str = str(reason)
+        self.details: dict[str, Any] = dict(details or {})
+
+
+class InfrastructureOutageClassification(NamedTuple):
+    """Structured result from :func:`classify_infrastructure_outage`."""
+
+    is_outage: bool
+    reason: str | None
+    details: dict[str, Any]
+
+
+_INFRA_OS_ERRNOS: frozenset[int] = frozenset(
+    code
+    for name in ("ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EHOSTDOWN", "ENETDOWN")
+    if (code := getattr(errno, name, None)) is not None
+)
+
+_INFRA_EXC_CLASS_NAMES: frozenset[str] = frozenset(
+    {
+        "ConnectionRefusedError",
+        "ConnectError",
+        "ConnectTimeout",
+        "APIConnectionError",
+        "ProxyError",
+    }
+)
+
+_PURE_TIMEOUT_EXC_CLASS_NAMES: frozenset[str] = frozenset(
+    {
+        "TimeoutError",
+        "ReadTimeout",
+        "WriteTimeout",
+        "PoolTimeout",
+    }
+)
+
+_INFRA_CONNECT_ERROR_RE = re.compile(
+    r"(?:"
+    r"connectionrefusederror|connection refused|econnrefused|"
+    r"connecterror|connecttimeout|apiconnectionerror|"
+    r"no route to host|ehostunreach|host is unreachable|"
+    r"network is unreachable|enetunreach|"
+    r"name or service not known|nodename nor servname|temporary failure in name resolution|"
+    r"failed to establish a new connection|all connection attempts failed|"
+    r"cannot connect to host|transport connect|network transport error|"
+    r"nvidia-smi stream exited"
+    r")",
+    re.IGNORECASE,
+)
+
+_GPU_STREAM_OUTAGE_RE = re.compile(
+    r"(?:"
+    r"nvidia-smi stream exited|"
+    r"connection refused|econnrefused|"
+    r"no route to host|ehostunreach|host is unreachable|"
+    r"network is unreachable|enetunreach|"
+    r"name or service not known|nodename nor servname|"
+    r"stream.*exited|sampler.*exited|"
+    r"ssh.*(?:exited|failed|refused|closed|broken|unreachable|timeout)|"
+    r"broken pipe|unreachable"
+    r")",
+    re.IGNORECASE,
+)
+
+_NON_OUTAGE_GPU_MISSING_REASONS: frozenset[str] = frozenset(
+    {
+        "sampler_not_configured",
+        "gpu_sampler_not_attached",
+        "scripted_attempt",
+        "no_model_calls",
+        "window_empty",
+        "not_attached",
+        "disabled",
+    }
+)
+
+
+def _iter_exception_chain(exc: BaseException) -> Iterator[BaseException]:
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        yield cur
+        nxt = cur.__cause__ if cur.__cause__ is not None else cur.__context__
+        cur = nxt
+
+
+def _extract_gpu_fields(gpu_obj: Any) -> tuple[float | None, int | None, bool | None, list[str]]:
+    if gpu_obj is None:
+        return None, None, None, []
+    if isinstance(gpu_obj, Mapping):
+        gpu_sec = gpu_obj.get("gpu_seconds")
+        gpu_ns = gpu_obj.get("gpu_time_ns")
+        gpu_comp = gpu_obj.get("gpu_complete")
+        raw_reasons = [
+            gpu_obj.get("missing_reason"),
+            gpu_obj.get("gpu_missing_reason"),
+            gpu_obj.get("error"),
+            gpu_obj.get("stream_error"),
+        ]
+    else:
+        gpu_sec = getattr(gpu_obj, "gpu_seconds", None)
+        gpu_ns = getattr(gpu_obj, "gpu_time_ns", None)
+        gpu_comp = getattr(gpu_obj, "gpu_complete", None)
+        raw_reasons = [
+            getattr(gpu_obj, "missing_reason", None),
+            getattr(gpu_obj, "gpu_missing_reason", None),
+            getattr(gpu_obj, "error", None),
+            getattr(gpu_obj, "stream_error", None),
+        ]
+    reasons: list[str] = []
+    for r in raw_reasons:
+        if isinstance(r, str) and r.strip() and r.strip() not in reasons:
+            reasons.append(r.strip())
+    eff_sec = float(gpu_sec) if isinstance(gpu_sec, (int, float)) and not isinstance(gpu_sec, bool) else None
+    eff_ns = int(gpu_ns) if isinstance(gpu_ns, int) and not isinstance(gpu_ns, bool) else None
+    eff_comp = bool(gpu_comp) if isinstance(gpu_comp, bool) else None
+    return eff_sec, eff_ns, eff_comp, reasons
+
+
+def classify_infrastructure_outage(
+    record_or_exc: BaseException | Mapping[str, Any] | None = None,
+    *,
+    events: Sequence[Mapping[str, Any]] | None = None,
+    gpu_measurement: Any | None = None,
+) -> InfrastructureOutageClassification:
+    """Classify whether a live ``--phase infer`` unit hit a remote LLM/GPU infrastructure outage.
+
+    Strict non-misclassification guards:
+    - Any unit with >= 1 completed ``model.finished(status='ok')`` call is NEVER an outage.
+    - Any unit with measured positive ``gpu_seconds > 0`` / ``gpu_time_ns > 0`` is NEVER an outage.
+    - Pure model/step read timeouts (e.g. ``TimeoutError``, ``ReadTimeout`` without connect or
+      GPU-stream outage) are NEVER misclassified as outages.
+    - Offline tests with unattached GPU sampler (``sampler_not_configured`` /
+      ``gpu_sampler_not_attached``) never trigger false outages.
+    """
+    exc: BaseException | None = record_or_exc if isinstance(record_or_exc, BaseException) else None
+    record: Mapping[str, Any] | None = (
+        record_or_exc if isinstance(record_or_exc, Mapping) else None
+    )
+
+    if events is not None:
+        ev_list = [e for e in events if isinstance(e, Mapping)]
+    elif record is not None:
+        raw_evs = record.get("new_events") or record.get("events") or ()
+        ev_list = [e for e in raw_evs if isinstance(e, Mapping)] if isinstance(raw_evs, Sequence) else []
+    else:
+        ev_list = []
+
+    gpu_obj = gpu_measurement if gpu_measurement is not None else (
+        record.get("gpu_measurement") if record is not None else None
+    )
+    gpu_sec, gpu_ns, gpu_comp, gpu_missing_reasons = _extract_gpu_fields(gpu_obj)
+
+    ok_model_calls = 0
+    failed_model_events: list[tuple[str, str]] = []
+    for ev in ev_list:
+        if ev.get("kind") != "model.finished":
+            continue
+        payload = ev.get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        status = str(payload.get("status") or "").strip().lower()
+        if status == "ok":
+            ok_model_calls += 1
+        else:
+            detail = str(payload.get("error_detail") or payload.get("detail") or payload.get("error") or "")
+            failed_model_events.append((status, detail))
+
+    # Hard guard 1: real model responses succeeded -> NOT an infrastructure outage.
+    if ok_model_calls > 0:
+        return InfrastructureOutageClassification(
+            False,
+            None,
+            {"ok_model_calls": ok_model_calls, "guard": "model_calls_succeeded"},
+        )
+
+    # Hard guard 2: GPU actually ran and measured positive GPU time -> NOT an infrastructure outage.
+    if (gpu_sec is not None and gpu_sec > 0.0) or (gpu_ns is not None and gpu_ns > 0):
+        return InfrastructureOutageClassification(
+            False,
+            None,
+            {"gpu_seconds": gpu_sec, "gpu_time_ns": gpu_ns, "guard": "gpu_measured_positive"},
+        )
+
+    # Path A: Raised transport/connectivity exception.
+    if exc is not None:
+        for cur in _iter_exception_chain(exc):
+            cls_name = type(cur).__name__
+            msg = str(cur)
+            if isinstance(cur, (ConnectionRefusedError, ConnectionResetError, BrokenPipeError, socket.gaierror)):
+                return InfrastructureOutageClassification(
+                    True,
+                    f"raised_transport_outage:{cls_name}",
+                    {"exception_type": cls_name, "exception_detail": msg[:300], "ok_model_calls": 0},
+                )
+            if cls_name in _INFRA_EXC_CLASS_NAMES:
+                return InfrastructureOutageClassification(
+                    True,
+                    f"raised_transport_outage:{cls_name}",
+                    {"exception_type": cls_name, "exception_detail": msg[:300], "ok_model_calls": 0},
+                )
+            if (
+                isinstance(cur, OSError)
+                and not isinstance(cur, TimeoutError)
+                and cur.errno in _INFRA_OS_ERRNOS
+            ):
+                return InfrastructureOutageClassification(
+                    True,
+                    f"raised_os_network_outage:errno_{cur.errno}",
+                    {
+                        "exception_type": cls_name,
+                        "errno": cur.errno,
+                        "exception_detail": msg[:300],
+                        "ok_model_calls": 0,
+                    },
+                )
+            if _INFRA_CONNECT_ERROR_RE.search(msg):
+                return InfrastructureOutageClassification(
+                    True,
+                    f"raised_connect_outage:{cls_name}",
+                    {"exception_type": cls_name, "exception_detail": msg[:300], "ok_model_calls": 0},
+                )
+
+    # Path B1: Returned unit record or model.finished events show Ollama/host connect outage (with 0 ok calls).
+    for m_status, m_detail in failed_model_events:
+        if _INFRA_CONNECT_ERROR_RE.search(m_detail):
+            return InfrastructureOutageClassification(
+                True,
+                f"model_transport_outage:{m_status}",
+                {
+                    "ok_model_calls": 0,
+                    "model_status": m_status,
+                    "error_detail": m_detail[:300],
+                },
+            )
+        if m_status in ("network", "transport", "transport_error") and "readtimeout" not in m_detail.lower():
+            return InfrastructureOutageClassification(
+                True,
+                f"model_network_outage:{m_status}",
+                {
+                    "ok_model_calls": 0,
+                    "model_status": m_status,
+                    "error_detail": m_detail[:300],
+                },
+            )
+
+    if record is not None:
+        err_candidates: list[tuple[str, str]] = []
+        for field_name in ("runtime_error", "error"):
+            val = record.get(field_name)
+            if isinstance(val, str) and val.strip():
+                err_candidates.append((field_name, val.strip()))
+        comp = record.get("completeness")
+        if isinstance(comp, Mapping) and isinstance(comp.get("reason"), str) and comp["reason"].strip():
+            err_candidates.append(("completeness.reason", comp["reason"].strip()))
+        for src_field, err_text in err_candidates:
+            if _INFRA_CONNECT_ERROR_RE.search(err_text):
+                return InfrastructureOutageClassification(
+                    True,
+                    f"record_transport_outage:{src_field}",
+                    {
+                        "ok_model_calls": 0,
+                        "source_field": src_field,
+                        "error_detail": err_text[:300],
+                    },
+                )
+
+    # Path B2: GPU sampler / host stream outage paired with zero completed model responses.
+    if gpu_sec is None and gpu_comp is False:
+        for reason_str in gpu_missing_reasons:
+            low = reason_str.lower()
+            if low in _NON_OUTAGE_GPU_MISSING_REASONS:
+                continue
+            if _GPU_STREAM_OUTAGE_RE.search(reason_str):
+                return InfrastructureOutageClassification(
+                    True,
+                    "gpu_sampler_stream_outage",
+                    {
+                        "ok_model_calls": 0,
+                        "gpu_seconds": None,
+                        "gpu_complete": False,
+                        "gpu_missing_reason": reason_str[:300],
+                    },
+                )
+
+    if exc is not None and type(exc).__name__ in _PURE_TIMEOUT_EXC_CLASS_NAMES:
+        return InfrastructureOutageClassification(
+            False,
+            None,
+            {"guard": "pure_model_timeout", "exception_type": type(exc).__name__},
+        )
+
+    return InfrastructureOutageClassification(False, None, {"ok_model_calls": ok_model_calls})
 
 
 def validate_o06_request_payload(
@@ -3183,6 +3499,7 @@ class BaselineCycleConfig:
     skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
+    max_consecutive_infra_failures: int | None = 2
 
     @property
     def run_dir(self) -> Path:
@@ -4413,6 +4730,16 @@ class BaselineCycleOrchestrator:
                     total_items = len(exec_items)
                     live_catch = bool(stand_cfg is not None and stand_cfg.stand_mode == "live")
                     write_lock = asyncio.Lock()
+                    infra_threshold = (
+                        int(self.config.max_consecutive_infra_failures)
+                        if (
+                            self.config.max_consecutive_infra_failures is not None
+                            and int(self.config.max_consecutive_infra_failures) > 0
+                        )
+                        else None
+                    )
+                    consecutive_infra_failures = 0
+                    breaker_error: InfrastructureOutageError | None = None
                     deadline_dt: datetime | None = None
                     if self.config.deadline_utc:
                         raw_dl = str(self.config.deadline_utc).strip()
@@ -4445,6 +4772,9 @@ class BaselineCycleOrchestrator:
                         *,
                         use_unit_interval_fallback: bool,
                     ) -> None:
+                        nonlocal consecutive_infra_failures, breaker_error
+                        if breaker_error is not None:
+                            return
                         item_build = build_id.with_seed(item.seed)
                         t_item_start = monotonic_ns()
                         interval_ctx = (
@@ -4452,13 +4782,26 @@ class BaselineCycleOrchestrator:
                             if use_unit_interval_fallback
                             else contextlib.nullcontext([])
                         )
+                        raised_exc: BaseException | None = None
+                        raw_res: dict[str, Any] | None = None
                         with interval_ctx as gpu_box:
                             try:
-                                raw_res = active_executor(item, item_build, role_prompts, prompt_hashes)
-                                if inspect.isawaitable(raw_res):
-                                    raw_res = await raw_res
+                                maybe_res = active_executor(item, item_build, role_prompts, prompt_hashes)
+                                if inspect.isawaitable(maybe_res):
+                                    raw_res = await maybe_res
+                                else:
+                                    raw_res = maybe_res
                             except Exception as exc:
-                                if not live_catch:
+                                raised_exc = exc
+                                exc_cls = (
+                                    classify_infrastructure_outage(
+                                        exc,
+                                        gpu_measurement=gpu_box[0] if gpu_box else None,
+                                    )
+                                    if infra_threshold is not None
+                                    else InfrastructureOutageClassification(False, None, {})
+                                )
+                                if not live_catch and not exc_cls.is_outage:
                                     raise
                                 err_msg = f"runtime_exception:{type(exc).__name__}:{exc}"
                                 sys.stderr.write(
@@ -4489,11 +4832,64 @@ class BaselineCycleOrchestrator:
                                 }
                         wall_s = (monotonic_ns() - t_item_start) / 1e9
 
+                        assert raw_res is not None
                         raw_events = list(raw_res.get("new_events") or raw_res.get("events") or ())
                         enriched_events, gpu_meas = self._gpu_hook.enrich_model_events(
                             raw_events,
                             gpu_box[0] if gpu_box else None,
                         )
+
+                        # Wave E-F19a circuit-breaker: detect genuine remote LLM/GPU infrastructure outage
+                        # BEFORE appending corrupted zero-call records to observations.jsonl / bundle_anchors.json!
+                        if infra_threshold is not None:
+                            outage_cls = (
+                                classify_infrastructure_outage(
+                                    raised_exc,
+                                    events=enriched_events,
+                                    gpu_measurement=gpu_meas,
+                                )
+                                if raised_exc is not None
+                                else classify_infrastructure_outage(
+                                    raw_res,
+                                    events=enriched_events,
+                                    gpu_measurement=gpu_meas,
+                                )
+                            )
+                            if not outage_cls.is_outage and raised_exc is not None:
+                                outage_cls = classify_infrastructure_outage(
+                                    raw_res,
+                                    events=enriched_events,
+                                    gpu_measurement=gpu_meas,
+                                )
+                            if outage_cls.is_outage:
+                                async with write_lock:
+                                    consecutive_infra_failures += 1
+                                    count_now = consecutive_infra_failures
+                                    reason_str = outage_cls.reason or "infrastructure_outage"
+                                    sys.stderr.write(
+                                        f"[infra-outage {count_now}/{infra_threshold}] "
+                                        f"{item.stage} {item.test_id}[{item.variant}] r={item.repeat}: "
+                                        f"{reason_str} (record NOT persisted so --resume retries cleanly)\n"
+                                    )
+                                    sys.stderr.flush()
+                                    if count_now >= infra_threshold:
+                                        err_obj = InfrastructureOutageError(
+                                            f"Infrastructure outage circuit-breaker tripped after "
+                                            f"{count_now} consecutive outage unit(s) "
+                                            f"(threshold={infra_threshold}, last_unit={item.unit_key}, "
+                                            f"reason={reason_str}). Stopped scheduling new units; "
+                                            f"observations.jsonl and bundle_anchors.json were left clean "
+                                            f"for --resume once infrastructure recovers.",
+                                            consecutive_failures=count_now,
+                                            threshold=infra_threshold,
+                                            unit_key=item.unit_key,
+                                            reason=reason_str,
+                                            details=outage_cls.details,
+                                        )
+                                        if breaker_error is None:
+                                            breaker_error = err_obj
+                                        raise breaker_error
+                                return
 
                         e2e_broken = bool(raw_res.get("e2e_broken_before_final", False))
                         raw_pending = list(raw_res.get("pending_judge_tasks") or ())
@@ -4641,6 +5037,9 @@ class BaselineCycleOrchestrator:
                             obs_record["chain_report"] = reconcile_chain_report_with_judge(obs_record)
 
                         async with write_lock:
+                            if breaker_error is not None:
+                                return
+                            consecutive_infra_failures = 0
                             _append_jsonl_crash_safe(obs_path, obs_record)
                             if (
                                 obs_record.get("replay_bundle_path")
@@ -4684,6 +5083,8 @@ class BaselineCycleOrchestrator:
 
                     cursor = 0
                     while cursor < len(pending_indexed):
+                        if breaker_error is not None:
+                            raise breaker_error
                         if deadline_dt is not None and datetime.now(UTC) >= deadline_dt:
                             sys.stderr.write(
                                 f"[deadline] reached {deadline_dt.isoformat()} after "
@@ -4715,13 +5116,25 @@ class BaselineCycleOrchestrator:
                                 _sem: asyncio.Semaphore = sem,
                             ) -> None:
                                 async with _sem:
+                                    if breaker_error is not None:
+                                        return
                                     if deadline_dt is not None and datetime.now(UTC) >= deadline_dt:
                                         return
                                     await _execute_one(idx_i, it_i, use_unit_interval_fallback=False)
 
-                            await asyncio.gather(*(_bounded_run(ix, it) for ix, it in batch))
+                            batch_results = await asyncio.gather(
+                                *(_bounded_run(ix, it) for ix, it in batch),
+                                return_exceptions=True,
+                            )
+                            if breaker_error is not None:
+                                raise breaker_error
+                            for b_res in batch_results:
+                                if isinstance(b_res, BaseException):
+                                    raise b_res
                         else:
                             await _execute_one(item_idx, item, use_unit_interval_fallback=True)
+                            if breaker_error is not None:
+                                raise breaker_error
                             cursor += 1
                 finally:
                     self._gpu_hook.sampler = prev_sampler
@@ -4869,6 +5282,8 @@ __all__ = [
     "GpuTimeStatus",
     "I10LongContextVerification",
     "I10StageSummary",
+    "InfrastructureOutageClassification",
+    "InfrastructureOutageError",
     "ItemExecutorFn",
     "ManualReviewStatus",
     "O06PreSendValidationError",
@@ -4897,6 +5312,7 @@ __all__ = [
     "build_working_e2e_executor",
     "check_pair_compatibility_for_low_mode",
     "check_single_digest_series_integrity",
+    "classify_infrastructure_outage",
     "cleanup_live_stand_hosts_to_i",
     "create_optional_telemetry_recorder",
     "create_turn_runner_with_optional_gpu_sampler",

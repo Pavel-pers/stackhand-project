@@ -3414,3 +3414,279 @@ def test_e_f18_summary_ledger_and_manifest_all_three_ssh_key_ids(tmp_path: Path)
         assert_no_secrets(rman, path=f"$.runner_manifest_{mode}")
         assert tid not in rman["seeds"]
         assert any(leaf["test_id"] == tid and "seeds" in leaf for leaf in rman["selection"]["selected_leaves"])
+
+
+# ---------------------------------------------------------------------------
+# Wave E-F19c: Strict Replay Fixes for All 3 Live node_isolate Key-Order Diffs
+# ---------------------------------------------------------------------------
+
+
+def _rewrite_bundle_file_and_inventory(bundle_dir: Path, filename: str, payload: Any) -> str:
+    """Rewrite one bundle JSON file canonically (sort_keys=True) and update bundle_inventory.json."""
+    from stackhand.observability.replay_bundle import _canonical_json_bytes, _sha256_bytes
+
+    target = bundle_dir / filename
+    raw_bytes = _canonical_json_bytes(payload)
+    target.write_bytes(raw_bytes)
+
+    inv_path = bundle_dir / "bundle_inventory.json"
+    inv = json.loads(inv_path.read_text(encoding="utf-8"))
+    for entry in inv["files"]:
+        if entry["path"] == filename:
+            entry["sha256"] = _sha256_bytes(raw_bytes)
+            entry["size_bytes"] = len(raw_bytes)
+            break
+    inv_bytes = _canonical_json_bytes(inv)
+    inv_path.write_bytes(inv_bytes)
+    return _sha256_bytes(inv_bytes)
+
+
+@pytest.mark.asyncio
+async def test_f19c_handle_wire_str_preserves_original_nested_key_order_without_weakening_t07(
+    tmp_path: Path,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """E-F19c Case 3: ``11-fresh-backup-record-path`` handle replay preserves original ``wire_str`` key order while keeping O-04-T07 strict."""
+    from stackhand.eval.package import load_test_package
+    from stackhand.eval.runner import load_role_prompts
+
+    tid = "main/node-isolate/local/handle-choice/11-fresh-backup-record-path"
+    pkg = load_test_package(TESTS_DIR, tid)
+    variant = pkg.variants["default"]
+    role_prompts, role_hashes = load_role_prompts(PROMPTS_DIR)
+
+    # 1st model call invokes host.backup_files (whose fixture has data keys path, mtime, size_gb — NOT alphabetical!),
+    # 2nd model call returns answer.
+    client = _make_scripted_client(
+        [
+            build_scripted_tool_reply(
+                "host.backup_files",
+                {"path": "/backup/pg"},
+                call_id="call_bk_f19c",
+            ),
+            build_scripted_tool_reply(
+                "answer",
+                {"text": "Свежие бэкапы найдены в /backup/pg: buh_2026-10-27.dump (31 ГБ) и zup_2026-10-27.dump (4.2 ГБ)."},
+                call_id="call_ans_f19c",
+            ),
+        ],
+        seed=501,
+        fixture_ref="e-f19c-case3",
+    )
+    bdir = tmp_path / "bundle_f19c_case3"
+    res = await run_node_isolate_variant(
+        pkg=pkg,
+        variant=variant,
+        repeat=1,
+        attempt_client=client,
+        context_gate=PermissiveContextGate(),
+        role_prompts=role_prompts,
+        role_prompt_hashes=role_hashes,
+        judge_client=None,
+        bundle_export_dir=bdir,
+    )
+    assert res.trace_id is not None and res.replay_bundle_inventory_sha256 is not None
+
+    # Confirm events.json indeed sorted payload.result.data[0] keys alphabetically while wire_str kept original order!
+    evs = json.loads((bdir / "events.json").read_text(encoding="utf-8"))
+    bk_ev = next(
+        ev for ev in evs if ev["kind"] == "tool.finished" and (ev.get("payload") or {}).get("name") == "host.backup_files"
+    )
+    assert list(bk_ev["payload"]["result"]["data"][0].keys()) == ["mtime", "path", "size_gb"]
+    assert bk_ev["payload"]["wire_str"].startswith('{"data":[{"path":"/backup/pg/')
+
+    # 1. Strict offline replay MUST match 100% byte-for-byte with 0 external calls!
+    pytest_socket.disable_socket(allow_unix_socket=True)
+    try:
+        rep_ok = await areplay_trace_strict(
+            bdir,
+            trace_id=res.trace_id,
+            expected_inventory_sha256=res.replay_bundle_inventory_sha256,
+        )
+    finally:
+        pytest_socket.enable_socket()
+    assert rep_ok.status == "matched", rep_ok.to_dict()
+    assert rep_ok.full_replay_verified is True
+    assert rep_ok.isolation is not None and rep_ok.isolation["isolated"] is True
+    assert len(httpx_mock.get_requests()) == 0
+
+    # 2. O-04-T07 intentional wire key-order mutation MUST STILL be caught strictly!
+    reordered_wire = json.dumps(
+        json.loads(bk_ev["payload"]["wire_str"]),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    assert reordered_wire != bk_ev["payload"]["wire_str"]
+    rep_t07 = await areplay_trace_strict(
+        bdir,
+        trace_id=res.trace_id,
+        expected_inventory_sha256=res.replay_bundle_inventory_sha256,
+        wire_override_by_call_id={"call_bk_f19c": reordered_wire},
+    )
+    assert rep_t07.status == "diverged", rep_t07.to_dict()
+    assert rep_t07.full_replay_verified is False
+    assert rep_t07.first_divergence is not None
+    assert rep_t07.first_divergence["field"] == "handle.wire_str"
+    assert rep_t07.first_divergence["divergence_kind"] == "wire_str_raw_bytes"
+    assert rep_t07.first_divergence["raw_vs_semantic"]["status"] == "key_order_or_formatting_diff"
+    assert rep_t07.model_queue_usage["consumed"] == 1  # halted BEFORE consuming 2nd model response!
+
+    # 3. Semantic tampering between payload.result and payload.wire_str MUST STILL fail closed!
+    tampered_evs = json.loads((bdir / "events.json").read_text(encoding="utf-8"))
+    for ev in tampered_evs:
+        if ev["kind"] == "tool.finished" and (ev.get("payload") or {}).get("name") == "host.backup_files":
+            ev["payload"]["result"]["data"][0]["size_gb"] = 999.0
+    tampered_sha = _rewrite_bundle_file_and_inventory(bdir, "events.json", tampered_evs)
+    rep_tamper = await areplay_trace_strict(
+        bdir,
+        trace_id=res.trace_id,
+        expected_inventory_sha256=tampered_sha,
+    )
+    assert rep_tamper.status == "diverged", rep_tamper.to_dict()
+    assert rep_tamper.first_divergence is not None
+    assert rep_tamper.first_divergence["field"] == "handle.result_vs_wire_str"
+    assert rep_tamper.first_divergence["divergence_kind"] == "wire_str_semantic"
+
+
+@pytest.mark.asyncio
+async def test_f19c_legacy_direct_entry_without_raw_json_restores_tool_result_and_arg_key_order(
+    tmp_path: Path,
+    httpx_mock: HTTPXMock,
+) -> None:
+    """E-F19c Cases 1 & 2: pre-E-F18 bundles lacking ``input_data_raw_json`` replay 100% strictly without weakening hash checks."""
+    from stackhand.eval.package import load_test_package
+    from stackhand.eval.runner import load_role_prompts
+
+    role_prompts, role_hashes = load_role_prompts(PROMPTS_DIR)
+
+    # Case 1: init/node-isolate/inspector/limits/01-handles-exhausted (pre-seeded tool_calls[*].result nested key order)
+    tid1 = "init/node-isolate/inspector/limits/01-handles-exhausted"
+    pkg1 = load_test_package(TESTS_DIR, tid1)
+    c1 = _make_scripted_client(
+        [
+            build_scripted_tool_reply(
+                "submit",
+                {
+                    "full-desc": "Сервер 1С на Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ; бэкап в /mnt/nas/pg.",
+                    "tags": ["host"],
+                    "tags-full-desc": {"host": "Ubuntu 22.04.4 LTS, 8 vCPU, 32 ГБ ОЗУ, тома / и /mnt/nas/pg."},
+                },
+                call_id="call_sub_f19c_1",
+            )
+        ],
+        seed=601,
+        fixture_ref="e-f19c-case1",
+    )
+    bdir1 = tmp_path / "bundle_f19c_case1"
+    res1 = await run_node_isolate_variant(
+        pkg=pkg1,
+        variant=pkg1.variants["default"],
+        repeat=1,
+        attempt_client=c1,
+        context_gate=PermissiveContextGate(),
+        role_prompts=role_prompts,
+        role_prompt_hashes=role_hashes,
+        judge_client=None,
+        bundle_export_dir=bdir1,
+    )
+    assert res1.trace_id is not None and res1.replay_bundle_inventory_sha256 is not None
+
+    # First verify freshly exported bundle (WITH input_data_raw_json) matches strictly
+    rep1_fresh = await areplay_trace_strict(
+        bdir1,
+        trace_id=res1.trace_id,
+        expected_inventory_sha256=res1.replay_bundle_inventory_sha256,
+    )
+    assert rep1_fresh.status == "matched", rep1_fresh.to_dict()
+    assert rep1_fresh.full_replay_verified is True
+
+    # Now strip input_data_raw_json to simulate exact pre-E-F18 live bundle layout (sorted input_data only!)
+    snaps1 = json.loads((bdir1 / "state_snapshots.json").read_text(encoding="utf-8"))
+    assert "input_data_raw_json" in snaps1[0]
+    del snaps1[0]["input_data_raw_json"]
+    sha1_legacy = _rewrite_bundle_file_and_inventory(bdir1, "state_snapshots.json", snaps1)
+
+    pytest_socket.disable_socket(allow_unix_socket=True)
+    try:
+        rep1_legacy = await areplay_trace_strict(
+            bdir1,
+            trace_id=res1.trace_id,
+            expected_inventory_sha256=sha1_legacy,
+        )
+    finally:
+        pytest_socket.enable_socket()
+    assert rep1_legacy.status == "matched", rep1_legacy.to_dict()
+    assert rep1_legacy.full_replay_verified is True
+    assert len(httpx_mock.get_requests()) == 0
+
+    # Case 2: main/node-isolate/local/error-formulation/01-ssh-key-rejected (pre-seeded tool_calls[*].arguments.window key order)
+    tid2 = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    pkg2 = load_test_package(TESTS_DIR, tid2)
+    c2 = _make_scripted_client(
+        [
+            build_scripted_tool_reply(
+                "escalate",
+                {
+                    "kind": "infra",
+                    "text": "Не удалось проверить тома: сервер на связи, но SSH-ключ отклонён (auth-rejected).",
+                },
+                call_id="call_esc_f19c_2",
+            )
+        ],
+        seed=602,
+        fixture_ref="e-f19c-case2",
+    )
+    bdir2 = tmp_path / "bundle_f19c_case2"
+    res2 = await run_node_isolate_variant(
+        pkg=pkg2,
+        variant=pkg2.variants["default"],
+        repeat=1,
+        attempt_client=c2,
+        context_gate=PermissiveContextGate(),
+        role_prompts=role_prompts,
+        role_prompt_hashes=role_hashes,
+        judge_client=None,
+        bundle_export_dir=bdir2,
+    )
+    assert res2.trace_id is not None and res2.replay_bundle_inventory_sha256 is not None
+
+    # Freshly exported bundle matches strictly
+    rep2_fresh = await areplay_trace_strict(
+        bdir2,
+        trace_id=res2.trace_id,
+        expected_inventory_sha256=res2.replay_bundle_inventory_sha256,
+    )
+    assert rep2_fresh.status == "matched", rep2_fresh.to_dict()
+    assert rep2_fresh.full_replay_verified is True
+
+    # Strip input_data_raw_json -> sorted input_data has window={end, start}, legacy restore recovers {start, end}!
+    snaps2 = json.loads((bdir2 / "state_snapshots.json").read_text(encoding="utf-8"))
+    del snaps2[0]["input_data_raw_json"]
+    sha2_legacy = _rewrite_bundle_file_and_inventory(bdir2, "state_snapshots.json", snaps2)
+
+    pytest_socket.disable_socket(allow_unix_socket=True)
+    try:
+        rep2_legacy = await areplay_trace_strict(
+            bdir2,
+            trace_id=res2.trace_id,
+            expected_inventory_sha256=sha2_legacy,
+        )
+    finally:
+        pytest_socket.enable_socket()
+    assert rep2_legacy.status == "matched", rep2_legacy.to_dict()
+    assert rep2_legacy.full_replay_verified is True
+
+    # Verify strictness is NOT weakened: tampering a pre-seeded argument value STILL diverges before pop!
+    snaps2_bad = json.loads((bdir2 / "state_snapshots.json").read_text(encoding="utf-8"))
+    snaps2_bad[0]["input_data"]["tool_calls"][0]["arguments"]["window"]["end"] = "2026-10-28T10:00:00+03:00"
+    sha2_bad = _rewrite_bundle_file_and_inventory(bdir2, "state_snapshots.json", snaps2_bad)
+    rep2_bad = await areplay_trace_strict(
+        bdir2,
+        trace_id=res2.trace_id,
+        expected_inventory_sha256=sha2_bad,
+    )
+    assert rep2_bad.status == "diverged", rep2_bad.to_dict()
+    assert rep2_bad.full_replay_verified is False
+    assert rep2_bad.model_queue_usage["consumed"] == 0
+
