@@ -1,0 +1,73 @@
+# Failure Case — 01-cafe-address-applied-r2-01c2b3bd874d
+
+## Identity & Scope
+
+| field | value |
+| --- | --- |
+| case_id | `01-cafe-address-applied-r2-01c2b3bd874d` |
+| dataset | 0.5 |
+| split | main |
+| cycle_id | o06-qwen38-27b |
+| test_id | init/node-isolate/curator/answer-processing/01-cafe-address-applied |
+| test_hash | 4b4e079c5a28f07e8d7417f69af0b12d2e78f72097da5d14bf66c16d0e036dcc |
+| variant | A |
+| repeat | 2 |
+| seed | 788093115 |
+| bucket | main |
+| status | fail |
+| overall_task_outcome | fail |
+| build_version | 9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e |
+| expected_branch | n/a |
+| user_impact | n/a |
+
+## Verdict Decomposition
+
+| component | value |
+| --- | --- |
+| state_status | n/a |
+| text_eval_status | n/a |
+| composite_e2e_status | n/a |
+| first_divergence | n/a |
+| first_divergence_tact | n/a |
+| judge_invoked_for_absent_reply | False |
+
+## Nested Findings (Multiplicity-1)
+
+| fact_id | metric | slice_kind | tact | criterion_number | scope_kind | scope_id | model_call_id | check_flag | model_kind | status | classification | expected | actual | unit | summary |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `fact-94b695b4372307af` | cur-conflict | primary_rb | n/a | n/a | session | eval-9c01be057166 | n/a | metric_fail | candidate | fail | fact | n/a | n/a | n/a | False positive curator QA on consistent servers |
+
+## Evidence & Provenance
+
+### Finding `fact-94b695b4372307af` (cur-conflict)
+
+- **Classification:** fact
+- **Criterion reference:** n/a
+- **Expected branch:** n/a
+- **First divergence:** n/a
+- **Judge basis:** n/a
+- **Manual verification status:** n/a
+- **Gap reason:** n/a
+
+| event_id | scope | seq | trace_id | span_id | role | tact | field_path | expected | actual | unit | excerpt | slice | bundle_ref | bundle_sha256 | gap |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| n/a | session:eval-9c01be057166 | n/a | d0f84f54fb8fd90c76485ce8ed2faf5b | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | bundles/node_isolate__init_node-isolate_curator_answer-processing_01-cafe-address-applied__A__r2 | 55514dcc7fcd39cc7e860be43071ce3dd17e8252935d6f24cf49c2c780f153c0 | n/a |
+
+
+## Causality & Next Actions
+
+- **Proven mechanism:** not_established
+- **Isolated node-test comparison:** n/a
+- **Offline replay result:** n/a
+- **Owner:** unassigned
+- **Proposed single fix:** pending
+- **Regression test:** pending
+- **Cross-references:** none
+
+### Open Hypotheses
+
+- _None._
+
+### Open Gaps
+
+- _None._

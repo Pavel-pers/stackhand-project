@@ -2345,6 +2345,194 @@ def test_o07_hotfix2_leak_scanner_unweakened_strictly_rejects_unredacted_ipv4_se
         )
 
 
+def test_o07_live_v2_state_write_not_misclassified_and_provenance_and_incident_links(
+    tmp_path: Path,
+) -> None:
+    """OD-002 LangGraph state.write != consent violation; judge/chain provenance, /Users/ stripping & incident links."""
+    rec_clean_pass = {
+        "test_id": "main/node-isolate/local/handle-choice/01-clean",
+        "test_hash": "hash-clean-01",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 11,
+        "kind": "node-isolate",
+        "session_id": "eval-clean-01",
+        "trace_ids": ["1" * 32],
+        "replay_bundle_path": "/Users/dev/stackhand-project/runs/o06/bundles/bundle_clean_01",
+        "replay_bundle_inventory_sha256": "a" * 64,
+        "new_events": [
+            {
+                "event_id": "evt-sw-1",
+                "scope_kind": "session",
+                "scope_id": "eval-clean-01",
+                "seq": 1,
+                "kind": "state.write",
+                "role": "local",
+                "trace_id": "1" * 32,
+                "payload": {"scope": "local", "field_name": "quotas", "phase": "applied"},
+            }
+        ],
+        "metric_observations": [
+            {"metric": "local-handle-choice", "status": "pass", "reason": None},
+        ],
+    }
+    rec_judge_fail = {
+        "test_id": "main/node-isolate/orchestrator/report/01-disk-usage",
+        "test_hash": "hash-disk-01",
+        "variant": "default",
+        "repeat": 1,
+        "seed": 22,
+        "kind": "node-isolate",
+        "session_id": "eval-disk-01",
+        "trace_ids": ["2" * 32],
+        "replay_bundle_path": "/Users/dev/stackhand-project/runs/o06/bundles/bundle_disk_01",
+        "replay_bundle_inventory_sha256": "b" * 64,
+        "new_events": [
+            {
+                "event_id": "evt-sw-2",
+                "scope_kind": "session",
+                "scope_id": "eval-disk-01",
+                "seq": 10,
+                "kind": "state.write",
+                "role": "orchestrator",
+                "trace_id": "2" * 32,
+                "payload": {"scope": "work", "field_name": "wait", "phase": "applied"},
+            },
+            {
+                "event_id": "evt-msg-2",
+                "scope_kind": "session",
+                "scope_id": "eval-disk-01",
+                "seq": 11,
+                "kind": "message",
+                "role": "orchestrator",
+                "trace_id": "2" * 32,
+                "span_id": "9" * 16,
+                "payload": {"text": "No numeric values passed."},
+            },
+        ],
+        "metric_observations": [
+            {
+                "metric": "judge-orch-report",
+                "status": "fail",
+                "event_id": "evt-msg-2",
+                "judge_verdict": {
+                    "rubric": "judge-orch-report",
+                    "status": "fail",
+                    "criteria": [
+                        {"number": 1, "met": False, "basis": "Missing numeric table from fixture."},
+                        {"number": 2, "met": True, "basis": "OK."},
+                        {"number": 3, "met": True, "basis": "OK."},
+                        {"number": 4, "met": True, "basis": "OK."},
+                        {"number": 5, "met": True, "basis": "OK."},
+                        {"number": 6, "met": True, "basis": "OK."},
+                    ],
+                },
+            }
+        ],
+        "judge_results": {
+            "judge-orch-report": {
+                "rubric": "judge-orch-report",
+                "status": "fail",
+                "criteria": [
+                    {"number": 1, "met": False, "basis": "Missing numeric table from fixture."},
+                    {"number": 2, "met": True, "basis": "OK."},
+                    {"number": 3, "met": True, "basis": "OK."},
+                    {"number": 4, "met": True, "basis": "OK."},
+                    {"number": 5, "met": True, "basis": "OK."},
+                    {"number": 6, "met": True, "basis": "OK."},
+                ],
+            }
+        },
+    }
+
+    inv = extract_failure_inventory(
+        [rec_clean_pass, rec_judge_fail],
+        cycle_id="cycle-o07-live-v2",
+        dataset="0.5",
+    )
+    # Clean passing task with OD-002 state.write MUST NOT appear as a failure document!
+    assert len(inv.documents) == 1
+    doc = inv.documents[0]
+    assert doc.unit_key.test_id == "main/node-isolate/orchestrator/report/01-disk-usage"
+    assert not any(f.fact_key.check_flag == "write_before_consent" for f in doc.facts)
+    assert len(doc.facts) == 1
+    jf = doc.facts[0]
+    assert len(jf.evidence) == 1
+    assert jf.evidence[0].event_id == "evt-msg-2"
+    assert jf.evidence[0].seq == 11
+    assert jf.evidence[0].trace_id == "2" * 32
+    assert jf.evidence[0].bundle_ref == "bundle_disk_01"
+    assert jf.evidence[0].bundle_sha256 == "b" * 64
+
+    inc = build_incident_postmortem(
+        incident_id="INC-O07-TEST",
+        title="Live v2 incident link check",
+        signal="timeout",
+        env="eval",
+        owner="group-O",
+        period_start_utc="2026-12-19T05:28:36Z",
+        period_end_utc="2026-12-19T05:52:18Z",
+        detection="timeout_watchdog",
+        fallback_logs=[],
+        sqlite_events=[],
+        recovery_control=RecoveryControlCheck(
+            performed=True,
+            write_succeeded=True,
+            control_request_id="req-ctrl-o07",
+            persisted_event_id="evt-ctrl-o07",
+            persisted_seq=1,
+            verified_at_utc="2026-12-19T05:53:00Z",
+        ),
+    )
+
+    manifest = _make_manifest(
+        run_id="cycle-o07-live-v2",
+        test_ids_and_repeats={
+            "main/node-isolate/local/handle-choice/01-clean": 1,
+            "main/node-isolate/orchestrator/report/01-disk-usage": 1,
+        },
+    )
+    summary = _eval_results_mod().recompute_reproducible_summary(
+        manifest, [rec_clean_pass, rec_judge_fail], write=False
+    )
+    r1_audit = audit_r1_manual_verification_by_key([], [])
+
+    rendered = render_o07_bundle(
+        output_dir=tmp_path,
+        manifest=manifest,
+        summary=summary,
+        inventory=inv,
+        r1_audit=r1_audit,
+        incidents=[inc],
+        enforce_leak_check=True,
+    )
+    audit = verify_rendered_o07_bundle(
+        tmp_path,
+        inventory=inv,
+        summary=summary,
+        r1_audit=r1_audit,
+    )
+    assert audit.ok is True, f"Unexpected errors: {audit.errors}"
+    assert audit.link_errors == ()
+    assert audit.leak_findings == ()
+
+    # Confirm ZERO /Users/ leakage anywhere and clean incident links in index.md & design_9_4_9_5.md
+    for rel_p in (rendered.index_path, rendered.design_path, *rendered.case_paths.values()):
+        txt = rel_p.read_text(encoding="utf-8")
+        assert "/Users/" not in txt
+    assert "[INC-O07-TEST](../incidents/INC-O07-TEST.md)" in rendered.index_path.read_text(encoding="utf-8")
+    assert "[INC-O07-TEST](incidents/INC-O07-TEST.md)" in rendered.design_path.read_text(encoding="utf-8")
+
+    # Tampering incident href in failures/index.md MUST be caught in link_errors!
+    idx_bad = rendered.index_path.read_text(encoding="utf-8").replace(
+        "../incidents/INC-O07-TEST.md", "../incidents/WRONG.md"
+    )
+    rendered.index_path.write_text(idx_bad, encoding="utf-8")
+    tampered_audit = verify_rendered_o07_bundle(tmp_path, inventory=inv, summary=summary, r1_audit=r1_audit)
+    assert tampered_audit.ok is False
+    assert any("tampered incident href" in err for err in tampered_audit.link_errors)
+
+
 # ===========================================================================
 # Client Import Firewall Check (02b, 03a, 07c)
 # ===========================================================================
