@@ -2,12 +2,11 @@
 
 **Owner:** Senior Agent U (`848e266a-f518-46d9-a396-1b56b8155b2b`)
 **Scope:** Interface, Storage, Session API & Observability (`stackhand/app/`, `frontend/`, `pytests/app/`)
-**Latest `main` synced:** `94c0d4d` (includes `U-P1..U-P12`, `A-01..A-13`, `H-P1..H-P14`, `I-1..I-12`, `E-F01..E-F14`, `S-P1..S-P5`, `O-01`/`O-04` Part 1/`O-07`)
+**Latest `main` synced:** `e437698` (includes `U-P1..U-P13`, `A-01..A-14`, `H-P1..H-P14`, `I-1..I-12`, `E-F01..E-F19`, `S-P1..S-P5`, `O-01..O-07` + `O-Hotfix-3`)
 
 ## Current Status
-- **ALL GROUP U PHASES (`U-P1` .. `U-P13`) COMPLETE!**
-- **Wave `U-P13` (CP-O1 Findings 4 & 5 + `/operator` P95 Label Polish):** **Complete (awaiting Root merge into `main`)**
-- **`group-U-code` HEAD:** `19e0ef757c99685296cbe4df998fa6780df08596` (`19e0ef7`, fast-forward on `main@94c0d4d`)
+- **Wave `U-P14` (`U-P14a` Full-Page `/operator/traces/<trace_id>` + UX Enum Legends + `U-P14b` Phoenix 22.3.0 Relay Deep-Links):** **Complete (`e326e47`, ready for merge; `U-P15` Tester-Grade Trace Inspector starting directly on top)**
+- **`group-U-code` HEAD:** `e326e47d32dcb6846bfe772c8d0eef2225d45160` (`e326e47`, atop `main@e437698`)
 
 ## Completed Phases
 
@@ -48,17 +47,18 @@
 - **Merged on `main`:** `94c0d4d` (code `5fc85a3`, docs `98b2467`; `O-05-T01..T12` + CP-O1 Finding 2 PASS; `1345 passed` full pytest, 53/53 Vitest, 0 CDN).
 
 ### Wave `U-P13` (CP-O1 Findings 4 & 5 + `/operator` P95 Label Polish)
-- **Code commit (`group-U-code`):** `19e0ef7` (direct fast-forward on `main@94c0d4d`, strictly `stackhand/app/`, `frontend/src/operator/`, `pytests/app/`)
+- **Merged on `main`:** `effe3bf` (code `19e0ef7`, docs `65071d9`; `ReplayToolRecord.wire_str`, distinct `install_operation_id != preflight_operation_id`, `/operator` P95 `insideEndTop`).
+
+### Wave `U-P14` (`U-P14a` Full-Page Operator Trace View + UX Enum Legends + `U-P14b` Phoenix 22.3.0 Relay Deep-Links)
+- **Code commit (`group-U-code`):** `e326e47` (atop `main@e437698` / `O-Hotfix-3`; strictly `stackhand/app/operator_api.py`, `frontend/src/operator/`, `frontend/src/__tests__/`, `pytests/app/`)
 - **Delivered:**
-  - **Finding 5 (`O-03-T12` / `04.4`, `stackhand/app/journal.py`):** Added `wire_str: str | None = None` to `ReplayToolRecord`, extracted `payload.get("wire_str")` in `extract_replay_tool_record()`, and returned `self.wire_str` verbatim in `wire_content()` when non-`None` (keeping legacy v1 `json.dumps` fallback).
-  - **Finding 4 (`O-01-T02` / `OD-002`, `stackhand/app/{sessions,graph_adapter}.py`):** Added `preflight_operation_id: str | None = None` to `SessionRuntimeContext`, `_AddState`, `make_default_add_initial_state`, and `_LiveSession`; in `SessionManager.create_session(mode="add")`, kept `preflight_operation_id = admission.operation_id` (and `session.opened` link per `journal.md:5`) while minting distinct `install_operation_id = f"op-install-{uuid4().hex}"` (`!= preflight_operation_id`) for `request_records.operation_id`, `SessionRuntimeContext.operation_id`, `initial_state["operation_id"]`, `TransportCredentials.operation_id`, and `InstallIntent.operation_id` (1-to-1 aligned with Senior A `A-14`).
-  - **Chromium `/operator` Polish (`frontend/src/operator/OperatorDashboardApp.tsx`):** Added `position: "insideEndTop"` on `P95` `markLine.label` in both Chart 1 and Chart 2 so `P95` never clips at the right SVG edge.
-  - **Tests (`pytests/app/{test_o01_observability,test_install_u09}.py`):** Added `test_o03_t12_replay_tool_record_preserves_exact_wire_str_and_legacy_fallback` and `test_o01_t02_add_session_runtime_context_initial_state_and_intent_distinct_from_preflight`; updated `test_o01_t02_*` and 2 legacy assertions in `test_install_u09.py`.
-- **Verified checks on `19e0ef7` (ALL PASS in Group U + O + I + E):**
+  - **Full-Page Trace Detail View (`frontend/src/operator/{routing,formatters,enums,EnumBadges,OperatorTraceDetailView,OperatorDashboardApp}.tsx`, `operator.css`):** Replaced narrow `.op-drawer` with dedicated full-width (`max-width: 1600px`) `/operator/traces/<trace_id>` view supporting `pushState`/`popstate`, direct URL / F5 load, **"← Назад к сводке"** + `Escape` shortcut preserving active filters/snapshot, visible grouped Russian Enum Legend cards above BOTH tables, 2-row grouped 12-col desktop-zero-overflow chronology table with vertical group dividers & event-family row accents, color-coded semantic `Исход` pills (`code` + Russian meaning + `title` tooltip), and quick-filter bar (`Все события` / `Ключевые шаги` + Role filter).
+  - **Phoenix 22.3.0 Relay Global ID Deep-Links (`stackhand/app/operator_api.py`):** Wired eval-only lazy `resolve_phoenix_project_node_id`, `PhoenixFetchResult.span_node_ids`, and `build_phoenix_trace_url` (ZERO `/projects/default/traces/...` or `?selectedSpanId=` anywhere; `None` when `/v1/projects` fails; `phoenix_url` fallback without `?selectedSpanId=` if span lacks Relay ID; zero network/imports in `client`).
+  - **Verified live read-only against Arize Phoenix `22.3.0` (`http://127.0.0.1:6006`, trace `588430c759accea0ce47d630bca6aeb9`):** `phoenix_url=http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/588430c759accea0ce47d630bca6aeb9`, `step.phoenix_span_url=...?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D` (`48/48` spans).
+- **Verified checks on `e326e47`:**
   - `ruff check stackhand/app pytests/app`: `All checks passed!`; `mypy stackhand/app pytests/app`: `Success: no issues found in 41 source files`.
-  - `pytest pytests/app pytests/observability`: **`245 passed, 1 skipped`** (0 failed); `pytests/inference` + `pytests/eval`: 100% PASS.
-  - Frontend: `tsc --noEmit` 0 errors, `npm run build` 0 errors (`1.50s`), `vitest run` **`8 files / 53 passed (53)`**; `python -m stackhand.app.examples`: PASS.
-  - *Cross-group test sync flagged:* 19 pre-existing assertions in `pytests/agents/` (5 files) and 1 in `pytests/handles/test_acceptance_h15.py:1763` hardcoded the old `InstallIntent.operation_id == admission.operation_id` assumption; exact lists sent to Seniors A (`A-14`) & H and Root.
+  - `pytest pytests/app -v`: **`179 passed`** (0 failed); `pytest pytests/observability`: `151 passed, 1 skipped` + 1 pre-O-Hotfix-3 test (`test_cp_o2_acceptance.py:1708`, already coordinated with Senior O).
+  - Frontend: `tsc --noEmit` 0 errors, `vitest run` **`8 files / 57 passed (57)`**, `vite build` 0 errors (`1.36s`, `CDN_CHECK=CLEAN`).
 
 ## Complete Phase Roadmap
 | Phase | Tasks | Status | Code Commit | Docs Commit | Notes |
@@ -75,4 +75,5 @@
 | U-P10 | Eval-only sandbox status & reset | **Merged** | `f37ac88` | `827fe3c` | 30 new tests, 153/153 `pytests/app`, OpenAPI byte-identical |
 | U-P11 | `O-01` + `O-03` Group U (`RD-008` / `OD-002`) | **Merged** | `88f5935` | `b7046ea` | `O-01-T01..T09` + `O-03` U PASS; `988 passed, 0 failed` |
 | U-P12 | `O-05` SLI/Dashboard + CP-O1 span links | **Merged** | `5fc85a3` | `98b2467` | `O-05-T01..T12` + CP-O1 PASS; `1345 passed` full pytest, 53/53 Vitest |
-| U-P13 | CP-O1 Findings 4 & 5 + `/operator` P95 polish | **Complete (pending Root merge)** | `19e0ef7` | *(this commit)* | `wire_str` exact replay, distinct `install_operation_id != preflight_operation_id`, `insideEndTop` |
+| U-P13 | CP-O1 Findings 4 & 5 + `/operator` P95 polish | **Merged** | `19e0ef7` | `65071d9` | `wire_str` exact replay, distinct `install_operation_id`, `insideEndTop` |
+| U-P14 | Full-page `/operator/traces/<id>`, enum legends & Phoenix 22.3.0 Relay deep-links | **Complete (ready for merge; `U-P15` starting on top)** | `e326e47` | *(this commit)* | 179/179 `pytests/app`, 57/57 Vitest, live Phoenix `22.3.0` verified |
