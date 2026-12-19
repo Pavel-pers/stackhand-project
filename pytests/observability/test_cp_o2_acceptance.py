@@ -25,6 +25,7 @@ ZERO weakened assertions):
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -33,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -1577,7 +1579,7 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
             text="CANARY_USER_CHAT 203.0.113.42 root@prod-host",
             parent_context=req.telemetry_parent,
         )
-        store.record_model_started(
+        ms_pos = store.record_model_started(
             "sess-s3-work",
             role="local",
             turn_id="ts3-1",
@@ -1587,7 +1589,7 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
             sent_http_json={"messages": [{"content": "CANARY_WIRE_BODY"}]},
             parent_context=req.telemetry_parent,
         )
-        store.record_model_finished(
+        mf_pos = store.record_model_finished(
             "sess-s3-work",
             role="local",
             turn_id="ts3-1",
@@ -1605,7 +1607,75 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
             extra_metrics={"active_gpu_time_ns": 1_800_000_000, "gpu_complete": True, "ttft_ns": 60_000_000},
             parent_context=req.telemetry_parent,
         )
+        store.record_tool_started(
+            "sess-s3-work",
+            call_id="cs3-1",
+            name="host.volumes_usage",
+            args={"host": "203.0.113.42", "note": "CANARY_TOOL_ARG"},
+            role="local",
+            turn_id="ts3-1",
+            model_call_id="mcs3-1",
+            tool_class="handle_a",
+            parent_context=req.telemetry_parent,
+        )
+        tf_pos = store.record_tool_finished(
+            "sess-s3-work",
+            call_id="cs3-1",
+            name="host.volumes_usage",
+            args={"host": "203.0.113.42", "note": "CANARY_TOOL_ARG"},
+            outcome="ok",
+            result={
+                "data": [{"mount": "/var", "detail": "CANARY_TOOL_RESULT"}],
+                "observed_at": "2026-10-20T12:00:00Z",
+                "warnings": [],
+                "truncated": False,
+            },
+            role="local",
+            turn_id="ts3-1",
+            model_call_id="mcs3-1",
+            tool_class="handle_a",
+            parent_context=req.telemetry_parent,
+        )
         store.finish_request(req.request_id, outcome="completed")
+
+        # Defense-in-depth U-P15 probe: directly inject raw SSH PEM private key + auth secret fields
+        # into SQLite payload (bypassing JournalStore write guard) to prove /traces/{id} scrubs them!
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE journal_events SET payload = :p WHERE event_id = :eid"),
+                {
+                    "p": json.dumps(
+                        {
+                            "name": "host.volumes_usage",
+                            "args": {
+                                "host": "203.0.113.42",
+                                "note": "CANARY_TOOL_ARG",
+                                "ssh_key": "CANARY_RAW_SSH_KEY_FIELD",
+                                "phoenix_api_key": "CANARY_PHOENIX_TOKEN",
+                            },
+                            "outcome": "ok",
+                            "executed": True,
+                            "is_fixture": False,
+                            "fixture_ref": None,
+                            "tool_class": "handle_a",
+                            "result": {
+                                "data": [
+                                    {
+                                        "mount": "/var",
+                                        "detail": "CANARY_TOOL_RESULT",
+                                        "pem_leak": CANON_SSH_KEY,
+                                    }
+                                ],
+                                "observed_at": "2026-10-20T12:00:00Z",
+                                "warnings": [],
+                                "truncated": False,
+                            },
+                        },
+                        ensure_ascii=False,
+                    ),
+                    "eid": tf_pos.event_id,
+                },
+            )
 
         direct_ov = compute_operator_overview(engine, env="eval", gpu_hourly_rate_usd=0.50)
 
@@ -1615,6 +1685,30 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
         monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
         monkeypatch.setenv("PHOENIX_CLIENT_HEADERS", "x-ambient-canary=LEAKED_AMBIENT_HEADER")
         monkeypatch.setenv("OTEL_EXPORTER_OTLP_HEADERS", "x-otel-canary=LEAKED_OTEL_HEADER")
+
+        span_node_id_by_span_id: dict[str, str] = {}
+        phoenix_span_records: list[dict[str, Any]] = []
+        for idx, sp in enumerate(exporter.get_finished_spans()):
+            sp_ctx = sp.get_span_context()
+            if sp_ctx is None or f"{sp_ctx.trace_id:032x}" != req.trace_id:
+                continue
+            sid_hex = f"{sp_ctx.span_id:016x}"
+            # Distinct Phoenix 22.3.0 Relay Global IDs with `==` padding (e.g. "U3BhbjoxMjg5MA==").
+            node_id = base64.b64encode(f"Span:{12890 + idx}".encode("ascii")).decode("ascii")
+            span_node_id_by_span_id[sid_hex.lower()] = node_id
+            phoenix_span_records.append(
+                {
+                    "id": node_id,
+                    "context": {
+                        "trace_id": f"{sp_ctx.trace_id:032x}",
+                        "span_id": sid_hex,
+                    },
+                    "parent_id": f"{sp.parent.span_id:016x}" if sp.parent is not None else None,
+                }
+            )
+        assert req.root_span_id is not None
+        assert req.root_span_id.lower() in span_node_id_by_span_id
+        assert len(span_node_id_by_span_id) >= 2
 
         captured_phoenix_headers: list[dict[str, str]] = []
         phoenix_down = False
@@ -1626,17 +1720,17 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
             if request.url.path == "/healthz":
                 return httpx.Response(200, json={"ok": True})
             if request.url.path == "/arize_phoenix_version":
-                return httpx.Response(200, text="13.10.0")
+                return httpx.Response(200, text="22.3.0")
+            if request.url.path == "/v1/projects":
+                return httpx.Response(
+                    200,
+                    json={"data": [{"id": "UHJvamVjdDox", "name": "default"}], "next_cursor": None},
+                )
             if request.url.path.endswith("/spans"):
                 return httpx.Response(
                     200,
                     json={
-                        "data": [
-                            {
-                                "context": {"trace_id": req.trace_id, "span_id": req.root_span_id},
-                                "parent_id": None,
-                            }
-                        ],
+                        "data": phoenix_span_records,
                         "next_cursor": None,
                     },
                 )
@@ -1704,23 +1798,85 @@ async def test_cp_o2_scenario_3_readonly_operator_api_and_spa_integration_parity
             assert tr_resp.headers["cache-control"] == "no-store"
             tr_json = tr_resp.json()
             assert tr_json["phoenix_status"] == "verified"
-            assert (
-                tr_json["phoenix_url"] == f"http://phoenix.local:6006/projects/default/traces/{req.trace_id}"
+            expected_phoenix_trace_url = (
+                f"http://phoenix.local:6006/projects/UHJvamVjdDox/traces/{req.trace_id}"
             )
+            assert tr_json["phoenix_url"] == expected_phoenix_trace_url
+            assert "/projects/default/" not in tr_resp.text
+            assert "selectedSpanId=" not in tr_resp.text
 
-            # Zero secret / PII / prompt / thinking / IP / token leakage across ALL operator responses!
-            for body in (ov_resp.text, reqs_resp.text, tr_resp.text):
+            # Phoenix 22.3.0 Relay span deep links (`?selectedSpanNodeId=` with `==` -> `%3D%3D`)!
+            steps_with_span = [s for s in tr_json["steps"] if s["span_id"] is not None]
+            assert len(steps_with_span) >= 3
+            for step in steps_with_span:
+                expected_node_id = span_node_id_by_span_id[step["span_id"].lower()]
+                assert expected_node_id.endswith("==")
+                expected_span_url = (
+                    f"{expected_phoenix_trace_url}?selectedSpanNodeId={quote(expected_node_id, safe='')}"
+                )
+                assert "%3D%3D" in expected_span_url
+                assert step["phoenix_span_verified"] is True
+                assert step["phoenix_span_url"] == expected_span_url
+            for step in tr_json["steps"]:
+                if step["span_id"] is None:
+                    assert step["phoenix_span_url"] is None
+
+            # Strict minimization on /overview & /requests: ZERO prompts, chat, thinking, raw tool args/results,
+            # IPs, SSH PEM blocks, private key fields, or Phoenix tokens!
+            for body in (ov_resp.text, reqs_resp.text):
                 for forbidden in (
                     "CANARY_USER_CHAT",
                     "CANARY_SECRET_PROMPT",
                     "CANARY_WIRE_BODY",
                     "CANARY_THINKING_TEXT",
                     "CANARY_MODEL_OUTPUT",
+                    "CANARY_TOOL_ARG",
+                    "CANARY_TOOL_RESULT",
+                    "CANARY_RAW_SSH_KEY_FIELD",
                     "CANARY_PHOENIX_TOKEN",
                     "203.0.113.42",
                     "BEGIN OPENSSH PRIVATE KEY",
+                    "b3BlbnNzaC1rZXktdjEAAAAACmNwbzEtdGVzdC1rZXktbm90LXJlYWw=",
                 ):
                     assert forbidden not in body
+
+            # U-P15 Direct User Override on /api/operator/traces/{trace_id}:
+            # Raw SSH PEM private key blocks + explicit private-key / phoenix_api_key auth secrets MUST stay
+            # 100% scrubbed, while unredacted operator diagnostic fields are cleanly available!
+            for forbidden_secret in (
+                "BEGIN OPENSSH PRIVATE KEY",
+                "END OPENSSH PRIVATE KEY",
+                "b3BlbnNzaC1rZXktdjEAAAAACmNwbzEtdGVzdC1rZXktbm90LXJlYWw=",
+                "CANARY_RAW_SSH_KEY_FIELD",
+                "CANARY_PHOENIX_TOKEN",
+            ):
+                assert forbidden_secret not in tr_resp.text
+
+            tr_steps_by_id = {s["event_id"]: s for s in tr_json["steps"]}
+            assert tr_json["task_digest"]["user_prompts"] == ["CANARY_USER_CHAT 203.0.113.42 root@prod-host"]
+            assert tr_json["task_digest"]["agents_invoked"] == ["local"]
+            assert tr_json["task_digest"]["tools_invoked_count"] == 1
+            assert tr_json["task_digest"]["model_calls_count"] == 1
+            assert tr_json["task_digest"]["total_gpu_seconds"] == pytest.approx(1.8)
+            assert tr_json["task_digest"]["total_gpu_cost_usd"] == pytest.approx(1.8 * 0.50 / 3600.0)
+            assert tr_steps_by_id[ms_pos.event_id]["model_input_messages"] == [
+                {"content": "CANARY_WIRE_BODY"}
+            ]
+            assert tr_steps_by_id[mf_pos.event_id]["thinking"] == "CANARY_THINKING_TEXT"
+            assert tr_steps_by_id[mf_pos.event_id]["model_output"] == {"content": "CANARY_MODEL_OUTPUT"}
+            assert tr_steps_by_id[tf_pos.event_id]["tool_args"] == {
+                "host": "203.0.113.42",
+                "note": "CANARY_TOOL_ARG",
+                "ssh_key": "[REDACTED_PRIVATE_KEY]",
+                "phoenix_api_key": "[REDACTED_PRIVATE_KEY]",
+            }
+            assert tr_steps_by_id[tf_pos.event_id]["tool_result"]["data"] == [
+                {
+                    "mount": "/var",
+                    "detail": "CANARY_TOOL_RESULT",
+                    "pem_leak": "[REDACTED_PRIVATE_KEY]",
+                }
+            ]
 
             # Verify 01c explicit Bearer token & zero ambient env header leakage!
             assert captured_phoenix_headers
