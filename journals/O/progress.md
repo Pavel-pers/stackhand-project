@@ -4,7 +4,13 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **GROUP O (`O-01..O-07`, 77/77 checks) COMPLETE!** Live `O-07` failure bundle, 3 Google SRE postmortems, `docs/design_doc.md` §9.4–9.5, and `docs/canon/{decisions,traceability}.md` closed and verified (`group-O-code@5894c6d` atop `main@433d772`, `verify_rendered_o07_bundle ok=True`, `153 passed, 1 skipped` in `pytests/observability/`).
+- Active status: **GROUP O (`O-01..O-07`, 77/77 checks) + CLOSED HOLDOUT (`holdout-e2e-v1`, `24/24`, `closed_split_status="complete"`) COMPLETE!** Open (`489/489`) & closed holdout (`24/24`) results, 3 Google SRE postmortems, `docs/design_doc.md` §9.4–9.5, and `docs/canon/{decisions,traceability}.md` updated cleanly under strict `O-07 07.6` disclosure firewall.
+
+## 2026-12-19 23:55 UTC — Wave `O-07-Holdout` (Closed Holdout `24/24` Closure in Design §9.4–9.5 & Canon, `OD-012`)
+- **Base revision:** `main@1c197bf` (zero code edits needed in `stackhand/observability/`; `PublicHoldoutOutcomeRow(strict=True, extra="forbid")` validated `8/8` rows `HO-01..HO-07B` with `0` rejected).
+- **Delivered (`group-O-docs`):**
+  - Updated `docs/design_doc.md` (§9.4–9.5), `docs/canon/decisions.md` (`RD-008`), `docs/canon/traceability.md`, and `journals/O/{progress,decisions,plan-notes}.md` with completed closed holdout `runs/o06-holdout-qwen38-27b/` (`24/24`, `closed_split_status="complete"`, `holdout_verification.status="complete"`, `reasons=[]`, `219/219` `100%` TTFT `P50 2.153s / P95 11.661s` & GPU `1.438h / $0.72`, `e2e-expected-state 15/24 = 62.50%`, `e2e 0/24`, `fmt 197/219 = 89.95%`, `3` §3.1 alerts, `24/24` `O-04` `matched, full_replay_verified=true`, `24/24` Phoenix `22.3.0` traces / `674` Relay spans, `5/5` Stand `I` + `clean-probe` untouched, `0/7` holdout R1 awaiting authors alongside `0/137` open R1).
+  - Enforced strict `O-07 07.6` disclosure firewall: published ONLY the `8/8` allowlisted `{public_id, outcome}` rows (`HO-01`..`HO-07B`) + aggregate telemetry/verification; `0` holdout prompts, rubrics, replies, internal test IDs, per-case failure cards, public IPv4s, host-absolute paths, or secrets.
 
 ## 2026-12-19 17:08 UTC — Canon Reviewer Pass-1 Surgical Fixes (5 Blocking + 3 Polish Items)
 - Applied all 5 blocking fixes and all 3 non-blocking polish notes from the independent read-only Canon Reviewer audit on `main@c715d35` across `docs/design_doc.md` (§9.4–9.5), `docs/canon/decisions.md` (`RD-008`), and `docs/canon/traceability.md`:
