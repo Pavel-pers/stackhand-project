@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { OutcomeEnumPill, PathEnumPill, TraceEnumLegend } from "./EnumBadges";
-import { classifyEventFamily, isKeyTraceEventKind } from "./enums";
+import { classifyEventFamily, isKeyTraceEventKind, resolveStepOutcomeMeta } from "./enums";
 import {
   fmtMsCompact,
   fmtNum,
@@ -152,9 +152,11 @@ function CopyButton({
 function ServerCardPreview({
   cardRaw,
   testId,
+  latestRevisionLabel,
 }: {
   cardRaw: Record<string, unknown>;
   testId?: string;
+  latestRevisionLabel?: string;
 }): React.ReactElement {
   const card = extractCardFields(cardRaw);
   return (
@@ -162,8 +164,19 @@ function ServerCardPreview({
       <div className="op-server-card-head">
         <strong className="op-server-card-name">{card.serverName}</strong>
         <div className="op-server-card-badges">
-          {card.revision !== null && (
-            <span className="op-step-pill op-step-pill-neutral">ревизия #{card.revision}</span>
+          {latestRevisionLabel ? (
+            <span
+              className="op-step-pill op-step-pill-ok op-nowrap"
+              data-testid="digest-latest-revision-badge"
+            >
+              {latestRevisionLabel}
+            </span>
+          ) : (
+            card.revision !== null && (
+              <span className="op-step-pill op-step-pill-neutral op-nowrap">
+                ревизия #{card.revision}
+              </span>
+            )
           )}
           {card.waitId && (
             <span className="op-event-id-tag op-mono" title={card.waitId}>
@@ -634,9 +647,26 @@ function renderStepOutcome(st: OperatorTraceStep): React.ReactElement {
     return <span className="op-muted-dash">—</span>;
   }
 
+  const resolvedOutcome = primary
+    ? resolveStepOutcomeMeta({
+        kind: st.kind,
+        primaryValue: primary,
+        formatValid: st.format_valid,
+        httpStatus: st.http_status,
+      })
+    : null;
+
   return (
     <div className="op-step-stack">
-      {primary && <OutcomeEnumPill value={primary} compact />}
+      {resolvedOutcome && (
+        <OutcomeEnumPill
+          value={resolvedOutcome.code}
+          compact
+          toneOverride={resolvedOutcome.tone}
+          shortRuOverride={resolvedOutcome.shortRu}
+          titleOverride={resolvedOutcome.title}
+        />
+      )}
       {hasHttp && (
         <span
           className={
@@ -1191,15 +1221,77 @@ export function OperatorTraceDetailView({
                             Показанные карточки сервера ({effectiveDigest.cards_shown.length})
                           </span>
                         </div>
-                        <div className="op-digest-cards-list">
-                          {effectiveDigest.cards_shown.map((card, idx) => (
-                            <ServerCardPreview
-                              key={`card-${idx}`}
-                              cardRaw={card}
-                              testId={`digest-server-card-${idx}`}
-                            />
-                          ))}
-                        </div>
+                        {(() => {
+                          const totalCards = effectiveDigest.cards_shown.length;
+                          if (totalCards === 1) {
+                            const singleCard = effectiveDigest.cards_shown[0];
+                            return singleCard ? (
+                              <div className="op-digest-cards-list">
+                                <ServerCardPreview
+                                  cardRaw={singleCard}
+                                  testId="digest-server-card-0"
+                                />
+                              </div>
+                            ) : null;
+                          }
+
+                          const latestIdx = totalCards - 1;
+                          const latestCard = effectiveDigest.cards_shown[latestIdx];
+                          if (!latestCard) {
+                            return null;
+                          }
+                          const latestFields = extractCardFields(latestCard);
+                          const latestRevNum = latestFields.revision ?? totalCards;
+                          const earlierCards = effectiveDigest.cards_shown.slice(0, -1);
+
+                          return (
+                            <div className="op-digest-cards-list">
+                              <div data-testid="digest-latest-card">
+                                <ServerCardPreview
+                                  cardRaw={latestCard}
+                                  testId={`digest-server-card-${latestIdx}`}
+                                  latestRevisionLabel={`Актуальная ревизия (#${latestRevNum})`}
+                                />
+                              </div>
+                              <div
+                                className="op-card-history-list"
+                                data-testid="digest-earlier-cards"
+                              >
+                                {earlierCards.map((prevCard, idx) => {
+                                  const prevFields = extractCardFields(prevCard);
+                                  const prevRevNum = prevFields.revision ?? idx + 1;
+                                  return (
+                                    <details
+                                      key={`card-prev-${idx}`}
+                                      className="op-card-revision-details"
+                                      data-testid={`digest-card-revision-${idx}`}
+                                    >
+                                      <summary
+                                        className="op-card-revision-summary"
+                                        data-testid={`digest-card-revision-summary-${idx}`}
+                                      >
+                                        <span className="op-card-revision-title">
+                                          Ревизия #{prevRevNum} — {prevFields.serverName}
+                                        </span>
+                                        {prevFields.tags.length > 0 && (
+                                          <span className="op-card-revision-tags op-mono">
+                                            {prevFields.tags.join(", ")}
+                                          </span>
+                                        )}
+                                      </summary>
+                                      <div className="op-card-revision-body">
+                                        <ServerCardPreview
+                                          cardRaw={prevCard}
+                                          testId={`digest-server-card-${idx}`}
+                                        />
+                                      </div>
+                                    </details>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 

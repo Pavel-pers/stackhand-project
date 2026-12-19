@@ -65,6 +65,24 @@ import {
   parseOperatorTraceIdFromPathname,
 } from "../operator/OperatorDashboardApp";
 import type { OperatorApiClient } from "../operator/api";
+import { resolveStepOutcomeMeta } from "../operator/enums";
+
+async function readOperatorCssSource(): Promise<string> {
+  const fsSpecifier: string = "node:fs";
+  const pathSpecifier: string = "node:path";
+  const fsMod = (await import(/* @vite-ignore */ fsSpecifier)) as {
+    existsSync: (p: string) => boolean;
+    readFileSync: (p: string, encoding: "utf8") => string;
+  };
+  const pathMod = (await import(/* @vite-ignore */ pathSpecifier)) as {
+    resolve: (...segments: string[]) => string;
+  };
+  const candidate = pathMod.resolve("src/operator/operator.css");
+  const target = fsMod.existsSync(candidate)
+    ? candidate
+    : pathMod.resolve("frontend/src/operator/operator.css");
+  return fsMod.readFileSync(target, "utf8");
+}
 import type {
   OperatorOverviewResponse,
   OperatorRequestItem,
@@ -1862,5 +1880,463 @@ describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
 
     // 8. Strict zero-XSS invariant: NO <img> element ever injected into DOM!
     expect(document.querySelectorAll("img")).toHaveLength(0);
+  });
+
+  it("U-P16 Fix 1: prevents mid-word enum code splits and uses balanced 4-column Trace Detail KPI strip", async () => {
+    const operatorCssRaw = await readOperatorCssSource();
+    // Verify real stylesheet rules on .op-enum-code and .op-trace-kpi-grid (+ tablet/mobile breakpoints)
+    const enumCodeRule = operatorCssRaw.match(/\.op-enum-code\s*\{[^}]*\}/);
+    expect(enumCodeRule).not.toBeNull();
+    expect(enumCodeRule![0]).toContain("white-space: nowrap;");
+    expect(enumCodeRule![0]).toContain("word-break: normal;");
+    expect(enumCodeRule![0]).toContain("overflow-wrap: normal;");
+    expect(enumCodeRule![0]).not.toContain("overflow-wrap: anywhere;");
+
+    const traceKpiGridRule = operatorCssRaw.match(/\.op-trace-kpi-grid\s*\{[^}]*\}/);
+    expect(traceKpiGridRule).not.toBeNull();
+    expect(traceKpiGridRule![0]).toContain("grid-template-columns: repeat(4, minmax(0, 1fr));");
+    expect(operatorCssRaw).toMatch(
+      /@media\s*\(max-width:\s*899px\)\s*\{[\s\S]*?\.op-trace-kpi-grid\s*\{[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/,
+    );
+    expect(operatorCssRaw).toMatch(
+      /@media\s*\(max-width:\s*559px\)\s*\{[\s\S]*?\.op-trace-kpi-grid\s*\{[\s\S]*?grid-template-columns:\s*1fr;/,
+    );
+
+    // Render an in_progress trace and verify all 8 KPI cards & intact non-splitting enum pill
+    const inProgressTraceId = "12121212121212121212121212121212";
+    window.history.replaceState(null, "", `/operator/traces/${inProgressTraceId}`);
+
+    const detail = makeRichDiagnosticTraceDetail(inProgressTraceId, {
+      outcome: null,
+      close_reason: null,
+      complete: false,
+      incomplete: true,
+    });
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail: vi.fn(async () => detail),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("trace-kpi-grid")).toBeInTheDocument();
+    });
+
+    const kpiGrid = screen.getByTestId("trace-kpi-grid");
+    expect(kpiGrid.querySelectorAll(".op-trace-kpi-card")).toHaveLength(8);
+    const inProgressPill = kpiGrid.querySelector('[data-enum-code="in_progress"]');
+    expect(inProgressPill).not.toBeNull();
+    expect(inProgressPill?.querySelector(".op-enum-code")).toHaveTextContent("in_progress");
+    expect(inProgressPill?.querySelector(".op-enum-ru")).toHaveTextContent("в работе");
+  });
+
+  it("U-P16 Fix 2: keeps Overview minimal-path н/д chip non-breaking and widens Requests search input", async () => {
+    const base = makeOverview();
+    const overviewWithNaMinimal = makeOverview({
+      latencies: {
+        ...base.latencies,
+        minimal_path: {
+          ...base.latencies.minimal_path,
+          p50_s: null,
+          p95_s: null,
+          within_budget: null,
+          sample_size: 0,
+        },
+      },
+    });
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => overviewWithNaMinimal),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-fix2",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 1,
+        items: [makeRequestItem()],
+      })),
+      getTraceDetail: vi.fn(async (tid) => makeRichDiagnosticTraceDetail(tid)),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("kpi-latency-minimal-badge")).toBeInTheDocument();
+    });
+
+    // Overview minimal-path chip renders н/д cleanly inside non-breaking chip + .op-nowrap
+    const minimalBadge = screen.getByTestId("kpi-latency-minimal-badge");
+    expect(minimalBadge).toHaveClass("op-badge-na");
+    expect(minimalBadge).toHaveTextContent("Мин. путь ≤ 120 с: н/д");
+    expect(minimalBadge.textContent).toContain("\u00A0н/д");
+    const nowrapVal = minimalBadge.querySelector(".op-nowrap");
+    expect(nowrapVal).not.toBeNull();
+    expect(nowrapVal).toHaveTextContent("н/д");
+
+    // Requests search input carries widened class and unclipped placeholder
+    const searchInput = screen.getByTestId("operator-table-search");
+    expect(searchInput).toHaveClass("op-input", "op-table-search-input");
+    expect(searchInput).toHaveAttribute(
+      "placeholder",
+      "Фильтр по trace_id, session_id, исходу...",
+    );
+
+    // Verify stylesheet guarantees non-breaking KPI badges & widened desktop/responsive search input
+    const operatorCssRaw = await readOperatorCssSource();
+    const badgeNaRule = operatorCssRaw.match(/\.op-badge-na\s*\{[^}]*\}/);
+    expect(badgeNaRule).not.toBeNull();
+    expect(badgeNaRule![0]).toContain("white-space: nowrap;");
+
+    const searchInputRule = operatorCssRaw.match(/\.op-table-search-input\s*\{[^}]*\}/);
+    expect(searchInputRule).not.toBeNull();
+    expect(searchInputRule![0]).toContain("min-width: 280px;");
+    expect(searchInputRule![0]).toContain("width: 320px;");
+    expect(operatorCssRaw).toMatch(
+      /@media\s*\(max-width:\s*899px\)\s*\{[\s\S]*?\.op-table-search-input\s*\{[\s\S]*?flex:\s*1\s+1\s+260px;/,
+    );
+  });
+
+  it("U-P16 Fix 3: expands latest of 3 card revisions, collapses earlier revisions into <details>, and toggles TraceEnumLegend", async () => {
+    const traceMultiCardId = "34343434343434343434343434343434";
+    window.history.replaceState(null, "", `/operator/traces/${traceMultiCardId}`);
+
+    const detail = makeRichDiagnosticTraceDetail(traceMultiCardId, {
+      path: "add",
+      outcome: "added",
+      task_digest: {
+        user_prompts: ["Добавь сервер 10.20.30.40"],
+        questions_asked: [],
+        cards_shown: [
+          {
+            server_name: "Черновик v1",
+            short_desc: "Первичная карточка без docker",
+            tags: ["host"],
+            tags_short_desc: { host: "Ubuntu" },
+            consent_text: "Установить тулкит v1?",
+            revision: 1,
+            wait_id: "w-rev-1",
+          },
+          {
+            server_name: "Бухгалтерия v2",
+            short_desc: "Уточнённая карточка с docker",
+            tags: ["host", "docker"],
+            tags_short_desc: { host: "Ubuntu", docker: "Контейнеры" },
+            consent_text: "Установить тулкит v2?",
+            revision: 2,
+            wait_id: "w-rev-2",
+          },
+          {
+            server_name: "Бухгалтерия Продакшн",
+            short_desc: "Финальная согласованная карточка сервера 1С",
+            tags: ["host", "docker", "postgres"],
+            tags_short_desc: {
+              host: "Ubuntu 24.04",
+              docker: "Контейнеры 1С",
+              postgres: "СУБД 1С",
+            },
+            consent_text: "Установить минимальный тулкит наблюдения?",
+            revision: 3,
+            wait_id: "w-rev-3",
+          },
+        ],
+        final_reply: "Сервер Бухгалтерия Продакшн добавлен.",
+        agents_invoked: ["inspector", "curator"],
+        tools_invoked_count: 4,
+        model_calls_count: 3,
+        format_retries_count: 0,
+        errors_count: 0,
+        total_gpu_seconds: 18.5,
+        total_gpu_cost_usd: 0.0026,
+      },
+    });
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail: vi.fn(async () => detail),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("digest-cards")).toBeInTheDocument();
+    });
+
+    // Latest revision (#3) is expanded directly outside any <details>
+    const latestWrap = screen.getByTestId("digest-latest-card");
+    expect(latestWrap.closest("details")).toBeNull();
+    expect(within(latestWrap).getByTestId("digest-latest-revision-badge")).toHaveTextContent(
+      "Актуальная ревизия (#3)",
+    );
+    const latestCard = within(latestWrap).getByTestId("digest-server-card-2");
+    expect(latestCard).toHaveTextContent("Бухгалтерия Продакшн");
+    expect(latestCard).toHaveTextContent("Финальная согласованная карточка сервера 1С");
+    expect(latestCard).toHaveTextContent("postgres");
+
+    // Earlier revisions #1 and #2 sit inside collapsed <details> (open === false) with crisp summaries
+    const rev1Details = screen.getByTestId("digest-card-revision-0") as HTMLDetailsElement;
+    const rev2Details = screen.getByTestId("digest-card-revision-1") as HTMLDetailsElement;
+    expect(rev1Details.tagName).toBe("DETAILS");
+    expect(rev2Details.tagName).toBe("DETAILS");
+    expect(rev1Details.open).toBe(false);
+    expect(rev2Details.open).toBe(false);
+
+    const rev1Summary = screen.getByTestId("digest-card-revision-summary-0");
+    const rev2Summary = screen.getByTestId("digest-card-revision-summary-1");
+    expect(rev1Summary).toHaveTextContent("Ревизия #1 — Черновик v1");
+    expect(rev2Summary).toHaveTextContent("Ревизия #2 — Бухгалтерия v2");
+    expect(within(rev1Details).getByTestId("digest-server-card-0")).toHaveTextContent(
+      "Первичная карточка без docker",
+    );
+    expect(within(rev2Details).getByTestId("digest-server-card-1")).toHaveTextContent(
+      "Уточнённая карточка с docker",
+    );
+
+    // TraceEnumLegend is expanded by default and toggles cleanly via Свернуть справку / Показать справку
+    const legendToggle = screen.getByTestId("trace-enum-legend-toggle");
+    expect(legendToggle).toHaveAttribute("aria-expanded", "true");
+    expect(legendToggle).toHaveTextContent("Свернуть справку");
+    expect(screen.getByTestId("trace-enum-legend-body")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-legend-turn")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-legend-model-tool-ssh")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-legend-add-session")).toBeInTheDocument();
+
+    fireEvent.click(legendToggle);
+    expect(legendToggle).toHaveAttribute("aria-expanded", "false");
+    expect(legendToggle).toHaveTextContent("Показать справку");
+    expect(screen.queryByTestId("trace-enum-legend-body")).not.toBeInTheDocument();
+
+    fireEvent.click(legendToggle);
+    expect(legendToggle).toHaveAttribute("aria-expanded", "true");
+    expect(legendToggle).toHaveTextContent("Свернуть справку");
+    expect(screen.getByTestId("trace-enum-legend-body")).toBeInTheDocument();
+  });
+
+  it("U-P16 Fix 4: renders amber warning Исход badge for model.finished ok + format_valid=false while keeping valid steps green", async () => {
+    // Pure helper unit assertions across format_valid & http_status combinations
+    expect(
+      resolveStepOutcomeMeta({
+        kind: "model.finished",
+        primaryValue: "ok",
+        formatValid: false,
+        httpStatus: 200,
+      }),
+    ).toMatchObject({
+      code: "ok",
+      shortRu: "формат ✗",
+      tone: "warn",
+      title:
+        "Модель ответила (status=ok, HTTP 200), но ответ не прошёл проверку формата/схемы (format_valid=false)",
+    });
+
+    expect(
+      resolveStepOutcomeMeta({
+        kind: "model.finished",
+        primaryValue: "ok",
+        formatValid: false,
+        httpStatus: null,
+      }),
+    ).toMatchObject({
+      code: "ok",
+      shortRu: "формат ✗",
+      tone: "warn",
+      title:
+        "Модель ответила (status=ok), но ответ не прошёл проверку формата/схемы (format_valid=false)",
+    });
+
+    expect(
+      resolveStepOutcomeMeta({
+        kind: "model.finished",
+        primaryValue: "ok",
+        formatValid: true,
+        httpStatus: 200,
+      }),
+    ).toMatchObject({
+      code: "ok",
+      shortRu: "успех",
+      tone: "ok",
+    });
+
+    expect(
+      resolveStepOutcomeMeta({
+        kind: "model.finished",
+        primaryValue: "ok",
+        formatValid: null,
+        httpStatus: 200,
+      }),
+    ).toMatchObject({
+      code: "ok",
+      shortRu: "успех",
+      tone: "ok",
+    });
+
+    // Full component render verifying DOM classes, labels, and tooltips in Chronology Table
+    const traceFormatId = "56565656565656565656565656565656";
+    window.history.replaceState(null, "", `/operator/traces/${traceFormatId}`);
+
+    const baseStep: Omit<OperatorTraceStep, "event_id" | "seq" | "kind"> = {
+      observed_at_utc: "2026-10-20T12:00:01.000Z",
+      role: "curator",
+      turn_id: "turn-1",
+      run_id: null,
+      call_id: null,
+      parent_call_id: null,
+      model_call_id: "mc-1",
+      attempt_no: 1,
+      span_id: "2222222222222222",
+      parent_span_id: null,
+      duration_ms: 420,
+      duration_reason: null,
+      is_fixture: false,
+      tool_name: null,
+      tool_class: null,
+      outcome: null,
+      status: null,
+      http_status: 200,
+      error_code: null,
+      error_subcode: null,
+      reject_reason: null,
+      ttft_ms: 110,
+      ttft_missing_reason: null,
+      gpu_seconds: 0.42,
+      gpu_complete: true,
+      prompt_eval_count: 200,
+      eval_count: 64,
+      format_valid: null,
+      fmt_json: null,
+      fmt_schema: null,
+      executed: null,
+      ssh_outcome: null,
+      add_step: null,
+      escalation_kind: null,
+      close_reason: null,
+      phoenix_span_verified: null,
+      phoenix_span_url: null,
+    };
+
+    const detail = makeRichDiagnosticTraceDetail(traceFormatId, {
+      steps: [
+        {
+          ...baseStep,
+          event_id: "evt-mf-bad-outcome",
+          seq: 1,
+          kind: "model.finished",
+          outcome: "ok",
+          status: "ok",
+          http_status: 200,
+          format_valid: false,
+          fmt_json: true,
+          fmt_schema: false,
+        },
+        {
+          ...baseStep,
+          event_id: "evt-mf-bad-status-only",
+          seq: 2,
+          kind: "model.finished",
+          outcome: null,
+          status: "ok",
+          http_status: null,
+          format_valid: false,
+          fmt_json: false,
+          fmt_schema: null,
+        },
+        {
+          ...baseStep,
+          event_id: "evt-mf-good",
+          seq: 3,
+          kind: "model.finished",
+          outcome: "ok",
+          status: "ok",
+          http_status: 200,
+          format_valid: true,
+          fmt_json: true,
+          fmt_schema: true,
+        },
+        {
+          ...baseStep,
+          event_id: "evt-mf-null-fmt",
+          seq: 4,
+          kind: "model.finished",
+          outcome: "ok",
+          status: "ok",
+          http_status: 200,
+          format_valid: null,
+        },
+      ],
+    });
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail: vi.fn(async () => detail),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("trace-step-row-evt-mf-bad-outcome")).toBeInTheDocument();
+    });
+
+    // 1. model.finished with outcome="ok", http_status=200, format_valid=false -> amber warning pill!
+    const badOutcomeRow = screen.getByTestId("trace-step-row-evt-mf-bad-outcome");
+    const badOutcomePill = badOutcomeRow.querySelector('[data-enum-code="ok"]');
+    expect(badOutcomePill).not.toBeNull();
+    expect(badOutcomePill).toHaveClass("op-enum-tone-warn");
+    expect(badOutcomePill).not.toHaveClass("op-enum-tone-ok");
+    expect(badOutcomePill).toHaveAttribute("data-enum-tone", "warn");
+    expect(badOutcomePill).toHaveTextContent("ok");
+    expect(badOutcomePill).toHaveTextContent("формат ✗");
+    expect(badOutcomePill).toHaveAttribute(
+      "title",
+      expect.stringContaining("status=ok, HTTP 200"),
+    );
+    expect(badOutcomePill).toHaveAttribute(
+      "title",
+      expect.stringContaining("format_valid=false"),
+    );
+
+    // 2. model.finished with status="ok" (outcome=null), format_valid=false -> amber warning pill!
+    const badStatusRow = screen.getByTestId("trace-step-row-evt-mf-bad-status-only");
+    const badStatusPill = badStatusRow.querySelector('[data-enum-code="ok"]');
+    expect(badStatusPill).not.toBeNull();
+    expect(badStatusPill).toHaveClass("op-enum-tone-warn");
+    expect(badStatusPill).not.toHaveClass("op-enum-tone-ok");
+    expect(badStatusPill).toHaveTextContent("формат ✗");
+    expect(badStatusPill).toHaveAttribute("title", expect.stringContaining("status=ok"));
+    expect(badStatusPill).toHaveAttribute("title", expect.stringContaining("format_valid=false"));
+
+    // 3. model.finished with outcome="ok", format_valid=true -> normal green ok успех pill!
+    const goodRow = screen.getByTestId("trace-step-row-evt-mf-good");
+    const goodPill = goodRow.querySelector('[data-enum-code="ok"]');
+    expect(goodPill).not.toBeNull();
+    expect(goodPill).toHaveClass("op-enum-tone-ok");
+    expect(goodPill).not.toHaveClass("op-enum-tone-warn");
+    expect(goodPill).toHaveAttribute("data-enum-tone", "ok");
+    expect(goodPill).toHaveTextContent("ok");
+    expect(goodPill).toHaveTextContent("успех");
+
+    // 4. model.finished with outcome="ok", format_valid=null -> normal green ok успех pill!
+    const nullFmtRow = screen.getByTestId("trace-step-row-evt-mf-null-fmt");
+    const nullFmtPill = nullFmtRow.querySelector('[data-enum-code="ok"]');
+    expect(nullFmtPill).not.toBeNull();
+    expect(nullFmtPill).toHaveClass("op-enum-tone-ok");
+    expect(nullFmtPill).not.toHaveClass("op-enum-tone-warn");
+    expect(nullFmtPill).toHaveTextContent("успех");
   });
 });

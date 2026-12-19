@@ -903,6 +903,7 @@ export function OperatorDashboardApp({
               <div className="op-card-head">
                 <span className="op-card-title">e2e P50 / P95 (с)</span>
                 <span
+                  data-testid="kpi-latency-minimal-badge"
                   className={
                     overview.latencies.minimal_path.within_budget === true
                       ? "op-badge-ok"
@@ -911,10 +912,12 @@ export function OperatorDashboardApp({
                         : "op-badge-na"
                   }
                 >
-                  Мин. путь ≤ 120 с:{" "}
-                  {overview.latencies.minimal_path.p95_s !== null
-                    ? `${fmtNum(overview.latencies.minimal_path.p95_s)} с`
-                    : "н/д"}
+                  Мин. путь ≤{"\u00A0"}120{"\u00A0"}с:{"\u00A0"}
+                  <span className="op-nowrap">
+                    {overview.latencies.minimal_path.p95_s !== null
+                      ? `${fmtNum(overview.latencies.minimal_path.p95_s)}\u00A0с`
+                      : "н/д"}
+                  </span>
                 </span>
               </div>
               <div className="op-card-value">
@@ -1105,10 +1108,10 @@ export function OperatorDashboardApp({
                 Поиск и сортировка сужают таблицу просмотра и не меняют знаменатели SLI.
               </span>
             </div>
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <div className="op-table-toolbar-controls">
               <input
                 type="search"
-                className="op-input"
+                className="op-input op-table-search-input"
                 data-testid="operator-table-search"
                 placeholder="Фильтр по trace_id, session_id, исходу..."
                 value={tableSearch}

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import {
   REQUESTS_OUTCOME_LEGEND_ITEMS,
@@ -28,19 +28,29 @@ function toneClass(tone: OperatorEnumTone): string {
 export function OutcomeEnumPill({
   value,
   compact = false,
+  toneOverride,
+  shortRuOverride,
+  titleOverride,
 }: {
   value: string;
   compact?: boolean;
+  toneOverride?: OperatorEnumTone;
+  shortRuOverride?: string | null;
+  titleOverride?: string;
 }): React.ReactElement {
   const meta = lookupOutcomeEnum(value);
+  const effectiveTone = toneOverride ?? meta.tone;
+  const effectiveShortRu = shortRuOverride !== undefined ? shortRuOverride : meta.shortRu;
+  const effectiveTitle = titleOverride ?? `${meta.code}: ${meta.descriptionRu}`;
   return (
     <span
-      className={`op-enum-pill ${toneClass(meta.tone)}${compact ? " op-enum-pill-stacked" : ""}`}
-      title={`${meta.code}: ${meta.descriptionRu}`}
+      className={`op-enum-pill ${toneClass(effectiveTone)}${compact ? " op-enum-pill-stacked" : ""}`}
+      title={effectiveTitle}
       data-enum-code={meta.code}
+      data-enum-tone={effectiveTone}
     >
       <span className="op-enum-code op-mono">{meta.code}</span>
-      {meta.shortRu && <span className="op-enum-ru">{meta.shortRu}</span>}
+      {effectiveShortRu && <span className="op-enum-ru">{effectiveShortRu}</span>}
     </span>
   );
 }
@@ -102,32 +112,59 @@ export function RequestsEnumLegend(): React.ReactElement {
 }
 
 export function TraceEnumLegend(): React.ReactElement {
+  const [expanded, setExpanded] = useState<boolean>(true);
+
   return (
     <section
       className="op-legend-card op-legend-trace"
       aria-label="Справочник статусов и переходов трейса"
       data-testid="trace-enum-legend"
     >
-      <div className="op-legend-trace-grid">
-        {TRACE_ENUM_LEGEND_SECTIONS.map((sec) => (
-          <div key={sec.id} className="op-legend-col" data-testid={`trace-legend-${sec.id}`}>
-            <div className="op-legend-col-head">
-              <span className="op-legend-col-title">{sec.title}</span>
-              <span className="op-legend-col-sub op-mono">{sec.subtitle}</span>
-            </div>
-            <ul className="op-legend-list">
-              {sec.items.map((item) => (
-                <li key={item.codes.join("/")} className="op-legend-list-item">
-                  <span className={`op-legend-code op-mono ${toneClass(item.tone)}`}>
-                    {item.codes.join(" / ")}
-                  </span>
-                  <span className="op-legend-desc">{item.descriptionRu}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+      <div className="op-legend-trace-header">
+        <span className="op-legend-trace-title">
+          Справочник статусов и переходов
+          {!expanded && (
+            <span className="op-legend-trace-collapsed-hint op-mono">
+              {" "}
+              · turn / model / tool / ssh / add.step / session
+            </span>
+          )}
+        </span>
+        <button
+          type="button"
+          className="op-legend-toggle-btn"
+          aria-expanded={expanded}
+          data-testid="trace-enum-legend-toggle"
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          <span className="op-chevron" aria-hidden="true">
+            {expanded ? "▾" : "▸"}
+          </span>
+          <span>{expanded ? "Свернуть справку" : "Показать справку"}</span>
+        </button>
       </div>
+      {expanded && (
+        <div className="op-legend-trace-grid" data-testid="trace-enum-legend-body">
+          {TRACE_ENUM_LEGEND_SECTIONS.map((sec) => (
+            <div key={sec.id} className="op-legend-col" data-testid={`trace-legend-${sec.id}`}>
+              <div className="op-legend-col-head">
+                <span className="op-legend-col-title">{sec.title}</span>
+                <span className="op-legend-col-sub op-mono">{sec.subtitle}</span>
+              </div>
+              <ul className="op-legend-list">
+                {sec.items.map((item) => (
+                  <li key={item.codes.join("/")} className="op-legend-list-item">
+                    <span className={`op-legend-code op-mono ${toneClass(item.tone)}`}>
+                      {item.codes.join(" / ")}
+                    </span>
+                    <span className="op-legend-desc">{item.descriptionRu}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

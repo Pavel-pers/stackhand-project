@@ -353,6 +353,49 @@ export function lookupOutcomeEnum(raw: string): OperatorEnumMeta {
   };
 }
 
+export interface StepOutcomeDisplayMeta extends OperatorEnumMeta {
+  title: string;
+}
+
+/**
+ * Resolve the visual `Исход` badge metadata for a trace step.
+ * For `model.finished` / `model.attempt.finished` where transport succeeded (`ok`)
+ * yet harness schema/format validation failed (`format_valid === false`), downgrade
+ * the bright green `ok успех` pill to an amber warning pill (`ok формат ✗`) so
+ * operators never confuse a format-rejected turn with a healthy step.
+ */
+export function resolveStepOutcomeMeta(params: {
+  kind: string;
+  primaryValue: string;
+  formatValid: boolean | null;
+  httpStatus: number | null;
+}): StepOutcomeDisplayMeta {
+  const base = lookupOutcomeEnum(params.primaryValue);
+  const kindNorm = params.kind.trim().toLowerCase();
+  const isModelFinished =
+    kindNorm === "model.finished" || kindNorm === "model.attempt.finished";
+
+  if (isModelFinished && base.code === "ok" && params.formatValid === false) {
+    const statusDetail =
+      params.httpStatus !== null
+        ? `status=ok, HTTP ${params.httpStatus}`
+        : "status=ok";
+    const descriptionRu = `Модель ответила (${statusDetail}), но ответ не прошёл проверку формата/схемы (format_valid=false)`;
+    return {
+      code: "ok",
+      shortRu: "формат ✗",
+      descriptionRu,
+      tone: "warn",
+      title: descriptionRu,
+    };
+  }
+
+  return {
+    ...base,
+    title: `${base.code}: ${base.descriptionRu}`,
+  };
+}
+
 function buildLegendItem(
   dict: Readonly<Record<string, OperatorEnumMeta>>,
   codes: readonly string[],
