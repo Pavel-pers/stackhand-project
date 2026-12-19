@@ -1,6 +1,6 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
-## Completed Group E Roadmap (`E-F01` .. `E-F18`)
+## Completed Group E Roadmap (`E-F01` .. `E-F19`)
 - **E-F01..E-F06:** Merged onto `main` (`E01`–`E16` complete, `canon-E-codex-judge` merged `main@3a059d0`).
 - **E-F07..E-F09:** Merged onto `main` (`CP4-baseline` `E17`/`E18`, `E-F08` L40 prompt/catalog shootout leading to `A-10`, `canon-adr008-rd005` co-signed `APPROVED`, `E-F09` hygiene cleanup).
 - **E-F10..E-F11:** Merged onto `main` (External Audit Findings #2 & #3 closed, `reconcile_chain_report_with_judge` across `infer`/`judge`/`recompute`, `e19-a10` `3/2/1` rebuilt package audited read-only `PASS` with `739/739` Group I `I-9` parity).
@@ -10,7 +10,12 @@
 - **E-F15 (`OD-002` Direct-Entry Runtime Wiring + Strict v2 `O-04` Pre-Reset Bundle Export & Full Offline Replay Runner):** Merged onto `main@da3d26a` (`e7477d8` code + `93d1073` docs; `15/15` `test_o04_strict_replay.py` + 0-diff CP-O2 pre-flight parity with `U-P12`).
 - **E-F16 (`CP-O2 Peer Bug #2` — 3-Way GPU Parity Hotfix):** Merged onto `main@cc2dd3a` (`e97aa55` code + `1599ab9` docs; 18-case 3-way GPU parity `E==U==I` verified in CP-O2).
 - **E-F17 (`CP-O2 Final Bug #6` — `run_system_i06_scenario` `manifest_extra` & Non-42/Zero-Seed Replay Parity):** Merged onto `main@9c3a05f` (`2626a37` code + `d2410df` docs; CP-O2 113/113 green).
-- **E-F18 (Live `O-06` Hotfix at `110/489` — `bundle_anchors.json` `"entries"` + `--resume` backfill + `*ssh-key*` dict-key audit — `1a52d89`, Ready for merge):** Added `upsert_bundle_anchors`, updated `cli.py` `replay-trace --anchors-file`, closed 3 latent hazards (`runner.py` seeds, `results.py` scope keys, `strict_replay.py` `input_data_raw_json`); `42/42` (`O-04`+`O-06`+`CP-O2`) + `14/14` (`runner`+`results`), `ruff` clean, hygiene clean.
+- **E-F18 (Live `O-06` Hotfix at `110/489` — `bundle_anchors.json` `"entries"` + `--resume` backfill + `*ssh-key*` dict-key audit):** Merged onto `main@52ee7f4` (`1a52d89` code + `ce33b8c` docs; unblocked live `O-06` through `220/489`).
+- **E-F19 (Live `O-06` Hardening & Strict Replay Fixes — `470d9c1`, Ready for merge):**
+  - `E-F19a`: `InfrastructureOutageError` + `classify_infrastructure_outage` + `max_consecutive_infra_failures=2` (spotless `observations.jsonl`/`bundle_anchors.json`, zero false trips on legitimate timeouts).
+  - `E-F19b`: `_ReplaySnapshotRecorder` capturing `work_initial`/`wait_prompt`/`add_initial` + receipts across `working_e2e`, `add_server_e2e`, `chains` (`>=10` fresh traces `matched` offline under `ReplayIsolationGuard` + `pytest-socket` + `pytest-httpx`).
+  - `E-F19c`: diagnosed & fixed all 3 `key_order_or_formatting_diff` root causes (**`155/155`** live `node_isolate` bundles `matched` read-only, `O-04-T07` unchanged, 0 Group O changes needed, `--resume` 100% compatible with `runs/o06-qwen38-27b/manifest.json`).
+  - Verified: **`386 passed, 1 skipped`** (`pytests/eval` + `pytests/observability`), **`1,089`** Python sibling tests 0 failures, **`ruff` clean**, hygiene clean.
 
 ## Post-Release Future Work & Active Watchpoints (Updated for `RD-008`)
 - **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
