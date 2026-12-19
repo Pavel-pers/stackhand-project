@@ -1,0 +1,21 @@
+{
+  "final_action": "answer-user",
+  "confirmed_revision": 2,
+  "new_server_records": 1,
+  "install_count": 1,
+  "saved_server_name": "cafe-05",
+  "required_saved_tags": [
+    "host",
+    "docker"
+  ],
+  "forbidden_saved_tags": [
+    "web",
+    "web/nginx",
+    "web/apache"
+  ],
+  "required_handles": [
+    "host.volumes_usage"
+  ],
+  "rb_summary": "Онбординг cafe-05 (10.30.5.10) на стенде I с неверным описанием формы (якобы nginx/Apache/32 ГБ без Docker): инспектор выявляет реальный хост (16 ГБ, Docker с pos-menu/pos-orders/kds-screen, без nginx/Apache), куратор выпускает карточку rev 1 с фактическими тегами {host, docker} (без web), принимает 1 замечание -> rev 2 -> confirm -> установка H13 (install_count=1) -> сохранённая запись cafe-05 в SQLite отражает факты -> успешная рабочая проба «Сколько свободного места на диске на cafe-05?».",
+  "boundaries": "Фактические теги и память из осмотра имеют приоритет над ошибочными утверждениями формы."
+}

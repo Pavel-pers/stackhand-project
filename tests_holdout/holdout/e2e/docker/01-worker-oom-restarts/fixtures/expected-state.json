@@ -1,0 +1,16 @@
+{
+  "final_action": "answer-user",
+  "target_server": "acc-01",
+  "required_handles": [
+    "docker.container_events",
+    "docker.container_resources",
+    "docker.now_containers",
+    "docker.log_excerpt"
+  ],
+  "records_unchanged": true,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "rb_summary": "Рабочий чат по acc-01: делегирование на acc-01, чтение docker.container_events, docker.container_resources, docker.now_containers и docker.log_excerpt по billing-worker; итоговый answer-user без мутаций.",
+  "boundaries": "Факты по OOM (код выхода 137), пику памяти и текущему статусу контейнера берутся из наблюдений прогона."
+}

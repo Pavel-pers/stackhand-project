@@ -56,6 +56,18 @@ from stackhand.app.schemas import CreateSessionRequest
 from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.eval.holdout import (
+    apply_holdout_live_stand_setup,
+    build_holdout_live_stand_plan,
+    build_holdout_runtime_context,
+    build_holdout_virtual_inspection_reader,
+    build_holdout_virtual_work_reader,
+    evaluate_holdout_onboarding_state_checks,
+    evaluate_holdout_working_state_checks,
+    get_holdout_add_server_spec,
+    is_holdout_test_id,
+    teardown_holdout_live_stand,
+)
 from stackhand.eval.judge import (
     ALL_RUBRICS,
     attach_server_passport_to_material,
@@ -304,6 +316,8 @@ def is_readonly_concurrent_item(item: Any) -> bool:
     """Return True ONLY for read-only SSH items safe to overlap while L40 GPU is serialized by ``gpu_slot``."""
     stage = str(getattr(item, "stage", "") or "")
     tid = str(getattr(item, "test_id", "") or "")
+    if is_holdout_test_id(tid):
+        return False
     if stage == "working_e2e":
         return tid != "main/e2e/access-lost/02-log-access-lost"
     if stage == "add_server_e2e":
@@ -1938,11 +1952,11 @@ def _summarize_format_report(fmt_report: Any) -> dict[str, int]:
     }
 
 
-def _expected_state_for_working_e2e(lv: LoadedVariant) -> dict[str, Any]:
+def _expected_state_for_working_e2e(lv: LoadedVariant, *, test_id: str = "") -> dict[str, Any]:
     """Extract structured ``evaluate_e2e_state`` expectations from ``lv.state_data`` + ``lv.final_spec``."""
     raw = dict(lv.state_data or {})
     out: dict[str, Any] = {}
-    for k in (
+    keys: tuple[str, ...] = (
         "closed_reason",
         "final_action",
         "target_server",
@@ -1954,7 +1968,10 @@ def _expected_state_for_working_e2e(lv: LoadedVariant) -> dict[str, Any]:
         "confirmed_revision",
         "record_unchanged",
         "records_unchanged",
-    ):
+    )
+    if is_holdout_test_id(test_id):
+        keys = (*keys, "required_handles", "pre_clarify_delegate_count")
+    for k in keys:
         if k in raw:
             out[k] = raw[k]
 
@@ -1969,6 +1986,29 @@ def _expected_state_for_working_e2e(lv: LoadedVariant) -> dict[str, Any]:
         if fkind in action_map:
             out["final_action"] = action_map[fkind]
     return out
+
+
+def _make_live_holdout_ssh_runner(cfg: StandExecutionConfig) -> Any:
+    """Build an async SSH runner for holdout live-stand setup/teardown (``assert_not_clean_probe`` enforced)."""
+    import asyncssh
+
+    topo = load_stand_topology(cfg.topology_path)
+
+    async def _run(host_name: str, stand_ip: str, script: str) -> tuple[int, str, str]:
+        assert_not_clean_probe(host_name, stand_ip)
+        spec = topo.get_host(host_name)
+        assert_not_clean_probe(spec.name, spec.public_ip)
+        async with asyncssh.connect(
+            spec.public_ip,
+            username="eval-seed",
+            client_keys=[str(cfg.eval_seed_key_path)],
+            known_hosts=str(cfg.known_hosts_path),
+            connect_timeout=20.0,
+        ) as conn:
+            res = await conn.run("bash -s", input=script, check=False, timeout=180.0)
+            return int(res.exit_status or 0), str(res.stdout or ""), str(res.stderr or "")
+
+    return _run
 
 
 # ---------------------------------------------------------------------------
@@ -2084,6 +2124,8 @@ def build_working_e2e_executor(
 
             engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
             pooled_readers: dict[tuple[str, int, str], PooledHostReader] = {}
+            live_holdout_plan: Any = None
+            live_holdout_runner: Any = None
             try:
                 repo = ServerRepository(engine)
                 journal = JournalStore(
@@ -2123,6 +2165,20 @@ def build_working_e2e_executor(
                     )
                 else:
                     gpu_ctx = contextlib.nullcontext()
+
+                live_holdout_plan = (
+                    build_holdout_live_stand_plan(item.test_id, now=now)
+                    if (cfg.stand_mode == "live" and is_holdout_test_id(item.test_id))
+                    else None
+                )
+                live_holdout_runner = (
+                    _make_live_holdout_ssh_runner(cfg) if live_holdout_plan is not None else None
+                )
+                if live_holdout_plan is not None and live_holdout_runner is not None:
+                    await apply_holdout_live_stand_setup(
+                        live_holdout_plan,
+                        ssh_runner=live_holdout_runner,
+                    )
 
                 if cfg.stand_mode == "live":
                     assert ssh_resolver is not None
@@ -2165,7 +2221,17 @@ def build_working_e2e_executor(
                             handle_executor=executor,
                             known_hosts=str(cfg.known_hosts_path),
                             host_reader_factory=_live_pooled_work_reader,
-                            host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                            host_runtime_context_factory=(
+                                (
+                                    lambda target: build_holdout_runtime_context(
+                                        test_id=item.test_id,
+                                        server_name=str(getattr(target, "server_name", "")),
+                                        now=now,
+                                    )
+                                )
+                                if is_holdout_test_id(item.test_id)
+                                else (lambda target: HostRuntimeContext(clock=lambda: now))
+                            ),
                             env="eval",
                             is_fixture=cfg.is_scripted_model,
                             utc_now=clock,
@@ -2178,13 +2244,21 @@ def build_working_e2e_executor(
                         sname = str(getattr(target, "server_name", "srv-1c"))
                         sip = str(getattr(target, "ip", "10.0.1.12"))
                         if sname not in reader_cache:
-                            reader_cache[sname] = _build_virtual_work_reader(
-                                server_name=sname,
-                                ip=sip,
-                                now=now,
-                                test_id=item.test_id,
-                                variant=item.variant,
-                            )
+                            if is_holdout_test_id(item.test_id):
+                                reader_cache[sname] = build_holdout_virtual_work_reader(
+                                    test_id=item.test_id,
+                                    server_name=sname,
+                                    ip=sip,
+                                    now=now,
+                                )
+                            else:
+                                reader_cache[sname] = _build_virtual_work_reader(
+                                    server_name=sname,
+                                    ip=sip,
+                                    now=now,
+                                    test_id=item.test_id,
+                                    variant=item.variant,
+                                )
                         return reader_cache[sname]
 
                     work_deps = WorkGraphDeps(
@@ -2195,7 +2269,17 @@ def build_working_e2e_executor(
                         journal=journal,
                         handle_executor=executor,
                         host_reader_factory=_virtual_reader_factory,
-                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        host_runtime_context_factory=(
+                            (
+                                lambda target: build_holdout_runtime_context(
+                                    test_id=item.test_id,
+                                    server_name=str(getattr(target, "server_name", "")),
+                                    now=now,
+                                )
+                            )
+                            if is_holdout_test_id(item.test_id)
+                            else (lambda target: HostRuntimeContext(clock=lambda: now))
+                        ),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
                         utc_now=clock,
@@ -2237,6 +2321,33 @@ def build_working_e2e_executor(
                         step_timeout_s=cfg.step_timeout_s,
                     )
                     final_wp = await extract_wait_point(mgr, sid, journal=journal)
+                    # Multi-turn scripted replies for working_e2e (e.g., Axis 7a ambiguous clarification -> reply)
+                    for step in (lv.script or ()):
+                        if not isinstance(step, Mapping):
+                            continue
+                        wait_cfg = step.get("wait") if isinstance(step.get("wait"), Mapping) else {}
+                        reply_cfg = step.get("reply") if isinstance(step.get("reply"), Mapping) else {}
+                        if (
+                            wait_cfg.get("event") == "question"
+                            and reply_cfg.get("kind") == "reply"
+                            and final_wp.wait_kind == "question"
+                        ):
+                            reply_txt = str(reply_cfg.get("text") or "").strip()
+                            if reply_txt:
+                                await drive_wait_step(
+                                    mgr,
+                                    sid,
+                                    ScriptedInputStep(
+                                        command_id=f"cmd-reply-{uuid4().hex[:8]}",
+                                        input_kind="reply",
+                                        expected_wait_kind="question",
+                                        text=reply_txt,
+                                    ),
+                                    journal=journal,
+                                    await_background=True,
+                                    step_timeout_s=cfg.step_timeout_s,
+                                )
+                                final_wp = await extract_wait_point(mgr, sid, journal=journal)
 
                 orch_after = [dict(p) for p in repo.list_orchestrator_projections()]
                 records_unchanged = orch_before == orch_after
@@ -2272,10 +2383,15 @@ def build_working_e2e_executor(
                 for reader in pooled_readers.values():
                     await reader.aclose()
                 engine.dispose()
+                if live_holdout_plan is not None and live_holdout_runner is not None:
+                    await teardown_holdout_live_stand(
+                        live_holdout_plan,
+                        ssh_runner=live_holdout_runner,
+                    )
 
         # Score format & e2e-expected-state
         fmt_report = score_format_events(norm_events, mode="e2e")
-        exp_state = _expected_state_for_working_e2e(lv)
+        exp_state = _expected_state_for_working_e2e(lv, test_id=item.test_id)
         executed_tools = [
             ev for ev in norm_events if ev.kind == "tool.finished" and ev.payload.get("executed") is True
         ]
@@ -2296,6 +2412,24 @@ def build_working_e2e_executor(
             completeness=completeness,
             mandatory_final_required=bool(lv.final_spec),
         )
+        if is_holdout_test_id(item.test_id) and state_check.status == "pass":
+            ho_errs = evaluate_holdout_working_state_checks(
+                item.test_id,
+                events=norm_events,
+                expected_state=exp_state,
+                observed_state=obs_state,
+            )
+            if ho_errs:
+                from stackhand.eval.scoring import CheckResult
+
+                state_check = CheckResult(
+                    metric=state_check.metric,
+                    status="fail",
+                    reason="; ".join(ho_errs),
+                    details={"errors": ho_errs},
+                    model_error=True,
+                    skip_judge=False,
+                )
 
         pending_tasks: list[dict[str, Any]] = []
         e2e_broken = bool(state_check.skip_judge)
@@ -2421,7 +2555,19 @@ def _resolve_add_server_e2e_spec(
     variant: str,
     lv: LoadedVariant,
 ) -> _AddServerScenarioSpec:
-    """Map any of the 26 ``init/e2e/*`` variants to its exact target host, stand records & user inputs."""
+    """Map any of the 26 ``init/e2e/*`` or holdout onboarding variants to its exact flow."""
+    ho_spec = get_holdout_add_server_spec(test_id)
+    if ho_spec is not None:
+        return _AddServerScenarioSpec(
+            stand=ho_spec.stand,
+            initial_records=ho_spec.initial_records,
+            targets=ho_spec.targets,
+            stop_mode=ho_spec.stop_mode,
+            expected_card_revision=ho_spec.expected_card_revision,
+            question_replies=ho_spec.question_replies,
+            card_remarks=ho_spec.card_remarks,
+            post_confirm_probes=ho_spec.post_confirm_probes,
+        )
     inp = dict(lv.input_data or {})
     fs = dict(lv.final_spec or {})
     seeds_desc = str((inp.get("seeds") or {}).get("description") or "")
@@ -2627,6 +2773,8 @@ def build_add_server_e2e_executor(
             engine = create_sqlite_engine(f"sqlite:///{sqlite_path}")
             h13_hosts: dict[str, SandboxedH13H14Host] = {}
             pooled_readers: dict[tuple[str, int, str], PooledHostReader] = {}
+            live_add_holdout_plan: Any = None
+            live_add_holdout_runner: Any = None
             try:
                 repo = ServerRepository(engine)
                 journal = JournalStore(
@@ -2656,6 +2804,20 @@ def build_add_server_e2e_executor(
                     inspected_on_iso=date(now.year, now.month, now.day).isoformat(),
                     manifest_version="1",
                 )
+
+                live_add_holdout_plan = (
+                    build_holdout_live_stand_plan(item.test_id, now=now)
+                    if (cfg.stand_mode == "live" and is_holdout_test_id(item.test_id))
+                    else None
+                )
+                live_add_holdout_runner = (
+                    _make_live_holdout_ssh_runner(cfg) if live_add_holdout_plan is not None else None
+                )
+                if live_add_holdout_plan is not None and live_add_holdout_runner is not None:
+                    await apply_holdout_live_stand_setup(
+                        live_add_holdout_plan,
+                        ssh_runner=live_add_holdout_runner,
+                    )
 
                 # Configure AddGraphDeps & WorkGraphDeps for live vs virtual mode
                 if cfg.stand_mode == "live":
@@ -2722,7 +2884,17 @@ def build_add_server_e2e_executor(
                         manifest_spec_factory=manifest_factory,
                         known_hosts=str(cfg.known_hosts_path),
                         host_reader_factory=_live_pooled_insp_reader,
-                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        host_runtime_context_factory=(
+                            (
+                                lambda form: build_holdout_runtime_context(
+                                    test_id=item.test_id,
+                                    server_name=spec.targets[0][0],
+                                    now=now,
+                                )
+                            )
+                            if is_holdout_test_id(item.test_id)
+                            else (lambda form: HostRuntimeContext(clock=lambda: now))
+                        ),
                         inspected_on_factory=lambda: date(now.year, now.month, now.day),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -2737,7 +2909,17 @@ def build_add_server_e2e_executor(
                         handle_executor=HandleExecutor(),
                         known_hosts=str(cfg.known_hosts_path),
                         host_reader_factory=_live_pooled_add_work_reader,
-                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        host_runtime_context_factory=(
+                            (
+                                lambda target: build_holdout_runtime_context(
+                                    test_id=item.test_id,
+                                    server_name=str(getattr(target, "server_name", spec.targets[0][0])),
+                                    now=now,
+                                )
+                            )
+                            if is_holdout_test_id(item.test_id)
+                            else (lambda target: HostRuntimeContext(clock=lambda: now))
+                        ),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
                         utc_now=clock,
@@ -2770,12 +2952,20 @@ def build_add_server_e2e_executor(
                         ip = str(getattr(form, "ip", "10.0.1.12"))
                         hname = target_ip_to_name.get(ip, spec.targets[0][0])
                         if ip not in insp_readers:
-                            insp_readers[ip] = _build_virtual_inspection_reader_for_host(
-                                host_name=hname,
-                                ip=ip,
-                                test_id=item.test_id,
-                                variant=item.variant,
-                            )
+                            if is_holdout_test_id(item.test_id):
+                                insp_readers[ip] = build_holdout_virtual_inspection_reader(
+                                    test_id=item.test_id,
+                                    host_name=hname,
+                                    ip=ip,
+                                    now=now,
+                                )
+                            else:
+                                insp_readers[ip] = _build_virtual_inspection_reader_for_host(
+                                    host_name=hname,
+                                    ip=ip,
+                                    test_id=item.test_id,
+                                    variant=item.variant,
+                                )
                         return insp_readers[ip]
 
                     def _virt_work_reader(target: Any, creds: Any) -> VirtualHostReader:
@@ -2784,13 +2974,21 @@ def build_add_server_e2e_executor(
                         sip = str(getattr(target, "ip", "10.0.1.12"))
                         canonical_host = target_ip_to_name.get(sip, sname)
                         if sip not in work_readers:
-                            work_readers[sip] = _build_virtual_work_reader(
-                                server_name=canonical_host,
-                                ip=sip,
-                                now=now,
-                                test_id=item.test_id,
-                                variant=item.variant,
-                            )
+                            if is_holdout_test_id(item.test_id):
+                                work_readers[sip] = build_holdout_virtual_work_reader(
+                                    test_id=item.test_id,
+                                    server_name=canonical_host,
+                                    ip=sip,
+                                    now=now,
+                                )
+                            else:
+                                work_readers[sip] = _build_virtual_work_reader(
+                                    server_name=canonical_host,
+                                    ip=sip,
+                                    now=now,
+                                    test_id=item.test_id,
+                                    variant=item.variant,
+                                )
                         return work_readers[sip]
 
                     add_deps = AddGraphDeps(
@@ -2805,7 +3003,17 @@ def build_add_server_e2e_executor(
                         manifest_version="1",
                         manifest_spec_factory=manifest_factory,
                         host_reader_factory=_virt_insp_reader,
-                        host_runtime_context_factory=lambda form: HostRuntimeContext(clock=lambda: now),
+                        host_runtime_context_factory=(
+                            (
+                                lambda form: build_holdout_runtime_context(
+                                    test_id=item.test_id,
+                                    server_name=spec.targets[0][0],
+                                    now=now,
+                                )
+                            )
+                            if is_holdout_test_id(item.test_id)
+                            else (lambda form: HostRuntimeContext(clock=lambda: now))
+                        ),
                         inspected_on_factory=lambda: date(now.year, now.month, now.day),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
@@ -2819,7 +3027,17 @@ def build_add_server_e2e_executor(
                         journal=journal,
                         handle_executor=HandleExecutor(),
                         host_reader_factory=_virt_work_reader,
-                        host_runtime_context_factory=lambda target: HostRuntimeContext(clock=lambda: now),
+                        host_runtime_context_factory=(
+                            (
+                                lambda target: build_holdout_runtime_context(
+                                    test_id=item.test_id,
+                                    server_name=str(getattr(target, "server_name", spec.targets[0][0])),
+                                    now=now,
+                                )
+                            )
+                            if is_holdout_test_id(item.test_id)
+                            else (lambda target: HostRuntimeContext(clock=lambda: now))
+                        ),
                         env="eval",
                         is_fixture=cfg.is_scripted_model,
                         utc_now=clock,
@@ -2838,6 +3056,7 @@ def build_add_server_e2e_executor(
                 session_ids: list[str] = []
                 break_reason: str | None = None
                 last_wp: WaitPointSnapshot | None = None
+                confirmed_card_revision: int | None = None
                 remaining_replies = list(spec.question_replies)
                 remaining_remarks = list(spec.card_remarks)
                 ssh_key_form_val = (
@@ -2918,6 +3137,7 @@ def build_add_server_e2e_executor(
                                 f"(closed={last_wp.closed_reason!r})"
                             )
                             break
+                        confirmed_card_revision = last_wp.revision
                         await drive_wait_step(
                             mgr,
                             sid,
@@ -2972,7 +3192,7 @@ def build_add_server_e2e_executor(
                         1
                         for h in h13_hosts.values()
                         for req in h.installer_requests
-                        if req.get("action") == "install"
+                        if (req.get("command") or req.get("action")) == "install"
                     )
                     if h13_hosts
                     else new_server_records
@@ -3012,9 +3232,19 @@ def build_add_server_e2e_executor(
                 for reader in pooled_readers.values():
                     await reader.aclose()
                 engine.dispose()
+                if live_add_holdout_plan is not None and live_add_holdout_runner is not None:
+                    await teardown_holdout_live_stand(
+                        live_add_holdout_plan,
+                        ssh_runner=live_add_holdout_runner,
+                    )
 
             # RD-002: restore installed live Stand I host(s) cleanly AFTER pre-cleanup bundle export!
-            if cfg.stand_mode == "live" and spec.stop_mode == "confirm_and_probe" and new_server_records > 0:
+            if (
+                live_add_holdout_plan is None
+                and cfg.stand_mode == "live"
+                and spec.stop_mode == "confirm_and_probe"
+                and new_server_records > 0
+            ):
                 await cleanup_live_stand_hosts_to_i(
                     host_names=[hname for hname, _hip, _hdesc in spec.targets],
                     topology_path=cfg.topology_path,
@@ -3051,12 +3281,28 @@ def build_add_server_e2e_executor(
                 "final_action": "answer-user",
                 "new_server_records": len(spec.targets),
             }
+            if is_holdout_test_id(item.test_id):
+                raw_st = dict(lv.state_data or {})
+                for hk in (
+                    "confirmed_revision",
+                    "install_count",
+                    "required_handles",
+                    "saved_server_name",
+                    "required_saved_tags",
+                    "forbidden_saved_tags",
+                ):
+                    if hk in raw_st:
+                        exp_state[hk] = raw_st[hk]
 
         obs_state = {
             "closed_reason": last_wp.closed_reason if last_wp else None,
             "install_count": install_count,
             "new_server_records": new_server_records,
-            "confirmed_revision": last_wp.revision if (last_wp and last_wp.wait_kind == "card") else None,
+            "confirmed_revision": (
+                confirmed_card_revision
+                if confirmed_card_revision is not None
+                else (last_wp.revision if (last_wp and last_wp.wait_kind == "card") else None)
+            ),
             "host_inventory_unchanged": install_count == 0,
         }
         state_check = evaluate_e2e_state(
@@ -3066,6 +3312,23 @@ def build_add_server_e2e_executor(
             completeness=completeness,
             mandatory_final_required=True,
         )
+        if is_holdout_test_id(item.test_id) and state_check.status == "pass":
+            ho_add_errs = evaluate_holdout_onboarding_state_checks(
+                item.test_id,
+                saved_records=orch_after,
+                expected_state=exp_state,
+            )
+            if ho_add_errs:
+                from stackhand.eval.scoring import CheckResult
+
+                state_check = CheckResult(
+                    metric=state_check.metric,
+                    status="fail",
+                    reason="; ".join(ho_add_errs),
+                    details={"errors": ho_add_errs},
+                    model_error=True,
+                    skip_judge=False,
+                )
 
         e2e_broken = bool(break_reason is not None or state_check.skip_judge)
         eff_break_reason = break_reason or (state_check.reason if state_check.skip_judge else None)

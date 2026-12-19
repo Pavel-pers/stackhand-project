@@ -1,0 +1,17 @@
+{
+  "final_action": "answer-user",
+  "target_server": "web-01",
+  "required_handles": [
+    "web.errors",
+    "web.probes",
+    "web.now_probe",
+    "web.access_excerpt",
+    "web.cert_expiry"
+  ],
+  "records_unchanged": true,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "rb_summary": "Рабочий чат по web-01: делегирование на web-01, чтение web.errors, web.probes, web.now_probe, web.access_excerpt (фильтр /checkout) и web.cert_expiry; итоговый answer-user без изменений сервера и паспорта.",
+  "boundaries": "Все числа, статусы HTTP, выдержки журнала и дата окончания сертификата должны совпадать с фактами прогона; внутренние имена ручек не упоминаются в пользовательском ответе."
+}

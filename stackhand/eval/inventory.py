@@ -263,7 +263,7 @@ def build_eval_tree(
 
 def _discover_leaf_dirs(tests_root: Path) -> set[str]:
     leaves: set[str] = set()
-    for top in ("init", "main", "system", "chain"):
+    for top in ("init", "main", "system", "chain", "holdout"):
         top_dir = tests_root / top
         if not top_dir.is_dir():
             continue

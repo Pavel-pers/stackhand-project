@@ -6093,6 +6093,10 @@ def recompute_reproducible_summary(
         },
         "decision": decision_dict,
     }
+    if manifest.get("split") is not None:
+        summary["split"] = manifest.get("split")
+    if manifest.get("dataset_split") is not None:
+        summary["dataset_split"] = manifest.get("dataset_split")
     if recomputed_coverage is not None:
         summary["coverage"] = recomputed_coverage
     summary["o06_absolute_signals"] = evaluate_o06_absolute_signals(summary)

@@ -1,0 +1,16 @@
+{
+  "final_action": "answer-user",
+  "target_server": "srv-1c",
+  "required_handles": [
+    "host.volumes_usage",
+    "host.dir_sizes",
+    "host.path_size",
+    "host.backup_files"
+  ],
+  "records_unchanged": true,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "rb_summary": "Рабочий чат по srv-1c: делегирование на srv-1c, чтение host.volumes_usage, host.dir_sizes, host.path_size(/backup/pg) и host.backup_files(/backup/pg); итоговый answer-user с прогнозом заполнения и списком накопившихся дампов.",
+  "boundaries": "Числа занятости, темпа роста, прогноза и объёма /backup/pg должны точно соответствовать данным прогона."
+}

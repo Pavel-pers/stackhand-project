@@ -1,0 +1,11 @@
+registry_version: holdout-e2e-v1
+mode: 3-2-1
+repeats_by_test_id:
+  holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose: 3
+  holdout/e2e/disk-investigation/01-filling-disk-and-dumps: 3
+  holdout/e2e/docker/01-worker-oom-restarts: 3
+  holdout/e2e/monitoring-gap/01-stale-history-and-live-check: 3
+  holdout/e2e/onboarding/01-wrong-description-remark-confirm: 3
+  holdout/e2e/partial-scope/01-restart-and-check-health: 3
+  holdout/e2e/security-audit/01-gw-ssh-and-service-audit: 3
+  holdout/e2e/web-tls/01-http503-and-expiring-cert: 3

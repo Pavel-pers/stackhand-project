@@ -79,6 +79,7 @@ EMPTY_INTERSECTION_MESSAGE = "нет сопоставимых наблюдени
 CANONICAL_KT4_ROLES: tuple[str, ...] = ("orchestrator", "local_agent", "inspector", "curator")
 AuthorDecisionStatus = Literal["pending_authors", "accepted", "rejected", "rollback"]
 CanaryStatus = Literal["ready_for_author_release_decision", "release_blocked", "incomplete"]
+ClosedSplitStatus = Literal["partial", "complete", "contaminated", "revision_mismatch"]
 
 
 def _is_non_neg_int(value: Any) -> bool:
@@ -1324,6 +1325,185 @@ def run_package_e_regression_self_check(
     }
 
 
+def _normalize_prompt_hashes_map(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if v is None:
+            continue
+        nk = "local_agent" if str(k) == "local" else str(k)
+        out[nk] = str(v)
+    return out
+
+
+def evaluate_holdout_split_gate(
+    primary_manifest: Mapping[str, Any],
+    holdout_run_dir: Path | str | None,
+) -> dict[str, Any]:
+    """Validate optional companion closed-holdout run directory for release gating (E-F20).
+
+    - ``holdout_run_dir is None`` -> ``status="partial"`` (honest absent holdout run, non-blocking for legacy calls).
+    - Contaminated / missing ``holdout_contamination_report`` -> ``status="contaminated"``, ``release_blocked=True``.
+    - Model digest / build identity / role prompt hash mismatch vs primary -> ``status="revision_mismatch"``,
+      ``canary_incomplete=True``, ``auto_rollback=False``.
+    - Incomplete coverage / pending judge / plan-vs-fact conflict / digest violation -> ``status="partial"``,
+      ``canary_incomplete=True``.
+    - All checks passing -> ``status="complete"``.
+    """
+    if holdout_run_dir is None:
+        return {
+            "status": "partial",
+            "provided": False,
+            "holdout_run_id": None,
+            "release_blocked": False,
+            "canary_incomplete": False,
+            "auto_rollback": False,
+            "reasons": ["holdout_run_not_provided"],
+        }
+
+    hroot = Path(holdout_run_dir)
+    mpath = hroot / "manifest.json"
+    if not mpath.is_file():
+        return {
+            "status": "partial",
+            "provided": True,
+            "holdout_run_id": hroot.name,
+            "release_blocked": False,
+            "canary_incomplete": True,
+            "auto_rollback": False,
+            "reasons": ["holdout_manifest_missing"],
+        }
+
+    h_manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    h_run_id = str(h_manifest.get("run_id") or hroot.name)
+    h_split = str(h_manifest.get("split") or h_manifest.get("dataset_split") or "")
+    h_ds_split = str(h_manifest.get("dataset_split") or h_manifest.get("split") or "")
+
+    # 1. Fail-closed contamination gate (highest severity -> blocks release!)
+    contam = h_manifest.get("holdout_contamination_report")
+    if not isinstance(contam, Mapping) or contam.get("ok") is not True:
+        creasons = (
+            [str(r) for r in (contam.get("reasons") or ())]
+            if isinstance(contam, Mapping)
+            else ["missing_holdout_contamination_report"]
+        )
+        return {
+            "status": "contaminated",
+            "provided": True,
+            "holdout_run_id": h_run_id,
+            "release_blocked": True,
+            "canary_incomplete": False,
+            "auto_rollback": False,
+            "reasons": [f"holdout_contaminated:{';'.join(creasons) or 'not_ok'}"],
+        }
+
+    if h_split != "closed_holdout" or h_ds_split != "closed_holdout":
+        return {
+            "status": "partial",
+            "provided": True,
+            "holdout_run_id": h_run_id,
+            "release_blocked": False,
+            "canary_incomplete": True,
+            "auto_rollback": False,
+            "reasons": [f"holdout_manifest_split_mismatch:split={h_split!r},dataset_split={h_ds_split!r}"],
+        }
+
+    # 2. Build identity / revision / model digest / prompt hash parity vs primary run
+    p_model = primary_manifest.get("model") if isinstance(primary_manifest.get("model"), Mapping) else {}
+    h_model = h_manifest.get("model") if isinstance(h_manifest.get("model"), Mapping) else {}
+    rev_mismatches: list[str] = []
+    for key in ("model_tag", "runtime_tag_digest", "gguf_sha256", "modelfile_sha256"):
+        pv = p_model.get(key)
+        hv = h_model.get(key)
+        if (pv is not None or hv is not None) and pv != hv:
+            rev_mismatches.append(f"model.{key}:{pv!r}!={hv!r}")
+
+    p_prompts = _normalize_prompt_hashes_map(primary_manifest.get("role_prompt_hashes"))
+    h_prompts = _normalize_prompt_hashes_map(h_manifest.get("role_prompt_hashes"))
+    if p_prompts and h_prompts:
+        for role in sorted(set(p_prompts.keys()) | set(h_prompts.keys())):
+            if p_prompts.get(role) != h_prompts.get(role):
+                rev_mismatches.append(
+                    f"role_prompt_hashes.{role}:{p_prompts.get(role)!r}!={h_prompts.get(role)!r}"
+                )
+
+    if rev_mismatches:
+        return {
+            "status": "revision_mismatch",
+            "provided": True,
+            "holdout_run_id": h_run_id,
+            "release_blocked": False,
+            "canary_incomplete": True,
+            "auto_rollback": False,
+            "reasons": [f"holdout_revision_mismatch:{';'.join(rev_mismatches)}"],
+        }
+
+    # 3. Coverage, pending judge, plan-vs-fact & single-digest integrity
+    h_summary = recompute_e18_summary(hroot, write=False)
+    h_digest = check_single_digest_series_integrity(hroot)
+    partial_reasons: list[str] = []
+
+    if h_summary.get("coverage_status") != "complete":
+        partial_reasons.append(f"holdout_coverage_not_complete:{h_summary.get('coverage_status')}")
+
+    h_cov = h_summary.get("coverage") if isinstance(h_summary.get("coverage"), Mapping) else {}
+    pending_j = int(h_cov.get("pending_judge_units") or 0)
+    if pending_j > 0:
+        partial_reasons.append(f"holdout_pending_judge_units:{pending_j}")
+
+    # Also verify no pending_judge observations remain in observations.jsonl directly
+    h_obs_path = hroot / "observations.jsonl"
+    if h_obs_path.is_file():
+        obs_pending = 0
+        for line in h_obs_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            if isinstance(rec, Mapping) and rec.get("judge_status") == "pending_judge":
+                obs_pending += 1
+        if obs_pending > 0:
+            partial_reasons.append(f"holdout_observations_pending_judge:{obs_pending}")
+
+    pvf = h_summary.get("plan_vs_fact") if isinstance(h_summary.get("plan_vs_fact"), Mapping) else {}
+    if pvf.get("conflicts"):
+        partial_reasons.append(f"holdout_plan_vs_fact_conflicts:{len(pvf['conflicts'])}")
+    if pvf.get("mismatched_keys"):
+        partial_reasons.append(f"holdout_plan_vs_fact_mismatched_keys:{len(pvf['mismatched_keys'])}")
+    if pvf.get("invalid_plan_rows") or pvf.get("invalid_fact_rows"):
+        partial_reasons.append("holdout_plan_vs_fact_invalid_rows")
+    if not h_digest.valid:
+        partial_reasons.append(f"holdout_series_digest_invalid:{';'.join(h_digest.violations)}")
+
+    if partial_reasons:
+        return {
+            "status": "partial",
+            "provided": True,
+            "holdout_run_id": h_run_id,
+            "release_blocked": False,
+            "canary_incomplete": True,
+            "auto_rollback": False,
+            "reasons": sorted(set(partial_reasons)),
+            "coverage_status": h_summary.get("coverage_status"),
+            "series_digest_valid": h_digest.valid,
+        }
+
+    return {
+        "status": "complete",
+        "provided": True,
+        "holdout_run_id": h_run_id,
+        "release_blocked": False,
+        "canary_incomplete": False,
+        "auto_rollback": False,
+        "reasons": [],
+        "coverage_status": h_summary.get("coverage_status"),
+        "planned_units_total": h_cov.get("planned_units_total"),
+        "scheduled_completed_units": h_cov.get("scheduled_completed_units"),
+        "series_digest_valid": True,
+        "holdout_registry_version": h_manifest.get("holdout_registry_version"),
+    }
+
+
 def evaluate_release_canary(
     canary_run_dir: Path | str,
     *,
@@ -1334,6 +1514,7 @@ def evaluate_release_canary(
     use_default_group_h_inventory: bool = False,
     previous_accepted_dir: Path | str | None = None,
     baseline_dir: Path | str | None = None,
+    holdout_run_dir: Path | str | None = None,
     write_summary: bool = True,
     require_all_mandatory_system: bool | None = None,
     require_all_r1_reviewed: bool | None = None,
@@ -1503,6 +1684,13 @@ def evaluate_release_canary(
     if not pkg_e_check["all_checks_passed"]:
         incomplete_reasons.append("package_e_regression_self_check_failed")
 
+    holdout_gate = evaluate_holdout_split_gate(manifest, holdout_run_dir)
+    closed_split_status: ClosedSplitStatus = holdout_gate["status"]
+    if holdout_gate.get("release_blocked"):
+        blocking_reasons.extend(holdout_gate.get("reasons") or ())
+    if holdout_gate.get("canary_incomplete"):
+        incomplete_reasons.extend(holdout_gate.get("reasons") or ())
+
     comparison: dict[str, Any] | None = None
     if previous_accepted_dir is not None or baseline_dir is not None:
         comparison = compare_e18_cycles(
@@ -1532,6 +1720,12 @@ def evaluate_release_canary(
     canary_summary["first_pass_manual_verification"] = spot_audit
     canary_summary["package_e_regression_self_check"] = pkg_e_check
     canary_summary["reference_comparison"] = comparison
+    canary_summary["closed_split_status"] = closed_split_status
+    canary_summary["holdout_verification"] = holdout_gate
+    if isinstance(canary_summary.get("completeness_axes"), Mapping):
+        axes_with_holdout = dict(canary_summary["completeness_axes"])
+        axes_with_holdout["closed_split_status"] = closed_split_status
+        canary_summary["completeness_axes"] = axes_with_holdout
     canary_summary["extra_5x_cycle_required"] = False
     canary_summary["auto_rollback"] = False
 
@@ -1573,6 +1767,7 @@ def render_canary_report_markdown(canary_summary: Mapping[str, Any]) -> str:
         f"- **Статус canary:** `{canary_summary.get('canary_status')}`",
         f"- **Релиз заблокирован (`release_blocked`):** `{canary_summary.get('release_blocked')}`",
         f"- **Незавершённость canary (`canary_incomplete`):** `{canary_summary.get('canary_incomplete')}`",
+        f"- **Статус закрытого holdout-среза (`closed_split_status`):** `{canary_summary.get('closed_split_status', 'partial')}`",
         f"- **Статус выбора модели ADR 008:** `{canary_summary.get('decision_status', 'pending_authors')}`",
         f"- **Автоматический откат (`auto_rollback`):** `{canary_summary.get('auto_rollback', False)}`",
         "",
@@ -2193,10 +2388,12 @@ __all__ = [
     "AuthorDecisionRecord",
     "AuthorDecisionStatus",
     "CanaryStatus",
+    "ClosedSplitStatus",
     "InstallFailureCanaryGateResult",
     "Section82ExperimentProposal",
     "build_adr008_evidence_package",
     "compare_e18_cycles",
+    "evaluate_holdout_split_gate",
     "evaluate_install_failure_canary_gate",
     "evaluate_release_canary",
     "extract_kt4_role_budgets",

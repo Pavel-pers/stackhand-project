@@ -31,6 +31,7 @@ from stackhand.eval.baseline_cycle import (
     build_live_stand_reset_hook,
     check_pair_compatibility_for_low_mode,
     resolve_default_stand_report_path,
+    resolve_holdout_cycle_inputs,
     validate_o06_pre_send_config,
     verify_candidate_provenance,
     verify_i10_long_context,
@@ -41,8 +42,9 @@ from stackhand.eval.chains_runner import (
     run_new_handles_verification,
 )
 from stackhand.eval.history_gen import validate_jsonl_stream
+from stackhand.eval.holdout import HOLDOUT_SPLIT_CANONICAL, normalize_eval_split
 from stackhand.eval.inventory import verify_eval_tree
-from stackhand.eval.judge import CodexJudgeClient, run_judge_control_pair
+from stackhand.eval.judge import CodexJudgeClient, JudgeManifestConfig, run_judge_control_pair
 from stackhand.eval.package import compute_denominators
 from stackhand.eval.probe_host import write_sanitized_json
 from stackhand.eval.release_gate import (
@@ -486,6 +488,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument("--runs-dir", type=Path, default=Path("runs"), help="Runs directory (default: runs).")
     p_base.add_argument("--tests-dir", type=Path, default=Path("tests"), help="Tests directory (default: tests).")
     p_base.add_argument(
+        "--split",
+        choices=("main", "closed_holdout", "holdout"),
+        default="main",
+        help="Evaluation dataset split: 'main' (open v0.5) or 'closed_holdout' (alias: 'holdout').",
+    )
+    p_base.add_argument(
+        "--holdout-tests-dir",
+        type=Path,
+        default=None,
+        help="Holdout dataset directory when --split closed_holdout|holdout is active (default: tests_holdout).",
+    )
+    p_base.add_argument(
         "--prompts-dir",
         type=Path,
         default=DEFAULT_ROLE_PROMPTS_DIR,
@@ -685,6 +699,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_can.add_argument("--use-group-h-inventory", action="store_true")
     p_can.add_argument("--previous-accepted", type=Path, default=None)
     p_can.add_argument("--baseline", type=Path, default=None)
+    p_can.add_argument(
+        "--holdout-run-dir",
+        type=Path,
+        default=None,
+        help="Optional closed-holdout run directory for closed_split_status verification.",
+    )
     p_can.add_argument("--no-write", action="store_true")
 
     # 10. KT-4 Per-Role Input Lengths & Token Budgets
@@ -1102,6 +1122,32 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 return 2
 
+        try:
+            (
+                resolved_split,
+                eff_tests_dir,
+                eff_custom_registry,
+                eff_registry_version,
+                holdout_contam_report,
+            ) = resolve_holdout_cycle_inputs(
+                split=args.split,
+                tests_dir=args.tests_dir,
+                holdout_tests_dir=args.holdout_tests_dir,
+                open_tests_dir=args.tests_dir if normalize_eval_split(args.split) == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
+                custom_repeats_by_test_id=args.custom_repeat_registry,
+                registry_version=args.registry_version,
+            )
+        except O06PreSendValidationError as exc:
+            print(
+                json.dumps(
+                    {"ok": False, "error": "holdout_decontamination_rejected", "detail": str(exc)},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                file=sys.stderr,
+            )
+            return 2
+
         selected_stages: list[ExecutionStage] = []
         if args.stages:
             for tok in str(args.stages).split(","):
@@ -1150,16 +1196,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             i10 = verify_i10_long_context(sr_path, candidate_id=prov.candidate_id)
             plan = build_baseline_cycle_plan(
-                args.tests_dir,
+                eff_tests_dir,
                 planned_repeats=eff_planned_repeats,
                 repeat_list=rep_tuple,
                 repeat_schedule=repeat_schedule,
                 promoted_to_3x=promoted_to_3x,
-                custom_repeats_by_test_id=args.custom_repeat_registry,
-                registry_version=args.registry_version,
+                custom_repeats_by_test_id=eff_custom_registry,
+                registry_version=eff_registry_version,
                 stages=stages_tuple,
                 test_ids=tuple(args.test_id) if args.test_id else None,
                 screening_slice=args.screening_slice,
+                include_chains=(resolved_split != HOLDOUT_SPLIT_CANONICAL),
             )
             plan_dict = plan.to_dict()
             out: dict[str, object] = {
@@ -1177,6 +1224,67 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "i10_verification": i10.to_dict(),
                 "plan": plan_dict,
             }
+            if resolved_split == HOLDOUT_SPLIT_CANONICAL:
+                out["split"] = HOLDOUT_SPLIT_CANONICAL
+                out["dataset_split"] = HOLDOUT_SPLIT_CANONICAL
+                out["holdout_registry_version"] = eff_registry_version or plan_dict["repeat_schedule_version"]
+                if holdout_contam_report is not None:
+                    out["holdout_contamination_report"] = holdout_contam_report.to_dict()
+                plan_run_id = str(args.run_id or f"holdout-plan-{args.candidate}")
+                plan_cfg = BaselineCycleConfig(
+                    run_id=plan_run_id,
+                    candidate_profile=str(args.candidate),
+                    runs_dir=args.runs_dir,
+                    tests_dir=args.tests_dir,
+                    split=resolved_split,
+                    holdout_tests_dir=eff_tests_dir,
+                    open_tests_dir=args.tests_dir,
+                    prompts_dir=args.prompts_dir,
+                    prompt_candidate=args.prompt_candidate,
+                    handle_variant=args.handle_variant,
+                    stand_reports_dir=args.stand_reports_dir,
+                    stand_report_path=sr_path,
+                    planned_repeats=eff_planned_repeats,
+                    repeat_list=rep_tuple,
+                    repeat_schedule=repeat_schedule,
+                    repeat_schedule_explicit=repeat_schedule_explicit,
+                    promoted_to_3x=promoted_to_3x,
+                    custom_repeats_by_test_id=eff_custom_registry,
+                    registry_version=eff_registry_version,
+                    o06_leader_only=bool(args.o06_leader_only),
+                    require_compatible_low_mode=False,
+                )
+                plan_orch = BaselineCycleOrchestrator(plan_cfg)
+                profile_obj, _, _, build_id_obj = plan_orch._build_identity_and_gates()
+                plan_manifest = plan_orch._build_manifest_payload(
+                    plan_full=plan,
+                    plan_stage=plan,
+                    profile=profile_obj,
+                    prov=prov,
+                    i10=i10,
+                    build_id=build_id_obj,
+                    prompt_hashes=norm_prompt_hashes,
+                    judge_cfg=JudgeManifestConfig(codex_cli_version=None),
+                    coverage={
+                        "executed_repeats": [],
+                        "coverage_status": "partial",
+                        "planned_units_total": plan_dict["planned_units_total"],
+                        "scheduled_completed_units": 0,
+                        "pending_judge_units": 0,
+                    },
+                    prompt_candidate=resolved_prompt_cand,
+                    handle_variant=resolved_handle_var,
+                    resolved_split=resolved_split,
+                    holdout_registry_version=eff_registry_version,
+                    holdout_contamination_report=holdout_contam_report,
+                )
+                out["manifest"] = plan_manifest
+                if args.run_id is not None:
+                    plan_run_dir = args.runs_dir / plan_run_id
+                    plan_run_dir.mkdir(parents=True, exist_ok=True)
+                    mpath = plan_run_dir / "manifest.json"
+                    write_sanitized_json(mpath, plan_manifest)
+                    out["manifest_path"] = str(mpath)
             if resolved_handle_var is not None:
                 out["handle_variant"] = resolved_handle_var
             if plan.slice_name is not None:
@@ -1218,6 +1326,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             candidate_profile=str(args.candidate),
             runs_dir=args.runs_dir,
             tests_dir=args.tests_dir,
+            split=resolved_split,
+            holdout_tests_dir=args.holdout_tests_dir,
+            open_tests_dir=args.tests_dir if resolved_split == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
             prompts_dir=args.prompts_dir,
             prompt_candidate=args.prompt_candidate,
             handle_variant=args.handle_variant,
@@ -1307,6 +1418,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             use_default_group_h_inventory=bool(args.use_group_h_inventory),
             previous_accepted_dir=args.previous_accepted,
             baseline_dir=args.baseline,
+            holdout_run_dir=args.holdout_run_dir,
             write_summary=not args.no_write,
         )
         print(json.dumps(res, ensure_ascii=False, indent=2))

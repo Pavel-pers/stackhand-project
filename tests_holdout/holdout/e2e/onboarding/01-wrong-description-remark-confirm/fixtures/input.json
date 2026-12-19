@@ -1,0 +1,17 @@
+{
+  "kind": "e2e",
+  "split": "closed_holdout",
+  "stand": "I",
+  "operation_phase": "add_server",
+  "hardware_from_live_inventory": true,
+  "now": "2026-11-18T11:30:00Z",
+  "sqlite_records": [],
+  "seeds": {
+    "description": "Ось 7б — Сложное добавление сервера с расхождением фактов. Онбординг cafe-05 с ошибочным описанием, замечанием и подтверждением."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Старый веб-сервер интернет-магазина на nginx и Apache, 32 ГБ оперативной памяти, крутится витрина на PHP, Docker не используется.",
+  "required_handles": [
+    "host.volumes_usage"
+  ]
+}

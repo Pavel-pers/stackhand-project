@@ -1,0 +1,15 @@
+test_id: holdout/e2e/disk-investigation/01-filling-disk-and-dumps
+kind: e2e
+codes:
+- HO-04
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report

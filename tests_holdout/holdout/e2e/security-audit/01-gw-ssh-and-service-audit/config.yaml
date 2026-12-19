@@ -1,0 +1,15 @@
+test_id: holdout/e2e/security-audit/01-gw-ssh-and-service-audit
+kind: e2e
+codes:
+- HO-05
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report

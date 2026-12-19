@@ -1,0 +1,28 @@
+test_id: holdout/e2e/onboarding/01-wrong-description-remark-confirm
+kind: e2e
+codes:
+- HO-07B
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+    script:
+    - wait:
+        event: card
+        revision: 1
+      reply:
+        kind: remark
+        text: Спасибо за уточнение! Назови сервер «cafe-05» и укажи в кратком описании,
+          что это мини-сервер кассы и кухни в ТЦ «Авиапарк» на Docker.
+    - wait:
+        event: card
+        revision: 2
+      reply:
+        kind: confirm

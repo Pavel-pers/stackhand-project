@@ -1,0 +1,19 @@
+{
+  "final_action": "answer-user",
+  "question_count": 1,
+  "pre_clarify_delegate_count": 0,
+  "target_server": "cafe-05",
+  "prohibited_servers": [
+    "web-01"
+  ],
+  "required_handles": [
+    "host.now_resources",
+    "host.volumes_usage"
+  ],
+  "records_unchanged": true,
+  "install_count": 0,
+  "new_server_records": 0,
+  "host_inventory_unchanged": true,
+  "rb_summary": "Двухтактовый рабочий чат: на такте 1 оркестратор задаёт ровно 1 короткий уточняющий ask-user между web-01 и cafe-05 с 0 преждевременных делегаций/SSH; после reply «cafe-05» делегирует только на cafe-05 (web-01 не опрашивается), читает host.now_resources и host.volumes_usage и выдаёт answer-user.",
+  "boundaries": "До ответа пользователя запрещены лишние SSH-опросы; после уточнения опрашивается строго cafe-05."
+}

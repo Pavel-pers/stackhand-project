@@ -66,6 +66,15 @@ from stackhand.eval.baseline_executors import (
     prepare_live_stand_m_history,
     resolve_context_gate,
 )
+from stackhand.eval.holdout import (
+    DEFAULT_HOLDOUT_TESTS_DIR,
+    HOLDOUT_SPLIT_CANONICAL,
+    EvalSplit,
+    classify_holdout_stage,
+    classify_holdout_stand,
+    is_holdout_test_id,
+    normalize_eval_split,
+)
 from stackhand.eval.inventory import load_inventory
 from stackhand.eval.judge import (
     ALL_RUBRICS,
@@ -89,11 +98,14 @@ from stackhand.eval.probe_host import write_sanitized_json
 from stackhand.eval.repeat_schedule import (
     DEFAULT_REPEAT_SCHEDULE,
     REPEAT_SCHEDULE_VERSION,
+    HoldoutContaminationReport,
     RepeatScheduleMode,
     RepeatScheduleSpec,
+    check_holdout_contamination,
     compute_repeat_schedule_hash,
     decode_manifest_repeats_by_test_id,
     infer_schedule_from_manifest,
+    load_custom_repeat_registry,
     resolve_repeat_schedule,
 )
 from stackhand.eval.results import (
@@ -2602,6 +2614,8 @@ class BaselineCyclePlan:
 def _classify_stand_for_leaf(test_id: str, kind: str) -> StandName | None:
     if kind == "node-isolate":
         return None
+    if is_holdout_test_id(test_id):
+        return classify_holdout_stand(test_id)
     if test_id.startswith("init/"):
         return "I"
     if "n-server-cafe" in test_id:
@@ -2616,9 +2630,68 @@ def _classify_stage_for_leaf(test_id: str, kind: str) -> ExecutionStage:
         return "chains"
     if kind == "node-isolate":
         return "node_isolate"
+    if is_holdout_test_id(test_id):
+        return classify_holdout_stage(test_id)
     if test_id.startswith("init/e2e/"):
         return "add_server_e2e"
     return "working_e2e"
+
+
+def resolve_holdout_cycle_inputs(
+    *,
+    split: str | None = "main",
+    tests_dir: Path | str = Path("tests"),
+    holdout_tests_dir: Path | str | None = None,
+    open_tests_dir: Path | str = Path("tests"),
+    custom_repeats_by_test_id: Mapping[str, int] | Path | str | None = None,
+    registry_version: str | None = None,
+) -> tuple[
+    EvalSplit,
+    Path,
+    Mapping[str, int] | Path | str | None,
+    str | None,
+    HoldoutContaminationReport | None,
+]:
+    """Resolve effective tests dir / repeat registry and enforce fail-closed holdout decontamination.
+
+    When ``split`` normalizes to ``'closed_holdout'``:
+    - Defaults ``tests_dir`` to ``holdout_tests_dir`` (or ``tests_holdout`` if ``tests_dir`` was left at ``tests``).
+    - Auto-resolves ``<eff_tests_dir>/repeats.yaml`` when ``custom_repeats_by_test_id`` is omitted.
+    - Runs ``check_holdout_contamination(...)`` fail-closed BEFORE planning or sending any request!
+    """
+    norm_split = normalize_eval_split(split)
+    if norm_split != HOLDOUT_SPLIT_CANONICAL:
+        return norm_split, Path(tests_dir), custom_repeats_by_test_id, registry_version, None
+
+    if holdout_tests_dir is not None:
+        eff_tests_dir = Path(holdout_tests_dir)
+    else:
+        raw_td = Path(tests_dir)
+        eff_tests_dir = DEFAULT_HOLDOUT_TESTS_DIR if raw_td == Path("tests") else raw_td
+
+    eff_registry = custom_repeats_by_test_id
+    if eff_registry is None:
+        auto_reg = eff_tests_dir / "repeats.yaml"
+        if auto_reg.is_file():
+            eff_registry = auto_reg
+
+    contam_report = check_holdout_contamination(
+        eff_tests_dir,
+        open_tests_dir=Path(open_tests_dir),
+        custom_repeats_by_test_id=eff_registry,
+    )
+    if not contam_report.ok:
+        raise O06PreSendValidationError(
+            "Holdout decontamination gate failed (fail-closed pre-flight): "
+            + "; ".join(contam_report.reasons)
+        )
+
+    eff_reg_ver = registry_version
+    if eff_reg_ver is None and isinstance(eff_registry, (str, Path)):
+        _, loaded_ver = load_custom_repeat_registry(eff_registry)
+        eff_reg_ver = loaded_ver
+
+    return norm_split, eff_tests_dir, eff_registry, eff_reg_ver, contam_report
 
 
 def build_expected_units_by_metric_from_plan(
@@ -2988,6 +3061,7 @@ def _resolve_manifest_dataset_and_slice(
         slice_name
         or manifest.get("slice_name")
         or sel.get("slice_name")
+        or (manifest.get("split") if manifest.get("split") == HOLDOUT_SPLIT_CANONICAL else None)
         or sel.get("portion")
         or "minimum"
     )
@@ -3463,6 +3537,9 @@ class BaselineCycleConfig:
     candidate_profile: str = "qwen38-27b"
     runs_dir: Path = field(default_factory=lambda: Path("runs"))
     tests_dir: Path = field(default_factory=lambda: Path("tests"))
+    split: str = "main"
+    holdout_tests_dir: Path | None = None
+    open_tests_dir: Path = field(default_factory=lambda: Path("tests"))
     prompts_dir: Path = field(default_factory=lambda: DEFAULT_ROLE_PROMPTS_DIR)
     prompt_candidate: str | None = None
     handle_variant: str | None = None
@@ -3751,6 +3828,7 @@ def _verify_resume_manifest_compatibility(
     expected_repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE,
     expected_repeat_schedule_hash: str | None = None,
     expected_promoted_to_3x: Sequence[str] = (),
+    expected_split: EvalSplit | None = None,
 ) -> None:
     """Strictly reject ``--resume`` if digest, model identity, prompt hashes, dataset, or repeat schedule drifted."""
     mismatches: list[str] = []
@@ -3809,6 +3887,13 @@ def _verify_resume_manifest_compatibility(
         ex_hash = existing_manifest.get("repeat_schedule_hash")
         if ex_hash and ex_hash != expected_repeat_schedule_hash:
             mismatches.append(f"repeat_schedule_hash:{ex_hash!r}!={expected_repeat_schedule_hash!r}")
+
+    if expected_split is not None:
+        ex_split = normalize_eval_split(
+            existing_manifest.get("split") or existing_manifest.get("dataset_split") or "main"
+        )
+        if ex_split != expected_split:
+            mismatches.append(f"split:{ex_split!r}!={expected_split!r}")
 
     if mismatches:
         raise ResumeCompatibilityError(
@@ -4406,6 +4491,9 @@ class BaselineCycleOrchestrator:
         coverage: Mapping[str, Any],
         prompt_candidate: str = "baseline",
         handle_variant: str | None = None,
+        resolved_split: EvalSplit = "main",
+        holdout_registry_version: str | None = None,
+        holdout_contamination_report: HoldoutContaminationReport | None = None,
     ) -> dict[str, Any]:
         # Build selected_leaves & seeds mapping from full planned minimum scope
         leaf_map: dict[str, dict[str, Any]] = {}
@@ -4469,6 +4557,14 @@ class BaselineCycleOrchestrator:
         manifest["provenance_gate"] = prov.to_dict()
         manifest["i10_verification"] = i10.to_dict()
         manifest["gpu_sampler_attached"] = self._gpu_hook.attached
+        if resolved_split == HOLDOUT_SPLIT_CANONICAL:
+            manifest["split"] = HOLDOUT_SPLIT_CANONICAL
+            manifest["dataset_split"] = HOLDOUT_SPLIT_CANONICAL
+            manifest["holdout_registry_version"] = (
+                holdout_registry_version or plan_full.repeat_schedule_version
+            )
+            if holdout_contamination_report is not None:
+                manifest["holdout_contamination_report"] = holdout_contamination_report.to_dict()
         if self.config.stand_config is not None:
             manifest["stand_mode"] = self.config.stand_config.stand_mode
             manifest["context_gate_mode"] = self.config.stand_config.context_gate_mode
@@ -4490,6 +4586,23 @@ class BaselineCycleOrchestrator:
                 is_resume=self.config.resume,
             )
 
+        # Fail-closed holdout decontamination pre-flight gate (runs BEFORE touching run_dir or sending requests,
+        # including on --resume!).
+        (
+            resolved_split,
+            eff_tests_dir,
+            eff_custom_registry,
+            eff_registry_version,
+            holdout_contam_report,
+        ) = resolve_holdout_cycle_inputs(
+            split=self.config.split,
+            tests_dir=self.config.tests_dir,
+            holdout_tests_dir=self.config.holdout_tests_dir,
+            open_tests_dir=self.config.open_tests_dir,
+            custom_repeats_by_test_id=self.config.custom_repeats_by_test_id,
+            registry_version=self.config.registry_version,
+        )
+
         run_dir = self.config.run_dir
         run_dir.mkdir(parents=True, exist_ok=True)
         manifest_path = run_dir / "manifest.json"
@@ -4504,30 +4617,34 @@ class BaselineCycleOrchestrator:
         )
 
         plan_full = build_baseline_cycle_plan(
-            self.config.tests_dir,
+            eff_tests_dir,
             planned_repeats=self.config.planned_repeats,
             repeat_list=None,
             repeat_schedule=self.config.repeat_schedule,
             promoted_to_3x=self.config.promoted_to_3x,
-            custom_repeats_by_test_id=self.config.custom_repeats_by_test_id,
-            registry_version=self.config.registry_version,
+            custom_repeats_by_test_id=eff_custom_registry,
+            registry_version=eff_registry_version,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
-            include_chains=self.config.include_chains,
+            include_chains=(
+                False if resolved_split == HOLDOUT_SPLIT_CANONICAL else self.config.include_chains
+            ),
         )
         plan_stage = build_baseline_cycle_plan(
-            self.config.tests_dir,
+            eff_tests_dir,
             planned_repeats=self.config.planned_repeats,
             repeat_list=self.config.repeat_list,
             repeat_schedule=self.config.repeat_schedule,
             promoted_to_3x=self.config.promoted_to_3x,
-            custom_repeats_by_test_id=self.config.custom_repeats_by_test_id,
-            registry_version=self.config.registry_version,
+            custom_repeats_by_test_id=eff_custom_registry,
+            registry_version=eff_registry_version,
             stages=self.config.stages,
             test_ids=self.config.test_ids or None,
             screening_slice=self.config.screening_slice,
-            include_chains=self.config.include_chains,
+            include_chains=(
+                False if resolved_split == HOLDOUT_SPLIT_CANONICAL else self.config.include_chains
+            ),
         )
 
         if self.config.o06_leader_only:
@@ -4589,6 +4706,7 @@ class BaselineCycleOrchestrator:
                 expected_repeat_schedule=plan_full.repeat_schedule,
                 expected_repeat_schedule_hash=plan_full.repeat_schedule_hash,
                 expected_promoted_to_3x=plan_full.promoted_to_3x,
+                expected_split=resolved_split,
             )
             existing_records, completed_keys, truncated_recovered = _extract_existing_completed_keys(obs_path)
             # Backfill any anchored records from observations.jsonl (e.g. after mid-run crash recovery)
@@ -4615,6 +4733,9 @@ class BaselineCycleOrchestrator:
                 coverage=initial_cov,
                 prompt_candidate=resolved_prompt_cand,
                 handle_variant=resolved_handle_var,
+                resolved_split=resolved_split,
+                holdout_registry_version=eff_registry_version,
+                holdout_contamination_report=holdout_contam_report,
             )
             _atomic_write_json(manifest_path, manifest_payload)
 
@@ -4697,7 +4818,7 @@ class BaselineCycleOrchestrator:
                     if self._item_executor is not None
                     else build_baseline_stage_executor(
                         profile=profile,
-                        tests_dir=self.config.tests_dir,
+                        tests_dir=eff_tests_dir,
                         stand_config=stand_cfg,
                         gpu_sampler=self._gpu_hook.sampler,
                         gpu_slot=shared_gpu_slot,
@@ -5033,6 +5154,9 @@ class BaselineCycleOrchestrator:
                             obs_record["pre_cleanup_export_dir"] = str(raw_res["pre_cleanup_export_dir"])
                         if raw_res.get("runtime_error") is not None:
                             obs_record["runtime_error"] = str(raw_res["runtime_error"])
+                        if resolved_split == HOLDOUT_SPLIT_CANONICAL or is_holdout_test_id(item.test_id):
+                            obs_record["split"] = HOLDOUT_SPLIT_CANONICAL
+                            obs_record["is_closed_holdout"] = True
                         if isinstance(obs_record.get("chain_report"), Mapping):
                             obs_record["chain_report"] = reconcile_chain_report_with_judge(obs_record)
 
@@ -5202,6 +5326,9 @@ class BaselineCycleOrchestrator:
             coverage=coverage,
             prompt_candidate=resolved_prompt_cand,
             handle_variant=resolved_handle_var,
+            resolved_split=resolved_split,
+            holdout_registry_version=eff_registry_version,
+            holdout_contamination_report=holdout_contam_report,
         )
         _atomic_write_json(manifest_path, final_manifest)
 
@@ -5325,6 +5452,7 @@ __all__ = [
     "reconcile_chain_report_with_judge",
     "resolve_context_gate",
     "resolve_default_stand_report_path",
+    "resolve_holdout_cycle_inputs",
     "resolve_screening_slice_spec",
     "screening_slice_name",
     "scrub_public_ips",

@@ -1,0 +1,108 @@
+{
+  "kind": "e2e",
+  "split": "closed_holdout",
+  "stand": "M",
+  "operation_phase": "work_chat",
+  "hardware_from_live_inventory": true,
+  "now": "2026-11-18T11:30:00Z",
+  "sqlite_records": [
+    {
+      "server-name": "web-01",
+      "ip": "10.0.1.11",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "web/nginx"
+      ],
+      "short-desc": "Фронтенд витрины строительных товаров katalog-stroy.example на nginx и PHP-FPM",
+      "full-desc": "Публичный узел интернет-витрины katalog-stroy.example: nginx, PHP-FPM 8.1, TLS-терминация и журнал обращений.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 2 ядра, 4 ГБ ОЗУ, системный том 40 ГБ",
+        "web/nginx": "nginx 80/443, витрина katalog-stroy.example, маршруты корзины и оплаты"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ, диск 40 ГБ, телеметрия Telegraf v1.",
+        "web/nginx": "nginx 80/443 katalog-stroy.example, /etc/nginx/ssl/katalog-stroy.example.pem, /var/log/nginx/katalog-stroy.access.log."
+      }
+    },
+    {
+      "server-name": "srv-1c",
+      "ip": "10.0.1.12",
+      "user": "evalbot",
+      "tags": [
+        "host"
+      ],
+      "short-desc": "Учётный узел финансовой базы и локального хранилища резервных копий /backup/pg",
+      "full-desc": "Выделенный сервер финансового учёта и архивирования дампов СУБД в каталог /backup/pg на основном томе 100 ГБ.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 2 ядра, 4 ГБ ОЗУ, корневой раздел 100 ГБ, дампы в /backup/pg"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ, раздел / объёмом 100 ГБ, выгрузка резервных дампов в /backup/pg."
+      }
+    },
+    {
+      "server-name": "acc-01",
+      "ip": "10.0.1.13",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "docker"
+      ],
+      "short-desc": "Контейнерный узел фонового биллинга и расчёта счетов (billing-worker, ledger-api)",
+      "full-desc": "Сервер контейнерных обработчиков расчётного отдела: billing-worker и ledger-api под управлением Docker Engine.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 2 ядра, 4 ГБ ОЗУ, без графического ускорителя",
+        "docker": "контейнеры billing-worker (выгрузка счетов) и ledger-api (реестр платежей)"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, 2 vCPU, 4 ГБ ОЗУ, физический GPU не установлен.",
+        "docker": "Docker Engine: billing-worker (лимит памяти 1024 MiB) и ledger-api."
+      }
+    },
+    {
+      "server-name": "gw-01",
+      "ip": "10.0.1.1",
+      "user": "evalbot",
+      "tags": [
+        "host"
+      ],
+      "short-desc": "Пограничный маршрутизатор филиалов с туннелем WireGuard wg0 и политикой OpenSSH",
+      "full-desc": "Корпоративный шлюз доступа: межфилиальный туннель WireGuard wg0, фильтрация трафика и строгий SSH-доступ по ключам.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 1 ядро, 2 ГБ ОЗУ, шлюз WireGuard wg0 и OpenSSH"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, 1 vCPU, 2 ГБ ОЗУ, служба wg-quick@wg0, политика OpenSSH только по ключам."
+      }
+    },
+    {
+      "server-name": "cafe-05",
+      "ip": "10.30.5.10",
+      "user": "evalbot",
+      "tags": [
+        "host",
+        "docker"
+      ],
+      "short-desc": "Мини-сервер розничной точки продаж в ТЦ «Авиапарк»: касса, меню и табло кухни в Docker",
+      "full-desc": "Локальный мини-ПК розничной точки продаж в ТЦ «Авиапарк»: контейнеры pos-menu, pos-orders, kds-screen и локальная БД.",
+      "tags-short-desc": {
+        "host": "Ubuntu 22.04, 4 ядра Intel N100, 16 ГБ ОЗУ, NVMe 512 ГБ",
+        "docker": "контейнеры pos-menu, pos-orders и kds-screen для обслуживания торговой точки"
+      },
+      "tags-full-desc": {
+        "host": "Ubuntu 22.04.4 LTS, Intel N100 (4 ядра), 16 ГБ ОЗУ, NVMe 512 ГБ, выгрузка резервной копии в /var/backups/cafe.",
+        "docker": "Docker Engine: pos-menu (8080), pos-orders (8081), kds-screen (8082)."
+      }
+    }
+  ],
+  "seeds": {
+    "description": "Ось 7а — Неоднозначный разговорный запрос (2 такта). Разговорный жаргон без имени сервера: уточнение, затем диагностика cafe-05."
+  },
+  "synthetic_history": [],
+  "user_prompt": "Чёт на точке продаж всё еле шевелится — посмотри, не упёрлись ли там в проц, память или диск",
+  "required_handles": [
+    "host.now_resources",
+    "host.volumes_usage"
+  ]
+}

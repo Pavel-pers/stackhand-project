@@ -1,0 +1,21 @@
+test_id: holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose
+kind: e2e
+codes:
+- HO-07A
+variants:
+  default:
+    portion: minimum
+    input: fixtures/input.json
+    expected:
+      state: fixtures/expected-state.json
+      final:
+        role: orchestrator
+        kind: answer
+        facts: fixtures/final-facts.json
+        rubric: judge-orch-report
+    script:
+    - wait:
+        event: question
+      reply:
+        kind: reply
+        text: Имею в виду мини-сервер точки в Авиапарке (cafe-05)

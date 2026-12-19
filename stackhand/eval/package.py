@@ -2420,7 +2420,7 @@ def validate_package_contracts(package: LoadedPackage) -> list[PackageDiagnostic
 
 def _discover_config_test_ids(tests_root: Path) -> list[str]:
     ids: list[str] = []
-    for top in ("init", "main", "system", "chain"):
+    for top in ("init", "main", "system", "chain", "holdout"):
         top_dir = tests_root / top
         if not top_dir.is_dir():
             continue

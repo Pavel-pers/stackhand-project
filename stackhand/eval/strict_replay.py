@@ -86,6 +86,7 @@ from stackhand.handles import (
     HandleError,
     HandleExecutor,
     HostReader,
+    HostRuntimeContext,
     Observation,
     TransportFailure,
     get_handle,
@@ -2331,6 +2332,61 @@ def _build_replay_clock_for_trace(
     )
 
 
+def _derive_replay_host_runtime_context(
+    trace_events: Sequence[Mapping[str, Any]],
+    *,
+    clock: StrictSequenceClock,
+) -> HostRuntimeContext:
+    """Derive recorded ``https_sites`` / ``backup_paths`` context for pre-execution validation parity in O-04 replay.
+
+    Only records sites/paths from ``tool.finished`` events that actually reached handle execution
+    (``pre_execution_invalid_param`` is not True), so genuinely pre-rejected invalid-param calls
+    continue to fail ``validate_handle_arguments`` identically during strict offline replay.
+    """
+    https_sites: dict[str, str] = {}
+    backup_paths: list[str] = []
+    for ev in trace_events:
+        if ev.get("kind") != "tool.finished":
+            continue
+        p = ev.get("payload")
+        if not isinstance(p, Mapping) or p.get("executed") is not True:
+            continue
+        tmeta = p.get("telemetry_meta") if isinstance(p.get("telemetry_meta"), Mapping) else {}
+        if tmeta.get("pre_execution_invalid_param") is True:
+            continue
+        name = str(p.get("name") or "")
+        args = p.get("args") if isinstance(p.get("args"), Mapping) else {}
+        result = p.get("result") if isinstance(p.get("result"), Mapping) else {}
+        if name == "web.cert_expiry":
+            site_arg = args.get("site")
+            if isinstance(site_arg, str) and site_arg.strip():
+                https_sites[site_arg.strip()] = f"/replay/ssl/{site_arg.strip()}.pem"
+            rows = result.get("data")
+            if isinstance(rows, Sequence) and not isinstance(rows, (str, bytes)):
+                for row in rows:
+                    if isinstance(row, Mapping):
+                        rsite = row.get("site")
+                        if isinstance(rsite, str) and rsite.strip():
+                            https_sites[rsite.strip()] = f"/replay/ssl/{rsite.strip()}.pem"
+        elif name == "host.backup_files":
+            p_arg = args.get("path")
+            if isinstance(p_arg, str) and p_arg.strip() and p_arg.strip() not in backup_paths:
+                backup_paths.append(p_arg.strip())
+            rows = result.get("data")
+            if isinstance(rows, Sequence) and not isinstance(rows, (str, bytes)):
+                for row in rows:
+                    if isinstance(row, Mapping):
+                        rdir = row.get("directory")
+                        if isinstance(rdir, str) and rdir.strip() and rdir.strip() not in backup_paths:
+                            backup_paths.append(rdir.strip())
+    return HostRuntimeContext(
+        clock=clock.now,
+        cpu_sample_interval_s=0.0,
+        backup_paths=tuple(backup_paths),
+        https_sites=https_sites,
+    )
+
+
 def _extract_trace_id_queues(
     trace_events: Sequence[Mapping[str, Any]],
     *,
@@ -3200,6 +3256,10 @@ async def areplay_trace_strict(
                     clock_source="scenario_clock",
                     env="eval",
                 ) as req_handle:
+                    replay_host_ctx = _derive_replay_host_runtime_context(
+                        trace_events,
+                        clock=clock,
+                    )
                     deps_kwargs: dict[str, Any] = {
                         "turn_runner": turn_runner,
                         "instruction": orch_instr,
@@ -3209,6 +3269,7 @@ async def areplay_trace_strict(
                         "handle_executor": _StrictExplodingHandleExecutor(),
                         "replay_handle_handler": handle_adapter,
                         "host_reader_factory": lambda _target, _creds: host_reader,
+                        "host_runtime_context_factory": lambda _target: replay_host_ctx,
                         "local_agent_projection_loader": _proj_loader,
                         "transport_credentials": ReplaySentinelCredentials(),
                         "admission_factory": lambda _sid, _mode, _init: budget,
