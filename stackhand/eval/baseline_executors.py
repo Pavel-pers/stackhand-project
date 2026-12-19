@@ -25,7 +25,7 @@ import contextlib
 import json
 import re
 import tempfile
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -66,7 +66,7 @@ from stackhand.app.servers import (
 )
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
-from stackhand.baseline.onboarding import BaselineOnboarding, BaselinePreflightChecker, BaselineProfileProbe
+from stackhand.baseline.onboarding import BaselineOnboarding, BaselineProfileProbe, BaselineToolkitPreparation
 from stackhand.baseline.runtime import BaselineRuntime, ServerUnavailable
 from stackhand.baseline.session_adapter import BaselineSessionRunner
 from stackhand.baseline.types import Architecture, ServerDescription
@@ -1658,7 +1658,11 @@ def _apply_tags_full_desc_override(
 
 
 def _make_session_runner(
-    cfg: StandExecutionConfig, work: WorkGraphDeps, add: AddGraphDeps | None = None,
+    cfg: StandExecutionConfig,
+    work: WorkGraphDeps,
+    add: AddGraphDeps | None = None,
+    *,
+    ssh_resolver: _LiveStandSshResolver | None = None,
 ) -> LangGraphSessionRunner | BaselineSessionRunner:
     if cfg.architecture == "agentic":
         if add is None:
@@ -1704,9 +1708,47 @@ def _make_session_runner(
                 commit_hook=add.commit_hook, install_timeout_s=add.install_timeout_s,
                 rollback_timeout_s=add.rollback_timeout_s,
             ),
+            add.turn_runner,
+            _make_baseline_toolkit_preparation(cfg, add, ssh_resolver),
             utc_now=add.utc_now,
         )
     return BaselineSessionRunner(BaselineRuntime(work.turn_runner, registry, read, utc_now=work.utc_now), onboarding)
+
+
+def _baseline_eval_rights_checker(
+    cfg: StandExecutionConfig, add: AddGraphDeps, resolver: _LiveStandSshResolver,
+    tags: tuple[str, ...],
+) -> H04PreflightChecker:
+    return H04PreflightChecker(
+        known_hosts=str(cfg.known_hosts_path), applicable_tags=tags, policies=add.install_policies,
+        connection_resolver=resolver.connection_for_creds,
+    )
+
+
+def _make_baseline_toolkit_preparation(
+    cfg: StandExecutionConfig, add: AddGraphDeps, resolver: _LiveStandSshResolver | None,
+) -> Callable[[TransportCredentials, str, tuple[str, ...]], Awaitable[InstallManifestSpec]]:
+    if resolver is None:
+        fixture_factory = add.manifest_spec_factory
+        assert fixture_factory is not None
+
+        async def prepare_fixture(
+            credentials: TransportCredentials, description: str, tags: tuple[str, ...],
+        ) -> InstallManifestSpec:
+            return fixture_factory(SimpleNamespace(tags=tags))
+
+        return prepare_fixture
+
+    probe = BaselineProfileProbe(
+        known_hosts=str(cfg.known_hosts_path), extract_backup_dirs=extract_backup_dirs_from_passport,
+        connection_resolver=resolver.connection_for_creds,
+    )
+    catalog = ToolkitCatalogRegistry(active_version=add.manifest_version)
+    return BaselineToolkitPreparation(
+        probe,
+        lambda tags: _baseline_eval_rights_checker(cfg, add, resolver, tags),
+        lambda profile: catalog.build_manifest(profile, version=add.manifest_version),
+    )
 
 
 async def _baseline_eval_admission(
@@ -1715,33 +1757,14 @@ async def _baseline_eval_admission(
 ) -> BaselineAdmission | None:
     if cfg.architecture == "agentic":
         return None
-    if resolver is None:
-        # Virtual execution uses the existing sandbox install fixture. Live always probes the host.
-        seeded = next((row for row in default_stand_records("M") if row["server-name"] == name), {})
-        tags = tuple(tag for tag in seeded.get("tags", ("host",)) if not tag.startswith("unsupported:"))
-        assert add.manifest_spec_factory is not None
-        manifest = add.manifest_spec_factory(SimpleNamespace(tags=tags))
-    else:
-        known_hosts = str(cfg.known_hosts_path)
-        probe = BaselineProfileProbe(
-            known_hosts=known_hosts, extract_backup_dirs=extract_backup_dirs_from_passport,
-            connection_resolver=resolver.connection_for_creds,
-        )
-        preflight = BaselinePreflightChecker(
-            probe,
-            lambda tags: H04PreflightChecker(
-                known_hosts=known_hosts, applicable_tags=tags, policies=add.install_policies,
-                connection_resolver=resolver.connection_for_creds,
-            ),
-            ToolkitCatalogRegistry(active_version=add.manifest_version).build_manifest,
-        )
+    if resolver is not None:
+        preflight = _baseline_eval_rights_checker(cfg, add, resolver, ("host",))
         result = await preflight.check(
             form_to_transport_credentials(form, operation_id=operation_id), description=form.description,
         )
-        if not result.ok or result.baseline_manifest is None:
+        if not result.ok:
             return None
-        manifest = result.baseline_manifest
-    return BaselineAdmission(server_name=name, description=form.description, manifest=manifest)
+    return BaselineAdmission(server_name=name, description=form.description)
 
 
 def build_working_e2e_executor(
@@ -2299,6 +2322,37 @@ def _resolve_add_server_e2e_spec(
     )
 
 
+def _baseline_tag_set_check(
+    state_data: Mapping[str, Any], events: Sequence[NormalizedEvent], *, single_target: bool,
+) -> dict[str, Any]:
+    """Score an independently specified tag set without changing the E2E verdict."""
+    reference = state_data.get("expected_tags")
+    if reference is None:
+        # Older fixtures carry the exact reference in their written rule.
+        explicit_sets = re.findall(r"\btags\s*=\s*\{([^{}]+)\}", str(state_data.get("rb_summary", "")))
+        if len(explicit_sets) == 1:
+            reference = [tag.strip() for tag in explicit_sets[0].split(",")]
+    if (
+        not single_target or not isinstance(reference, list)
+        or not all(isinstance(tag, str) and tag for tag in reference)
+        or "host" not in reference
+    ):
+        return {"status": "incomplete", "reason": "no_unambiguous_tag_reference"}
+    selected = [
+        event.payload.get("tags")
+        for event in events if event.kind == "add.step" and event.role == "baseline"
+        and event.payload.get("step") == "baseline_tagging" and event.payload.get("outcome") == "selected"
+    ]
+    if len(selected) != 1 or not isinstance(selected[0], list):
+        return {"status": "incomplete", "reason": "no_valid_tag_selection"}
+    actual, expected = set(selected[0]), set(reference)
+    return {
+        "status": "pass" if actual == expected else "fail",
+        "reason": "tag_set_matches" if actual == expected else "tag_set_mismatch",
+        "details": {"selected_tags": sorted(actual), "expected_tags": sorted(expected)},
+    }
+
+
 def build_add_server_e2e_executor(
     *,
     profile: str | BuildProfile,
@@ -2547,7 +2601,7 @@ def build_add_server_e2e_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=_make_session_runner(cfg, work_deps, add_deps),
+                    runner=_make_session_runner(cfg, work_deps, add_deps, ssh_resolver=ssh_resolver),
                 )
 
                 session_ids: list[str] = []
@@ -2818,6 +2872,12 @@ def build_add_server_e2e_executor(
                 "session_id": session_ids[-1] if session_ids else "",
             }
         ]
+        if cfg.architecture == "baseline":
+            metric_obs.append({
+                **metric_obs[0],
+                "metric": "baseline-tag-set",
+                **_baseline_tag_set_check(lv.state_data or {}, norm_events, single_target=len(spec.targets) == 1),
+            })
         if not pending_tasks and not e2e_broken:
             metric_obs.append(
                 {
@@ -3138,7 +3198,7 @@ def build_chains_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=_make_session_runner(cfg, work_deps, add_deps),
+                    runner=_make_session_runner(cfg, work_deps, add_deps, ssh_resolver=ssh_resolver),
                 )
 
                 session_ids: list[str] = []

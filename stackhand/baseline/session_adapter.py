@@ -26,6 +26,8 @@ WORK_QUOTAS = get_role_spec("orchestrator")
 
 
 class Onboarding(Protocol):
+    def close_session(self, session_id: str) -> None: ...
+
     async def start(self, runtime: SessionRuntimeContext) -> GraphStepResult: ...
 
     async def resume(
@@ -44,6 +46,8 @@ class BaselineSessionRunner:
         self._answers = 0
 
     def reset_runtime_state(self) -> None:
+        if self._session_id is not None:
+            self.close_session(self._session_id)
         self._session_id = None
         self._conversation = None
         self._stats = None
@@ -51,6 +55,8 @@ class BaselineSessionRunner:
         self._answers = 0
 
     def close_session(self, session_id: str) -> None:
+        if self._onboarding is not None:
+            self._onboarding.close_session(session_id)
         if self._session_id == session_id:
             self._conversation = None
             self._session_id = None

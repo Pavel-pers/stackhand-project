@@ -51,7 +51,6 @@ class PreflightCheckResult:
     code: str | None = None
     message: str | None = None
     applicable_profiles: tuple[str, ...] = ("host",)
-    baseline_manifest: InstallManifestSpec | None = None
 
 
 @runtime_checkable
@@ -239,11 +238,10 @@ class ThreadExecutionStats:
 
 @dataclass(frozen=True)
 class BaselineAdmission:
-    """The exact user fields and toolkit manifest verified before consent."""
+    """Original user fields admitted by the basic SSH check."""
 
     server_name: str
     description: str
-    manifest: InstallManifestSpec
 
 
 @dataclass

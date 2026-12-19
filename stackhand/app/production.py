@@ -85,7 +85,7 @@ from stackhand.app.servers import (
 )
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
-from stackhand.baseline.onboarding import BaselineOnboarding, BaselinePreflightChecker, BaselineProfileProbe
+from stackhand.baseline.onboarding import BaselineOnboarding, BaselineProfileProbe, BaselineToolkitPreparation
 from stackhand.baseline.runtime import BaselineRuntime, ServerUnavailable
 from stackhand.baseline.session_adapter import BaselineSessionRunner
 from stackhand.baseline.types import ServerDescription
@@ -745,29 +745,30 @@ def build_production_services(
                     name, args, make_reader(target, creds), effective_work_host_ctx_factory(target),
                 )
 
+        probe = BaselineProfileProbe(
+            known_hosts=known_hosts, extract_backup_dirs=extract_backup_dirs_from_passport,
+            port=ssh_port, timeout_s=ssh_check_timeout_s, retry_delay_s=ssh_retry_delay_s,
+            reader_factory=reader_factory, connection_resolver=connection_resolver,
+        )
+
+        def rights_factory(tags: tuple[str, ...]) -> PreflightChecker:
+            return H04PreflightChecker(
+                known_hosts=known_hosts, policies=effective_policies, applicable_tags=tags,
+                port=ssh_port, timeout_s=ssh_check_timeout_s,
+                retry_delay_s=ssh_retry_delay_s, reader_factory=reader_factory,
+                connection_resolver=connection_resolver,
+            )
+
         if preflight_checker is None:
-            probe = BaselineProfileProbe(
-                known_hosts=known_hosts, extract_backup_dirs=extract_backup_dirs_from_passport,
-                port=ssh_port, timeout_s=ssh_check_timeout_s, retry_delay_s=ssh_retry_delay_s,
-                reader_factory=reader_factory, connection_resolver=connection_resolver,
-            )
-
-            def rights_factory(tags: tuple[str, ...]) -> PreflightChecker:
-                return H04PreflightChecker(
-                    known_hosts=known_hosts, policies=effective_policies, applicable_tags=tags,
-                    port=ssh_port, timeout_s=ssh_check_timeout_s,
-                    retry_delay_s=ssh_retry_delay_s, reader_factory=reader_factory,
-                    connection_resolver=connection_resolver,
-                )
-
-            resolved_preflight = BaselinePreflightChecker(
-                probe, rights_factory,
-                lambda profile: resolved_catalog.build_manifest(profile, version=manifest_version),
-            )
+            resolved_preflight = rights_factory(("host",))
+        prepare_toolkit = BaselineToolkitPreparation(
+            probe, rights_factory,
+            lambda profile: resolved_catalog.build_manifest(profile, version=manifest_version),
+        )
 
         runner = BaselineSessionRunner(
             BaselineRuntime(turn_runner, current_servers, read_handle, utc_now=effective_utc_now),
-            BaselineOnboarding(install_coordinator, utc_now=effective_utc_now),
+            BaselineOnboarding(install_coordinator, turn_runner, prepare_toolkit, utc_now=effective_utc_now),
         )
     else:
         work_deps = WorkGraphDeps(

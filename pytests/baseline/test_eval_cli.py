@@ -15,7 +15,7 @@ def test_baseline_architecture_plan_selects_e2e_and_chains(capsys):
     plan = json.loads(capsys.readouterr().out)
     assert plan["architecture"] == "baseline"
     assert plan["plan"]["stage_order"] == ["add_server_e2e", "working_e2e", "chains"]
-    assert set(plan["role_prompt_hashes"]) == {"baseline_planning", "baseline_analysis"}
+    assert set(plan["role_prompt_hashes"]) == {"baseline_planning", "baseline_analysis", "baseline_tagging"}
 
 
 def test_baseline_architecture_rejects_agentic_stage(capsys):

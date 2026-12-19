@@ -103,3 +103,11 @@
 - B-01–B-02. Use the shared session, model, and handle contracts. Baseline has its own request parser and adds an exact `server_id` to the working catalog. The maximum is 20 reads per server per reply and 300 per plan/session, derived from the existing 15 delegation × 20 read budget. Existing work-chat and model-call quotas also apply.
 - B-03–B-06. Deterministic profile checks and consent bind the exact install manifest. The independent runtime is selected with `--architecture baseline`; its default SQLite path is separate. Baseline records correlated model phases and tool outcomes. Current profile detection supports the verified configurations covered by local fixtures and rejects ambiguous sources.
 - Local acceptance used scripted inference, API/session/lifecycle tests, and the frontend build. Real-host onboarding, live model validation, and comparative evaluation were outside this iteration.
+
+## 2026-12-19 · Baseline plan revision 3
+
+- Starting Baseline revision \`95862c7\`. Remote \`main\` at inspection was \`9370160\`. Compared the old and new plans and checked the common H04, profile catalogue, install coordinator and installer. Main has eval and replay changes since the branch point, with no changes in that range to the shared production toolkit contracts.
+- Replaced classification by host inspection with one native \`select-tags\` call after basic SSH admission. The request contains the source description and tag definitions. The selected tags retain their order and are never amended by a probe. The selected-profile adapter supplies the existing H04 and toolkit catalogue, and confirmation uses the existing versioned installer and installation coordinator.
+- A positively missing selected component produces a confirmed clean installation failure. Unknown sources and access failures remain technical outcomes. The existing Baseline E2E archive predates this revision. Local scripted and regression checks cover the new flow. No live experiment was repeated.
+
+- Parity clarification: Baseline uses the same default GPU-source applicability as Agentic. The Baseline-only PCI/DRM probe was removed.

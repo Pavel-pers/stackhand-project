@@ -1093,6 +1093,8 @@ async def _scan_web_config_dirs(
 
 async def collect_web_configs(
     session: HostSession,
+    *,
+    server_types: frozenset[str] = frozenset({"nginx", "apache"}),
 ) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]], list[str]]:
     """Collect active nginx/Apache site definitions and configured log paths."""
     sites: list[dict[str, JsonValue]] = []
@@ -1101,47 +1103,49 @@ async def collect_web_configs(
     any_config_read = False
     denied_error: TransportFailure | None = None
 
-    # 1. Try nginx -T first
-    nginx_parsed_via_cmd = False
-    for nginx_bin in ("/usr/sbin/nginx", "/usr/bin/nginx"):
-        res = await session.run_fixed((nginx_bin, "-T"))
-        if res.exit_status == 0 and res.stdout.strip():
-            any_config_read = True
-            nginx_parsed_via_cmd = True
-            n_sites, n_logs = _parse_nginx_config(res.stdout, "/etc/nginx/nginx.conf")
-            sites.extend(n_sites)
-            logs.extend(n_logs)
-            break
-        if res.exit_status != 127:
-            # Binary exists but nginx -T failed (often non-root lacks pid/log permissions)
-            break
+    if "nginx" in server_types:
+        # 1. Try nginx -T first
+        nginx_parsed_via_cmd = False
+        for nginx_bin in ("/usr/sbin/nginx", "/usr/bin/nginx"):
+            res = await session.run_fixed((nginx_bin, "-T"))
+            if res.exit_status == 0 and res.stdout.strip():
+                any_config_read = True
+                nginx_parsed_via_cmd = True
+                n_sites, n_logs = _parse_nginx_config(res.stdout, "/etc/nginx/nginx.conf")
+                sites.extend(n_sites)
+                logs.extend(n_logs)
+                break
+            if res.exit_status != 127:
+                # Binary exists but nginx -T failed (often non-root lacks pid/log permissions)
+                break
 
-    # 2. Fallback to SFTP nginx config directories if nginx -T did not succeed
-    if not nginx_parsed_via_cmd:
-        nginx_read, nginx_denied = await _scan_web_config_dirs(
+        # 2. Fallback to SFTP nginx config directories if nginx -T did not succeed
+        if not nginx_parsed_via_cmd:
+            nginx_read, nginx_denied = await _scan_web_config_dirs(
+                session,
+                ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"),
+                _parse_nginx_config,
+                label="nginx",
+                sites=sites,
+                logs=logs,
+                warnings=warnings,
+            )
+            any_config_read = any_config_read or nginx_read
+            denied_error = denied_error or nginx_denied
+
+    if "apache" in server_types:
+        # 3. Apache configs via SFTP
+        apache_read, apache_denied = await _scan_web_config_dirs(
             session,
-            ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"),
-            _parse_nginx_config,
-            label="nginx",
+            ("/etc/apache2/sites-enabled", "/etc/httpd/conf.d"),
+            _parse_apache_config,
+            label="Apache",
             sites=sites,
             logs=logs,
             warnings=warnings,
         )
-        any_config_read = any_config_read or nginx_read
-        denied_error = denied_error or nginx_denied
-
-    # 3. Apache configs via SFTP
-    apache_read, apache_denied = await _scan_web_config_dirs(
-        session,
-        ("/etc/apache2/sites-enabled", "/etc/httpd/conf.d"),
-        _parse_apache_config,
-        label="Apache",
-        sites=sites,
-        logs=logs,
-        warnings=warnings,
-    )
-    any_config_read = any_config_read or apache_read
-    denied_error = denied_error or apache_denied
+        any_config_read = any_config_read or apache_read
+        denied_error = denied_error or apache_denied
 
     if not any_config_read and not sites and denied_error is not None:
         raise denied_error

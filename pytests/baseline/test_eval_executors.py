@@ -42,7 +42,7 @@ ANSWER = "На srv-1c свободно 38 ГБ по журналу томов з
             ],
             3,
         ),
-        ("add_server_e2e", ADD_LEAF, "srv-1c", "e2e", [], 0),
+        ("add_server_e2e", ADD_LEAF, "srv-1c", "e2e", [("select-tags", {"tags": ["host", "docker"]})], 1),
     ],
 )
 async def test_baseline_stage_executes_real_session_adapter(
@@ -112,5 +112,10 @@ async def test_baseline_stage_executes_real_session_adapter(
             event["role"] == "baseline"
             and event["payload"].get("public_kind") == "card"
             and event["payload"]["revision"] == 1
+            and event["payload"]["tags"] == ["host", "docker"]
             for event in events
         )
+        tag_check = next(m for m in result["metric_observations"] if m["metric"] == "baseline-tag-set")
+        assert tag_check["status"] == "fail"
+        assert tag_check["details"]["selected_tags"] == ["docker", "host"]
+        assert tag_check["details"]["expected_tags"] == ["host", "unsupported:1c", "unsupported:db", "web"]

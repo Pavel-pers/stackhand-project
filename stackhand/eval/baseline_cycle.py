@@ -191,9 +191,11 @@ def resolve_architecture_stages(
 
 
 def load_baseline_architecture_prompts() -> tuple[dict[str, str], dict[str, str]]:
+    from stackhand.baseline.onboarding import TAGGING_PROMPT
     from stackhand.baseline.runtime import ANALYSIS_PROMPT, PLANNING_PROMPT
 
     prompts = {
+        "baseline_tagging": TAGGING_PROMPT,
         "baseline_planning": PLANNING_PROMPT,
         "baseline_analysis": f"{PLANNING_PROMPT}\n{ANALYSIS_PROMPT}",
     }

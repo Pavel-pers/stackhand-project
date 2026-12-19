@@ -1446,7 +1446,10 @@ def _validate_and_normalize_event(
     if event.role == "baseline":
         payload["architecture"] = "baseline"
         if event.kind.startswith("model."):
-            payload["phase"] = "analysis" if event.parent_call_id else "planning"
+            if event.turn_id and event.turn_id.startswith("tagging-"):
+                payload["phase"] = "tagging"
+            else:
+                payload["phase"] = "analysis" if event.parent_call_id else "planning"
         elif event.kind.startswith("tool."):
             payload["phase"] = "planning"
     assert_no_secrets(payload)

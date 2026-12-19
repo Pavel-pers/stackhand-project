@@ -2125,6 +2125,55 @@ async def test_u_p5_t14_process_restart_reconciliation_and_archive_recovery(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("tag", "include_web", "expected_reason"),
+    [
+        ("web/apache", True, "added"),
+        ("web/nginx", True, "added"),
+        ("web/apache", False, "internal_error"),
+        ("unknown", False, "internal_error"),
+    ],
+)
+async def test_confirmed_install_matches_toolkit_profiles(
+    tmp_path: Path, tag: str, include_web: bool, expected_reason: str
+) -> None:
+    engine = create_sqlite_engine(f"sqlite:///{tmp_path / 'profiles.sqlite'}")
+    create_schema(engine)
+    repo = ServerRepository(engine)
+    journal = JournalStore(engine, env="eval", series_id="toolkit-profiles")
+    spec = _portal_web_manifest() if include_web else _host_only_manifest()
+    installer = _ScriptedReconcilableInstaller(manifest_spec=spec)
+    tags = ("host", tag)
+    descriptions = {tag: tag for tag in tags}
+    outcome = await InstallCommitCoordinator(
+        servers=repo, journal=journal, installer=installer
+    ).execute_confirmed_install(
+        operation_id="op-profiles",
+        session_id="sess-profiles",
+        card_revision=1,
+        manifest_spec=spec,
+        credentials=_make_creds(ip="10.0.15.1", operation_id="op-profiles"),
+        server_name="toolkit-test",
+        short_desc="Toolkit test",
+        full_desc="Toolkit profile test",
+        tags=tags,
+        tags_short_desc=descriptions,
+        tags_full_desc=descriptions,
+        inspected_on=date(2026, 12, 10),
+        server_id="srv-profiles",
+    )
+
+    assert outcome.close_reason == expected_reason
+    if expected_reason == "added":
+        assert installer.install_calls == [("op-profiles", "srv-profiles")]
+        server = repo.get_server_public(outcome.server_id)
+        assert tuple(server["tags"]) == tags
+    else:
+        assert not installer.install_calls
+        assert repo.list_servers_public() == []
+    engine.dispose()
+
+
 async def test_u_p5_t15_contract_simulation_clean_install_and_rollback(tmp_path: Path) -> None:
     """U-P5-T15 (Contract Simulation): Clean multi-input install -> 1 row -> removal; post-config failure -> 0 rows/residuals.
 

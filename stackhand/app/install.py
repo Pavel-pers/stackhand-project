@@ -40,6 +40,7 @@ from stackhand.app.servers import (
     TransportCredentials,
     validate_tags,
 )
+from stackhand.handles.catalog import normalize_tags
 from stackhand.handles.profiles import ToolkitManifest
 from stackhand.handles.ssh import (
     Connection,
@@ -1037,11 +1038,17 @@ class InstallCommitCoordinator:
             raise TypeError(
                 "ReplaySentinelCredentials cannot be used for live host toolkit installation."
             )
-        # 0. Verify supported card tags align strictly with manifest_spec.supported_tags
-        #    (unsupported:* tags remain in the record but NEVER enter supported_tags).
+        # Cards retain the confirmed tags while toolkit manifests can use profile names.
         clean_tags = validate_tags(tags)
         card_supported = {tag for tag in clean_tags if not tag.startswith("unsupported:")}
-        if card_supported != set(manifest_spec.supported_tags):
+        manifest_profiles = set(manifest_spec.supported_tags)
+        if card_supported != manifest_profiles and not (
+            normalize_tags(card_supported) == manifest_profiles
+            and all(
+                tag == "host" or normalize_tags((tag,)) != {"host"}
+                for tag in card_supported
+            )
+        ):
             self._safe_system_error(
                 scope_kind="session",
                 scope_id=session_id,
