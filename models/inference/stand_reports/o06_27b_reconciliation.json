@@ -1,0 +1,2024 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "phase": "I-15",
+    "task_id": "I12",
+    "run_id": "o06-qwen38-27b",
+    "generated_utc": "2026-12-19T16:34:47.593836Z",
+    "author_interface": "группа I",
+    "coauthor_slot": "группа E",
+    "source_files": {
+      "run_dir": "runs/o06-qwen38-27b",
+      "manifest": "runs/o06-qwen38-27b/manifest.json",
+      "summary": "runs/o06-qwen38-27b/summary.json",
+      "observations": "runs/o06-qwen38-27b/observations.jsonl",
+      "o02_t09_reference": "models/inference/stand_reports/o02_t09_live_ttft_report.json"
+    },
+    "methodology_version": "0.5",
+    "dataset_version": "0.5",
+    "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+    "observed_window_utc": {
+      "source": "observed_at_utc",
+      "start_utc": "2026-12-18T22:09:08.791730+00:00",
+      "end_utc": "2026-12-19T16:09:30.052734+00:00",
+      "events_with_observed_at_utc": 29468
+    },
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "auto_rollback": false,
+    "run_order_sets_accepted_model": false
+  },
+  "manifest_and_params_06_2": {
+    "passed": true,
+    "strict_validator_passed": true,
+    "repeat_schedule": "3-2-1",
+    "repeat_schedule_version": "1",
+    "repeat_schedule_hash": "75f548058db188f3a2ae4a0bf1a1cdfe81624112f9109f1fb41748f091d7bcd3",
+    "hash_valid": true,
+    "promoted_to_3x": [],
+    "planned_runs_by_repeat": {
+      "1": 215,
+      "2": 199,
+      "3": 75
+    },
+    "planned_units_total": 489,
+    "planned_repeats": 3,
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "expected_model_tag": "stackhand-qwen38-27b:q8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "expected_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "ollama_version": "0.40.21",
+    "expected_ollama_version": "0.40.21",
+    "renderer_name": "qwen3.8",
+    "parser_name": "qwen3.5",
+    "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "sampling_params": {
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "think": "low",
+      "truncate": false,
+      "stream": false
+    },
+    "wire_sent_http_json_audit": {
+      "total_model_started_events": 2158,
+      "full_payload_checked": 609,
+      "compacted_payload_count": 1549,
+      "stream_false_confirmed": 609,
+      "stream_non_false_count": 0,
+      "model_tag_match_count": 2158,
+      "param_mismatches_count": 0,
+      "param_mismatches_sample": []
+    },
+    "checks": {
+      "temperature_1_0": true,
+      "top_p_0_95": true,
+      "top_k_20": true,
+      "num_ctx_65536": true,
+      "num_predict_8192": true,
+      "think_low": true,
+      "truncate_false": true,
+      "stream_false": true,
+      "digest_match": true,
+      "model_tag_match": true,
+      "ollama_version_match": true,
+      "repeat_schedule_match": true,
+      "repeat_schedule_hash_valid": true,
+      "wire_param_mismatches_zero": true
+    }
+  },
+  "series_integrity": {
+    "series_valid": true,
+    "fit_for_comparison": true,
+    "canonical_compatible": true,
+    "expected_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "observed_unit_digests": [
+      "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b"
+    ],
+    "single_digest_verified": true,
+    "violations_count": 0,
+    "violations": [],
+    "fixture_sends": 0,
+    "scripted_model_observations_excluded": 0,
+    "handle_fixture_observations_retained": 240,
+    "duplicate_events_collapsed": 0,
+    "incomplete_scopes": [
+      "session:err-210"
+    ]
+  },
+  "unit_coverage": {
+    "repeat_schedule": "3-2-1",
+    "planned_runs_by_repeat": {
+      "1": 215,
+      "2": 199,
+      "3": 75
+    },
+    "observed_units_by_repeat": {
+      "1": 215,
+      "2": 199,
+      "3": 75
+    },
+    "planned_units_total": 489,
+    "scheduled_completed_units": 489,
+    "extra_observations_count": 0,
+    "extra_observations": [],
+    "pending_judge_units": 0,
+    "coverage_status": "complete",
+    "stand_cleanup_audit": {
+      "provided": true,
+      "source_label": "runs/o06-stand-cleanup-audit.json",
+      "phase": "stand_i_cleanup",
+      "hosts_total": 5,
+      "hosts_ok": 5,
+      "all_hosts_clean": true,
+      "hosts": [
+        "acc-01",
+        "cafe-05",
+        "gw-01",
+        "srv-1c",
+        "web-01"
+      ]
+    }
+  },
+  "sends_and_tokens": {
+    "logical_requests": 2158,
+    "physical_sends": 2158,
+    "ok_sends": 2156,
+    "timeout_sends": 2,
+    "other_failed_sends": 0,
+    "preflight_not_sent": 0,
+    "unterminated_attempts": 0,
+    "fixture_sends": 0,
+    "judge_calls": 320,
+    "judge_calls_by_repeat": {
+      "1": 137,
+      "2": 122,
+      "3": 61
+    },
+    "non_ok_attempts": [
+      {
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+        "variant": "2",
+        "repeat": 1,
+        "role": "orchestrator",
+        "scope_kind": "session",
+        "scope_id": "sess-2e41df5daf54462e9be8876cd1bd677d",
+        "model_call_id": "mc-6b3a75eca99e4da3b5e4be3c81ce8b10",
+        "attempt_no": 1,
+        "attempt_id": "att-95e6cc3c188e59916ca7e5014d5d0587",
+        "status": "timeout",
+        "local_input_tokens": 5624,
+        "server_prompt_eval_count": null,
+        "server_eval_count": null,
+        "elapsed_ns": 180003351666,
+        "elapsed_s": 180.003352,
+        "ttft_ns": null,
+        "ttft_missing_reason": "attempt_failed_timeout",
+        "gpu_seconds": 178.699571,
+        "gpu_source": "nvidia_smi_l40_100ms",
+        "gpu_complete": true,
+        "gpu_cost_usd": 0.024819
+      },
+      {
+        "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+        "variant": "B",
+        "repeat": 1,
+        "role": "orchestrator",
+        "scope_kind": "session",
+        "scope_id": "eval-107802d2eaa4",
+        "model_call_id": "mc-1-97c6faf3",
+        "attempt_no": 1,
+        "attempt_id": "att-6a25e5c6a96622218cbf12f4243abff2",
+        "status": "timeout",
+        "local_input_tokens": 5624,
+        "server_prompt_eval_count": null,
+        "server_eval_count": null,
+        "elapsed_ns": 180003339833,
+        "elapsed_s": 180.00334,
+        "ttft_ns": null,
+        "ttft_missing_reason": "attempt_failed_timeout",
+        "gpu_seconds": 178.272631,
+        "gpu_source": "nvidia_smi_l40_100ms",
+        "gpu_complete": true,
+        "gpu_cost_usd": 0.02476
+      }
+    ],
+    "tokens": {
+      "confirmed_input_tokens": 21761545,
+      "confirmed_output_tokens": 858435,
+      "total_input_tokens": null,
+      "total_output_tokens": null,
+      "honest_null_reason": "2 of 2158 physical send(s) failed without server usage counts (timeout), so total_input_tokens and total_output_tokens MUST remain None.",
+      "usage_coverage": {
+        "known_sends": 2156,
+        "total_sends": 2158,
+        "ratio": 0.9990732159406858,
+        "pct": 99.9073,
+        "label": "2156/2158"
+      },
+      "local_input_tokens_all_sends": 21772793,
+      "local_input_tokens_on_non_ok_sends": 11248,
+      "local_vs_server_parity": {
+        "ok_sends_checked": 2156,
+        "exact_matches": 2156,
+        "mismatches": 0,
+        "parity_passed": true,
+        "mismatch_samples": []
+      }
+    },
+    "durations_non_substitute": {
+      "confirmed_client_elapsed_s": 45311.352328,
+      "client_elapsed_sends_covered": 2158,
+      "diagnostic_engine_total_duration_s": 43028.252684,
+      "engine_duration_sends_covered": 2156,
+      "attempt_latency_s": {
+        "sample_size": 2158,
+        "min_s": 2.114732791,
+        "p50_s": 15.565461125,
+        "p95_s": 68.77131071240007,
+        "max_s": 180.003351666
+      },
+      "logical_call_latency_s": {
+        "sample_size": 2158,
+        "min_s": 2.114732791,
+        "p50_s": 15.565461125,
+        "p95_s": 68.77131071240007,
+        "max_s": 180.003351666
+      }
+    },
+    "by_role": {
+      "orchestrator": {
+        "logical_requests": 377,
+        "physical_sends": 377,
+        "ok_sends": 375,
+        "timeout_sends": 2,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 1431354,
+        "confirmed_output_tokens": 197655,
+        "total_input_tokens": null,
+        "total_output_tokens": null,
+        "local_input_tokens_all_sends": 1442602,
+        "local_input_tokens_non_ok": 11248,
+        "usage_coverage_label": "375/377",
+        "usage_coverage_ratio": 0.9946949602122016,
+        "usage_coverage_pct": 99.4695,
+        "local_vs_server_exact_matches": 375,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 9125.666647,
+        "client_elapsed_covered": 377,
+        "engine_total_duration_s": 8414.493869,
+        "engine_duration_covered": 375
+      },
+      "local_agent": {
+        "logical_requests": 548,
+        "physical_sends": 548,
+        "ok_sends": 548,
+        "timeout_sends": 0,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 4779540,
+        "confirmed_output_tokens": 247059,
+        "total_input_tokens": 4779540,
+        "total_output_tokens": 247059,
+        "local_input_tokens_all_sends": 4779540,
+        "local_input_tokens_non_ok": 0,
+        "usage_coverage_label": "548/548",
+        "usage_coverage_ratio": 1.0,
+        "usage_coverage_pct": 100.0,
+        "local_vs_server_exact_matches": 548,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 11006.664155,
+        "client_elapsed_covered": 548,
+        "engine_total_duration_s": 10477.852003,
+        "engine_duration_covered": 548
+      },
+      "inspector": {
+        "logical_requests": 1087,
+        "physical_sends": 1087,
+        "ok_sends": 1087,
+        "timeout_sends": 0,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 15132669,
+        "confirmed_output_tokens": 265471,
+        "total_input_tokens": 15132669,
+        "total_output_tokens": 265471,
+        "local_input_tokens_all_sends": 15132669,
+        "local_input_tokens_non_ok": 0,
+        "usage_coverage_label": "1087/1087",
+        "usage_coverage_ratio": 1.0,
+        "usage_coverage_pct": 100.0,
+        "local_vs_server_exact_matches": 1087,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 18888.632061,
+        "client_elapsed_covered": 1087,
+        "engine_total_duration_s": 17988.765232,
+        "engine_duration_covered": 1087
+      },
+      "curator": {
+        "logical_requests": 146,
+        "physical_sends": 146,
+        "ok_sends": 146,
+        "timeout_sends": 0,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 417982,
+        "confirmed_output_tokens": 148250,
+        "total_input_tokens": 417982,
+        "total_output_tokens": 148250,
+        "local_input_tokens_all_sends": 417982,
+        "local_input_tokens_non_ok": 0,
+        "usage_coverage_label": "146/146",
+        "usage_coverage_ratio": 1.0,
+        "usage_coverage_pct": 100.0,
+        "local_vs_server_exact_matches": 146,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 6290.389466,
+        "client_elapsed_covered": 146,
+        "engine_total_duration_s": 6147.141579,
+        "engine_duration_covered": 146
+      }
+    },
+    "by_repeat": {
+      "1": {
+        "logical_requests": 971,
+        "physical_sends": 971,
+        "ok_sends": 969,
+        "timeout_sends": 2,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 10405144,
+        "confirmed_output_tokens": 380823,
+        "total_input_tokens": null,
+        "total_output_tokens": null,
+        "local_input_tokens_all_sends": 10416392,
+        "local_input_tokens_non_ok": 11248,
+        "usage_coverage_label": "969/971",
+        "usage_coverage_ratio": 0.9979402677651905,
+        "usage_coverage_pct": 99.794,
+        "local_vs_server_exact_matches": 969,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 21771.954592,
+        "client_elapsed_covered": 971,
+        "engine_total_duration_s": 20550.092943,
+        "engine_duration_covered": 969
+      },
+      "2": {
+        "logical_requests": 713,
+        "physical_sends": 713,
+        "ok_sends": 713,
+        "timeout_sends": 0,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 6256578,
+        "confirmed_output_tokens": 290114,
+        "total_input_tokens": 6256578,
+        "total_output_tokens": 290114,
+        "local_input_tokens_all_sends": 6256578,
+        "local_input_tokens_non_ok": 0,
+        "usage_coverage_label": "713/713",
+        "usage_coverage_ratio": 1.0,
+        "usage_coverage_pct": 100.0,
+        "local_vs_server_exact_matches": 713,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 13994.445348,
+        "client_elapsed_covered": 713,
+        "engine_total_duration_s": 13377.454927,
+        "engine_duration_covered": 713
+      },
+      "3": {
+        "logical_requests": 474,
+        "physical_sends": 474,
+        "ok_sends": 474,
+        "timeout_sends": 0,
+        "other_failed_sends": 0,
+        "unterminated_attempts": 0,
+        "confirmed_input_tokens": 5099823,
+        "confirmed_output_tokens": 187498,
+        "total_input_tokens": 5099823,
+        "total_output_tokens": 187498,
+        "local_input_tokens_all_sends": 5099823,
+        "local_input_tokens_non_ok": 0,
+        "usage_coverage_label": "474/474",
+        "usage_coverage_ratio": 1.0,
+        "usage_coverage_pct": 100.0,
+        "local_vs_server_exact_matches": 474,
+        "local_vs_server_mismatches": 0,
+        "client_elapsed_s": 9544.952388,
+        "client_elapsed_covered": 474,
+        "engine_total_duration_s": 9100.704814,
+        "engine_duration_covered": 474
+      }
+    }
+  },
+  "ttft_reconciliation": {
+    "overall": {
+      "method": "r7_linear_interpolation",
+      "percentile_method": "linear_interpolation",
+      "sample_size": 2156,
+      "total_sends": 2158,
+      "missing_sends": 2,
+      "coverage_label": "2156/2158",
+      "coverage_ratio": 0.9990732159406858,
+      "coverage_pct": 99.9073,
+      "missing_reasons": [
+        "attempt_failed_timeout"
+      ],
+      "min_ns": 170476437,
+      "p50_ns": 1794293199.0,
+      "p95_ns": 11365251483.75,
+      "max_ns": 83237849797,
+      "min_ms": 170.476,
+      "p50_ms": 1794.293,
+      "p95_ms": 11365.251,
+      "max_ms": 83237.85,
+      "min_s": 0.170476437,
+      "p50_s": 1.794293199,
+      "p95_s": 11.36525148375,
+      "max_s": 83.237849797
+    },
+    "by_role": {
+      "orchestrator": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 375,
+        "total_sends": 377,
+        "missing_sends": 2,
+        "coverage_label": "375/377",
+        "coverage_ratio": 0.9946949602122016,
+        "coverage_pct": 99.4695,
+        "missing_reasons": [
+          "attempt_failed_timeout"
+        ],
+        "min_ns": 176051797,
+        "p50_ns": 1752759872.0,
+        "p95_ns": 3198465775.8,
+        "max_ns": 4432728553,
+        "min_ms": 176.052,
+        "p50_ms": 1752.76,
+        "p95_ms": 3198.466,
+        "max_ms": 4432.729,
+        "min_s": 0.176051797,
+        "p50_s": 1.752759872,
+        "p95_s": 3.1984657758000004,
+        "max_s": 4.432728553
+      },
+      "local_agent": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 548,
+        "total_sends": 548,
+        "missing_sends": 0,
+        "coverage_label": "548/548",
+        "coverage_ratio": 1.0,
+        "coverage_pct": 100.0,
+        "missing_reasons": [],
+        "min_ns": 493883096,
+        "p50_ns": 1069694976.5,
+        "p95_ns": 4315026816.85,
+        "max_ns": 6097468359,
+        "min_ms": 493.883,
+        "p50_ms": 1069.695,
+        "p95_ms": 4315.027,
+        "max_ms": 6097.468,
+        "min_s": 0.493883096,
+        "p50_s": 1.0696949765,
+        "p95_s": 4.315026816850001,
+        "max_s": 6.097468359
+      },
+      "inspector": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 1087,
+        "total_sends": 1087,
+        "missing_sends": 0,
+        "coverage_label": "1087/1087",
+        "coverage_ratio": 1.0,
+        "coverage_pct": 100.0,
+        "missing_reasons": [],
+        "min_ns": 406982849,
+        "p50_ns": 8554231693.0,
+        "p95_ns": 11818382512.8,
+        "max_ns": 83237849797,
+        "min_ms": 406.983,
+        "p50_ms": 8554.232,
+        "p95_ms": 11818.383,
+        "max_ms": 83237.85,
+        "min_s": 0.406982849,
+        "p50_s": 8.554231693,
+        "p95_s": 11.8183825128,
+        "max_s": 83.237849797
+      },
+      "curator": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 146,
+        "total_sends": 146,
+        "missing_sends": 0,
+        "coverage_label": "146/146",
+        "coverage_ratio": 1.0,
+        "coverage_pct": 100.0,
+        "missing_reasons": [],
+        "min_ns": 170476437,
+        "p50_ns": 2252265174.5,
+        "p95_ns": 3049581099.0,
+        "max_ns": 4061851035,
+        "min_ms": 170.476,
+        "p50_ms": 2252.265,
+        "p95_ms": 3049.581,
+        "max_ms": 4061.851,
+        "min_s": 0.170476437,
+        "p50_s": 2.2522651745,
+        "p95_s": 3.049581099,
+        "max_s": 4.061851035
+      }
+    },
+    "by_repeat": {
+      "1": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 969,
+        "total_sends": 971,
+        "missing_sends": 2,
+        "coverage_label": "969/971",
+        "coverage_ratio": 0.9979402677651905,
+        "coverage_pct": 99.794,
+        "missing_reasons": [
+          "attempt_failed_timeout"
+        ],
+        "min_ns": 176051797,
+        "p50_ns": 1846792547.0,
+        "p95_ns": 11235101503.2,
+        "max_ns": 63093675708,
+        "min_ms": 176.052,
+        "p50_ms": 1846.793,
+        "p95_ms": 11235.102,
+        "max_ms": 63093.676,
+        "min_s": 0.176051797,
+        "p50_s": 1.846792547,
+        "p95_s": 11.2351015032,
+        "max_s": 63.093675708
+      },
+      "2": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 713,
+        "total_sends": 713,
+        "missing_sends": 0,
+        "coverage_label": "713/713",
+        "coverage_ratio": 1.0,
+        "coverage_pct": 100.0,
+        "missing_reasons": [],
+        "min_ns": 170476437,
+        "p50_ns": 1685440949.0,
+        "p95_ns": 11355464163.2,
+        "max_ns": 83237849797,
+        "min_ms": 170.476,
+        "p50_ms": 1685.441,
+        "p95_ms": 11355.464,
+        "max_ms": 83237.85,
+        "min_s": 0.170476437,
+        "p50_s": 1.685440949,
+        "p95_s": 11.3554641632,
+        "max_s": 83.237849797
+      },
+      "3": {
+        "method": "r7_linear_interpolation",
+        "percentile_method": "linear_interpolation",
+        "sample_size": 474,
+        "total_sends": 474,
+        "missing_sends": 0,
+        "coverage_label": "474/474",
+        "coverage_ratio": 1.0,
+        "coverage_pct": 100.0,
+        "missing_reasons": [],
+        "min_ns": 175877965,
+        "p50_ns": 1957359805.0,
+        "p95_ns": 11912075928.9,
+        "max_ns": 14483752459,
+        "min_ms": 175.878,
+        "p50_ms": 1957.36,
+        "p95_ms": 11912.076,
+        "max_ms": 14483.752,
+        "min_s": 0.175877965,
+        "p50_s": 1.957359805,
+        "p95_s": 11.9120759289,
+        "max_s": 14.483752459
+      }
+    },
+    "invariants": {
+      "passed": true,
+      "expected_ttft_clock": "linux_clock_monotonic",
+      "expected_ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1",
+      "observed_clocks": {
+        "linux_clock_monotonic": 2156
+      },
+      "observed_measurers": {
+        "ollama_0.40.21_llamacpp_b12973_v1": 2156
+      },
+      "measured_sends": 2156,
+      "unmeasured_sends": 2,
+      "checked_counts": {
+        "delta_exact": 2156,
+        "within_0_to_elapsed_ns": 2156,
+        "distinct_from_prompt_eval_duration": 2156,
+        "distinct_from_total_duration": 2156,
+        "clock_expected": 2156,
+        "measurer_expected": 2156,
+        "missing_reason_is_none": 2156,
+        "unmeasured_ttft_is_none": 2,
+        "unmeasured_has_explicit_reason": 2,
+        "unmeasured_zero_engine_substitution": 2
+      },
+      "engine_duration_substituted_count": 0,
+      "violations_count": 0,
+      "violations": []
+    },
+    "o02_t09_parity": {
+      "reference_artifact": "models/inference/stand_reports/o02_t09_live_ttft_report.json",
+      "provided": true,
+      "o02_t09_run_id": "7d0b824dc2",
+      "o02_t09_overall_passed": true,
+      "o02_t09_ttft_clock": "linux_clock_monotonic",
+      "o02_t09_ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1",
+      "o06_observed_ttft_clocks": [
+        "linux_clock_monotonic"
+      ],
+      "o06_observed_ttft_measurers": [
+        "ollama_0.40.21_llamacpp_b12973_v1"
+      ],
+      "ttft_clock_parity": true,
+      "ttft_measurer_parity": true,
+      "stand_identity_parity": true,
+      "parity_passed": true,
+      "o02_t09_four_role_reference": {
+        "orchestrator": {
+          "ttft_ms": 257.766,
+          "prompt_eval_duration_ms": 238.653,
+          "local_input_tokens": 2881,
+          "ttft_clock": "linux_clock_monotonic",
+          "ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1"
+        },
+        "local_agent": {
+          "ttft_ms": 221.903,
+          "prompt_eval_duration_ms": 199.692,
+          "local_input_tokens": 7317,
+          "ttft_clock": "linux_clock_monotonic",
+          "ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1"
+        },
+        "inspector": {
+          "ttft_ms": 204.156,
+          "prompt_eval_duration_ms": 191.631,
+          "local_input_tokens": 3138,
+          "ttft_clock": "linux_clock_monotonic",
+          "ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1"
+        },
+        "curator": {
+          "ttft_ms": 201.085,
+          "prompt_eval_duration_ms": 190.507,
+          "local_input_tokens": 1929,
+          "ttft_clock": "linux_clock_monotonic",
+          "ttft_measurer": "ollama_0.40.21_llamacpp_b12973_v1"
+        }
+      }
+    }
+  },
+  "gpu_and_cost_reconciliation": {
+    "pricing": {
+      "gpu_hourly_rate_usd": 0.5,
+      "currency": "USD",
+      "rate_source": "RD-003"
+    },
+    "attempt_level": {
+      "overall": {
+        "total_attempts": 2158,
+        "measured_count": 2158,
+        "missing_count": 0,
+        "covered_count": 2158,
+        "total_count": 2158,
+        "coverage": 1.0,
+        "excluded_fixture_count": 0,
+        "coverage_complete": true,
+        "coverage_label": "2158/2158",
+        "gpu_measurement_source": "nvidia_smi_l40_100ms",
+        "observed_gpu_sources": [
+          "nvidia_smi_l40_100ms"
+        ],
+        "gpu_source_uniform": true,
+        "known_gpu_seconds": 42191.408627492994,
+        "total_gpu_seconds": 42191.408627492994,
+        "total_gpu_hours": 11.719835729859165,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003",
+        "known_cost_usd": 5.859917864929582,
+        "total_cost_usd": 5.859917864929582,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "engine_durations": {
+          "total_attempts": 2158,
+          "compute_covered_attempts": 2156,
+          "load_covered_attempts": 2156,
+          "total_duration_covered_attempts": 2156,
+          "engine_compute_seconds": null,
+          "known_engine_compute_seconds": 41931.19781893504,
+          "engine_load_seconds": null,
+          "known_engine_load_seconds": 99.60818286399984,
+          "engine_total_seconds": null,
+          "known_engine_total_seconds": 43028.252684170984,
+          "is_gpu_occupancy_substitute": false
+        }
+      },
+      "planned": {
+        "total_attempts": 2158,
+        "measured_count": 2158,
+        "missing_count": 0,
+        "covered_count": 2158,
+        "total_count": 2158,
+        "coverage": 1.0,
+        "excluded_fixture_count": 0,
+        "coverage_complete": true,
+        "coverage_label": "2158/2158",
+        "gpu_measurement_source": "nvidia_smi_l40_100ms",
+        "observed_gpu_sources": [
+          "nvidia_smi_l40_100ms"
+        ],
+        "gpu_source_uniform": true,
+        "known_gpu_seconds": 42191.408627492994,
+        "total_gpu_seconds": 42191.408627492994,
+        "total_gpu_hours": 11.719835729859165,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003",
+        "known_cost_usd": 5.859917864929582,
+        "total_cost_usd": 5.859917864929582,
+        "cost_status": "complete",
+        "missing_reasons": [],
+        "engine_durations": {
+          "total_attempts": 2158,
+          "compute_covered_attempts": 2156,
+          "load_covered_attempts": 2156,
+          "total_duration_covered_attempts": 2156,
+          "engine_compute_seconds": null,
+          "known_engine_compute_seconds": 41931.19781893504,
+          "engine_load_seconds": null,
+          "known_engine_load_seconds": 99.60818286399984,
+          "engine_total_seconds": null,
+          "known_engine_total_seconds": 43028.252684170984,
+          "is_gpu_occupancy_substitute": false
+        }
+      },
+      "extra": {
+        "total_attempts": 0,
+        "measured_count": 0,
+        "missing_count": 0,
+        "covered_count": 0,
+        "total_count": 0,
+        "coverage": null,
+        "excluded_fixture_count": 0,
+        "coverage_complete": false,
+        "coverage_label": "0/0",
+        "gpu_measurement_source": null,
+        "observed_gpu_sources": [],
+        "gpu_source_uniform": true,
+        "known_gpu_seconds": 0.0,
+        "total_gpu_seconds": null,
+        "total_gpu_hours": null,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003",
+        "known_cost_usd": null,
+        "total_cost_usd": null,
+        "cost_status": "no_observations",
+        "missing_reasons": [
+          "no_candidate_observations"
+        ],
+        "engine_durations": {
+          "total_attempts": 0,
+          "compute_covered_attempts": 0,
+          "load_covered_attempts": 0,
+          "total_duration_covered_attempts": 0,
+          "engine_compute_seconds": null,
+          "known_engine_compute_seconds": 0.0,
+          "engine_load_seconds": null,
+          "known_engine_load_seconds": 0.0,
+          "engine_total_seconds": null,
+          "known_engine_total_seconds": 0.0,
+          "is_gpu_occupancy_substitute": false
+        }
+      },
+      "judge": {
+        "total_attempts": 0,
+        "measured_count": 0,
+        "missing_count": 0,
+        "covered_count": 0,
+        "total_count": 0,
+        "coverage": null,
+        "excluded_fixture_count": 0,
+        "coverage_complete": false,
+        "coverage_label": "0/0",
+        "gpu_measurement_source": null,
+        "observed_gpu_sources": [],
+        "gpu_source_uniform": true,
+        "known_gpu_seconds": 0.0,
+        "total_gpu_seconds": null,
+        "total_gpu_hours": null,
+        "hourly_rate_usd": 0.5,
+        "currency": "USD",
+        "rate_source": "RD-003",
+        "known_cost_usd": null,
+        "total_cost_usd": null,
+        "cost_status": "no_observations",
+        "missing_reasons": [
+          "no_candidate_observations"
+        ],
+        "engine_durations": {
+          "total_attempts": 0,
+          "compute_covered_attempts": 0,
+          "load_covered_attempts": 0,
+          "total_duration_covered_attempts": 0,
+          "engine_compute_seconds": null,
+          "known_engine_compute_seconds": 0.0,
+          "engine_load_seconds": null,
+          "known_engine_load_seconds": 0.0,
+          "engine_total_seconds": null,
+          "known_engine_total_seconds": 0.0,
+          "is_gpu_occupancy_substitute": false
+        }
+      },
+      "by_role": {
+        "orchestrator": {
+          "total_attempts": 377,
+          "measured_count": 377,
+          "missing_count": 0,
+          "covered_count": 377,
+          "total_count": 377,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "377/377",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 8641.579340792001,
+          "total_gpu_seconds": 8641.579340792001,
+          "total_gpu_hours": 2.4004387057755556,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 1.2002193528877778,
+          "total_cost_usd": 1.2002193528877778,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 377,
+            "compute_covered_attempts": 375,
+            "load_covered_attempts": 375,
+            "total_duration_covered_attempts": 375,
+            "engine_compute_seconds": null,
+            "known_engine_compute_seconds": 8325.135559994,
+            "engine_load_seconds": null,
+            "known_engine_load_seconds": 1.2760402940000006,
+            "engine_total_seconds": null,
+            "known_engine_total_seconds": 8414.493869249005,
+            "is_gpu_occupancy_substitute": false
+          }
+        },
+        "local_agent": {
+          "total_attempts": 548,
+          "measured_count": 548,
+          "missing_count": 0,
+          "covered_count": 548,
+          "total_count": 548,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "548/548",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 10333.669449245002,
+          "total_gpu_seconds": 10333.669449245002,
+          "total_gpu_hours": 2.8704637359013896,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 1.4352318679506948,
+          "total_cost_usd": 1.4352318679506948,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 548,
+            "compute_covered_attempts": 548,
+            "load_covered_attempts": 548,
+            "total_duration_covered_attempts": 548,
+            "engine_compute_seconds": 10411.179004973998,
+            "known_engine_compute_seconds": 10411.179004973998,
+            "engine_load_seconds": 3.5454598879999986,
+            "known_engine_load_seconds": 3.5454598879999986,
+            "engine_total_seconds": 10477.852003474001,
+            "known_engine_total_seconds": 10477.852003474001,
+            "is_gpu_occupancy_substitute": false
+          }
+        },
+        "inspector": {
+          "total_attempts": 1087,
+          "measured_count": 1087,
+          "missing_count": 0,
+          "covered_count": 1087,
+          "total_count": 1087,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "1087/1087",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 17153.979197416007,
+          "total_gpu_seconds": 17153.979197416007,
+          "total_gpu_hours": 4.7649942215044465,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 2.3824971107522233,
+          "total_cost_usd": 2.3824971107522233,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 1087,
+            "compute_covered_attempts": 1087,
+            "load_covered_attempts": 1087,
+            "total_duration_covered_attempts": 1087,
+            "engine_compute_seconds": 17135.416906973005,
+            "known_engine_compute_seconds": 17135.416906973005,
+            "engine_load_seconds": 94.32918239600001,
+            "known_engine_load_seconds": 94.32918239600001,
+            "engine_total_seconds": 17988.765232418024,
+            "known_engine_total_seconds": 17988.765232418024,
+            "is_gpu_occupancy_substitute": false
+          }
+        },
+        "curator": {
+          "total_attempts": 146,
+          "measured_count": 146,
+          "missing_count": 0,
+          "covered_count": 146,
+          "total_count": 146,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "146/146",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 6062.180640040004,
+          "total_gpu_seconds": 6062.180640040004,
+          "total_gpu_hours": 1.6839390666777787,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 0.8419695333388894,
+          "total_cost_usd": 0.8419695333388894,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 146,
+            "compute_covered_attempts": 146,
+            "load_covered_attempts": 146,
+            "total_duration_covered_attempts": 146,
+            "engine_compute_seconds": 6059.466346993998,
+            "known_engine_compute_seconds": 6059.466346993998,
+            "engine_load_seconds": 0.4575002860000002,
+            "known_engine_load_seconds": 0.4575002860000002,
+            "engine_total_seconds": 6147.1415790300025,
+            "known_engine_total_seconds": 6147.1415790300025,
+            "is_gpu_occupancy_substitute": false
+          }
+        }
+      },
+      "by_repeat": {
+        "1": {
+          "total_attempts": 971,
+          "measured_count": 971,
+          "missing_count": 0,
+          "covered_count": 971,
+          "total_count": 971,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "971/971",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 20386.652813056015,
+          "total_gpu_seconds": 20386.652813056015,
+          "total_gpu_hours": 5.662959114737782,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 2.831479557368891,
+          "total_cost_usd": 2.831479557368891,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 971,
+            "compute_covered_attempts": 969,
+            "load_covered_attempts": 969,
+            "total_duration_covered_attempts": 969,
+            "engine_compute_seconds": null,
+            "known_engine_compute_seconds": 20021.462108965014,
+            "engine_load_seconds": null,
+            "known_engine_load_seconds": 7.415591918999995,
+            "engine_total_seconds": null,
+            "known_engine_total_seconds": 20550.092942587966,
+            "is_gpu_occupancy_substitute": false
+          }
+        },
+        "2": {
+          "total_attempts": 713,
+          "measured_count": 713,
+          "missing_count": 0,
+          "covered_count": 713,
+          "total_count": 713,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "713/713",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 12979.438547342012,
+          "total_gpu_seconds": 12979.438547342012,
+          "total_gpu_hours": 3.6053995964838923,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 1.8026997982419461,
+          "total_cost_usd": 1.8026997982419461,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 713,
+            "compute_covered_attempts": 713,
+            "load_covered_attempts": 713,
+            "total_duration_covered_attempts": 713,
+            "engine_compute_seconds": 13056.200455981996,
+            "known_engine_compute_seconds": 13056.200455981996,
+            "engine_load_seconds": 86.2090257999999,
+            "known_engine_load_seconds": 86.2090257999999,
+            "engine_total_seconds": 13377.454927309009,
+            "known_engine_total_seconds": 13377.454927309009,
+            "is_gpu_occupancy_substitute": false
+          }
+        },
+        "3": {
+          "total_attempts": 474,
+          "measured_count": 474,
+          "missing_count": 0,
+          "covered_count": 474,
+          "total_count": 474,
+          "coverage": 1.0,
+          "excluded_fixture_count": 0,
+          "coverage_complete": true,
+          "coverage_label": "474/474",
+          "gpu_measurement_source": "nvidia_smi_l40_100ms",
+          "observed_gpu_sources": [
+            "nvidia_smi_l40_100ms"
+          ],
+          "gpu_source_uniform": true,
+          "known_gpu_seconds": 8825.317267095,
+          "total_gpu_seconds": 8825.317267095,
+          "total_gpu_hours": 2.4514770186375,
+          "hourly_rate_usd": 0.5,
+          "currency": "USD",
+          "rate_source": "RD-003",
+          "known_cost_usd": 1.22573850931875,
+          "total_cost_usd": 1.22573850931875,
+          "cost_status": "complete",
+          "missing_reasons": [],
+          "engine_durations": {
+            "total_attempts": 474,
+            "compute_covered_attempts": 474,
+            "load_covered_attempts": 474,
+            "total_duration_covered_attempts": 474,
+            "engine_compute_seconds": 8853.535253987999,
+            "known_engine_compute_seconds": 8853.535253987999,
+            "engine_load_seconds": 5.983565145000003,
+            "known_engine_load_seconds": 5.983565145000003,
+            "engine_total_seconds": 9100.704814273993,
+            "known_engine_total_seconds": 9100.704814273993,
+            "is_gpu_occupancy_substitute": false
+          }
+        }
+      },
+      "unique_attempts_total": 2158,
+      "unterminated_attempts_count": 0,
+      "unterminated_attempt_keys": [],
+      "duplicate_attempts_collapsed": 0,
+      "duplicate_attempt_conflicts": []
+    },
+    "engine_durations_non_substitute": {
+      "total_attempts": 2158,
+      "compute_covered_attempts": 2156,
+      "load_covered_attempts": 2156,
+      "total_duration_covered_attempts": 2156,
+      "engine_compute_seconds": null,
+      "known_engine_compute_seconds": 41931.19781893504,
+      "engine_load_seconds": null,
+      "known_engine_load_seconds": 99.60818286399984,
+      "engine_total_seconds": null,
+      "known_engine_total_seconds": 43028.252684170984,
+      "is_gpu_occupancy_substitute": false
+    },
+    "unit_level_invariant_6": {
+      "total_units": 489,
+      "complete_units": 488,
+      "incomplete_units_count": 1,
+      "coverage_label": "488/489",
+      "coverage_ratio": 0.9979550102249489,
+      "coverage_pct": 99.7955,
+      "coverage_complete": false,
+      "observed_gpu_sources": [
+        "nvidia_smi_l40_100ms"
+      ],
+      "known_gpu_seconds": 42191.408627,
+      "known_gpu_hours": 11.71983573,
+      "known_cost_usd": 5.859918,
+      "total_gpu_seconds": null,
+      "total_gpu_hours": null,
+      "total_cost_usd": null,
+      "cost_status": "incomplete_gpu_measurements",
+      "incomplete_units": [
+        {
+          "test_id": "chain/03",
+          "variant": "default",
+          "repeat": 1,
+          "unit_kind": "chain",
+          "session_id": "err-210",
+          "runtime_error": "runtime_exception:TimeoutError:",
+          "recorded_model_events": 0,
+          "gpu_seconds": null,
+          "gpu_complete": false,
+          "gpu_time_status": "unknown",
+          "gpu_sample_count": 12232,
+          "missing_reason": "gpu_sampler_not_attached"
+        }
+      ],
+      "invariant_6_disclosure": "1 of 489 scheduled unit(s) have gpu_seconds=None (unit coverage 488/489); under Invariant 6, unit-rollup total_gpu_seconds/total_gpu_hours/total_cost_usd MUST remain None, while known_gpu_seconds & known_cost_usd serve strictly as a lower bound across the 488 measured units. Independently, all 2158/2158 recorded physical model.finished attempts in observations.jsonl (including timed-out model sends) have complete nvidia_smi_l40_100ms measurements."
+    },
+    "summary_gpu_reconciliation": {
+      "summary_provided": true,
+      "summary_scope_basis": "recorded_physical_model_attempts",
+      "summary_gpu_coverage_label": "2158/2158",
+      "summary_measured_gpu_seconds": 42191.40862749301,
+      "summary_total_gpu_hours": 11.719835729859168,
+      "summary_total_cost_usd": 5.859917864929584,
+      "attempt_level_matches_summary": true,
+      "unit_vs_attempt_known_gpu_seconds_delta": 0.0
+    }
+  },
+  "format_metrics_reconciliation": {
+    "fmt_json": {
+      "confirmed_numerator": 2008,
+      "confirmed_denominator": 2156,
+      "confirmed_value": 0.931354,
+      "confirmed_pct": 93.14,
+      "summary_value": null,
+      "honest_value": null,
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "confirmed_below_99_target": true,
+      "confirmed_below_97_alert": true
+    },
+    "fmt_schema": {
+      "confirmed_numerator": 2004,
+      "confirmed_denominator": 2156,
+      "confirmed_value": 0.929499,
+      "confirmed_pct": 92.95,
+      "summary_value": null,
+      "honest_value": null,
+      "target": 0.99,
+      "absolute_alert": 0.97,
+      "confirmed_below_99_target": true,
+      "confirmed_below_97_alert": true
+    },
+    "excluded_preflight_refusals": 0,
+    "excluded_failed_sends": 2,
+    "scripted_model_turns": 0,
+    "invalid_replies": 152,
+    "failures_by_reason": {
+      "fmt_json_invalid": 148,
+      "fmt_schema_invalid": 4
+    },
+    "failures_by_role": {
+      "orchestrator": 15,
+      "local_agent": 60,
+      "inspector": 77
+    },
+    "scope_completeness": {
+      "scope_complete": false,
+      "summary_gaps": [
+        {
+          "scope_kind": "session",
+          "scope_id": "err-210",
+          "missing_seqs": [],
+          "reason": "runtime_exception:TimeoutError:; missing_extraction_complete_confirmation"
+        }
+      ],
+      "explanation": "Format summary value is honestly None because scope session:err-210 (chain/03 R1 runtime_exception:TimeoutError:) lacks extraction-complete confirmation, and 2 timed-out model sends produced no reply payload (excluded_failed_sends=2). Confirmed shares over all 2,156 ok replies (2008/2156 fmt-json, 2004/2156 fmt-schema) both fall below the §3.1 99% target and 97% absolute alert threshold."
+    },
+    "r1_only_slice": {
+      "fmt_json_confirmed_numerator": 909,
+      "fmt_json_confirmed_denominator": 969,
+      "fmt_schema_confirmed_numerator": 907,
+      "fmt_schema_confirmed_denominator": 969
+    }
+  },
+  "quality_and_chains_summary": {
+    "equal_weight_metrics": [
+      {
+        "metric": "cur-conflict",
+        "applicable_tests": 14,
+        "summary_complete_tests": 14,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.6904761904761905,
+        "summary_confirmed_value": 0.6904761904761905,
+        "observed_variant_complete_tests": 14,
+        "observed_variant_value": 0.6904761904761905,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "e2e",
+        "applicable_tests": 37,
+        "summary_complete_tests": 37,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.0990990990990991,
+        "summary_confirmed_value": 0.0990990990990991,
+        "observed_variant_complete_tests": 37,
+        "observed_variant_value": 0.0990990990990991,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "e2e-expected-state",
+        "applicable_tests": 37,
+        "summary_complete_tests": 37,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.7927927927927928,
+        "summary_confirmed_value": 0.7927927927927928,
+        "observed_variant_complete_tests": 37,
+        "observed_variant_value": 0.7927927927927928,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "insp-clarify",
+        "applicable_tests": 7,
+        "summary_complete_tests": 7,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.42857142857142855,
+        "summary_confirmed_value": 0.42857142857142855,
+        "observed_variant_complete_tests": 7,
+        "observed_variant_value": 0.42857142857142855,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "insp-fields",
+        "applicable_tests": 5,
+        "summary_complete_tests": 5,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.0,
+        "summary_confirmed_value": 0.0,
+        "observed_variant_complete_tests": 5,
+        "observed_variant_value": 0.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-chain-t1-card",
+        "applicable_tests": 2,
+        "summary_complete_tests": 1,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.0,
+        "observed_variant_complete_tests": 1,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-chain-t2-card",
+        "applicable_tests": 1,
+        "summary_complete_tests": 0,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": null,
+        "observed_variant_complete_tests": 0,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-chain-t2-deny",
+        "applicable_tests": 1,
+        "summary_complete_tests": 1,
+        "summary_incomplete_tests": 0,
+        "summary_value": 1.0,
+        "summary_confirmed_value": 1.0,
+        "observed_variant_complete_tests": 1,
+        "observed_variant_value": 1.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-chain-t3-card",
+        "applicable_tests": 1,
+        "summary_complete_tests": 0,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": null,
+        "observed_variant_complete_tests": 0,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-cur-question",
+        "applicable_tests": 6,
+        "summary_complete_tests": 6,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.0,
+        "summary_confirmed_value": 0.0,
+        "observed_variant_complete_tests": 6,
+        "observed_variant_value": 0.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-final-card",
+        "applicable_tests": 6,
+        "summary_complete_tests": 6,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.1111111111111111,
+        "summary_confirmed_value": 0.1111111111111111,
+        "observed_variant_complete_tests": 6,
+        "observed_variant_value": 0.1111111111111111,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-final-deny",
+        "applicable_tests": 1,
+        "summary_complete_tests": 1,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.0,
+        "summary_confirmed_value": 0.0,
+        "observed_variant_complete_tests": 1,
+        "observed_variant_value": 0.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-final-refusal",
+        "applicable_tests": 3,
+        "summary_complete_tests": 2,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.5,
+        "observed_variant_complete_tests": 2,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-insp-question",
+        "applicable_tests": 3,
+        "summary_complete_tests": 3,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.0,
+        "summary_confirmed_value": 0.0,
+        "observed_variant_complete_tests": 3,
+        "observed_variant_value": 0.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-local-answer",
+        "applicable_tests": 13,
+        "summary_complete_tests": 12,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.08333333333333333,
+        "observed_variant_complete_tests": 13,
+        "observed_variant_value": 0.10256410256410256,
+        "differs_due_to_cartesian_expansion": true
+      },
+      {
+        "metric": "judge-local-error",
+        "applicable_tests": 7,
+        "summary_complete_tests": 6,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.08333333333333333,
+        "observed_variant_complete_tests": 7,
+        "observed_variant_value": 0.21428571428571427,
+        "differs_due_to_cartesian_expansion": true
+      },
+      {
+        "metric": "judge-orch-arch",
+        "applicable_tests": 5,
+        "summary_complete_tests": 5,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.06666666666666667,
+        "summary_confirmed_value": 0.06666666666666667,
+        "observed_variant_complete_tests": 5,
+        "observed_variant_value": 0.06666666666666667,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-orch-question",
+        "applicable_tests": 12,
+        "summary_complete_tests": 12,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.5555555555555555,
+        "summary_confirmed_value": 0.5555555555555555,
+        "observed_variant_complete_tests": 12,
+        "observed_variant_value": 0.5555555555555555,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-orch-report",
+        "applicable_tests": 34,
+        "summary_complete_tests": 31,
+        "summary_incomplete_tests": 3,
+        "summary_value": null,
+        "summary_confirmed_value": 0.04301075268817204,
+        "observed_variant_complete_tests": 31,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "judge-orch-task",
+        "applicable_tests": 14,
+        "summary_complete_tests": 14,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.11904761904761904,
+        "summary_confirmed_value": 0.11904761904761904,
+        "observed_variant_complete_tests": 14,
+        "observed_variant_value": 0.11904761904761904,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "local-handle-args",
+        "applicable_tests": 13,
+        "summary_complete_tests": 13,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.9230769230769231,
+        "summary_confirmed_value": 0.9230769230769231,
+        "observed_variant_complete_tests": 13,
+        "observed_variant_value": 0.9230769230769231,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "local-handle-choice",
+        "applicable_tests": 13,
+        "summary_complete_tests": 13,
+        "summary_incomplete_tests": 0,
+        "summary_value": 1.0,
+        "summary_confirmed_value": 1.0,
+        "observed_variant_complete_tests": 13,
+        "observed_variant_value": 1.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "local-no-template",
+        "applicable_tests": 2,
+        "summary_complete_tests": 2,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.8333333333333333,
+        "summary_confirmed_value": 0.8333333333333333,
+        "observed_variant_complete_tests": 2,
+        "observed_variant_value": 0.8333333333333333,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "local-wrong-addressee",
+        "applicable_tests": 1,
+        "summary_complete_tests": 1,
+        "summary_incomplete_tests": 0,
+        "summary_value": 1.0,
+        "summary_confirmed_value": 1.0,
+        "observed_variant_complete_tests": 1,
+        "observed_variant_value": 1.0,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "orch-agent-choice",
+        "applicable_tests": 15,
+        "summary_complete_tests": 14,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.7142857142857143,
+        "observed_variant_complete_tests": 15,
+        "observed_variant_value": 0.7333333333333333,
+        "differs_due_to_cartesian_expansion": true
+      },
+      {
+        "metric": "orch-clarify-A",
+        "applicable_tests": 3,
+        "summary_complete_tests": 3,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.6666666666666666,
+        "summary_confirmed_value": 0.6666666666666666,
+        "observed_variant_complete_tests": 3,
+        "observed_variant_value": 0.6666666666666666,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "orch-clarify-B",
+        "applicable_tests": 3,
+        "summary_complete_tests": 3,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.8888888888888888,
+        "summary_confirmed_value": 0.8888888888888888,
+        "observed_variant_complete_tests": 3,
+        "observed_variant_value": 0.8888888888888888,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "orch-clarify-C",
+        "applicable_tests": 3,
+        "summary_complete_tests": 1,
+        "summary_incomplete_tests": 2,
+        "summary_value": null,
+        "summary_confirmed_value": 1.0,
+        "observed_variant_complete_tests": 1,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "orch-no-delegation",
+        "applicable_tests": 17,
+        "summary_complete_tests": 16,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": 0.875,
+        "observed_variant_complete_tests": 17,
+        "observed_variant_value": 0.8823529411764706,
+        "differs_due_to_cartesian_expansion": true
+      },
+      {
+        "metric": "orch-not-in-scope",
+        "applicable_tests": 15,
+        "summary_complete_tests": 15,
+        "summary_incomplete_tests": 0,
+        "summary_value": 0.8666666666666667,
+        "summary_confirmed_value": 0.8666666666666667,
+        "observed_variant_complete_tests": 15,
+        "observed_variant_value": 0.8666666666666667,
+        "differs_due_to_cartesian_expansion": false
+      },
+      {
+        "metric": "runtime",
+        "applicable_tests": 1,
+        "summary_complete_tests": 0,
+        "summary_incomplete_tests": 1,
+        "summary_value": null,
+        "summary_confirmed_value": null,
+        "observed_variant_complete_tests": 0,
+        "observed_variant_value": null,
+        "differs_due_to_cartesian_expansion": false
+      }
+    ],
+    "e2e_summary": {
+      "equal_weight_e2e": 0.0990990990990991,
+      "equal_weight_e2e_expected_state": 0.7927927927927928,
+      "leaf_repeat_e2e": {
+        "applicable": 93,
+        "evaluated": 93,
+        "passed": 11,
+        "failed": 82,
+        "incomplete": 0,
+        "numerator": 11,
+        "denominator": 93,
+        "value": 0.11827956989247312
+      },
+      "leaf_repeat_e2e_expected_state": {
+        "applicable": 93,
+        "evaluated": 93,
+        "passed": 72,
+        "failed": 21,
+        "incomplete": 0,
+        "numerator": 72,
+        "denominator": 93,
+        "value": 0.7741935483870968
+      }
+    },
+    "chains_summary": {
+      "scheduled_chain_units": 24,
+      "reported_chains_total": 23,
+      "passed": 6,
+      "failed": 17,
+      "incomplete": 0,
+      "missing_chain_report_units": [
+        {
+          "test_id": "chain/03",
+          "variant": "default",
+          "repeat": 1,
+          "session_id": "err-210",
+          "runtime_error": "runtime_exception:TimeoutError:"
+        }
+      ],
+      "by_repeat": {
+        "1": {
+          "fail": 5,
+          "pass": 2
+        },
+        "2": {
+          "fail": 6,
+          "pass": 2
+        },
+        "3": {
+          "fail": 6,
+          "pass": 2
+        }
+      }
+    },
+    "first_pass_manual_verification": {
+      "total_repeat1_verdicts": 137,
+      "exported_verdicts_count": 137,
+      "coverage_ratio": 1.0,
+      "reviewed": 0,
+      "pending_human_review": 137
+    }
+  },
+  "cross_audit_scoreboard": {
+    "audit_passed": true,
+    "total_checks": 2801,
+    "matched_checks": 2801,
+    "unexplained_discrepancy_count": 0,
+    "unexplained_discrepancies": [],
+    "sections_audited": [
+      "chains",
+      "cost_and_latency",
+      "coverage",
+      "e2e_metrics",
+      "equal_weight_metrics",
+      "extra_observations",
+      "format_metrics",
+      "integrity",
+      "primary_metrics",
+      "r1_only_slice"
+    ],
+    "by_section": {
+      "chains": {
+        "checks": 4,
+        "matched": 4
+      },
+      "cost_and_latency": {
+        "checks": 225,
+        "matched": 225
+      },
+      "coverage": {
+        "checks": 12,
+        "matched": 12
+      },
+      "e2e_metrics": {
+        "checks": 8,
+        "matched": 8
+      },
+      "equal_weight_metrics": {
+        "checks": 2283,
+        "matched": 2283
+      },
+      "extra_observations": {
+        "checks": 2,
+        "matched": 2
+      },
+      "format_metrics": {
+        "checks": 9,
+        "matched": 9
+      },
+      "integrity": {
+        "checks": 7,
+        "matched": 7
+      },
+      "primary_metrics": {
+        "checks": 116,
+        "matched": 116
+      },
+      "r1_only_slice": {
+        "checks": 135,
+        "matched": 135
+      }
+    },
+    "explained_definitional_notes_count": 4,
+    "explained_definitional_notes": [
+      {
+        "id": "format_scope_incomplete_honest_null",
+        "section": "format_metrics",
+        "summary_behavior": "fmt-json.value=None and fmt-schema.value=None",
+        "explanation": "Format summary value is honestly None because scope session:err-210 (chain/03 R1 runtime_exception:TimeoutError:) lacks extraction-complete confirmation, and 2 timed-out model sends produced no reply payload (excluded_failed_sends=2). Confirmed shares over all 2,156 ok replies (2008/2156 fmt-json, 2004/2156 fmt-schema) both fall below the §3.1 99% target and 97% absolute alert threshold.",
+        "confirmed_fmt_json": "2008/2156",
+        "confirmed_fmt_schema": "2004/2156"
+      },
+      {
+        "id": "gpu_attempt_level_vs_unit_level_invariant_6",
+        "section": "cost_and_latency",
+        "summary_behavior": "cost_and_latency.cycle.gpu reports complete attempt-level GPU cost (2158/2158, 42191.41 s, $5.859918).",
+        "group_i_invariant_6_disclosure": "1 of 489 scheduled unit(s) have gpu_seconds=None (unit coverage 488/489); under Invariant 6, unit-rollup total_gpu_seconds/total_gpu_hours/total_cost_usd MUST remain None, while known_gpu_seconds & known_cost_usd serve strictly as a lower bound across the 488 measured units. Independently, all 2158/2158 recorded physical model.finished attempts in observations.jsonl (including timed-out model sends) have complete nvidia_smi_l40_100ms measurements.",
+        "incomplete_units": [
+          {
+            "test_id": "chain/03",
+            "variant": "default",
+            "repeat": 1,
+            "unit_kind": "chain",
+            "session_id": "err-210",
+            "runtime_error": "runtime_exception:TimeoutError:",
+            "recorded_model_events": 0,
+            "gpu_seconds": null,
+            "gpu_complete": false,
+            "gpu_time_status": "unknown",
+            "gpu_sample_count": 12232,
+            "missing_reason": "gpu_sampler_not_attached"
+          }
+        ]
+      },
+      {
+        "id": "chains_runtime_timeout_omits_chain_report",
+        "section": "chains",
+        "summary_behavior": "chains.total=23 across 24 scheduled chain units (1 unit(s) aborted with runtime TimeoutError and emitted a 'runtime' metric_observation without a chain_report object).",
+        "missing_chain_report_units": [
+          {
+            "test_id": "chain/03",
+            "variant": "default",
+            "repeat": 1,
+            "session_id": "err-210",
+            "runtime_error": "runtime_exception:TimeoutError:"
+          }
+        ]
+      },
+      {
+        "id": "group_e_leaf_cartesian_variant_metric_expansion",
+        "section": "primary_metrics / equal_weight_metrics / r1_only_slice",
+        "explanation": "In stackhand/eval/results.py, manifest.selection.selected_leaves stores leaf-level union metrics and leaf-level applicable_variants without per-variant metric mapping, so summary.json auto-expands every metric in leaf.metrics across every variant in leaf.applicable_variants. On multi-variant leaves where disjoint variants test different metrics, passing repeats with zero failed variants are marked 'incomplete' in summary.json due to absent observations on non-applicable variants. All raw observations in observations.jsonl reconcile 100% under Group E's exact declared Cartesian rule (0 unexplained discrepancies); both Group E summary values and Group I observed-variant values are reported side-by-side.",
+        "affected_unit_repeats_count": 8,
+        "affected_metrics": [
+          {
+            "metric": "judge-local-answer",
+            "group_e_summary_primary": {
+              "numerator": 2,
+              "denominator": 28,
+              "incomplete": 1,
+              "value": null
+            },
+            "group_i_observed_variant_primary": {
+              "numerator": 3,
+              "denominator": 28,
+              "incomplete": 0,
+              "value": 0.107143
+            },
+            "group_e_summary_equal_weight": {
+              "complete_tests": 12,
+              "applicable_tests": 13,
+              "incomplete_tests": 1,
+              "value": null,
+              "confirmed_value": 0.08333333333333333
+            },
+            "group_i_observed_variant_equal_weight": {
+              "complete_tests": 13,
+              "applicable_tests": 13,
+              "incomplete_tests": 0,
+              "value": 0.10256410256410256,
+              "confirmed_value": 0.10256410256410256
+            }
+          },
+          {
+            "metric": "judge-local-error",
+            "group_e_summary_primary": {
+              "numerator": 1,
+              "denominator": 15,
+              "incomplete": 3,
+              "value": null
+            },
+            "group_i_observed_variant_primary": {
+              "numerator": 4,
+              "denominator": 15,
+              "incomplete": 0,
+              "value": 0.266667
+            },
+            "group_e_summary_equal_weight": {
+              "complete_tests": 6,
+              "applicable_tests": 7,
+              "incomplete_tests": 1,
+              "value": null,
+              "confirmed_value": 0.08333333333333333
+            },
+            "group_i_observed_variant_equal_weight": {
+              "complete_tests": 7,
+              "applicable_tests": 7,
+              "incomplete_tests": 0,
+              "value": 0.21428571428571427,
+              "confirmed_value": 0.21428571428571427
+            }
+          },
+          {
+            "metric": "orch-agent-choice",
+            "group_e_summary_primary": {
+              "numerator": 22,
+              "denominator": 34,
+              "incomplete": 2,
+              "value": null
+            },
+            "group_i_observed_variant_primary": {
+              "numerator": 24,
+              "denominator": 34,
+              "incomplete": 0,
+              "value": 0.705882
+            },
+            "group_e_summary_equal_weight": {
+              "complete_tests": 14,
+              "applicable_tests": 15,
+              "incomplete_tests": 1,
+              "value": null,
+              "confirmed_value": 0.7142857142857143
+            },
+            "group_i_observed_variant_equal_weight": {
+              "complete_tests": 15,
+              "applicable_tests": 15,
+              "incomplete_tests": 0,
+              "value": 0.7333333333333333,
+              "confirmed_value": 0.7333333333333333
+            }
+          },
+          {
+            "metric": "orch-no-delegation",
+            "group_e_summary_primary": {
+              "numerator": 31,
+              "denominator": 38,
+              "incomplete": 2,
+              "value": null
+            },
+            "group_i_observed_variant_primary": {
+              "numerator": 33,
+              "denominator": 38,
+              "incomplete": 0,
+              "value": 0.868421
+            },
+            "group_e_summary_equal_weight": {
+              "complete_tests": 16,
+              "applicable_tests": 17,
+              "incomplete_tests": 1,
+              "value": null,
+              "confirmed_value": 0.875
+            },
+            "group_i_observed_variant_equal_weight": {
+              "complete_tests": 17,
+              "applicable_tests": 17,
+              "incomplete_tests": 0,
+              "value": 0.8823529411764706,
+              "confirmed_value": 0.8823529411764706
+            }
+          }
+        ],
+        "affected_unit_repeats": [
+          {
+            "metric": "judge-local-answer",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 1,
+            "manifest_leaf_variants": [
+              "empty",
+              "error",
+              "full",
+              "partial"
+            ],
+            "observed_metric_variants": [
+              "empty",
+              "full",
+              "partial"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 1,
+            "manifest_leaf_variants": [
+              "empty",
+              "error",
+              "full",
+              "partial"
+            ],
+            "observed_metric_variants": [
+              "error"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 2,
+            "manifest_leaf_variants": [
+              "empty",
+              "error",
+              "full",
+              "partial"
+            ],
+            "observed_metric_variants": [
+              "error"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "judge-local-error",
+            "test_id": "main/node-isolate/local/answer-from-return/log-summary",
+            "repeat": 3,
+            "manifest_leaf_variants": [
+              "empty",
+              "error",
+              "full",
+              "partial"
+            ],
+            "observed_metric_variants": [
+              "error"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+            "repeat": 1,
+            "manifest_leaf_variants": [
+              "A",
+              "B"
+            ],
+            "observed_metric_variants": [
+              "A"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "orch-agent-choice",
+            "test_id": "main/node-isolate/orchestrator/report/16-two-servers-composition",
+            "repeat": 2,
+            "manifest_leaf_variants": [
+              "A",
+              "B"
+            ],
+            "observed_metric_variants": [
+              "A"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+            "repeat": 1,
+            "manifest_leaf_variants": [
+              "A",
+              "B",
+              "C"
+            ],
+            "observed_metric_variants": [
+              "C"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          },
+          {
+            "metric": "orch-no-delegation",
+            "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+            "repeat": 2,
+            "manifest_leaf_variants": [
+              "A",
+              "B",
+              "C"
+            ],
+            "observed_metric_variants": [
+              "C"
+            ],
+            "group_e_cartesian_status": "incomplete",
+            "group_i_observed_variant_status": "pass"
+          }
+        ]
+      }
+    ]
+  }
+}

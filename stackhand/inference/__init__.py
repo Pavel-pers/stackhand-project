@@ -119,6 +119,26 @@ if TYPE_CHECKING:
         verify_stand_identity_and_vram,
         write_o02_t09_artifacts,
     )
+    from stackhand.inference.o06_reconciliation import (
+        CANONICAL_ROLE_KEYS,
+        DEFAULT_O06_MODEL_TAG,
+        DEFAULT_O06_RECONCILIATION_JSON_FILENAME,
+        DEFAULT_O06_RECONCILIATION_MD_FILENAME,
+        DEFAULT_O06_REPEAT_SCHEDULE,
+        DEFAULT_O06_TAG_DIGEST,
+        O06_27B_README_END_MARKER,
+        O06_27B_README_MARKER,
+        O06_EXPECTED_SAMPLING_PARAMS,
+        build_o06_reconciliation,
+        compute_o06_gpu_reconciliation,
+        compute_o06_ttft_reconciliation,
+        normalize_role_name,
+        normalize_run_dir_label,
+        render_o06_readme_section,
+        render_o06_reconciliation_markdown,
+        verify_o06_manifest_and_params,
+        write_o06_reconciliation_artifacts,
+    )
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.codec import (
     build_chat_ollama,
@@ -301,6 +321,7 @@ __all__ = [
     "ADR008_INTERFACE_AUTHOR",
     "ATTEMPT_TIMEOUT_S",
     "BUILD_PROFILES",
+    "CANONICAL_ROLE_KEYS",
     "CONTROL_TOOLS",
     "DEFAULT_ADR008_JSON_FILENAME",
     "DEFAULT_ADR008_MD_FILENAME",
@@ -318,6 +339,11 @@ __all__ = [
     "DEFAULT_NUM_PREDICT",
     "DEFAULT_O02_T09_JSON_FILENAME",
     "DEFAULT_O02_T09_MD_FILENAME",
+    "DEFAULT_O06_MODEL_TAG",
+    "DEFAULT_O06_RECONCILIATION_JSON_FILENAME",
+    "DEFAULT_O06_RECONCILIATION_MD_FILENAME",
+    "DEFAULT_O06_REPEAT_SCHEDULE",
+    "DEFAULT_O06_TAG_DIGEST",
     "DEFAULT_SAMPLE_INTERVAL_MS",
     "DEFAULT_SCRIPTED_FIXTURE_REF",
     "DEFAULT_SCRIPTED_LEAF_VERSION",
@@ -345,6 +371,9 @@ __all__ = [
     "MINIMAL_PATH_P95_BUDGET_S",
     "O02_T09_README_END_MARKER",
     "O02_T09_README_MARKER",
+    "O06_27B_README_END_MARKER",
+    "O06_27B_README_MARKER",
+    "O06_EXPECTED_SAMPLING_PARAMS",
     "OLLAMA_TARGET_VERSION",
     "PERCENTILE_METHOD",
     "PERCENTILE_METHOD_DESCRIPTION",
@@ -488,6 +517,7 @@ __all__ = [
     "build_exact_token_control_input",
     "build_gpu_observations_from_model_events",
     "build_i12_adr008_analysis",
+    "build_o06_reconciliation",
     "build_schedule_diff",
     "build_short_control_input",
     "check_context_budget",
@@ -500,6 +530,8 @@ __all__ = [
     "compute_baseline_latency",
     "compute_equal_weight_metrics",
     "compute_gpu_cost",
+    "compute_o06_gpu_reconciliation",
+    "compute_o06_ttft_reconciliation",
     "compute_percentile",
     "compute_repeat_schedule_hash",
     "decode_ollama_reply",
@@ -534,6 +566,8 @@ __all__ = [
     "normalize_journal_role",
     "normalize_judge_flags",
     "normalize_qwen38_messages",
+    "normalize_role_name",
+    "normalize_run_dir_label",
     "parse_modelfile",
     "parse_nvidia_smi_line",
     "parse_ttft_response_headers",
@@ -546,6 +580,8 @@ __all__ = [
     "render_i12_readme_section",
     "render_o02_t09_markdown_report",
     "render_o02_t09_readme_section",
+    "render_o06_readme_section",
+    "render_o06_reconciliation_markdown",
     "render_prepared_request",
     "require_scripted_fixture",
     "run_o02_t09_live_verification",
@@ -560,10 +596,12 @@ __all__ = [
     "summarize_model_calls",
     "validate_series_integrity",
     "validate_strict_manifest_schedule_and_params",
+    "verify_o06_manifest_and_params",
     "verify_phoenix_spans_with_retry",
     "verify_stand_identity_and_vram",
     "write_i12_adr008_artifacts",
     "write_o02_t09_artifacts",
+    "write_o06_reconciliation_artifacts",
 ]
 
 _BASELINE_LAZY_EXPORTS: frozenset[str] = frozenset(
@@ -689,6 +727,30 @@ _O02_T09_LAZY_EXPORTS: frozenset[str] = frozenset(
 )
 
 
+_O06_RECONCILIATION_LAZY_EXPORTS: frozenset[str] = frozenset(
+    {
+        "CANONICAL_ROLE_KEYS",
+        "DEFAULT_O06_MODEL_TAG",
+        "DEFAULT_O06_RECONCILIATION_JSON_FILENAME",
+        "DEFAULT_O06_RECONCILIATION_MD_FILENAME",
+        "DEFAULT_O06_REPEAT_SCHEDULE",
+        "DEFAULT_O06_TAG_DIGEST",
+        "O06_27B_README_END_MARKER",
+        "O06_27B_README_MARKER",
+        "O06_EXPECTED_SAMPLING_PARAMS",
+        "build_o06_reconciliation",
+        "compute_o06_gpu_reconciliation",
+        "compute_o06_ttft_reconciliation",
+        "normalize_role_name",
+        "normalize_run_dir_label",
+        "render_o06_readme_section",
+        "render_o06_reconciliation_markdown",
+        "verify_o06_manifest_and_params",
+        "write_o06_reconciliation_artifacts",
+    }
+)
+
+
 def __getattr__(name: str) -> Any:
     if name in _BASELINE_LAZY_EXPORTS:
         module = import_module("stackhand.inference.baseline")
@@ -697,6 +759,11 @@ def __getattr__(name: str) -> Any:
         return value
     if name in _O02_T09_LAZY_EXPORTS:
         module = import_module("stackhand.inference.o02_t09_live")
+        value = getattr(module, name)
+        globals()[name] = value
+        return value
+    if name in _O06_RECONCILIATION_LAZY_EXPORTS:
+        module = import_module("stackhand.inference.o06_reconciliation")
         value = getattr(module, name)
         globals()[name] = value
         return value

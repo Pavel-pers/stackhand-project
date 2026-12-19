@@ -251,3 +251,19 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **Live-intercepted fault injection (`4/4` passed on real live HTTP 200 responses):** `fault_missing_first_token_mark`→`missing_first_token_mark` (pass=`True`), `fault_missing_start_mark`→`missing_start_mark` (pass=`True`), `fault_mismatched_attempt_id`→`attempt_id_mismatch` (pass=`True`), `fault_incompatible_clock`→`incompatible_clock` (pass=`True`) — all recorded `ttft_ns=None`, preserved real engine durations without substitution, and persisted cleanly in SQLite `JournalStore`.
 
 <!-- O02_T09_LIVE_TTFT_SECTION_END -->
+
+<!-- O06_27B_RECONCILIATION_SECTION -->
+
+---
+
+# Wave `I-15` (`I12`) Independent Reconciliation of Live `489/489` `O-06` Leader Run (`o06-qwen38-27b`)
+
+- **Artifacts:** `models/inference/stand_reports/o06_27b_reconciliation.json` & `models/inference/stand_reports/o06_27b_reconciliation.md` (verified via `assert_artifact_clean`: zero public IPv4s, zero personal paths, zero secrets).
+- **Cross-audit verdict (`observations.jsonl` ↔ `summary.json`, 10 sections):** **`audit_passed=True`** (`2801/2801` checks matched, **`0`** unexplained discrepancies, `4` documented definitional notes).
+- **Strict `06.2` manifest & single-digest integrity:** `repeat_schedule=3-2-1` (`hash_valid=True`, `R1=215, R2=199, R3=75` -> `489/489`, `extra=0`, `pending_judge=0`, `coverage_status=complete`), single digest `fc2c2411d9ff…` (`series_valid=True`, `violations=0`, `fixture_sends=0`), Ollama `0.40.21`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `num_ctx=65536`, `num_predict=8192`, `think="low"`, `stream=False`.
+- **Physical sends & token parity:** `2,158` sends (`ok=2,156`, `timeout=2`, `preflight_not_sent=0`, `unterminated=0`), `confirmed_input_tokens=21,761,545`, `confirmed_output_tokens=858,435` (`2156/2158`, honest `total_*_tokens=None`), **`2156/2156`** exact `local input_tokens == server prompt_eval_count` (`0` mismatches).
+- **Live server TTFT (`2156/2158`, R-7) & `O-02-T09` parity:** `min=170.476 ms`, `P50=1,794.293 ms`, `P95=11,365.251 ms`, `max=83,237.850 ms`; all `2156` measured sends satisfy `ttft_ns == first - start`, `0 <= ttft_ns <= elapsed_ns`, `!= prompt_eval_duration`, `!= total_duration`, `linux_clock_monotonic`, `ollama_0.40.21_llamacpp_b12973_v1`; `2` timeouts have `ttft_ns=None` (`attempt_failed_timeout`, zero substitution); `O-02-T09` parity=`True`.
+- **Hardware GPU & Invariant 6 honesty (`$0.50/h` RD-003):** attempt-level (`2158/2158`, `nvidia_smi_l40_100ms`) = **`42,191.41 s`** (`11.7198 h`, **`$5.86`**); unit-level (`488/489`) honestly keeps `total_cost_usd=None` (`known_cost_usd=$5.859918` lower bound) due to `chain/03` R1 runtime `TimeoutError` (`session:err-210`, `gpu_seconds=None`).
+- **Format validity (`fmt-json` / `fmt-schema`):** confirmed `2008/2156` (`93.14%`) / `2004/2156` (`92.95%`), honest `value=None` due to incomplete scope `session:err-210` (both below `99%` §3.1 target and `97%` alert).
+
+<!-- O06_27B_RECONCILIATION_SECTION_END -->
