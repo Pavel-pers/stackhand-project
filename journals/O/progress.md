@@ -4,7 +4,22 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **`O-Hotfix-4` COMPLETE (`group-O-code@7cbdf6b` atop `main@ad38301`) — CP-O2 Scenario 3 synced with `O-Hotfix-3` + `U-P14b` + `U-P15` (`152 passed, 1 skipped, 0 failed`)!**
+- Active status: **GROUP O (`O-01..O-07`, 77/77 checks) COMPLETE!** Live `O-07` failure bundle, 3 Google SRE postmortems, `docs/design_doc.md` §9.4–9.5, and `docs/canon/{decisions,traceability}.md` closed and verified (`group-O-code@5894c6d` atop `main@433d772`, `verify_rendered_o07_bundle ok=True`, `153 passed, 1 skipped` in `pytests/observability/`).
+
+## 2026-12-19 16:50 UTC — Phase O-07 Final Live Execution, SRE Postmortems & Design §9.4–9.5 / Canon Closure
+- **Code commit (`group-O-code`):** `5894c6d` (`5894c6d9a2e9c773165dce5e62d6c27fed909d7f`) — `feat(O-07): generate verified live O-06 failure bundle, SRE postmortems & Design §9.4-9.5 report (333 docs / 912 facts)` (atop `main@433d772`).
+- **Delivered (`group-O-code`):**
+  - Fixed live OD-002 v2 `_STATE_WRITE_EVENT_KINDS` misclassification (`state.write` != pre-consent host mutation), attached full structured provenance (`912/912` facts, `911/912` repo-relative `bundle_ref` + `bundle_sha256`, `0` host-absolute paths), and added bidirectional incident postmortem links + verification in `stackhand/observability/failures.py`, `templates/{failures_index,design_section_9_4_9_5}.md.j2`, and `pytests/observability/test_o07_failures.py` (`OD-011`).
+  - Generated `338` verified Markdown artifacts under `runs/o06-qwen38-27b/`: `failures/index.md`, `333` case docs (`310 fail`, `1 incomplete` `chain/03` R1, `22 pass_with_format_error`; `+ 156` clean passes `= 489/489`), `3` Google SRE postmortems (`incidents/INC-O06-001.md`, `INC-O06-002.md`, `INC-O06-003.md`), and `design_9_4_9_5.md`.
+- **Delivered (`group-O-docs`):**
+  - Reproducibly updated `docs/design_doc.md` §9.4–9.5 from verified `o06-qwen38-27b` (`489/489`), `system-suite-report.json` (`40/40`), `runs/o06-clean-probe/*`, `o04-o05-live-verification.json` (`4/4` + `155/155`), `o02_t09_live_ttft_report.json`, and Group I's independent `I12` reconciliation (`Wave I-15`, `2,801/2,801`, `2,156/2,156` tokenizer parity).
+  - Updated `docs/canon/decisions.md` (`RD-008` closure + Direct User Override `U-P15` PEM-only `/api/operator/traces/{trace_id}` + `O-Hotfix-3` Phoenix `22.3.0` Relay deep-links) and `docs/canon/traceability.md` (full `O-01..O-07` end-to-end traceability).
+- **Verified checks:**
+  - `verify_rendered_o07_bundle` (with `8` live stand public IPs from `infra/keys/topology-live.json`): **`ok=True`**, `index/file/design_doc_parity=333/333`, `fact_parity=912/912`, `link_errors=()`, `value_errors=()`, `leak_findings=()`.
+  - Independent post-generation hygiene scan (`338` `.md` files): `0` host-absolute paths, `0` forbidden public IPs, `0` leak findings, `672/672` relative links valid.
+  - `ruff check stackhand/observability pytests/observability`: `All checks passed!`; `ruff format --check` on touched files: `2 files already formatted`; `mypy --follow-imports=silent stackhand/observability pytests/observability`: `Success: no issues found in 16 source files`; `pytest pytests/observability/ -q`: **`153 passed, 1 skipped`**.
+- **Open / Honest Boundaries (awaiting authors / v0.6):**
+  - Closed/holdout split absent in frozen `0.5` (`open/partial`); R1 manual verification ledger exported `137/137`, reviewed `0/137` (awaiting human authors, non-blocking per `RD-008`); `4` §3.1 absolute alert signals (`cur-conflict`, `e2e`, `insp-clarify`, `orch-clarify-A`, `auto_rollback=False`); `11/16` `orchestrator/report/*` fixture defect scheduled for `v0.6` (`INC-O06-002`); `decision.status=pending`.
 
 ## 2026-12-19 14:04 UTC — `O-Hotfix-4` (CP-O2 Scenario 3 Sync with `U-P14b` Relay URLs & `U-P15` Trace Inspector)
 - **Code commit (`group-O-code`):** `7cbdf6b` (`7cbdf6b72a6bb15119b0ae657493a326dcb7c616`) — `test(O): sync CP-O2 Scenario 3 with Phoenix 22.3.0 Relay URLs (U-P14b) and operator trace inspector (U-P15)` (atop `main@ad38301`).
