@@ -3762,6 +3762,15 @@ def build_summary_row(
     }
 
 
+def _safe_scope_dict_key(scope_key: str) -> tuple[str, bool]:
+    """Return ``(safe_key, was_escaped)`` ensuring scope keys never trip ``assert_no_secrets``."""
+    try:
+        assert_no_secrets({scope_key: None}, path="$.scope_key_check")
+        return scope_key, False
+    except Exception:  # noqa: BLE001
+        return f"hash:{hashlib.sha256(scope_key.encode('utf-8')).hexdigest()[:16]}", True
+
+
 def _build_format_summary_section(
     fmt_report: FormatScoreReport,
     *,
@@ -3927,7 +3936,9 @@ def _build_format_summary_section(
         s_proof = ingested.scope_proofs.get(sk)
         s_complete = s_proof.complete if s_proof is not None else True
         s_denom = s_rep.candidate_denominator
-        by_scope[f"{sk[0]}:{sk[1]}"] = {
+        scope_key = f"{sk[0]}:{sk[1]}"
+        safe_sk, escaped = _safe_scope_dict_key(scope_key)
+        scope_entry: dict[str, Any] = {
             "scope_complete": s_complete,
             "incomplete_reason": None if s_complete else (s_proof.reason if s_proof else "incomplete_scope"),
             "confirmed_denominator": s_denom,
@@ -3938,6 +3949,9 @@ def _build_format_summary_section(
             "fmt_schema_value": s_rep.fmt_schema_value if s_complete else None,
             "format_valid_value": s_rep.format_valid_value if s_complete else None,
         }
+        if escaped:
+            scope_entry["scope_key"] = scope_key
+        by_scope[safe_sk] = scope_entry
     section["by_scope"] = by_scope
     return section
 
@@ -6028,6 +6042,15 @@ def recompute_reproducible_summary(
         "reasons": sorted(set(ev_gap_reasons)),
     }
 
+    integrity_scopes: dict[str, Any] = {}
+    for sk, proof in sorted(ingested.scope_proofs.items()):
+        scope_key = f"{sk[0]}:{sk[1]}"
+        p_dict = proof.to_dict()
+        safe_scope_key, escaped = _safe_scope_dict_key(scope_key)
+        if escaped:
+            p_dict["scope_key"] = scope_key
+        integrity_scopes[safe_scope_key] = p_dict
+
     exclusions = list((manifest.get("selection") or {}).get("exclusions") or [])
     summary: dict[str, Any] = {
         "run_id": run_id,
@@ -6066,10 +6089,7 @@ def recompute_reproducible_summary(
             "duplicate_events_collapsed": ingested.duplicate_events_collapsed,
             "duplicate_observations_collapsed": ingested.duplicate_observations_collapsed,
             "conflicts": [c.to_dict() for c in ingested.conflicts],
-            "scopes": {
-                f"{sk[0]}:{sk[1]}": proof.to_dict()
-                for sk, proof in sorted(ingested.scope_proofs.items())
-            },
+            "scopes": integrity_scopes,
         },
         "decision": decision_dict,
     }

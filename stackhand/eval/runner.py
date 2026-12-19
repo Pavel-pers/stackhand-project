@@ -3288,11 +3288,32 @@ def build_run_manifest(
 ) -> dict[str, Any]:
     """Assemble reproducible ``runs/<id>/manifest.json`` covering Inv 5 & RD-001."""
     seeds: dict[str, dict[str, int]] = {}
+    selected_leaves: list[dict[str, Any]] = []
     for target in plan.targets:
-        seeds[target.test_id] = {
+        rep_map = {
             str(rep): compute_seed(target.test_id, rep)
             for rep in range(1, config.repeats + 1)
         }
+        leaf_entry: dict[str, Any] = {
+            "test_id": target.test_id,
+            "kind": target.kind,
+            "role": target.role,
+            "codes": list(target.codes),
+            "step": target.step,
+            "test_hash": target.effective_test_hash,
+            "hash_verified": target.hash_verified,
+            "applicable_variants": list(target.applicable_variants),
+        }
+        seed_key = target.test_id
+        try:
+            assert_no_secrets({target.test_id: None}, path="$.seeds_key_check")
+        except Exception:  # noqa: BLE001
+            seed_key = (
+                f"hash:{target.effective_test_hash or hashlib.sha256(target.test_id.encode('utf-8')).hexdigest()}"
+            )
+            leaf_entry["seeds"] = dict(rep_map)
+        seeds[seed_key] = rep_map
+        selected_leaves.append(leaf_entry)
 
     model_block = normalize_model_manifest_block(
         build_identity=build_identity,
@@ -3345,19 +3366,7 @@ def build_run_manifest(
             "codes": list(config.codes),
             "variants": list(config.variants),
             "repeats": config.repeats,
-            "selected_leaves": [
-                {
-                    "test_id": t.test_id,
-                    "kind": t.kind,
-                    "role": t.role,
-                    "codes": list(t.codes),
-                    "step": t.step,
-                    "test_hash": t.effective_test_hash,
-                    "hash_verified": t.hash_verified,
-                    "applicable_variants": list(t.applicable_variants),
-                }
-                for t in plan.targets
-            ],
+            "selected_leaves": selected_leaves,
             "exclusions": list(plan.exclusions),
         },
         "seed_scheme": SEED_SCHEME,

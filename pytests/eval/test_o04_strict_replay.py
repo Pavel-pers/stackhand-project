@@ -67,8 +67,11 @@ from stackhand.eval.baseline_cycle import (
     BaselineCycleOrchestrator,
     BaselineExecutionItem,
     StaticFakeGpuSampler,
+    _atomic_write_json,
     build_node_isolate_executor,
+    export_first_pass_manual_verification_ledger,
     load_forbidden_public_ip_map,
+    upsert_bundle_anchors,
 )
 from stackhand.eval.baseline_executors import StandExecutionConfig
 from stackhand.eval.cli import main as eval_cli_main
@@ -2737,3 +2740,677 @@ def test_e_f17_make_model_config_from_manifest_edge_cases() -> None:
     cfg_default = _make_model_config_from_manifest({})
     assert cfg_default.seed == 42
     assert cfg_default.model == QWEN38_27B_PROFILE.model_tag
+
+
+# ---------------------------------------------------------------------------
+# Wave E-F18 Regression Suite: ``*ssh-key*`` Dict-Key Secret-Guard Hotfix
+# ---------------------------------------------------------------------------
+
+_E_F18_SSH_KEY_TEST_IDS: tuple[str, ...] = (
+    "init/e2e/bad-ssh/02-ssh-key-rejected",
+    "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+    "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+)
+_E_F18_SAFE_TEST_ID = "main/node-isolate/local/handle-choice/01-disk-usage"
+
+
+def test_e_f18_bundle_anchors_ssh_key_entries_safe_dicts_and_pruning(tmp_path: Path) -> None:
+    """E-F18: ``bundle_anchors.json`` keeps ``*ssh-key*`` IDs in ``entries``, omits forbidden dict keys, and prunes legacy ones."""
+    anchors_path = tmp_path / "bundle_anchors.json"
+
+    safe_slug = "node_isolate__main_node-isolate_local_handle-choice_01-disk-usage__default__r1"
+    safe_path = f"bundles/{safe_slug}"
+    safe_sha = "1" * 64
+
+    ssh_slug_01 = "node_isolate__main_node-isolate_local_error-formulation_01-ssh-key-rejected__default__r1"
+    ssh_slug_04 = "node_isolate__main_node-isolate_orchestrator_clarify_04-c-ssh-key-rejected__default__r1"
+    ssh_slug_02 = "system__init_e2e_bad-ssh_02-ssh-key-rejected__default__r1"
+    sha_01 = "a" * 64
+    sha_04 = "b" * 64
+    sha_02 = "c" * 64
+
+    # Seed a legacy file containing BOTH a safe key and a forbidden pre-existing ssh-key dict key
+    anchors_path.write_text(
+        json.dumps(
+            {
+                "anchors": {
+                    safe_slug: safe_sha,
+                    ssh_slug_02: sha_02,
+                },
+                "by_path": {
+                    safe_path: safe_sha,
+                    f"bundles/{ssh_slug_02}": sha_02,
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    records = [
+        {
+            "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+            "variant": "default",
+            "repeat": 1,
+            "replay_bundle_path": f"bundles/{ssh_slug_01}",
+            "replay_bundle_inventory_sha256": sha_01,
+        },
+        {
+            "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+            "variant": "default",
+            "repeat": 1,
+            "replay_bundle_path": f"bundles/{ssh_slug_04}",
+            "replay_bundle_inventory_sha256": sha_04,
+        },
+        {
+            "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+            "variant": "default",
+            "repeat": 1,
+            "replay_bundle_path": f"bundles/{ssh_slug_02}",
+            "replay_bundle_inventory_sha256": sha_02,
+        },
+        {
+            "test_id": _E_F18_SAFE_TEST_ID,
+            "variant": "default",
+            "repeat": 1,
+            "replay_bundle_path": safe_path,
+            "replay_bundle_inventory_sha256": safe_sha,
+        },
+    ]
+
+    changed = upsert_bundle_anchors(anchors_path, records)
+    assert changed is True
+
+    doc = json.loads(anchors_path.read_text(encoding="utf-8"))
+    assert_no_secrets(doc, path="$.bundle_anchors")
+
+    # Canonical entries list holds all 4 records deterministically sorted by bundle_id
+    entries = doc["entries"]
+    assert isinstance(entries, list) and len(entries) == 4
+    entry_ids = [e["bundle_id"] for e in entries]
+    assert entry_ids == sorted([safe_slug, ssh_slug_01, ssh_slug_04, ssh_slug_02])
+    by_id = {e["bundle_id"]: e for e in entries}
+    assert by_id[ssh_slug_01] == {
+        "bundle_id": ssh_slug_01,
+        "bundle_path": f"bundles/{ssh_slug_01}",
+        "inventory_sha256": sha_01,
+        "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+        "variant": "default",
+        "repeat": 1,
+    }
+    assert by_id[ssh_slug_04]["inventory_sha256"] == sha_04
+    assert by_id[ssh_slug_02]["inventory_sha256"] == sha_02
+    assert by_id[safe_slug]["inventory_sha256"] == safe_sha
+
+    # Safe dict keys preserved for 100% backward compatibility; ALL forbidden ssh-key dict keys omitted/pruned
+    assert doc["anchors"] == {safe_slug: safe_sha}
+    assert doc["by_path"] == {safe_path: safe_sha}
+    for bad_slug in (ssh_slug_01, ssh_slug_04, ssh_slug_02):
+        assert bad_slug not in doc["anchors"]
+        assert f"bundles/{bad_slug}" not in doc["by_path"]
+
+    # Idempotent no-op when re-upserting identical records
+    assert upsert_bundle_anchors(anchors_path, records) is False
+
+    # Updating an existing bundle_id deduplicates in place
+    sha_01_new = "d" * 64
+    updated = upsert_bundle_anchors(
+        anchors_path,
+        [
+            {
+                "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+                "variant": "default",
+                "repeat": 1,
+                "replay_bundle_path": f"bundles/{ssh_slug_01}",
+                "replay_bundle_inventory_sha256": sha_01_new,
+            }
+        ],
+    )
+    assert updated is True
+    doc2 = json.loads(anchors_path.read_text(encoding="utf-8"))
+    assert len(doc2["entries"]) == 4
+    assert {e["bundle_id"]: e["inventory_sha256"] for e in doc2["entries"]}[ssh_slug_01] == sha_01_new
+
+
+@pytest.mark.asyncio
+async def test_e_f18_resume_backfills_unit_110_ssh_key_anchor_and_completes(tmp_path: Path) -> None:
+    """E-F18: ``--resume`` backfills unit #110 (``01-ssh-key-rejected``) from ``observations.jsonl`` into ``bundle_anchors.json``."""
+    run_id = "e-f18-resume-unit110"
+    runs_dir = tmp_path / "runs"
+    run_dir = runs_dir / run_id
+    fake_gpu = StaticFakeGpuSampler(active_gpu_time_ns=500_000_000, source="fake_nvml")
+
+    slug_by_tid = {
+        _E_F18_SAFE_TEST_ID: "node_isolate__main_node-isolate_local_handle-choice_01-disk-usage__default__r1",
+        "main/node-isolate/local/error-formulation/01-ssh-key-rejected": (
+            "node_isolate__main_node-isolate_local_error-formulation_01-ssh-key-rejected__default__r1"
+        ),
+        "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected": (
+            "node_isolate__main_node-isolate_orchestrator_clarify_04-c-ssh-key-rejected__default__r1"
+        ),
+        "init/e2e/bad-ssh/02-ssh-key-rejected": "system__init_e2e_bad-ssh_02-ssh-key-rejected__default__r1",
+    }
+    sha_by_tid = {
+        _E_F18_SAFE_TEST_ID: "2" * 64,
+        "main/node-isolate/local/error-formulation/01-ssh-key-rejected": "3" * 64,
+        "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected": "4" * 64,
+        "init/e2e/bad-ssh/02-ssh-key-rejected": "5" * 64,
+    }
+
+    executed_first: list[str] = []
+
+    async def _initial_exec(
+        item: BaselineExecutionItem,
+        _build_id: Any,
+        _prompts: Mapping[str, str],
+        _prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        executed_first.append(item.test_id)
+        slug = slug_by_tid[item.test_id]
+        return {
+            "session_id": f"eval-init-{item.order_index}",
+            "new_events": [],
+            "completeness": {"complete": True},
+            "metric_observations": [
+                {
+                    "test_id": item.test_id,
+                    "test_hash": item.test_hash,
+                    "variant": item.variant,
+                    "repeat": item.repeat,
+                    "seed": item.seed,
+                    "metric": m,
+                    "status": "pass",
+                    "kind": item.kind,
+                }
+                for m in item.metrics
+            ],
+            "rb_results": {},
+            "pending_judge_tasks": [],
+            "judge_results": {},
+            "replay_bundle_path": f"bundles/{slug}",
+            "replay_bundle_inventory_sha256": sha_by_tid[item.test_id],
+        }
+
+    base_cfg = BaselineCycleConfig(
+        candidate_profile="qwen38-27b",
+        run_id=run_id,
+        runs_dir=runs_dir,
+        tests_dir=TESTS_DIR,
+        prompts_dir=PROMPTS_DIR,
+        stand_reports_dir=REPO_ROOT / DEFAULT_STAND_REPORTS_DIR,
+        phase="infer",
+        planned_repeats=1,
+        repeat_list=(1,),
+        stages=("node_isolate",),
+        test_ids=(
+            _E_F18_SAFE_TEST_ID,
+            "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+            "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+        ),
+        include_chains=False,
+        gpu_hourly_rate_usd=0.50,
+    )
+
+    # First run creates valid manifest + observations for all 3 items
+    await BaselineCycleOrchestrator(base_cfg, item_executor=_initial_exec, gpu_sampler=fake_gpu).arun()
+    assert len(executed_first) == 3
+
+    # Now simulate the EXACT live unit #110 crash state:
+    # - observations.jsonl has safe unit + unit #110 (01-ssh-key-rejected) + system 02-ssh-key-rejected,
+    #   while 04-c-ssh-key-rejected has NOT executed yet.
+    # - bundle_anchors.json is in pre-E-F18 legacy format containing ONLY the safe unit (missing unit #110!).
+    all_obs = [
+        json.loads(line)
+        for line in (run_dir / "observations.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    kept_obs = [
+        rec
+        for rec in all_obs
+        if rec["test_id"] != "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected"
+    ]
+    kept_obs.append(
+        {
+            "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+            "test_hash": "86c80cc2026e44eb826e4fba144649092813b41b581f0e6f4b94a82ca3d3e708",
+            "variant": "default",
+            "repeat": 1,
+            "seed": 12345,
+            "kind": "system",
+            "session_id": "eval-sys-02",
+            "new_events": [],
+            "completeness": {"complete": True},
+            "metric_observations": [],
+            "system_outcome": {
+                "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+                "variant": "default",
+                "repeat": 1,
+                "status": "pass",
+                "reason": "auth_rejected_on_form",
+            },
+            "replay_bundle_path": f"bundles/{slug_by_tid['init/e2e/bad-ssh/02-ssh-key-rejected']}",
+            "replay_bundle_inventory_sha256": sha_by_tid["init/e2e/bad-ssh/02-ssh-key-rejected"],
+        }
+    )
+    (run_dir / "observations.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in kept_obs) + "\n",
+        encoding="utf-8",
+    )
+    legacy_anchors = {
+        "anchors": {slug_by_tid[_E_F18_SAFE_TEST_ID]: sha_by_tid[_E_F18_SAFE_TEST_ID]},
+        "by_path": {f"bundles/{slug_by_tid[_E_F18_SAFE_TEST_ID]}": sha_by_tid[_E_F18_SAFE_TEST_ID]},
+    }
+    (run_dir / "bundle_anchors.json").write_text(json.dumps(legacy_anchors, indent=2) + "\n", encoding="utf-8")
+
+    executed_on_resume: list[str] = []
+
+    async def _resume_exec(
+        item: BaselineExecutionItem,
+        build_id: Any,
+        prompts: Mapping[str, str],
+        prompt_hashes: Mapping[str, str],
+    ) -> dict[str, Any]:
+        executed_on_resume.append(item.test_id)
+        return await _initial_exec(item, build_id, prompts, prompt_hashes)
+
+    resume_cfg = BaselineCycleConfig(
+        candidate_profile=base_cfg.candidate_profile,
+        run_id=base_cfg.run_id,
+        runs_dir=base_cfg.runs_dir,
+        tests_dir=base_cfg.tests_dir,
+        prompts_dir=base_cfg.prompts_dir,
+        stand_reports_dir=base_cfg.stand_reports_dir,
+        phase="infer",
+        resume=True,
+        planned_repeats=1,
+        repeat_list=(1,),
+        stages=("node_isolate",),
+        test_ids=base_cfg.test_ids,
+        include_chains=False,
+        gpu_hourly_rate_usd=0.50,
+    )
+    res = await BaselineCycleOrchestrator(resume_cfg, item_executor=_resume_exec, gpu_sampler=fake_gpu).arun()
+
+    # Unit #110 (01-ssh-key-rejected) and safe unit were NOT re-run; only 04-c-ssh-key-rejected executed!
+    assert executed_on_resume == ["main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected"]
+    assert len(res["skipped_on_resume"]) == 2
+
+    # Verify bundle_anchors.json backfilled unit #110 + system 02-ssh-key-rejected + added 04-c-ssh-key-rejected!
+    anchors_doc = json.loads((run_dir / "bundle_anchors.json").read_text(encoding="utf-8"))
+    assert_no_secrets(anchors_doc, path="$.bundle_anchors")
+    entries_by_id = {e["bundle_id"]: e for e in anchors_doc["entries"]}
+    assert set(entries_by_id.keys()) == set(slug_by_tid.values())
+    for tid, slug in slug_by_tid.items():
+        assert entries_by_id[slug]["inventory_sha256"] == sha_by_tid[tid]
+        assert entries_by_id[slug]["bundle_path"] == f"bundles/{slug}"
+        assert entries_by_id[slug]["test_id"] == tid
+    # Safe dict key retained; all 3 ssh-key slugs absent from dict keys
+    assert anchors_doc["anchors"] == {slug_by_tid[_E_F18_SAFE_TEST_ID]: sha_by_tid[_E_F18_SAFE_TEST_ID]}
+    assert anchors_doc["by_path"] == {
+        f"bundles/{slug_by_tid[_E_F18_SAFE_TEST_ID]}": sha_by_tid[_E_F18_SAFE_TEST_ID]
+    }
+
+
+def test_e_f18_cli_replay_trace_anchors_file_ssh_key_match_and_tamper(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """E-F18: CLI ``replay-trace --anchors-file`` verifies a real ``01-ssh-key-rejected`` bundle via ``entries`` & catches tamper."""
+    from stackhand.eval.package import load_test_package
+    from stackhand.eval.runner import load_role_prompts
+
+    tid_ssh = "main/node-isolate/local/error-formulation/01-ssh-key-rejected"
+    b_slug = "node_isolate__main_node-isolate_local_error-formulation_01-ssh-key-rejected__default__r1"
+    run_dir = tmp_path / "run_cli_ssh_key"
+    bundle_dir = run_dir / "bundles" / b_slug
+    anchors_path = run_dir / "bundle_anchors.json"
+
+    pkg = load_test_package(TESTS_DIR, tid_ssh)
+    variant = pkg.variants["default"]
+    role_prompts, role_hashes = load_role_prompts(PROMPTS_DIR)
+
+    async def _export_real_ssh_key_bundle() -> tuple[str, str]:
+        client = _make_scripted_client(
+            [
+                build_scripted_tool_reply(
+                    "escalate",
+                    {
+                        "kind": "infra",
+                        "text": "Не удалось подключиться к серверу: SSH-ключ отклонён (auth-rejected).",
+                    },
+                    call_id="c-ssh-esc-1",
+                )
+            ],
+            seed=777,
+            fixture_ref="e-f18-ssh-key",
+        )
+        res = await run_node_isolate_variant(
+            pkg=pkg,
+            variant=variant,
+            repeat=1,
+            attempt_client=client,
+            context_gate=PermissiveContextGate(),
+            role_prompts=role_prompts,
+            role_prompt_hashes=role_hashes,
+            judge_client=None,
+            bundle_export_dir=bundle_dir,
+        )
+        assert res.trace_id is not None
+        assert res.replay_bundle_inventory_sha256 is not None
+        return str(res.trace_id), str(res.replay_bundle_inventory_sha256)
+
+    trace_id, inv_sha = asyncio.run(_export_real_ssh_key_bundle())
+
+    # Write bundle_anchors.json via E-F18 writer -> b_slug MUST be only in "entries", NOT in "anchors"!
+    upsert_bundle_anchors(
+        anchors_path,
+        [
+            {
+                "test_id": tid_ssh,
+                "variant": "default",
+                "repeat": 1,
+                "trace_ids": [trace_id],
+                "replay_bundle_path": f"bundles/{b_slug}",
+                "replay_bundle_inventory_sha256": inv_sha,
+            }
+        ],
+    )
+    anc_doc = json.loads(anchors_path.read_text(encoding="utf-8"))
+    assert_no_secrets(anc_doc, path="$.bundle_anchors")
+    assert b_slug not in anc_doc["anchors"]
+    assert f"bundles/{b_slug}" not in anc_doc["by_path"]
+    assert anc_doc["entries"][0]["bundle_id"] == b_slug
+    assert anc_doc["entries"][0]["inventory_sha256"] == inv_sha
+    assert anc_doc["entries"][0]["inventory_bundle_id"] == (
+        "ni-main_node-isolate_local_error-formulation_01-ssh-key-rejected-default-r1"
+    )
+
+    # 1. Valid matching anchor in "entries" -> CLI exits 0 & status == "matched"
+    rc_ok = eval_cli_main(
+        [
+            "replay-trace",
+            "--bundle-dir",
+            str(bundle_dir),
+            "--trace-id",
+            trace_id,
+            "--anchors-file",
+            str(anchors_path),
+        ]
+    )
+    out_ok = json.loads(capsys.readouterr().out)
+    assert rc_ok == 0
+    assert out_ok["status"] == "matched"
+    assert out_ok["full_replay_verified"] is True
+    assert out_ok["bundle_id"] == "ni-main_node-isolate_local_error-formulation_01-ssh-key-rejected-default-r1"
+
+    # 2. Tamper anchor digest in "entries" -> CLI exits 1 & rejects with inventory_hash_mismatch!
+    tampered_sha = ("0" if inv_sha[0] != "0" else "f") + inv_sha[1:]
+    anc_doc["entries"][0]["inventory_sha256"] = tampered_sha
+    _atomic_write_json(anchors_path, anc_doc)
+
+    rc_bad = eval_cli_main(
+        [
+            "replay-trace",
+            "--bundle-dir",
+            str(bundle_dir),
+            "--trace-id",
+            trace_id,
+            "--anchors-file",
+            str(anchors_path),
+        ]
+    )
+    out_bad = json.loads(capsys.readouterr().out)
+    assert rc_bad == 1
+    assert out_bad["status"] == "rejected"
+    assert out_bad["full_replay_verified"] is False
+    issue_codes = {iss.get("code") for iss in (out_bad.get("verification_issues") or ())}
+    assert "inventory_anchor_mismatch" in issue_codes
+
+
+def test_e_f18_summary_ledger_and_manifest_all_three_ssh_key_ids(tmp_path: Path) -> None:
+    """E-F18: ``recompute_reproducible_summary``, R1 ledger, ``_atomic_write_json``, & ``build_run_manifest`` pass with all 3 ``*ssh-key*`` IDs."""
+    from stackhand.eval.judge import JudgeManifestConfig
+    from stackhand.eval.release_gate import compare_e18_cycles, recompute_e18_summary
+    from stackhand.eval.results import build_reproducible_manifest, recompute_reproducible_summary
+    from stackhand.eval.runner import EvalRunConfig, build_run_manifest, select_eval_targets
+
+    run_dir = tmp_path / "run_all_ssh_keys"
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    selected_leaves = [
+        {
+            "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+            "test_hash": "a" * 64,
+            "kind": "node-isolate",
+            "applicable_variants": ["default"],
+            "metrics": ["judge-local-error"],
+        },
+        {
+            "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+            "test_hash": "b" * 64,
+            "kind": "node-isolate",
+            "applicable_variants": ["default"],
+            "metrics": ["orch-clarify-C", "judge-orch-question"],
+        },
+        {
+            "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+            "test_hash": "c" * 64,
+            "kind": "system",
+            "applicable_variants": ["default"],
+            "metrics": [],
+        },
+        {
+            "test_id": _E_F18_SAFE_TEST_ID,
+            "test_hash": "d" * 64,
+            "kind": "node-isolate",
+            "applicable_variants": ["default"],
+            "metrics": ["local-handle-choice"],
+        },
+    ]
+    seeds = {leaf["test_id"]: {"1": 1000 + idx} for idx, leaf in enumerate(selected_leaves)}
+    manifest = build_reproducible_manifest(
+        run_id="e-f18-all-ssh-keys",
+        portion="minimum",
+        modes=["node-isolate", "system"],
+        selected_leaves=selected_leaves,
+        variants=["default"],
+        repeats=1,
+        seeds=seeds,
+        dataset_hash="e" * 64,
+        role_prompt_hashes={"orchestrator": "f" * 64, "local_agent": "9" * 64},
+        model={"model_tag": "qwen38-27b:test", "runtime_tag_digest": "sha256:" + "8" * 64},
+        judge_config=JudgeManifestConfig(codex_cli_version="0.1.0"),
+        gpu_hourly_rate_usd=0.50,
+    )
+    _atomic_write_json(run_dir / "manifest.json", manifest)
+
+    obs_records = [
+        {
+            "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+            "test_hash": "a" * 64,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 1000,
+            "kind": "node-isolate",
+            "session_id": "sess-01-ssh-key-rejected",
+            "new_events": [],
+            "completeness": {"complete": True, "scope_kind": "session", "scope_id": "sess-01-ssh-key-rejected"},
+            "metric_observations": [
+                {
+                    "test_id": "main/node-isolate/local/error-formulation/01-ssh-key-rejected",
+                    "test_hash": "a" * 64,
+                    "variant": "default",
+                    "repeat": 1,
+                    "seed": 1000,
+                    "metric": "judge-local-error",
+                    "status": "pass",
+                    "kind": "node-isolate",
+                }
+            ],
+            "pending_judge_tasks": [
+                {
+                    "metric": "judge-local-error",
+                    "rubric": "judge-local-error",
+                    "request": "Проверь сервер",
+                    "material": {"error": "auth-rejected"},
+                    "candidate": "SSH-ключ отклонён сервером.",
+                }
+            ],
+            "judge_results": {
+                "judge-local-error": {
+                    "rubric": "judge-local-error",
+                    "status": "pass",
+                    "summary_passed": True,
+                    "reason": "ok",
+                    "criteria": [{"number": 1, "met": True, "basis": "exact auth-rejected cause"}],
+                }
+            },
+            "judge_status": "completed",
+        },
+        {
+            "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+            "test_hash": "b" * 64,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 1001,
+            "kind": "node-isolate",
+            "session_id": "sess-04-c",
+            "new_events": [],
+            "completeness": {"complete": True, "scope_kind": "session", "scope_id": "sess-04-c"},
+            "metric_observations": [
+                {
+                    "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+                    "test_hash": "b" * 64,
+                    "variant": "default",
+                    "repeat": 1,
+                    "seed": 1001,
+                    "metric": "orch-clarify-C",
+                    "status": "pass",
+                    "kind": "node-isolate",
+                },
+                {
+                    "test_id": "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected",
+                    "test_hash": "b" * 64,
+                    "variant": "default",
+                    "repeat": 1,
+                    "seed": 1001,
+                    "metric": "judge-orch-question",
+                    "status": "pass",
+                    "kind": "node-isolate",
+                },
+            ],
+            "pending_judge_tasks": [
+                {
+                    "metric": "judge-orch-question",
+                    "rubric": "judge-orch-question",
+                    "request": "Проверь БД",
+                    "material": {"error": "auth-rejected"},
+                    "candidate": "Не удалось подключиться: ключ отклонён. Уточните доступ.",
+                }
+            ],
+            "judge_results": {
+                "judge-orch-question": {
+                    "rubric": "judge-orch-question",
+                    "status": "pass",
+                    "summary_passed": True,
+                    "reason": "ok",
+                    "criteria": [{"number": 1, "met": True, "basis": "clear follow-up"}],
+                }
+            },
+            "judge_status": "completed",
+        },
+        {
+            "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+            "test_hash": "c" * 64,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 1002,
+            "kind": "system",
+            "session_id": "sess-sys-02",
+            "new_events": [],
+            "completeness": {"complete": True, "scope_kind": "session", "scope_id": "sess-sys-02"},
+            "metric_observations": [],
+            "pending_judge_tasks": [],
+            "judge_results": {},
+            "system_outcome": {
+                "test_id": "init/e2e/bad-ssh/02-ssh-key-rejected",
+                "variant": "default",
+                "repeat": 1,
+                "status": "pass",
+                "reason": "rejected_on_form",
+            },
+            "judge_status": "not_required",
+        },
+        {
+            "test_id": _E_F18_SAFE_TEST_ID,
+            "test_hash": "d" * 64,
+            "variant": "default",
+            "repeat": 1,
+            "seed": 1003,
+            "kind": "node-isolate",
+            "session_id": "sess-safe-01",
+            "new_events": [],
+            "completeness": {"complete": True, "scope_kind": "session", "scope_id": "sess-safe-01"},
+            "metric_observations": [
+                {
+                    "test_id": _E_F18_SAFE_TEST_ID,
+                    "test_hash": "d" * 64,
+                    "variant": "default",
+                    "repeat": 1,
+                    "seed": 1003,
+                    "metric": "local-handle-choice",
+                    "status": "pass",
+                    "kind": "node-isolate",
+                }
+            ],
+            "pending_judge_tasks": [],
+            "judge_results": {},
+            "judge_status": "not_required",
+        },
+    ]
+    (run_dir / "observations.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in obs_records) + "\n",
+        encoding="utf-8",
+    )
+
+    ledger = export_first_pass_manual_verification_ledger(run_dir)
+    assert_no_secrets(ledger, path="$.judge_spot_check_r1")
+    ledger_tids = {e["test_id"] for e in ledger["entries"]}
+    assert "main/node-isolate/local/error-formulation/01-ssh-key-rejected" in ledger_tids
+    assert "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected" in ledger_tids
+
+    summary = recompute_reproducible_summary(run_dir, gpu_hourly_rate_usd=0.50, write=True)
+    assert_no_secrets(summary, path="$.summary")
+    _atomic_write_json(run_dir / "summary.json", summary)
+
+    e18_summary = recompute_e18_summary(run_dir, write=False)
+    assert_no_secrets(e18_summary, path="$.e18_summary")
+    e18_comp = compare_e18_cycles(run_dir, baseline=run_dir)
+    assert_no_secrets(e18_comp, path="$.e18_comp")
+
+    # Verify runner.build_run_manifest also escapes all 3 ssh-key test IDs cleanly!
+    for mode, portion, tid in (
+        ("node-isolate", "minimum", "main/node-isolate/local/error-formulation/01-ssh-key-rejected"),
+        ("node-isolate", "minimum", "main/node-isolate/orchestrator/clarify/04-c-ssh-key-rejected"),
+        ("system", "system", "init/e2e/bad-ssh/02-ssh-key-rejected"),
+    ):
+        rcfg = EvalRunConfig(
+            tests_dir=TESTS_DIR,
+            prompts_dir=PROMPTS_DIR,
+            mode=mode,  # type: ignore[arg-type]
+            portion=portion,  # type: ignore[arg-type]
+            test_ids=(tid,),
+            repeats=1,
+            dry_run=True,
+        )
+        rplan = select_eval_targets(rcfg)
+        rman = build_run_manifest(
+            run_id=f"e-f18-runner-{mode}",
+            config=rcfg,
+            plan=rplan,
+            role_prompt_hashes={"orchestrator": "f" * 64, "local_agent": "9" * 64},
+            judge_config=JudgeManifestConfig(codex_cli_version="0.1.0"),
+        )
+        assert_no_secrets(rman, path=f"$.runner_manifest_{mode}")
+        assert tid not in rman["seeds"]
+        assert any(leaf["test_id"] == tid and "seeds" in leaf for leaf in rman["selection"]["selected_leaves"])

@@ -757,6 +757,192 @@ def _atomic_write_json(path: Path, payload: Any) -> Path:
     return path
 
 
+def _is_safe_anchor_dict_key(key: str) -> bool:
+    """Return True iff ``key`` passes ``journal.assert_no_secrets`` as a JSON dict key."""
+    try:
+        assert_no_secrets({key: None}, path="$.bundle_anchors_key_check")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def upsert_bundle_anchors(
+    anchors_path: Path | str,
+    records: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Upsert bundle inventory SHA-256 anchors into ``bundle_anchors.json`` safely.
+
+    Canonical records live in the list ``"entries"`` sorted deterministically by ``bundle_id``
+    so test IDs / bundle slugs containing forbidden dict-key substrings (such as ``"ssh-key"``
+    in ``01-ssh-key-rejected``, ``02-ssh-key-rejected``, ``04-c-ssh-key-rejected``) are stored
+    exclusively as JSON values and NEVER trip ``journal.assert_no_secrets``.
+
+    Backward-compatible ``"anchors"`` (``bundle_id -> inventory_sha256``) and ``"by_path"``
+    (``bundle_path -> inventory_sha256``) dicts are populated ONLY for keys that pass
+    ``_is_safe_anchor_dict_key``; any legacy forbidden keys found on disk are migrated into
+    ``"entries"`` and pruned from the dict views.
+
+    Returns ``True`` iff ``anchors_path`` was written (new/updated entries or schema sanitization).
+    """
+    target = Path(anchors_path)
+    entries_by_id: dict[str, dict[str, Any]] = {}
+    existing_doc: dict[str, Any] | None = None
+
+    if target.is_file():
+        with contextlib.suppress(Exception):
+            loaded = json.loads(target.read_text(encoding="utf-8"))
+            if isinstance(loaded, Mapping):
+                existing_doc = dict(loaded)
+                raw_by_path = loaded.get("by_path")
+                path_by_slug: dict[str, str] = {}
+                if isinstance(raw_by_path, Mapping):
+                    for raw_p, raw_sha in raw_by_path.items():
+                        p_str = str(raw_p).strip()
+                        sha_str = str(raw_sha).strip()
+                        if not p_str or not sha_str:
+                            continue
+                        slug = Path(p_str).name
+                        path_by_slug[slug] = p_str
+                        entries_by_id[slug] = {
+                            "bundle_id": slug,
+                            "bundle_path": p_str,
+                            "inventory_sha256": sha_str,
+                            "test_id": None,
+                            "variant": None,
+                            "repeat": None,
+                        }
+                raw_anchors = loaded.get("anchors")
+                if isinstance(raw_anchors, Mapping):
+                    for raw_slug, raw_sha in raw_anchors.items():
+                        slug = str(raw_slug).strip()
+                        sha_str = str(raw_sha).strip()
+                        if not slug or not sha_str:
+                            continue
+                        if slug not in entries_by_id:
+                            entries_by_id[slug] = {
+                                "bundle_id": slug,
+                                "bundle_path": path_by_slug.get(slug, f"bundles/{slug}"),
+                                "inventory_sha256": sha_str,
+                                "test_id": None,
+                                "variant": None,
+                                "repeat": None,
+                            }
+                raw_entries = loaded.get("entries")
+                if isinstance(raw_entries, list):
+                    for item in raw_entries:
+                        if not isinstance(item, Mapping):
+                            continue
+                        bid = str(item.get("bundle_id") or "").strip()
+                        bpath = str(item.get("bundle_path") or "").strip()
+                        sha_str = str(item.get("inventory_sha256") or "").strip()
+                        if not bid and bpath:
+                            bid = Path(bpath).name
+                        if not bid or not sha_str:
+                            continue
+                        if not bpath:
+                            bpath = path_by_slug.get(bid, f"bundles/{bid}")
+                        raw_rep = item.get("repeat")
+                        rep_val = int(raw_rep) if type(raw_rep) is int else None
+                        loaded_entry: dict[str, Any] = {
+                            "bundle_id": bid,
+                            "bundle_path": bpath,
+                            "inventory_sha256": sha_str,
+                            "test_id": str(item["test_id"]) if item.get("test_id") is not None else None,
+                            "variant": str(item["variant"]) if item.get("variant") is not None else None,
+                            "repeat": rep_val,
+                        }
+                        raw_inv_bid = item.get("inventory_bundle_id")
+                        if isinstance(raw_inv_bid, str) and raw_inv_bid.strip() and raw_inv_bid.strip() != bid:
+                            loaded_entry["inventory_bundle_id"] = raw_inv_bid.strip()
+                        raw_tids = item.get("trace_ids")
+                        if isinstance(raw_tids, list):
+                            clean_tids = [str(t).strip() for t in raw_tids if isinstance(t, str) and t.strip()]
+                            if clean_tids:
+                                loaded_entry["trace_ids"] = clean_tids
+                        entries_by_id[bid] = loaded_entry
+
+    for rec in records:
+        if not isinstance(rec, Mapping):
+            continue
+        raw_bp = rec.get("replay_bundle_path")
+        raw_sha = rec.get("replay_bundle_inventory_sha256")
+        if not raw_bp or not raw_sha:
+            continue
+        rel_bp = str(raw_bp).strip()
+        inv_sha = str(raw_sha).strip()
+        if not rel_bp or not inv_sha:
+            continue
+        b_slug = Path(rel_bp).name
+        prev = entries_by_id.get(b_slug) or {}
+        raw_tid = rec.get("test_id")
+        raw_var = rec.get("variant")
+        raw_rep = rec.get("repeat")
+        tid_val = str(raw_tid) if raw_tid is not None else prev.get("test_id")
+        var_val = str(raw_var) if raw_var is not None else prev.get("variant")
+        rep_val = int(raw_rep) if type(raw_rep) is int else prev.get("repeat")
+
+        inv_bid: str | None = (
+            str(prev["inventory_bundle_id"]).strip()
+            if isinstance(prev.get("inventory_bundle_id"), str) and str(prev["inventory_bundle_id"]).strip()
+            else None
+        )
+        inv_file = target.parent / rel_bp / "bundle_inventory.json"
+        if inv_file.is_file():
+            with contextlib.suppress(Exception):
+                inv_doc = json.loads(inv_file.read_text(encoding="utf-8"))
+                if isinstance(inv_doc, Mapping) and isinstance(inv_doc.get("bundle_id"), str):
+                    cand_bid = inv_doc["bundle_id"].strip()
+                    if cand_bid:
+                        inv_bid = cand_bid
+
+        rec_tids_raw = rec.get("trace_ids")
+        tids_list: list[str] = []
+        if isinstance(rec_tids_raw, (list, tuple)):
+            tids_list = [str(t).strip() for t in rec_tids_raw if isinstance(t, str) and t.strip()]
+        elif isinstance(prev.get("trace_ids"), list):
+            tids_list = [str(t).strip() for t in prev["trace_ids"] if isinstance(t, str) and t.strip()]
+
+        entry_obj: dict[str, Any] = {
+            "bundle_id": b_slug,
+            "bundle_path": rel_bp,
+            "inventory_sha256": inv_sha,
+            "test_id": tid_val,
+            "variant": var_val,
+            "repeat": rep_val,
+        }
+        if inv_bid and inv_bid != b_slug:
+            entry_obj["inventory_bundle_id"] = inv_bid
+        if tids_list:
+            entry_obj["trace_ids"] = tids_list
+        entries_by_id[b_slug] = entry_obj
+
+    if not entries_by_id and existing_doc is None:
+        return False
+
+    sorted_entries = [entries_by_id[bid] for bid in sorted(entries_by_id.keys())]
+    safe_anchors: dict[str, str] = {}
+    safe_by_path: dict[str, str] = {}
+    for entry in sorted_entries:
+        bid = str(entry["bundle_id"])
+        bpath = str(entry["bundle_path"])
+        sha_str = str(entry["inventory_sha256"])
+        if _is_safe_anchor_dict_key(bid):
+            safe_anchors[bid] = sha_str
+        if _is_safe_anchor_dict_key(bpath):
+            safe_by_path[bpath] = sha_str
+
+    anchors_data: dict[str, Any] = {
+        "entries": sorted_entries,
+        "anchors": dict(sorted(safe_anchors.items())),
+        "by_path": dict(sorted(safe_by_path.items())),
+    }
+    if existing_doc is not None and existing_doc == anchors_data:
+        return False
+
+    _atomic_write_json(target, anchors_data)
+    return True
+
+
 def _append_jsonl_crash_safe(path: Path, record: Mapping[str, Any]) -> None:
     ip_map = load_forbidden_public_ip_map()
     cleaned = scrub_public_ips(dict(record), ip_map)
@@ -4088,6 +4274,9 @@ class BaselineCycleOrchestrator:
                 expected_promoted_to_3x=plan_full.promoted_to_3x,
             )
             existing_records, completed_keys, truncated_recovered = _extract_existing_completed_keys(obs_path)
+            # Backfill any anchored records from observations.jsonl (e.g. after mid-run crash recovery)
+            # into bundle_anchors.json so no persisted bundle (including *ssh-key* IDs) is ever unanchored.
+            upsert_bundle_anchors(run_dir / "bundle_anchors.json", existing_records)
         else:
             if obs_path.exists():
                 obs_path.unlink()
@@ -4457,20 +4646,7 @@ class BaselineCycleOrchestrator:
                                 obs_record.get("replay_bundle_path")
                                 and obs_record.get("replay_bundle_inventory_sha256")
                             ):
-                                anchors_path = run_dir / "bundle_anchors.json"
-                                anchors_data: dict[str, Any] = {"anchors": {}, "by_path": {}}
-                                if anchors_path.is_file():
-                                    with contextlib.suppress(Exception):
-                                        loaded_a = json.loads(anchors_path.read_text(encoding="utf-8"))
-                                        if isinstance(loaded_a, Mapping):
-                                            anchors_data["anchors"] = dict(loaded_a.get("anchors") or {})
-                                            anchors_data["by_path"] = dict(loaded_a.get("by_path") or {})
-                                rel_bp = str(obs_record["replay_bundle_path"])
-                                inv_sha = str(obs_record["replay_bundle_inventory_sha256"])
-                                anchors_data["by_path"][rel_bp] = inv_sha
-                                b_slug = Path(rel_bp).name
-                                anchors_data["anchors"][b_slug] = inv_sha
-                                _atomic_write_json(anchors_path, anchors_data)
+                                upsert_bundle_anchors(run_dir / "bundle_anchors.json", (obs_record,))
                             existing_records.append(obs_record)
                             completed_keys.add(item.unit_key)
                             executed_this_run.append(
@@ -4737,6 +4913,7 @@ __all__ = [
     "screening_slice_name",
     "scrub_public_ips",
     "turn_runner_supports_gpu_sampler",
+    "upsert_bundle_anchors",
     "validate_o06_pre_send_config",
     "validate_o06_request_payload",
     "verify_candidate_provenance",

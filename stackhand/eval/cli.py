@@ -10,7 +10,7 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from stackhand.eval.admission import (
@@ -814,11 +814,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         anchor_obj: BundleRegistryAnchor | None = None
         if args.anchors_file is not None:
             raw_anc = json.loads(args.anchors_file.read_text(encoding="utf-8"))
-            anchors_map = (
-                dict(raw_anc.get("anchors") or {})
-                if isinstance(raw_anc, dict) and isinstance(raw_anc.get("anchors"), dict)
-                else (dict(raw_anc) if isinstance(raw_anc, dict) else {})
-            )
+            anchors_map: dict[str, str] = {}
+            if isinstance(raw_anc, Mapping):
+                has_structured = isinstance(raw_anc.get("anchors"), Mapping) or isinstance(
+                    raw_anc.get("entries"), list
+                )
+                if has_structured:
+                    raw_dict_anchors = raw_anc.get("anchors")
+                    if isinstance(raw_dict_anchors, Mapping):
+                        for k, v in raw_dict_anchors.items():
+                            if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                                anchors_map[k.strip()] = v.strip()
+                    raw_entries = raw_anc.get("entries")
+                    if isinstance(raw_entries, list):
+                        for entry in raw_entries:
+                            if not isinstance(entry, Mapping):
+                                continue
+                            sha = entry.get("inventory_sha256")
+                            if not isinstance(sha, str) or not sha.strip():
+                                continue
+                            sha_clean = sha.strip()
+                            for id_field in ("bundle_id", "inventory_bundle_id"):
+                                bid = entry.get(id_field)
+                                if isinstance(bid, str) and bid.strip():
+                                    anchors_map[bid.strip()] = sha_clean
+                            raw_tids = entry.get("trace_ids")
+                            if isinstance(raw_tids, list):
+                                for tid_v in raw_tids:
+                                    if isinstance(tid_v, str) and tid_v.strip():
+                                        anchors_map[tid_v.strip()] = sha_clean
+                else:
+                    for k, v in raw_anc.items():
+                        if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                            anchors_map[k.strip()] = v.strip()
             anchor_obj = BundleRegistryAnchor(anchors_map)
         report = replay_trace_strict(
             args.bundle_dir,

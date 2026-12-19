@@ -794,6 +794,12 @@ def export_strict_v2_replay_bundle_from_journal(
     if direct_entry_snapshot is not None:
         de_copy = redact_secrets(dict(direct_entry_snapshot))
         de_copy.setdefault("kind", "direct_entry")
+        if isinstance(de_copy.get("input_data"), Mapping) and "input_data_raw_json" not in de_copy:
+            de_copy["input_data_raw_json"] = json.dumps(
+                de_copy["input_data"],
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
         snaps_out.append(de_copy)
 
     # Build receipts.json
@@ -2803,7 +2809,11 @@ async def areplay_trace_strict(
             if replay_mode == "eval_node_isolate" and direct_snap is not None:
                 entered_graph = True
                 role = str(direct_snap.get("role") or "local")
-                ni_input = dict(direct_snap.get("input_data") or {})
+                raw_ni_input_json = direct_snap.get("input_data_raw_json")
+                if isinstance(raw_ni_input_json, str) and raw_ni_input_json.strip():
+                    ni_input = json.loads(raw_ni_input_json)
+                else:
+                    ni_input = dict(direct_snap.get("input_data") or {})
                 ni_test_id = str(direct_snap.get("test_id") or "replay/node-isolate")
                 ni_variant = str(direct_snap.get("variant") or "A")
                 ni_repeat = int(direct_snap.get("repeat") or 1)
