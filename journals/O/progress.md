@@ -4,9 +4,16 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **`O-Hotfix-2` COMPLETE (`group-O-code@885edf2` atop `main@52ee7f4`) — verified read-only on live `runs/o06-qwen38-27b/` (`213/213` files, `0` leaks, `ok=True`, `584/584` facts)! Ready for final live `O-07` generation once live `O-06` reaches `489/489`.**
+- Active status: **`O-Hotfix-3` COMPLETE (`group-O-code@7d3c2f3` atop `main@9370160`) — Phoenix 22.3.0 Relay project & span node ID deep-link helpers verified offline (`152 passed, 1 skipped`) & live read-only against `http://127.0.0.1:6006` (`UHJvamVjdDox`, 48/48 spans)!**
 
-## 2026-12-19 08:08 UTC — Live Dry-Run Hotfix `O-Hotfix-2` (Public O-07 Prose Sanitization)
+## 2026-12-19 13:23 UTC — Live Hotfix `O-Hotfix-3` (Arize Phoenix 22.3.0 Relay Project & Span Node ID Deep-Links)
+- **Code commit (`group-O-code`):** `7d3c2f3` (`7d3c2f36d0e6bce4c3887ff9413b2f7ab6f951ea`) — `fix(O): add Phoenix 22.3.0 Relay project and span node ID deep-link helpers (O-Hotfix-3)` (atop `main@9370160`).
+- **Delivered:** `PhoenixFetchResult.span_node_ids`, `resolve_phoenix_project_node_id`, and `build_phoenix_trace_url` in `stackhand/observability/phoenix.py` (`__init__.py` untouched, client import firewall intact) + 4 offline test methods in `pytests/observability/test_o01_helpers.py` (`OD-010`).
+- **Verified checks:**
+  - Read-only live Phoenix `22.3.0` (`http://127.0.0.1:6006`): `default -> UHJvamVjdDox`, trace `588430c759accea0ce47d630bca6aeb9`, `48/48` spans mapped identically in `httpx` & `phoenix_client` (`f633543d0c79e6d4 -> U3BhbjoxMjg5MA==`), valid trace & `?selectedSpanNodeId=U3BhbjoxMjg5MA%3D%3D` URLs.
+  - `ruff format --check` (`2 files already formatted`), `ruff check` (`All checks passed!`), `mypy --follow-imports=silent stackhand/observability pytests/observability` (`Success: no issues found in 16 source files`), `pytest pytests/observability/ -v` (**`152 passed, 1 skipped in 14.10s`**).
+
+## 2026-12-19 08:08 UTC — Live Dry-Run Hotfix `O-Hotfix-2` (Public O-07 Prose Sanitization) — MERGED (`main@d5e5662`)
 - **Code commit (`group-O-code`):** `885edf2` (`885edf26d780581ef69f8073410d450958491718`) — `fix(O): sanitize IPv4 and secret patterns in O-07 public Markdown prose (O-Hotfix-2)` (atop `main@52ee7f4`).
 - **Delivered:** `sanitize_public_prose_for_markdown` applied at untrusted free-text public rendering boundaries in `stackhand/observability/failures.py` (`safe_log.py` & `scan_public_markdown_for_leaks` strictly untouched/unweakened) + `incidents/*.md` scan in `verify_rendered_o07_bundle` + 2 comprehensive regression tests in `pytests/observability/test_o07_failures.py` (`OD-009`).
 - **Verified checks:**
