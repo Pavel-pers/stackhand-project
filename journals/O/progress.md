@@ -4,9 +4,14 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **`O-Hotfix-3` COMPLETE (`group-O-code@7d3c2f3` atop `main@9370160`) — Phoenix 22.3.0 Relay project & span node ID deep-link helpers verified offline (`152 passed, 1 skipped`) & live read-only against `http://127.0.0.1:6006` (`UHJvamVjdDox`, 48/48 spans)!**
+- Active status: **`O-Hotfix-4` COMPLETE (`group-O-code@7cbdf6b` atop `main@ad38301`) — CP-O2 Scenario 3 synced with `O-Hotfix-3` + `U-P14b` + `U-P15` (`152 passed, 1 skipped, 0 failed`)!**
 
-## 2026-12-19 13:23 UTC — Live Hotfix `O-Hotfix-3` (Arize Phoenix 22.3.0 Relay Project & Span Node ID Deep-Links)
+## 2026-12-19 14:04 UTC — `O-Hotfix-4` (CP-O2 Scenario 3 Sync with `U-P14b` Relay URLs & `U-P15` Trace Inspector)
+- **Code commit (`group-O-code`):** `7cbdf6b` (`7cbdf6b72a6bb15119b0ae657493a326dcb7c616`) — `test(O): sync CP-O2 Scenario 3 with Phoenix 22.3.0 Relay URLs (U-P14b) and operator trace inspector (U-P15)` (atop `main@ad38301`).
+- **Delivered:** Updated `pytests/observability/test_cp_o2_acceptance.py` Scenario 3 to mock `GET /v1/projects -> UHJvamVjdDox` + Relay span IDs (`U3Bhbjo...==`), verify Phoenix 22.3.0 Relay trace & `?selectedSpanNodeId=...%3D%3D` deep links, verify `U-P15` tester-grade diagnostics + non-vacuous PEM/`ssh_key`/`phoenix_api_key` scrubbing on `/api/operator/traces/{trace_id}`, and retain strict minimization on `/api/operator/{overview,requests}`.
+- **Verified checks:** `ruff format --check` (`1 file already formatted`), `ruff check` (`All checks passed!`), `mypy --follow-imports=silent stackhand/observability pytests/observability` (`Success: no issues found in 16 source files`), `pytest pytests/observability/ -v` (**`152 passed, 1 skipped in 13.63s`**).
+
+## 2026-12-19 13:23 UTC — Live Hotfix `O-Hotfix-3` (Arize Phoenix 22.3.0 Relay Project & Span Node ID Deep-Links) — MERGED (`main@ad38301`)
 - **Code commit (`group-O-code`):** `7d3c2f3` (`7d3c2f36d0e6bce4c3887ff9413b2f7ab6f951ea`) — `fix(O): add Phoenix 22.3.0 Relay project and span node ID deep-link helpers (O-Hotfix-3)` (atop `main@9370160`).
 - **Delivered:** `PhoenixFetchResult.span_node_ids`, `resolve_phoenix_project_node_id`, and `build_phoenix_trace_url` in `stackhand/observability/phoenix.py` (`__init__.py` untouched, client import firewall intact) + 4 offline test methods in `pytests/observability/test_o01_helpers.py` (`OD-010`).
 - **Verified checks:**
