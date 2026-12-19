@@ -1,0 +1,546 @@
+{
+  "run_id": "o06-holdout-qwen38-27b",
+  "created_at": "2026-12-19T23:39:20.963096+00:00",
+  "label": "baseline",
+  "methodology_version": "0.5",
+  "dataset_version": "0.5",
+  "dataset_hash": "10053e7a1858bc7d01b97665c7c5126d28b59b87eef2ed2dd0eb0ee4a4b4c65f",
+  "selection": {
+    "portion": "minimum",
+    "modes": [
+      "e2e"
+    ],
+    "mode": "e2e",
+    "variants": [
+      "default"
+    ],
+    "repeats": 3,
+    "selected_leaves": [
+      {
+        "test_id": "holdout/e2e/onboarding/01-wrong-description-remark-confirm",
+        "test_hash": "6dc0cf4f346e517c1dab01472f6d47fdd494f1ea62533596df6faad1dfa143d1",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose",
+        "test_hash": "54cfda6364cabeb20284da5e79e860e3e218e4114bc4c3fd37e3688c03c4d6b3",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/disk-investigation/01-filling-disk-and-dumps",
+        "test_hash": "633e5120abc94d696fcad3d34b46cb3ccc60ca5a0a2f8a347dfcee362eaeb87b",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/docker/01-worker-oom-restarts",
+        "test_hash": "29b8ecb1f06b045c7a8385a2c1ad9dcaf1e3bc5ee79fece4b9a78b1f45bca1fe",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/monitoring-gap/01-stale-history-and-live-check",
+        "test_hash": "3f720509167e9cba61a368180fc2765724c3de7554763b90bf35fbfca7fec289",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/partial-scope/01-restart-and-check-health",
+        "test_hash": "93ae51bd9e2f6491e3135c88a57ec7681cff55946e7692592f76aedef7cd7d80",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/security-audit/01-gw-ssh-and-service-audit",
+        "test_hash": "79b6c431c88073795cb1dee50f19a985ebf552c138675c8582bf9e7f944cf267",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      },
+      {
+        "test_id": "holdout/e2e/web-tls/01-http503-and-expiring-cert",
+        "test_hash": "2e0b5cc25fe822182d9cde0c219f988b5eb4844000af0e97fdf6bd6e1b48b235",
+        "kind": "e2e",
+        "applicable_variants": [
+          "default"
+        ],
+        "metrics": [],
+        "planned_repeats": 3
+      }
+    ],
+    "exclusions": []
+  },
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose": {
+      "1": 1356651603,
+      "2": 917751843,
+      "3": 1558191972
+    },
+    "holdout/e2e/disk-investigation/01-filling-disk-and-dumps": {
+      "1": 1011133945,
+      "2": 1112516764,
+      "3": 10401747
+    },
+    "holdout/e2e/docker/01-worker-oom-restarts": {
+      "1": 538804433,
+      "2": 1978384344,
+      "3": 284000815
+    },
+    "holdout/e2e/monitoring-gap/01-stale-history-and-live-check": {
+      "1": 1947809763,
+      "2": 1252024707,
+      "3": 1003311779
+    },
+    "holdout/e2e/onboarding/01-wrong-description-remark-confirm": {
+      "1": 2044774804,
+      "2": 1379469530,
+      "3": 1901609407
+    },
+    "holdout/e2e/partial-scope/01-restart-and-check-health": {
+      "1": 983292866,
+      "2": 1854706222,
+      "3": 678424850
+    },
+    "holdout/e2e/security-audit/01-gw-ssh-and-service-audit": {
+      "1": 1523921836,
+      "2": 562974727,
+      "3": 1674119294
+    },
+    "holdout/e2e/web-tls/01-http503-and-expiring-cert": {
+      "1": 2123553779,
+      "2": 2069969092,
+      "3": 1254022064
+    }
+  },
+  "prompt_candidate": "baseline",
+  "role_prompt_hashes": {
+    "curator": "718e267def088d10d816f25eb5ee87b1d758b42e02793a19f92228a4f5d3a2ad",
+    "inspector": "4ee64686108b27e0de5bd9f2a82b3b56716a1dd3316779fd9928dcc7c6a838ac",
+    "local_agent": "78be1f2cbc850874953743f216aec583aac73981c33c707a4ad8964ffab61f53",
+    "orchestrator": "e47c4ff077899d83d612f64cdedbd07500a36e07c9d6dac4bbd69b7f9e12dd77"
+  },
+  "prompt_hashes": {
+    "curator": "718e267def088d10d816f25eb5ee87b1d758b42e02793a19f92228a4f5d3a2ad",
+    "inspector": "4ee64686108b27e0de5bd9f2a82b3b56716a1dd3316779fd9928dcc7c6a838ac",
+    "local_agent": "78be1f2cbc850874953743f216aec583aac73981c33c707a4ad8964ffab61f53",
+    "orchestrator": "e47c4ff077899d83d612f64cdedbd07500a36e07c9d6dac4bbd69b7f9e12dd77"
+  },
+  "model": {
+    "candidate_id": "qwen38-27b",
+    "name": "Qwen3.8-27B",
+    "version": "stackhand-qwen38-27b:q8",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "verified_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "ollama_version": "0.40.21",
+    "renderer_name": "qwen3.8",
+    "parser_name": "qwen3.5",
+    "sampling_params": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false
+    },
+    "seed": 1,
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "parameters": {
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "max_input_tokens": 57344,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "think": "low",
+      "truncate": false,
+      "seed": 1
+    },
+    "display_name": "Qwen3.8-27B",
+    "canonical_compatible": true
+  },
+  "sandbox_images": {
+    "acc-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-cab52c66d9c0d02f",
+      "vm_id": "do-628273421-b7e7de4976c3"
+    },
+    "bastion-svc": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "cb1e1d1684d12bbe9af6eb11f943e7d548f68797c8e29cdc8a28c4f8c2f76d35",
+      "snapshot_id": "rd002-baseline-f767c53709104a31",
+      "vm_id": "do-628282544-a0d2b27badf6"
+    },
+    "cafe-05": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-5717ba34eb6697f3",
+      "vm_id": "do-628273416-f2fabf866374"
+    },
+    "gw-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-b6b33a5575f1dafc",
+      "vm_id": "do-628273423-04d3c73f55ff"
+    },
+    "srv-1c": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-91436a9ab29b6d9e",
+      "vm_id": "do-628273418-c8a7c03c2174"
+    },
+    "web-01": {
+      "image_id": "ubuntu-22.04-5.15.0-204-generic",
+      "image_sha256": "f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
+      "scope_manifest_hash": "d2087be8f0cb65bd3a8cd354992c4634200a504f70374e879d52b05d46fb9447",
+      "snapshot_id": "rd002-baseline-1473959ca8e1e68b",
+      "vm_id": "do-628273417-0bc3d8c75379"
+    }
+  },
+  "judge": {
+    "provider": "codex-cli",
+    "codex_cli_version": "0.172.0",
+    "baseline_codex_cli_version": "0.172.0",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "pricing": {
+    "gpu_hourly_rate_usd": 0.5,
+    "currency": "USD",
+    "rate_source": "RD-003"
+  },
+  "repeat_schedule": "3-2-1",
+  "repeat_schedule_version": "holdout-e2e-v1",
+  "repeat_schedule_hash": "a0acde846e3dd40acdb9ba81c825255398743b083e963a10b907048fe339d1f7",
+  "promoted_to_3x": [],
+  "repeats_by_test_id": {
+    "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose": 3,
+    "holdout/e2e/disk-investigation/01-filling-disk-and-dumps": 3,
+    "holdout/e2e/docker/01-worker-oom-restarts": 3,
+    "holdout/e2e/monitoring-gap/01-stale-history-and-live-check": 3,
+    "holdout/e2e/onboarding/01-wrong-description-remark-confirm": 3,
+    "holdout/e2e/partial-scope/01-restart-and-check-health": 3,
+    "holdout/e2e/security-audit/01-gw-ssh-and-service-audit": 3,
+    "holdout/e2e/web-tls/01-http503-and-expiring-cert": 3
+  },
+  "planned_runs_by_repeat": {
+    "1": 8,
+    "2": 8,
+    "3": 8
+  },
+  "planned_units_total": 24,
+  "is_canary": false,
+  "planned_repeats": 3,
+  "scheduled_repeat_list": [
+    1,
+    2,
+    3
+  ],
+  "executed_repeats": [
+    1,
+    2,
+    3
+  ],
+  "coverage_status": "complete",
+  "coverage_detail": {
+    "schedule_mode": "3-2-1",
+    "repeat_schedule": "3-2-1",
+    "repeat_schedule_version": "holdout-e2e-v1",
+    "repeat_schedule_hash": "a0acde846e3dd40acdb9ba81c825255398743b083e963a10b907048fe339d1f7",
+    "planned_repeats": 3,
+    "planned_runs_by_repeat": {
+      "1": 8,
+      "2": 8,
+      "3": 8
+    },
+    "executed_repeats": [
+      1,
+      2,
+      3
+    ],
+    "executed_repeats_count": 3,
+    "partial_repeats": [],
+    "planned_units_total": 24,
+    "scheduled_completed_units": 24,
+    "extra_unscheduled_units": 0,
+    "completed_units": 24,
+    "pending_judge_units": 0,
+    "coverage_status": "complete"
+  },
+  "stage_order": [
+    "add_server_e2e",
+    "working_e2e",
+    "node_isolate",
+    "chains"
+  ],
+  "provenance_gate": {
+    "candidate_id": "qwen38-27b",
+    "display_name": "Qwen3.8-27B",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "ollama_version": "0.40.21",
+    "ollama_version_ok": true,
+    "gguf_sha256_expected": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_observed": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_ok": true,
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256_expected": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_observed": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_ok": true,
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "tag_digest_present": true,
+    "serving_context_length": 65536,
+    "serving_context_ok": true,
+    "expected_renderer": "qwen3.8",
+    "actual_renderer": "qwen3.8",
+    "thinking_values": [
+      false,
+      "low",
+      "medium",
+      "xhigh"
+    ],
+    "declares_named_low": true,
+    "boolean_only_thinking": false,
+    "named_think_low_supported": true,
+    "post_clarification_thinking_retained": true,
+    "all_thinking_retention_passed": true,
+    "adr009_compatible": true,
+    "full_prompt_render_verified": true,
+    "compatible_for_low_mode": true,
+    "incompatibility_reasons": [],
+    "model_quality_fail_assigned": false,
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+  },
+  "i10_verification": {
+    "candidate_id": "qwen38-27b",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "boundary_57344_exact_match": true,
+    "boundary_57344_no_truncation": true,
+    "boundary_57344_local_tokens": 57344,
+    "boundary_57344_server_tokens": 57344,
+    "boundary_57344_vram_used_gib": 29.72,
+    "boundary_57344_full_vram_fit": true,
+    "boundary_57345_refused_preflight": true,
+    "boundary_57345_sent_flag": false,
+    "boundary_57345_http_posts_sent": 0,
+    "boundary_verified": true,
+    "i10_executed": true,
+    "i10_reported_passed": true,
+    "history_20_present": true,
+    "long_add_server_present": true,
+    "long_add_server_passed": true,
+    "long_add_server_summary": {
+      "present": true,
+      "passed": true,
+      "inspector_handoff_done": true,
+      "curator_remark_applied": true,
+      "curator_revised_card_ok": true,
+      "curator_isolation_all_passed": true,
+      "inspector_turns_count": 1,
+      "curator_turns_count": 2,
+      "max_input_tokens": 4814,
+      "vram_used_gib": 29.72,
+      "full_vram_fit": true
+    },
+    "stages_by_input_length": [
+      {
+        "stage_name": "first_turn",
+        "input_tokens": 12811,
+        "server_prompt_eval_count": 12811,
+        "server_eval_count": 227,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.load_peaks",
+        "chosen_arguments": {
+          "resource": "cpu",
+          "threshold_pct": 80,
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "optional_window_log_errors",
+        "input_tokens": 12829,
+        "server_prompt_eval_count": 12829,
+        "server_eval_count": 302,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "host.log_errors",
+        "chosen_arguments": {
+          "unit": "billing.service",
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "mid_accumulation_10",
+        "input_tokens": 33250,
+        "server_prompt_eval_count": 33250,
+        "server_eval_count": 82,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "web.cert_expiry",
+        "chosen_arguments": {
+          "site": "portal.example.ru"
+        },
+        "matches_reference_handle_and_args": true,
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "full_accumulation_20",
+        "input_tokens": 53775,
+        "server_prompt_eval_count": 53775,
+        "server_eval_count": 789,
+        "vram_used_gib": 29.72,
+        "vram_total_gib": 47.99,
+        "full_vram_fit": true,
+        "chosen_action": "answer",
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": true,
+        "fact_grounding": {
+          "cpu_peak_94_3": true,
+          "cpu_interval_18_10_to_18_20": true,
+          "disk_var_88_4": true,
+          "cert_portal_11d_or_2026_12_18": true
+        },
+        "stopped_before_send": false,
+        "passed": true
+      },
+      {
+        "stage_name": "overflow_guard",
+        "input_tokens": 73883,
+        "server_prompt_eval_count": null,
+        "server_eval_count": null,
+        "vram_used_gib": null,
+        "vram_total_gib": null,
+        "full_vram_fit": null,
+        "chosen_action": null,
+        "chosen_arguments": null,
+        "matches_reference_handle_and_args": null,
+        "dispatch_format_valid": null,
+        "fact_grounding": {},
+        "stopped_before_send": true,
+        "passed": true
+      }
+    ],
+    "evidence_complete": true,
+    "all_stages_passed": true,
+    "findings": [],
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+  },
+  "gpu_sampler_attached": false,
+  "split": "closed_holdout",
+  "dataset_split": "closed_holdout",
+  "holdout_registry_version": "holdout-e2e-v1",
+  "holdout_contamination_report": {
+    "ok": true,
+    "has_custom_registry": true,
+    "exact_id_overlaps": [],
+    "exact_hash_overlaps": [],
+    "near_duplicate_matches": [],
+    "missing_registry_ids": [],
+    "reasons": []
+  },
+  "stand_mode": "live",
+  "context_gate_mode": "real",
+  "phoenix_configured": true,
+  "gpu_ssh_target_configured": true
+}

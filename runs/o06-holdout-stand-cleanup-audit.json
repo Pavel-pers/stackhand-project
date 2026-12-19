@@ -1,0 +1,35 @@
+{
+  "all_ok": true,
+  "hosts": {
+    "acc-01": {
+      "exit_status": 0,
+      "ok": true,
+      "summary": "TELEGRAF=inactive STACKHAND_DIR=absent DISK=9%"
+    },
+    "cafe-05": {
+      "exit_status": 0,
+      "ok": true,
+      "summary": "TELEGRAF=inactive STACKHAND_DIR=absent DISK=10%"
+    },
+    "clean-probe-readonly": {
+      "ok": true,
+      "summary": "TELEGRAF=inactive inactive LOG=absent ETC=absent"
+    },
+    "gw-01": {
+      "exit_status": 0,
+      "ok": true,
+      "summary": "TELEGRAF=inactive STACKHAND_DIR=absent DISK=7%"
+    },
+    "srv-1c": {
+      "exit_status": 0,
+      "ok": true,
+      "summary": "TELEGRAF=inactive STACKHAND_DIR=absent DISK=9%"
+    },
+    "web-01": {
+      "exit_status": 0,
+      "ok": true,
+      "summary": "TELEGRAF=inactive STACKHAND_DIR=absent DISK=9%"
+    }
+  },
+  "stand_restored_to": "I"
+}

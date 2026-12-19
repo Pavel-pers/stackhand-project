@@ -1,0 +1,247 @@
+{
+  "all_matched": true,
+  "bundles_matched": 24,
+  "bundles_total": 24,
+  "items": [
+    {
+      "anchor_found": false,
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "2f5c9349480b7f1aa42a00c9e7c73016"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "5239a5e5059b88f679c8720899187d98"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "e066032eabe5a62857c79c55b1333312"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "32aa04ba106791f5abd8b318ffd8089d"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "74261e9b6eec6124abd2ea949b16a754"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "01ad14351c69bbf1b1b9936f0196cd8e"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "1925f593ca9b6e6f78d4c0bd30b8c70d"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "7f2741d851c373a0c0e6e0a0d571251e"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "71cb99c459e5926c1a7be16d723608a4"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "b074b73ec46eb42ea420954b3b59ff23"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "31bc1006bad3836276bf6770d3cd5eac"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "abdf3afb31247b7b8fa26b99cb92cedd"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "6b94ffe0f16696936c59139481cb30aa"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "1a4ee14c3c292a4937eda2b23010ee86"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "5333055a4286f5cb8d4b3b1522b11682"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "8843cfe3f094217599d53db21949d47b"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "0887813e921b7c6dd2b6a881beaa6742"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "952e7ecf4038255d7eb6eef59a87ae3b"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "774872a762e39b45af94dd127c72037f"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "70bf7e524df2c73424a64f29a7774a36"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "92564ebdab9aa5188c3ffb37ea480993"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r1",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "cd91a76d0476346f2436f522099bef3f"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r2",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "a287c258800c054e8fc98e6e92cb7c4c"
+    },
+    {
+      "anchor_found": false,
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r3",
+      "full_replay_verified": true,
+      "immutability_unchanged": null,
+      "isolated": null,
+      "mismatch_reason": null,
+      "status": "matched",
+      "trace_id": "8565ab9eb9e2770640330c36a4ea596f"
+    }
+  ]
+}

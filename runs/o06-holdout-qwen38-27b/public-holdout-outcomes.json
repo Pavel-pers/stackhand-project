@@ -1,0 +1,38 @@
+{
+  "registry_version": "holdout-e2e-v1",
+  "rows": [
+    {
+      "outcome": "fail",
+      "public_id": "HO-01"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-02"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-03"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-04"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-05"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-06"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-07A"
+    },
+    {
+      "outcome": "fail",
+      "public_id": "HO-07B"
+    }
+  ],
+  "split": "closed_holdout"
+}

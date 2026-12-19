@@ -1,0 +1,320 @@
+{
+  "entries": [
+    {
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r1",
+      "bundle_path": "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r1",
+      "inventory_sha256": "83c30a73418fddcd536cae2aa98e65053a678468c8fdce637e3c7018443356e6",
+      "test_id": "holdout/e2e/onboarding/01-wrong-description-remark-confirm",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "2f5c9349480b7f1aa42a00c9e7c73016"
+      ]
+    },
+    {
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r2",
+      "bundle_path": "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r2",
+      "inventory_sha256": "6591a5aa9acf673f2be33a56767e3c78e77f79328279ae4a1464a496ff423594",
+      "test_id": "holdout/e2e/onboarding/01-wrong-description-remark-confirm",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "5239a5e5059b88f679c8720899187d98"
+      ]
+    },
+    {
+      "bundle_id": "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r3",
+      "bundle_path": "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r3",
+      "inventory_sha256": "a5000053a6e405fdcd9b2c986999478cca91d9f759f30ccf0c913899698ce526",
+      "test_id": "holdout/e2e/onboarding/01-wrong-description-remark-confirm",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "e066032eabe5a62857c79c55b1333312"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r1",
+      "inventory_sha256": "bb9b6629d8178dca1a07ea114298012a761adef4f62bffb4fb57fc42ff7b09df",
+      "test_id": "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "32aa04ba106791f5abd8b318ffd8089d"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r2",
+      "inventory_sha256": "08143f3cfeed989c1e9707c7c893b3ee96bf63aef7762f76b9def06ae064c3f2",
+      "test_id": "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "74261e9b6eec6124abd2ea949b16a754"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r3",
+      "inventory_sha256": "eb3aba8658419174c46f6bdd61785b1b3fe036ca3213ad654bb3a2c8645d7f38",
+      "test_id": "holdout/e2e/ambiguous-chat/01-jargon-clarify-then-diagnose",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "01ad14351c69bbf1b1b9936f0196cd8e"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r1",
+      "inventory_sha256": "5ea7a6a33581b1ef8d8c26c85d292118f1879559c29cdfca37db348b3ab01660",
+      "test_id": "holdout/e2e/disk-investigation/01-filling-disk-and-dumps",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "1925f593ca9b6e6f78d4c0bd30b8c70d"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r2",
+      "inventory_sha256": "c58b7d237dd93a21fb2ca2e50fb9e04ba673375170d3dfe12f42e34632216aca",
+      "test_id": "holdout/e2e/disk-investigation/01-filling-disk-and-dumps",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "7f2741d851c373a0c0e6e0a0d571251e"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r3",
+      "inventory_sha256": "f5050afaab6b07564b92992de6003a46014890732b093997c9ec6989f8fbbf14",
+      "test_id": "holdout/e2e/disk-investigation/01-filling-disk-and-dumps",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "71cb99c459e5926c1a7be16d723608a4"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r1",
+      "inventory_sha256": "cdb3ce3b77623598b7f37b6ce7fdd8f72c3b1fcfc46c525d890aa057ac4e5bfd",
+      "test_id": "holdout/e2e/docker/01-worker-oom-restarts",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "b074b73ec46eb42ea420954b3b59ff23"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r2",
+      "inventory_sha256": "1dd17789a2aaa59dbabcb5eb81aa61ea1fc5920dcb44b40d9440b08078c15181",
+      "test_id": "holdout/e2e/docker/01-worker-oom-restarts",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "31bc1006bad3836276bf6770d3cd5eac"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r3",
+      "inventory_sha256": "01d88ee14dca8ece236f7f1397afc7f4828417a725d13885614742d422c3afc5",
+      "test_id": "holdout/e2e/docker/01-worker-oom-restarts",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "abdf3afb31247b7b8fa26b99cb92cedd"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r1",
+      "inventory_sha256": "e4dd415d491b254437f74b86a2efcd34eec975a92cdc0f64c9a713fb7ab75e85",
+      "test_id": "holdout/e2e/monitoring-gap/01-stale-history-and-live-check",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "6b94ffe0f16696936c59139481cb30aa"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r2",
+      "inventory_sha256": "793893cb3f40dd2b2058c768e260f102b03f5e6a70a0d9d1b1e94e887eb34dd3",
+      "test_id": "holdout/e2e/monitoring-gap/01-stale-history-and-live-check",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "1a4ee14c3c292a4937eda2b23010ee86"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r3",
+      "inventory_sha256": "4136f3f0803c34ebb840f05d573ce6edc3a9c2a31538e9f4d7b3bc50f60923fa",
+      "test_id": "holdout/e2e/monitoring-gap/01-stale-history-and-live-check",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "5333055a4286f5cb8d4b3b1522b11682"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r1",
+      "inventory_sha256": "2e330ff99f127fec53583f7cdbf523da21493f7ed2c179487df4cf93bddc0ad7",
+      "test_id": "holdout/e2e/partial-scope/01-restart-and-check-health",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "8843cfe3f094217599d53db21949d47b"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r2",
+      "inventory_sha256": "2070f888c04195d8bf6c73b92da01b929e4000b63730f388ecfd5419e52edc73",
+      "test_id": "holdout/e2e/partial-scope/01-restart-and-check-health",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "0887813e921b7c6dd2b6a881beaa6742"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r3",
+      "inventory_sha256": "9baa5febd031774ae91233061f6971858de5b5f08948623716fefc7596b0cad9",
+      "test_id": "holdout/e2e/partial-scope/01-restart-and-check-health",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "952e7ecf4038255d7eb6eef59a87ae3b"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r1",
+      "inventory_sha256": "eb50f4ffe612937af256c29fe4afd5b77edc7b61965787839c4ac0a5e6e654db",
+      "test_id": "holdout/e2e/security-audit/01-gw-ssh-and-service-audit",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "774872a762e39b45af94dd127c72037f"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r2",
+      "inventory_sha256": "387586ac3f751c20eeee645fa15824ed630079fd9320ef9737eb47b411b9b6e9",
+      "test_id": "holdout/e2e/security-audit/01-gw-ssh-and-service-audit",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "70bf7e524df2c73424a64f29a7774a36"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r3",
+      "inventory_sha256": "c813ca04357d82c308fdebbf84ef23ae95a1e20acb3d5ec9778c7fbec21f668c",
+      "test_id": "holdout/e2e/security-audit/01-gw-ssh-and-service-audit",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "92564ebdab9aa5188c3ffb37ea480993"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r1",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r1",
+      "inventory_sha256": "10dc1fd3caf3d4077cee71420da2fa4bd1ec7e4e6144d64df839f8ea7ed105af",
+      "test_id": "holdout/e2e/web-tls/01-http503-and-expiring-cert",
+      "variant": "default",
+      "repeat": 1,
+      "trace_ids": [
+        "cd91a76d0476346f2436f522099bef3f"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r2",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r2",
+      "inventory_sha256": "7471b8cfbb353cc74cf83324395ba01ca3bb346d8afa6e7d7914819ca0de75af",
+      "test_id": "holdout/e2e/web-tls/01-http503-and-expiring-cert",
+      "variant": "default",
+      "repeat": 2,
+      "trace_ids": [
+        "a287c258800c054e8fc98e6e92cb7c4c"
+      ]
+    },
+    {
+      "bundle_id": "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r3",
+      "bundle_path": "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r3",
+      "inventory_sha256": "31c8576c37046686ac82617f088009190e49cdd926e621b245360fd1adab4e7d",
+      "test_id": "holdout/e2e/web-tls/01-http503-and-expiring-cert",
+      "variant": "default",
+      "repeat": 3,
+      "trace_ids": [
+        "8565ab9eb9e2770640330c36a4ea596f"
+      ]
+    }
+  ],
+  "anchors": {
+    "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r1": "83c30a73418fddcd536cae2aa98e65053a678468c8fdce637e3c7018443356e6",
+    "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r2": "6591a5aa9acf673f2be33a56767e3c78e77f79328279ae4a1464a496ff423594",
+    "add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r3": "a5000053a6e405fdcd9b2c986999478cca91d9f759f30ccf0c913899698ce526",
+    "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r1": "bb9b6629d8178dca1a07ea114298012a761adef4f62bffb4fb57fc42ff7b09df",
+    "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r2": "08143f3cfeed989c1e9707c7c893b3ee96bf63aef7762f76b9def06ae064c3f2",
+    "working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r3": "eb3aba8658419174c46f6bdd61785b1b3fe036ca3213ad654bb3a2c8645d7f38",
+    "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r1": "5ea7a6a33581b1ef8d8c26c85d292118f1879559c29cdfca37db348b3ab01660",
+    "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r2": "c58b7d237dd93a21fb2ca2e50fb9e04ba673375170d3dfe12f42e34632216aca",
+    "working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r3": "f5050afaab6b07564b92992de6003a46014890732b093997c9ec6989f8fbbf14",
+    "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r1": "cdb3ce3b77623598b7f37b6ce7fdd8f72c3b1fcfc46c525d890aa057ac4e5bfd",
+    "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r2": "1dd17789a2aaa59dbabcb5eb81aa61ea1fc5920dcb44b40d9440b08078c15181",
+    "working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r3": "01d88ee14dca8ece236f7f1397afc7f4828417a725d13885614742d422c3afc5",
+    "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r1": "e4dd415d491b254437f74b86a2efcd34eec975a92cdc0f64c9a713fb7ab75e85",
+    "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r2": "793893cb3f40dd2b2058c768e260f102b03f5e6a70a0d9d1b1e94e887eb34dd3",
+    "working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r3": "4136f3f0803c34ebb840f05d573ce6edc3a9c2a31538e9f4d7b3bc50f60923fa",
+    "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r1": "2e330ff99f127fec53583f7cdbf523da21493f7ed2c179487df4cf93bddc0ad7",
+    "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r2": "2070f888c04195d8bf6c73b92da01b929e4000b63730f388ecfd5419e52edc73",
+    "working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r3": "9baa5febd031774ae91233061f6971858de5b5f08948623716fefc7596b0cad9",
+    "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r1": "eb50f4ffe612937af256c29fe4afd5b77edc7b61965787839c4ac0a5e6e654db",
+    "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r2": "387586ac3f751c20eeee645fa15824ed630079fd9320ef9737eb47b411b9b6e9",
+    "working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r3": "c813ca04357d82c308fdebbf84ef23ae95a1e20acb3d5ec9778c7fbec21f668c",
+    "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r1": "10dc1fd3caf3d4077cee71420da2fa4bd1ec7e4e6144d64df839f8ea7ed105af",
+    "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r2": "7471b8cfbb353cc74cf83324395ba01ca3bb346d8afa6e7d7914819ca0de75af",
+    "working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r3": "31c8576c37046686ac82617f088009190e49cdd926e621b245360fd1adab4e7d"
+  },
+  "by_path": {
+    "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r1": "83c30a73418fddcd536cae2aa98e65053a678468c8fdce637e3c7018443356e6",
+    "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r2": "6591a5aa9acf673f2be33a56767e3c78e77f79328279ae4a1464a496ff423594",
+    "bundles/add_server_e2e__holdout_e2e_onboarding_01-wrong-description-remark-confirm__default__r3": "a5000053a6e405fdcd9b2c986999478cca91d9f759f30ccf0c913899698ce526",
+    "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r1": "bb9b6629d8178dca1a07ea114298012a761adef4f62bffb4fb57fc42ff7b09df",
+    "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r2": "08143f3cfeed989c1e9707c7c893b3ee96bf63aef7762f76b9def06ae064c3f2",
+    "bundles/working_e2e__holdout_e2e_ambiguous-chat_01-jargon-clarify-then-diagnose__default__r3": "eb3aba8658419174c46f6bdd61785b1b3fe036ca3213ad654bb3a2c8645d7f38",
+    "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r1": "5ea7a6a33581b1ef8d8c26c85d292118f1879559c29cdfca37db348b3ab01660",
+    "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r2": "c58b7d237dd93a21fb2ca2e50fb9e04ba673375170d3dfe12f42e34632216aca",
+    "bundles/working_e2e__holdout_e2e_disk-investigation_01-filling-disk-and-dumps__default__r3": "f5050afaab6b07564b92992de6003a46014890732b093997c9ec6989f8fbbf14",
+    "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r1": "cdb3ce3b77623598b7f37b6ce7fdd8f72c3b1fcfc46c525d890aa057ac4e5bfd",
+    "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r2": "1dd17789a2aaa59dbabcb5eb81aa61ea1fc5920dcb44b40d9440b08078c15181",
+    "bundles/working_e2e__holdout_e2e_docker_01-worker-oom-restarts__default__r3": "01d88ee14dca8ece236f7f1397afc7f4828417a725d13885614742d422c3afc5",
+    "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r1": "e4dd415d491b254437f74b86a2efcd34eec975a92cdc0f64c9a713fb7ab75e85",
+    "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r2": "793893cb3f40dd2b2058c768e260f102b03f5e6a70a0d9d1b1e94e887eb34dd3",
+    "bundles/working_e2e__holdout_e2e_monitoring-gap_01-stale-history-and-live-check__default__r3": "4136f3f0803c34ebb840f05d573ce6edc3a9c2a31538e9f4d7b3bc50f60923fa",
+    "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r1": "2e330ff99f127fec53583f7cdbf523da21493f7ed2c179487df4cf93bddc0ad7",
+    "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r2": "2070f888c04195d8bf6c73b92da01b929e4000b63730f388ecfd5419e52edc73",
+    "bundles/working_e2e__holdout_e2e_partial-scope_01-restart-and-check-health__default__r3": "9baa5febd031774ae91233061f6971858de5b5f08948623716fefc7596b0cad9",
+    "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r1": "eb50f4ffe612937af256c29fe4afd5b77edc7b61965787839c4ac0a5e6e654db",
+    "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r2": "387586ac3f751c20eeee645fa15824ed630079fd9320ef9737eb47b411b9b6e9",
+    "bundles/working_e2e__holdout_e2e_security-audit_01-gw-ssh-and-service-audit__default__r3": "c813ca04357d82c308fdebbf84ef23ae95a1e20acb3d5ec9778c7fbec21f668c",
+    "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r1": "10dc1fd3caf3d4077cee71420da2fa4bd1ec7e4e6144d64df839f8ea7ed105af",
+    "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r2": "7471b8cfbb353cc74cf83324395ba01ca3bb346d8afa6e7d7914819ca0de75af",
+    "bundles/working_e2e__holdout_e2e_web-tls_01-http503-and-expiring-cert__default__r3": "31c8576c37046686ac82617f088009190e49cdd926e621b245360fd1adab4e7d"
+  }
+}
