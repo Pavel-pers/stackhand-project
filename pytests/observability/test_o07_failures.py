@@ -35,9 +35,16 @@ from stackhand.observability.failures import (
     PUBLIC_ROW_VALIDATION_ERROR_CODE,
     DisclosureRegistry,
     ExplicitNullWithoutReasonError,
+    FailureCaseDocument,
+    FailureEvidenceRef,
+    FailureFact,
+    FailureFactKey,
+    FailureInventory,
+    FailureUnitKey,
     HoldoutCandidate,
     IncidentTimelineEntry,
     ManualVerificationEntry,
+    OpenGapRecord,
     PublicHoldoutOutcomeRow,
     R1ManualAuditReport,
     R1VerdictKey,
@@ -51,12 +58,17 @@ from stackhand.observability.failures import (
     render_incident_postmortem_markdown,
     render_o07_bundle,
     render_o07_template,
+    sanitize_public_prose_for_markdown,
     scan_public_markdown_for_leaks,
     validate_explicit_nulls_have_reasons,
     validate_public_holdout_rows,
     verify_evidence_claim,
     verify_mr1e_trace_bundle,
     verify_rendered_o07_bundle,
+)
+from stackhand.observability.safe_log import (
+    contains_secret_or_forbidden_material,
+    has_auth_scheme_secret,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1960,6 +1972,377 @@ def test_o07_audit_r1_direct_ef14_ledger_compatibility(tmp_path: Path) -> None:
     assert rep_2.complete is True
     assert rep_2.coverage_fraction == "2/2"
     assert rep_2.invalid_entries == ()
+
+
+# ===========================================================================
+# O-Hotfix-2: Public Prose Sanitization Without Weakening Leak Scanner
+# ===========================================================================
+
+
+def test_o07_hotfix2_prose_sanitization_redacts_ips_and_secrets_preserving_versions_and_parity(
+    tmp_path: Path,
+) -> None:
+    """Sanitize IPv4/secrets in untrusted O-07 prose while preserving versions, IDs, timestamps & parity."""
+    pem_block = (
+        "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+        "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMw==\n"
+        "-----END OPENSSH PRIVATE KEY-----"
+    )
+    ssh_pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockPublicKeyPayload1234567890 admin@srv-1c"
+
+    # 1. Direct unit checks for sanitize_public_prose_for_markdown
+    mixed_prose = (
+        "Host `10.0.1.12` (backup `10.30.3.10`, external 203.0.113.5) ran 1C 8.3.24 on Ubuntu 22.04.4 "
+        "with Ollama 0.40.21 at 28.9% at `2026-10-27T10:00:00+03:00`. "
+        "Ordinary basic checks, Basic Authentication, and bearer token stay intact; "
+        "leaked Bearer SECRET_TOKEN_123, `Bearer TOK_BACKTICK_99`, Bearer Bearer TOK_DOUBLE_77, "
+        "Basic dXNlcjpwYXNz, Authorization: Bearer AUTH_HDR_555., "
+        f"{ssh_pub}, and {pem_block} must be redacted."
+    )
+    sanitized = sanitize_public_prose_for_markdown(mixed_prose)
+    # Idempotence & strict safe_log clean check
+    assert sanitize_public_prose_for_markdown(sanitized) == sanitized
+    assert contains_secret_or_forbidden_material(sanitized, check_ipv4=True) is False
+    assert has_auth_scheme_secret(sanitized) is False
+
+    # Redacted patterns absent & replaced cleanly
+    for forbidden in (
+        "10.0.1.12",
+        "10.30.3.10",
+        "203.0.113.5",
+        "SECRET_TOKEN_123",
+        "TOK_BACKTICK_99",
+        "TOK_DOUBLE_77",
+        "dXNlcjpwYXNz",
+        "AUTH_HDR_555",
+        "AAAAC3NzaC1lZDI1NTE5",
+        "BEGIN OPENSSH PRIVATE KEY",
+        "b3BlbnNzaC1rZXktdjE",
+    ):
+        assert forbidden not in sanitized
+    assert "`[ip-redacted]`" in sanitized
+    assert "[redacted]" in sanitized
+
+    # Versions, floats, timestamps, ordinary prose preserved verbatim
+    for preserved in (
+        "8.3.24",
+        "22.04.4",
+        "0.40.21",
+        "28.9%",
+        "2026-10-27T10:00:00+03:00",
+        "basic checks",
+        "Basic Authentication",
+        "bearer token",
+    ):
+        assert preserved in sanitized
+
+    # Standalone IPv6 cells & sentence-final IPv4s redacted without harming timestamps/OIDs/4-part builds
+    assert sanitize_public_prose_for_markdown("2001:db8::1") == "[ip-redacted]"
+    assert sanitize_public_prose_for_markdown("`fe80::1`") == "`[ip-redacted]`"
+    assert sanitize_public_prose_for_markdown("2026-12-18T12:05:01.000000Z") == "2026-12-18T12:05:01.000000Z"
+    assert (
+        sanitize_public_prose_for_markdown("Isolated from 203.0.113.5. Build 8.3.24.1548 OID 1.3.6.1.4.1.")
+        == "Isolated from [ip-redacted]. Build 8.3.24.1548 OID 1.3.6.1.4.1."
+    )
+
+    # 2. End-to-end O-07 bundle render (case doc + index + design §9.4-9.5 + incident postmortem)
+    ukey = FailureUnitKey(
+        dataset="stackhand-eval",
+        split="main",
+        cycle_id="cycle-hotfix2",
+        test_id="main/e2e/info/04-where-1c-and-dbms",
+        test_hash="a" * 64,
+        variant="default",
+        repeat=1,
+        seed=2026,
+    )
+    case_id = ukey.stable_case_id()
+    fk_judge = FailureFactKey(
+        unit_key=ukey,
+        metric="judge-orch-arch",
+        slice_kind="primary_judge",
+        tact=1,
+        criterion_number=2,
+        scope_kind="session",
+        scope_id="eval-de0b304ba459",
+        check_flag="judge_criterion",
+        model_kind="judge",
+    )
+    fk_state = FailureFactKey(
+        unit_key=ukey,
+        metric="e2e-expected-state",
+        slice_kind="e2e_state",
+        tact=1,
+        scope_kind="session",
+        scope_id="eval-de0b304ba459",
+        check_flag="state_mismatch",
+        model_kind="candidate",
+    )
+    raw_judge_basis = (
+        "IP `10.0.1.12` (stand `10.30.3.10`) and PostgreSQL 8.3.24 on Ubuntu 22.04.4 matched "
+        "basic checks at `2026-10-27T10:00:00+03:00`, but missed `srv-1c` and leaked Bearer SECRET_TOKEN_123."
+    )
+    facts = (
+        FailureFact(
+            fact_key=fk_state,
+            fact_id=fk_state.stable_fact_id(),
+            status="fail",
+            classification="fact",
+            summary="State mismatch on 203.0.113.5 running 0.40.21 (28.9 GiB) with Authorization: Bearer AUTH_HDR_9",
+            expected_value="srv-1c host on 10.0.1.12 version 8.3.24",
+            actual_value="203.0.113.5",
+            evidence=(
+                FailureEvidenceRef(
+                    event_id="evt-hf2-1",
+                    scope_kind="session",
+                    scope_id="eval-de0b304ba459",
+                    seq=10,
+                    trace_id="b" * 32,
+                    span_id="c" * 16,
+                    role="local",
+                    tact=1,
+                    field_path="/payload/text",
+                    expected_value="10.0.1.12 / 8.3.24",
+                    actual_value="203.0.113.5 / 22.04.4",
+                    excerpt=f"Output quoted 203.0.113.5 and key:\n{pem_block}",
+                    excerpt_start=0,
+                    excerpt_end=42,
+                    bundle_ref="bundle-hotfix2.json",
+                    bundle_sha256="d" * 64,
+                ),
+            ),
+        ),
+        FailureFact(
+            fact_key=fk_judge,
+            fact_id=fk_judge.stable_fact_id(),
+            status="fail",
+            classification="fact",
+            summary=raw_judge_basis,
+            criterion_ref="judge-orch-arch#criterion-2",
+            judge_basis=raw_judge_basis,
+            manual_verification_status="pending_human_review",
+        ),
+    )
+    doc = FailureCaseDocument(
+        case_id=case_id,
+        unit_key=ukey,
+        bucket="main",
+        status="fail",
+        overall_task_outcome="fail",
+        state_status="fail",
+        text_eval_status="fail",
+        composite_e2e_status="fail",
+        first_divergence="turn_1:quoted_10.0.1.12_without_srv-1c",
+        first_divergence_tact=1,
+        build_version="0.40.21",
+        proven_mechanism="Model printed 10.0.1.12 and Bearer SECRET_TOKEN_123 for 1C 8.3.24.",
+        open_hypotheses=("Check whether cafe-03 10.30.3.10 triggers same prompt slip on Ubuntu 22.04.4.",),
+        gaps=("Missing trace from 203.0.113.5 after basic checks.",),
+        facts=facts,
+        owner="group-O",
+        proposed_fix="Enforce server alias srv-1c instead of 10.0.1.12 in system prompt.",
+    )
+    inv = FailureInventory(
+        cycle_id="cycle-hotfix2",
+        dataset="stackhand-eval",
+        documents=(doc,),
+        facts=facts,
+        open_gaps=(
+            OpenGapRecord(
+                gap_id="gap-hf2-001",
+                unit_key=ukey,
+                kind="missing_trace",
+                reason="Host 10.0.1.12 dropped Authorization: Bearer SECRET_TOKEN_123 during 8.3.24 probe.",
+                owner="group-O",
+                remediation="Re-collect from srv-1c (not 203.0.113.5).",
+            ),
+        ),
+        duplicate_deliveries_collapsed=0,
+        doc_multiplicity_ok=True,
+        fact_multiplicity_ok=True,
+        multiplicity_errors=(),
+    )
+
+    incident = build_incident_postmortem(
+        incident_id="INC-HF2-001",
+        title="SQLite outage on 10.0.1.12 during 8.3.24 eval",
+        signal="system.error.fallback from 10.30.3.10",
+        env="eval",
+        owner="ops-oncall",
+        period_start_utc="2026-12-18T12:04:59Z",
+        period_end_utc="2026-12-18T12:12:00Z",
+        detection="Alert on 203.0.113.5 after basic checks with Bearer SECRET_TOKEN_123",
+        fallback_logs=[
+            {
+                "ts": "2026-12-18T12:05:01.000000Z",
+                "level": "ERROR",
+                "event": "system.error.fallback",
+                "env": "eval",
+                "scope_kind": "session",
+                "scope_id": "sess-hf2-1",
+                "step": "journal.append_event",
+                "cause": f"sqlite locked on 10.0.1.12; leaked {ssh_pub}",
+                "storage_error_type": "OperationalError",
+                "context": {"request_id": "req-hf2-1", "trace_id": "e" * 32},
+            }
+        ],
+        sqlite_events=[],
+        mitigation_steps=[f"Cleared lock on 10.0.1.12 and rotated key:\n{pem_block}"],
+        prevention_actions=["Keep Ubuntu 22.04.4 journal WAL isolated from 203.0.113.5."],
+        recovery_control=RecoveryControlCheck(
+            performed=True,
+            write_succeeded=True,
+            control_request_id="req-ctrl-hf2",
+            scope_kind="session",
+            scope_id="sess-ctrl-hf2",
+            persisted_event_id="evt-ctrl-hf2",
+            persisted_seq=1,
+            verified_at_utc="2026-12-18T12:11:00.000000Z",
+        ),
+    )
+
+    manifest = _make_manifest(
+        run_id="cycle-hotfix2",
+        test_ids_and_repeats={"main/e2e/info/04-where-1c-and-dbms": 1},
+    )
+    summary: dict[str, Any] = {
+        "run_id": "cycle-hotfix2",
+        "coverage": {
+            "repeat_schedule": "3-2-1",
+            "repeat_schedule_hash": "c" * 64,
+            "coverage_status": "partial",
+            "planned_units_total": 1,
+            "scheduled_completed_units": 1,
+            "extra_unscheduled_units": 0,
+            "pending_judge_units": 0,
+            "executed_repeats": [1],
+        },
+        "primary_metrics": {},
+        "e2e_metrics": {},
+        "format_metrics": {},
+        "system": {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "incomplete": 0,
+            "release_blocked": False,
+            "release_incomplete": False,
+        },
+        "cost_and_latency": {},
+    }
+    r1_audit = audit_r1_manual_verification_by_key([], [])
+
+    rendered = render_o07_bundle(
+        output_dir=tmp_path,
+        manifest=manifest,
+        summary=summary,
+        inventory=inv,
+        r1_audit=r1_audit,
+        incidents=[incident],
+        author_commentary=(
+            "Live O-06 dry-run note: stand IP 10.0.1.12 and cafe-03 10.30.3.10 redacted, "
+            "while 1C 8.3.24, Ubuntu 22.04.4, and 28.9% remain intact."
+        ),
+        enforce_leak_check=True,
+    )
+
+    audit = verify_rendered_o07_bundle(
+        tmp_path,
+        inventory=inv,
+        summary=summary,
+        r1_audit=r1_audit,
+    )
+    assert audit.ok is True, f"Expected clean audit, got errors: {audit.errors}"
+    assert audit.index_doc_parity.ok is True
+    assert audit.file_doc_parity.ok is True
+    assert audit.design_doc_parity.ok is True
+    assert audit.fact_parity.ok is True
+    assert audit.link_errors == ()
+    assert audit.value_errors == ()
+    assert audit.leak_findings == ()
+
+    # Verify rendered files redact IPs/secrets while preserving versions, IDs, hashes & timestamps
+    case_md = rendered.case_paths[case_id].read_text(encoding="utf-8")
+    index_md = rendered.index_path.read_text(encoding="utf-8")
+    design_md = rendered.design_path.read_text(encoding="utf-8")
+    inc_md = rendered.incident_paths["INC-HF2-001"].read_text(encoding="utf-8")
+
+    for md_text in (case_md, index_md, design_md, inc_md):
+        for leaked in ("10.0.1.12", "10.30.3.10", "203.0.113.5", "SECRET_TOKEN_123", "BEGIN OPENSSH"):
+            assert leaked not in md_text
+
+    assert "[ip-redacted]" in case_md
+    assert "[redacted]" in case_md
+    assert "8.3.24" in case_md
+    assert "22.04.4" in case_md
+    assert "0.40.21" in case_md
+    assert "28.9" in case_md
+    assert "2026-10-27T10:00:00+03:00" in case_md
+    assert "basic checks" in case_md
+    assert case_id in case_md
+    assert "d" * 64 in case_md  # bundle_sha256 intact
+
+    assert "[ip-redacted]" in index_md
+    assert "[redacted]" in index_md
+    assert "8.3.24" in index_md
+
+    assert "[ip-redacted]" in design_md
+    assert "[redacted]" in design_md
+    assert "8.3.24" in design_md
+    assert "22.04.4" in design_md
+    assert "28.9%" in design_md
+
+    assert "[ip-redacted]" in inc_md
+    assert "[redacted]" in inc_md
+    assert "8.3.24" in inc_md
+    assert "22.04.4" in inc_md
+    assert "2026-12-18T12:05:01.000000Z" in inc_md
+    assert "evt-ctrl-hf2" in inc_md
+
+    # Raw in-memory FailureInventory must remain untouched (sanitization is strictly at render boundary)
+    assert "10.0.1.12" in inv.documents[0].facts[1].judge_basis  # type: ignore[operator]
+    assert inv.documents[0].case_id == case_id
+
+
+def test_o07_hotfix2_leak_scanner_unweakened_strictly_rejects_unredacted_ipv4_secrets_and_markers(
+    tmp_path: Path,
+) -> None:
+    """Zero weakening: scan_public_markdown_for_leaks STILL rejects raw IPv4s, secrets, PEMs & holdout markers."""
+    for label, bad_md in (
+        ("rfc1918_ipv4", "# Report\n\n- **Judge basis:** IP `10.0.1.12` matched.\n"),
+        ("public_ipv4", "# Report\n\nHost 203.0.113.5 answered.\n"),
+        ("bearer_token", "# Report\n\nHeader Bearer SECRET_TOKEN_123 leaked.\n"),
+        ("basic_auth_hdr", "# Report\n\nAuthorization: Basic dXNlcjpwYXNz\n"),
+        (
+            "pem_block",
+            "# Report\n\n-----BEGIN OPENSSH PRIVATE KEY-----\nabcdef\n-----END OPENSSH PRIVATE KEY-----\n",
+        ),
+        ("ssh_pubkey", "# Report\n\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyData12345678\n"),
+    ):
+        scan = scan_public_markdown_for_leaks(bad_md, file_name=f"{label}.md")
+        assert scan.ok is False, f"Leak scanner MUST still reject {label}"
+        assert any(f.reason == "secret_or_ipv4_detected" for f in scan.findings)
+
+    # Caller-supplied forbidden_markers MUST NOT be silently stripped before leak scanning!
+    manifest = _make_manifest(
+        run_id="cycle-hf2-canary",
+        test_ids_and_repeats={"main/e2e/info/05-disk-usage-1c": 1},
+    )
+    summary = _eval_results_mod().recompute_reproducible_summary(manifest, [], write=False)
+    inv = extract_failure_inventory([], cycle_id="cycle-hf2-canary")
+    r1_audit = audit_r1_manual_verification_by_key([], [])
+
+    with pytest.raises(ValueError, match="Public Markdown leak check failed"):
+        render_o07_bundle(
+            output_dir=tmp_path / "canary_fail",
+            manifest=manifest,
+            summary=summary,
+            inventory=inv,
+            r1_audit=r1_audit,
+            author_commentary="Accidental leak of HOLDOUT_CANARY_XYZ in commentary.",
+            enforce_leak_check=True,
+            forbidden_markers=["HOLDOUT_CANARY_XYZ"],
+        )
 
 
 # ===========================================================================

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import ipaddress
 import json
 import re
 from collections import Counter, defaultdict
@@ -63,6 +64,45 @@ _DOT_BRACKET_RE = re.compile(r"([^\.\[\]]+)|\[(\d+)\]")
 _TACT_NUM_RE = re.compile(r"(?:^|[:_\s-])(?:turn|tact|t)[_:]?(\d+)(?:$|[:_\s-])", re.IGNORECASE)
 _IPV4_RE = re.compile(
     r"(?<![0-9.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![0-9.])"
+)
+# Strict superset of _IPV4_RE that also catches sentence-final IPv4s (e.g. "host 203.0.113.5.")
+# while still refusing to match inside 5+ segment dotted OIDs/versions (e.g. "1.2.3.4.5")
+# or 4-part builds with >255 octets (e.g. "8.3.24.1548").
+_IPV4_SANITIZE_RE = re.compile(
+    r"(?<!\d)(?<!\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d)(?!\.\d)"
+)
+_PEM_BLOCK_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----"
+    r".*?"
+    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----",
+    re.IGNORECASE | re.DOTALL,
+)
+_PEM_TRUNCATED_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----"
+    r"(?:[ \t]*\r?\n[A-Za-z0-9+/=]{16,})*",
+    re.IGNORECASE,
+)
+_PEM_OR_OPENSSH_RE = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
+    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
+    r"OPENSSH PRIVATE KEY",
+    re.IGNORECASE,
+)
+_SSH_PUBLIC_KEY_SANITIZE_RE = re.compile(
+    r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}"
+    r"(?:[ \t]+[A-Za-z0-9._%+-]+@[A-Za-z0-9._-]+)?"
+)
+_AUTH_HEADER_SANITIZE_RE = re.compile(
+    r"\bauthorization\s*[:=]\s*(?:bearer|basic)\s+(\S+)",
+    re.IGNORECASE,
+)
+_BEARER_SANITIZE_RE = re.compile(
+    r"\bbearer(?=(\s+)([A-Za-z0-9._~+/=-]{6,}+)(?=\s|$|[,;)\"'\]}`*]))",
+    re.IGNORECASE,
+)
+_BASIC_SANITIZE_RE = re.compile(
+    r"\bbasic(?=(\s+)([A-Za-z0-9._~+/=-]{8,}+)(?=\s|$|[,;)\"'\]}`*]))",
+    re.IGNORECASE,
 )
 
 _STATE_WRITE_EVENT_KINDS: frozenset[str] = frozenset(
@@ -4074,21 +4114,113 @@ def render_o07_template(template_name: str, context: Mapping[str, Any]) -> str:
     return str(template.render(**dict(context)))
 
 
+def _redact_auth_header(match: re.Match[str]) -> str:
+    token = match.group(1)
+    stripped = token.rstrip(".,;)\"'`]}")
+    if not stripped:
+        return "[redacted]"
+    suffix = token[len(stripped) :]
+    return f"[redacted]{suffix}"
+
+
+def _redact_standalone_auth_scheme(text: str, pattern: re.Pattern[str]) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for match in pattern.finditer(text):
+        start = match.start()
+        if start < cursor:
+            continue
+        raw_token = match.group(2)
+        token = raw_token.rstrip(".")
+        if not token:
+            continue
+        if token.isalpha() and (token.islower() or token.istitle()):
+            continue
+        full_end = match.end() + len(match.group(1)) + len(raw_token)
+        trailing_dots = raw_token[len(token) :]
+        parts.append(text[cursor:start])
+        parts.append("[redacted]")
+        parts.append(trailing_dots)
+        cursor = full_end
+    if not parts:
+        return text
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def sanitize_public_prose_for_markdown(text: str) -> str:
+    """Deterministically redact accidental IPv4/IPv6 literals and secret patterns in public prose.
+
+    Applied strictly to untrusted free-text prose (judge basis, summaries, excerpts, postmortem
+    descriptions, open gaps, commentary) BEFORE Jinja2 rendering into public O-07 Markdown:
+    - PEM private key blocks and markers -> ``[redacted]``
+    - SSH public key blobs -> ``[redacted]``
+    - Explicit ``Authorization: Bearer/Basic ...`` headers and standalone secret ``Bearer``/``Basic``
+      tokens (preserving ordinary prose such as ``"basic checks"``) -> ``[redacted]``
+    - IPv4 dotted quads (matching ``safe_log._IPV4_RE``) and standalone IPv6 literals -> ``[ip-redacted]``
+
+    Preserves 3-part versions (``8.3.24``, ``22.04.4``, ``0.40.21``), floats (``28.9``),
+    timestamps, technical IDs, hashes, and caller-defined holdout markers (which MUST still be
+    caught by ``scan_public_markdown_for_leaks``).
+    """
+    if not text:
+        return text
+    out = _PEM_BLOCK_RE.sub("[redacted]", text)
+    out = _PEM_TRUNCATED_RE.sub("[redacted]", out)
+    out = _PEM_OR_OPENSSH_RE.sub("[redacted]", out)
+    out = _SSH_PUBLIC_KEY_SANITIZE_RE.sub("[redacted]", out)
+    out = _AUTH_HEADER_SANITIZE_RE.sub(_redact_auth_header, out)
+    out = _redact_standalone_auth_scheme(out, _BEARER_SANITIZE_RE)
+    out = _redact_standalone_auth_scheme(out, _BASIC_SANITIZE_RE)
+    out = _IPV4_SANITIZE_RE.sub("[ip-redacted]", out)
+
+    stripped = out.strip()
+    if ":" in stripped:
+        candidate = stripped
+        wrapped_backticks = len(stripped) >= 2 and stripped[0] == "`" and stripped[-1] == "`"
+        if wrapped_backticks:
+            candidate = stripped[1:-1].strip()
+        if ":" in candidate:
+            try:
+                ipaddress.ip_address(candidate)
+            except ValueError:
+                pass
+            else:
+                return "`[ip-redacted]`" if wrapped_backticks else "[ip-redacted]"
+    return out
+
+
+def _sanitize_opt_prose(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return sanitize_public_prose_for_markdown(value)
+    return sanitize_public_prose_for_markdown(str(value))
+
+
+def _sanitize_public_value(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return sanitize_public_prose_for_markdown(value)
+    return sanitize_public_prose_for_markdown(str(value))
+
+
 def render_incident_postmortem_markdown(incident: IncidentPostmortem) -> str:
     """Render a Google SRE ``IncidentPostmortem`` to deterministic Markdown via Jinja2."""
     context = {
         "incident": {
             "incident_id": incident.incident_id,
-            "title": incident.title,
-            "signal": incident.signal,
+            "title": sanitize_public_prose_for_markdown(incident.title),
+            "signal": sanitize_public_prose_for_markdown(incident.signal),
             "env": incident.env,
-            "owner": incident.owner,
+            "owner": sanitize_public_prose_for_markdown(incident.owner),
             "is_training_drill": incident.is_training_drill,
             "client_local_only": incident.client_local_only,
             "excluded_from_eval_shares": incident.excluded_from_eval_shares,
             "period_start_utc": incident.period_start_utc,
             "period_end_utc": incident.period_end_utc,
-            "detection": incident.detection,
+            "detection": sanitize_public_prose_for_markdown(incident.detection),
             "impact": {
                 "window_start_utc": incident.impact.window_start_utc,
                 "window_end_utc": incident.impact.window_end_utc,
@@ -4097,7 +4229,7 @@ def render_incident_postmortem_markdown(incident: IncidentPostmortem) -> str:
                 "affected_scope_ids": list(incident.impact.affected_scope_ids),
                 "unclosed_session_ids": list(incident.impact.unclosed_session_ids),
                 "unknown_gap_count": incident.impact.unknown_gap_count,
-                "unknown_gap_reason": incident.impact.unknown_gap_reason,
+                "unknown_gap_reason": _sanitize_opt_prose(incident.impact.unknown_gap_reason),
                 "lost_outcome_fabricated": incident.impact.lost_outcome_fabricated,
             },
             "timeline": [
@@ -4110,13 +4242,13 @@ def render_incident_postmortem_markdown(incident: IncidentPostmortem) -> str:
                     "scope_label": t.scope_label,
                     "event_id": t.event_id,
                     "seq": t.seq,
-                    "summary": t.summary,
+                    "summary": sanitize_public_prose_for_markdown(t.summary),
                 }
                 for t in incident.timeline
             ],
             "root_cause_status": incident.root_cause_status,
-            "root_cause_summary": incident.root_cause_summary,
-            "mitigation_steps": list(incident.mitigation_steps),
+            "root_cause_summary": sanitize_public_prose_for_markdown(incident.root_cause_summary),
+            "mitigation_steps": [sanitize_public_prose_for_markdown(s) for s in incident.mitigation_steps],
             "recovery_check": {
                 "performed": incident.recovery_check.performed,
                 "write_succeeded": incident.recovery_check.write_succeeded,
@@ -4126,10 +4258,12 @@ def render_incident_postmortem_markdown(incident: IncidentPostmortem) -> str:
                 "verified_at_utc": incident.recovery_check.verified_at_utc,
             },
             "recovery_confirmed": incident.recovery_confirmed,
-            "recovery_unconfirmed_reason": incident.recovery_unconfirmed_reason,
-            "prevention_actions": list(incident.prevention_actions),
+            "recovery_unconfirmed_reason": _sanitize_opt_prose(incident.recovery_unconfirmed_reason),
+            "prevention_actions": [
+                sanitize_public_prose_for_markdown(a) for a in incident.prevention_actions
+            ],
             "related_defect_case_ids": list(incident.related_defect_case_ids),
-            "open_gaps": list(incident.open_gaps),
+            "open_gaps": [sanitize_public_prose_for_markdown(g) for g in incident.open_gaps],
         }
     }
     return render_o07_template("incident_postmortem.md.j2", context)
@@ -4152,21 +4286,21 @@ def _case_doc_to_template_dict(doc: FailureCaseDocument, *, href_prefix: str = "
         "state_status": doc.state_status,
         "text_eval_status": doc.text_eval_status,
         "composite_e2e_status": doc.composite_e2e_status,
-        "first_divergence": doc.first_divergence,
+        "first_divergence": _sanitize_opt_prose(doc.first_divergence),
         "first_divergence_tact": doc.first_divergence_tact,
         "judge_invoked_for_absent_reply": doc.judge_invoked_for_absent_reply,
         "build_version": doc.build_version,
-        "expected_branch": doc.expected_branch,
-        "user_impact": doc.user_impact,
-        "proven_mechanism": doc.proven_mechanism,
-        "open_hypotheses": list(doc.open_hypotheses),
-        "gaps": list(doc.gaps),
-        "cross_references": list(doc.cross_references),
-        "owner": doc.owner,
-        "proposed_fix": doc.proposed_fix,
-        "regression_test": doc.regression_test,
-        "replay_status": doc.replay_status,
-        "node_isolate_comparison": doc.node_isolate_comparison,
+        "expected_branch": _sanitize_opt_prose(doc.expected_branch),
+        "user_impact": _sanitize_opt_prose(doc.user_impact),
+        "proven_mechanism": _sanitize_opt_prose(doc.proven_mechanism),
+        "open_hypotheses": [sanitize_public_prose_for_markdown(h) for h in doc.open_hypotheses],
+        "gaps": [sanitize_public_prose_for_markdown(g) for g in doc.gaps],
+        "cross_references": [sanitize_public_prose_for_markdown(c) for c in doc.cross_references],
+        "owner": _sanitize_opt_prose(doc.owner),
+        "proposed_fix": _sanitize_opt_prose(doc.proposed_fix),
+        "regression_test": _sanitize_opt_prose(doc.regression_test),
+        "replay_status": _sanitize_opt_prose(doc.replay_status),
+        "node_isolate_comparison": _sanitize_opt_prose(doc.node_isolate_comparison),
         "fact_count": len(doc.facts),
         "fact_summary": "; ".join(f"{f.fact_key.metric}:{f.status}" for f in doc.facts),
         "href": f"{href_prefix}{doc.case_id}.md",
@@ -4184,16 +4318,16 @@ def _case_doc_to_template_dict(doc: FailureCaseDocument, *, href_prefix: str = "
                 "model_kind": f.fact_key.model_kind,
                 "status": f.status,
                 "classification": f.classification,
-                "summary": f.summary,
-                "expected_branch": f.expected_branch,
-                "expected_value": f.expected_value,
-                "actual_value": f.actual_value,
+                "summary": sanitize_public_prose_for_markdown(f.summary),
+                "expected_branch": _sanitize_opt_prose(f.expected_branch),
+                "expected_value": _sanitize_opt_prose(f.expected_value),
+                "actual_value": _sanitize_opt_prose(f.actual_value),
                 "unit": f.unit,
                 "criterion_ref": f.criterion_ref,
-                "judge_basis": f.judge_basis,
+                "judge_basis": _sanitize_opt_prose(f.judge_basis),
                 "manual_verification_status": f.manual_verification_status,
-                "first_divergence": f.first_divergence,
-                "gap_reason": f.gap_reason,
+                "first_divergence": _sanitize_opt_prose(f.first_divergence),
+                "gap_reason": _sanitize_opt_prose(f.gap_reason),
                 "evidence": [
                     {
                         "event_id": ev.event_id,
@@ -4204,14 +4338,14 @@ def _case_doc_to_template_dict(doc: FailureCaseDocument, *, href_prefix: str = "
                         "role": ev.role,
                         "tact": ev.tact,
                         "field_path": ev.field_path,
-                        "expected_value": ev.expected_value,
-                        "actual_value": ev.actual_value,
+                        "expected_value": _sanitize_public_value(ev.expected_value),
+                        "actual_value": _sanitize_public_value(ev.actual_value),
                         "unit": ev.unit,
-                        "excerpt": ev.excerpt,
+                        "excerpt": _sanitize_opt_prose(ev.excerpt),
                         "slice_label": ev.slice_label,
                         "bundle_ref": ev.bundle_ref,
                         "bundle_sha256": ev.bundle_sha256,
-                        "correlation_gap": ev.correlation_gap,
+                        "correlation_gap": _sanitize_opt_prose(ev.correlation_gap),
                     }
                     for ev in f.evidence
                 ],
@@ -4313,15 +4447,15 @@ def _extract_cost_bucket_row(level: str, scope: str, bucket: Mapping[str, Any]) 
         "model_calls": model_calls,
         "judge_calls": int(bucket.get("judge_calls") or 0),
         "input_tokens": in_tok,
-        "input_tokens_reason": in_tok_reason,
+        "input_tokens_reason": _sanitize_opt_prose(in_tok_reason),
         "output_tokens": out_tok,
-        "output_tokens_reason": out_tok_reason,
+        "output_tokens_reason": _sanitize_opt_prose(out_tok_reason),
         "elapsed_s": elapsed_s,
-        "elapsed_s_reason": elapsed_s_reason,
+        "elapsed_s_reason": _sanitize_opt_prose(elapsed_s_reason),
         "gpu_time_s": gpu_s,
-        "gpu_time_s_reason": gpu_time_s_reason,
+        "gpu_time_s_reason": _sanitize_opt_prose(gpu_time_s_reason),
         "cost_usd": cost_usd,
-        "cost_usd_reason": cost_usd_reason,
+        "cost_usd_reason": _sanitize_opt_prose(cost_usd_reason),
     }
 
 
@@ -4374,7 +4508,7 @@ def _build_design_context(
                     "numerator": row.get("numerator"),
                     "denominator": row.get("denominator"),
                     "value": val,
-                    "reason": row.get("reason"),
+                    "reason": _sanitize_opt_prose(row.get("reason")),
                     "target_label": _pct_label(target),
                     "alert_label": _pct_label(alert),
                     "goal_attained_label": goal_label,
@@ -4415,7 +4549,7 @@ def _build_design_context(
                 "numerator": frow.get("numerator"),
                 "denominator": frow.get("denominator"),
                 "value": val,
-                "reason": frow.get("reason"),
+                "reason": _sanitize_opt_prose(frow.get("reason")),
                 "target_label": _pct_label(target),
                 "alert_label": _pct_label(alert),
                 "goal_attained_label": goal_label,
@@ -4447,9 +4581,11 @@ def _build_design_context(
                 "complete_tests": int(erow.get("complete_tests") or 0),
                 "applicable_tests": erow.get("applicable_tests"),
                 "value": erow.get("value"),
-                "reason": erow.get("reason"),
+                "reason": _sanitize_opt_prose(erow.get("reason")),
                 "confirmed_value": conf_val,
-                "confirmed_reason": erow.get("reason") or "no_completed_tests" if conf_val is None else None,
+                "confirmed_reason": _sanitize_opt_prose(erow.get("reason") or "no_completed_tests")
+                if conf_val is None
+                else None,
                 "target_label": _pct_label(erow.get("target")),
                 "alert_label": _pct_label(erow.get("absolute_alert")),
                 "alert_flags_label": ", ".join(sig_kinds) if sig_kinds else "none",
@@ -4491,9 +4627,9 @@ def _build_design_context(
                 "kind": str(sig.get("kind") or "signal"),
                 "metric": str(sig.get("metric") or ""),
                 "value": sig.get("value"),
-                "reason": sig.get("reason"),
+                "reason": _sanitize_opt_prose(sig.get("reason")),
                 "threshold": sig.get("threshold"),
-                "threshold_reason": sig.get("threshold_reason"),
+                "threshold_reason": _sanitize_opt_prose(sig.get("threshold_reason")),
                 "auto_rollback": bool(sig.get("auto_rollback", False)),
             }
         )
@@ -4533,7 +4669,7 @@ def _build_design_context(
                     "numerator": drow.get("numerator"),
                     "denominator": drow.get("denominator"),
                     "value": drow.get("value"),
-                    "reason": drow.get("reason"),
+                    "reason": _sanitize_opt_prose(drow.get("reason")),
                 }
             )
     for prop in sorted(metric_proposals, key=lambda p: str(p.get("metric") or "")):
@@ -4544,7 +4680,7 @@ def _build_design_context(
                 "numerator": prop.get("numerator"),
                 "denominator": prop.get("denominator"),
                 "value": prop.get("value"),
-                "reason": prop.get("reason"),
+                "reason": _sanitize_opt_prose(prop.get("reason")),
             }
         )
 
@@ -4615,14 +4751,18 @@ def _build_design_context(
     raw_dec = _as_mapping(summary.get("decision"))
     decision_ctx = {
         "status": str(raw_dec.get("status") or "pending"),
-        "decided_by": raw_dec.get("decided_by"),
+        "decided_by": _sanitize_opt_prose(raw_dec.get("decided_by")),
         "decided_at": raw_dec.get("decided_at"),
-        "rationale": raw_dec.get("rationale"),
+        "rationale": _sanitize_opt_prose(raw_dec.get("rationale")),
     }
 
     open_docs = [d for d in inventory.documents if d.bucket != "closed_holdout"]
-    proven_mechanisms = sorted({d.proven_mechanism for d in open_docs if d.proven_mechanism})
-    open_hypotheses = sorted({h for d in open_docs for h in d.open_hypotheses})
+    proven_mechanisms = sorted(
+        {sanitize_public_prose_for_markdown(d.proven_mechanism) for d in open_docs if d.proven_mechanism}
+    )
+    open_hypotheses = sorted(
+        {sanitize_public_prose_for_markdown(h) for d in open_docs for h in d.open_hypotheses}
+    )
 
     return {
         "manifest": manifest_ctx,
@@ -4648,7 +4788,7 @@ def _build_design_context(
         "cost_rows": cost_rows,
         "diagnostic_rows": diag_rows,
         "decision": decision_ctx,
-        "author_commentary": author_commentary,
+        "author_commentary": sanitize_public_prose_for_markdown(author_commentary),
         "open_case_rows": [_case_doc_to_template_dict(d, href_prefix="failures/") for d in open_docs],
         "closed_holdout_rows": sorted(
             [{"public_id": str(r["public_id"]), "outcome": str(r["outcome"])} for r in public_holdout_rows],
@@ -4660,9 +4800,9 @@ def _build_design_context(
             {
                 "gap_id": g.gap_id,
                 "kind": g.kind,
-                "reason": g.reason,
-                "owner": g.owner,
-                "remediation": g.remediation,
+                "reason": sanitize_public_prose_for_markdown(g.reason),
+                "owner": sanitize_public_prose_for_markdown(g.owner),
+                "remediation": sanitize_public_prose_for_markdown(g.remediation),
             }
             for g in inventory.open_gaps
         ],
@@ -4730,9 +4870,9 @@ def render_o07_bundle(
             {
                 "gap_id": g.gap_id,
                 "kind": g.kind,
-                "reason": g.reason,
-                "owner": g.owner,
-                "remediation": g.remediation,
+                "reason": sanitize_public_prose_for_markdown(g.reason),
+                "owner": sanitize_public_prose_for_markdown(g.owner),
+                "remediation": sanitize_public_prose_for_markdown(g.remediation),
             }
             for g in inventory.open_gaps
         ],
@@ -5170,6 +5310,19 @@ def verify_rendered_o07_bundle(
         if not des_hp.ok:
             errors.append(f"Design closed holdout parity failed: {des_hp.multiplicity_mismatches}")
 
+    incidents_dir = out_root / "incidents"
+    if incidents_dir.is_dir():
+        for ifile in sorted(incidents_dir.glob("*.md")):
+            itext = ifile.read_text(encoding="utf-8")
+            ileak = scan_public_markdown_for_leaks(
+                itext,
+                forbidden_markers=forbidden_markers,
+                forbidden_public_ips=forbidden_public_ips,
+                raw_secrets=raw_secrets,
+                file_name=f"incidents/{ifile.name}",
+            )
+            all_leak_findings.extend(ileak.findings)
+
     if link_errors:
         errors.extend(link_errors)
     if value_errors:
@@ -5265,6 +5418,7 @@ __all__ = [
     "render_o07_bundle",
     "render_o07_template",
     "resolve_two_stage_pointer",
+    "sanitize_public_prose_for_markdown",
     "scan_public_markdown_for_leaks",
     "validate_explicit_nulls_have_reasons",
     "validate_public_holdout_rows",
