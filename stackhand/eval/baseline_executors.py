@@ -29,6 +29,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -46,15 +47,29 @@ from stackhand.agents.acceptance import (
     drive_wait_step,
     extract_wait_point,
 )
+from stackhand.agents.dispatch import ResolvedDelegateTarget
 from stackhand.app.db import create_sqlite_engine
-from stackhand.app.graph_adapter import LangGraphSessionRunner
-from stackhand.app.install import H04RightsRechecker, InstallManifestSpec
+from stackhand.app.graph_adapter import BaselineAdmission, LangGraphSessionRunner
+from stackhand.app.install import H04RightsRechecker, InstallCommitCoordinator, InstallManifestSpec
 from stackhand.app.journal import JournalStore
+from stackhand.app.preflight import H04PreflightChecker
+from stackhand.app.production import extract_backup_dirs_from_passport
 from stackhand.app.replay import BuildIdentity, ManifestIdentity
 from stackhand.app.schemas import CreateSessionRequest
-from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
+from stackhand.app.servers import (
+    ServerFormInput,
+    ServerNotFoundError,
+    ServerRepository,
+    TransportCredentials,
+    form_to_transport_credentials,
+    validate_server_form,
+)
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.baseline.onboarding import BaselineOnboarding, BaselinePreflightChecker, BaselineProfileProbe
+from stackhand.baseline.runtime import BaselineRuntime, ServerUnavailable
+from stackhand.baseline.session_adapter import BaselineSessionRunner
+from stackhand.baseline.types import Architecture, ServerDescription
 from stackhand.eval.judge import (
     ALL_RUBRICS,
     attach_server_passport_to_material,
@@ -149,6 +164,7 @@ class StandExecutionConfig:
     """Configuration for executing E17 baseline stages in ``live`` (L40 + 6 VPS) or ``virtual`` mode."""
 
     stand_mode: StandMode = "live"
+    architecture: Architecture = "agentic"
     ollama_url: str = "http://127.0.0.1:11434"
     topology_path: Path = field(default_factory=lambda: DEFAULT_TOPOLOGY_PATH)
     evalbot_key_path: Path = field(default_factory=lambda: DEFAULT_EVALBOT_KEY_PATH)
@@ -1305,6 +1321,37 @@ def _collect_sessions_events_and_export(
     )
 
 
+def _baseline_public_final(events: Sequence[NormalizedEvent]) -> tuple[str | None, Any, str | None]:
+    """Use Baseline's public outputs and correlate text with its accepted native action."""
+    for index in range(len(events) - 1, -1, -1):
+        event = events[index]
+        payload = event.payload
+        if event.kind != "message":
+            continue
+        if event.role == "baseline" and payload.get("public_kind") == "question":
+            return "ask-user", payload.get("text"), event.event_id
+        if event.role == "baseline" and payload.get("public_kind") == "card":
+            return "confirmation", {
+                "server-name": payload.get("server_name"),
+                "short-desc": payload.get("short_desc"),
+                "tags-short-desc": payload.get("tags_short_desc"),
+            }, event.event_id
+        text = payload.get("text")
+        if event.role == "baseline" and payload.get("speaker") == "assistant" and isinstance(text, str):
+            for model in reversed(events[:index]):
+                if model.kind != "model.finished" or model.role != "baseline" or model.scope_id != event.scope_id:
+                    continue
+                output = model.payload.get("output") or {}
+                calls = output.get("tool_calls") or []
+                if (
+                    len(calls) == 1 and calls[0].get("name") in ("answer-user", "reject")
+                    and (calls[0].get("args") or {}).get("text") == text
+                ):
+                    return calls[0]["name"], text, event.event_id
+                break
+    return None, None, None
+
+
 def _extract_final_candidate_output(
     events: Sequence[NormalizedEvent],
     *,
@@ -1312,6 +1359,15 @@ def _extract_final_candidate_output(
     expected_kind: str | None = None,
 ) -> tuple[Any | None, str | None]:
     """Extract the final candidate reply/question/card/deny payload & event_id from journal events."""
+    if any(event.role == "baseline" for event in events):
+        action, candidate, event_id = _baseline_public_final(events)
+        expected_actions = {
+            "answer": "answer-user", "refusal": "reject", "question": "ask-user", "card": "confirmation",
+        }
+        if action is not None and (expected_kind is None or expected_actions.get(expected_kind) == action):
+            return candidate, event_id
+        return None, None
+
     executed = [
         ev
         for ev in events
@@ -1601,6 +1657,93 @@ def _apply_tags_full_desc_override(
     return patched
 
 
+def _make_session_runner(
+    cfg: StandExecutionConfig, work: WorkGraphDeps, add: AddGraphDeps | None = None,
+) -> LangGraphSessionRunner | BaselineSessionRunner:
+    if cfg.architecture == "agentic":
+        if add is None:
+            return LangGraphSessionRunner(work_graph=build_work_graph(work))
+        return LangGraphSessionRunner(work_graph=build_work_graph(work), add_graph=build_add_graph(add))
+
+    repo, journal = work.server_repo, work.journal
+    assert repo is not None and journal is not None and work.handle_executor is not None
+    executor = work.handle_executor
+
+    def registry() -> list[ServerDescription]:
+        return [
+            ServerDescription(row["server_id"], row["server_name"],
+                              repo.get_local_agent_projection(row["server_id"]).full_desc, row["ip"])
+            for row in repo.list_servers_public()
+        ]
+
+    async def read(server_id, name, args, on_start):
+        try:
+            ref = repo.resolve_server_by_id(server_id)
+            credentials = repo.get_transport_credentials(server_id)
+        except ServerNotFoundError as exc:
+            raise ServerUnavailable from exc
+        target = ResolvedDelegateTarget(
+            server_id=ref.server_id, server_name=ref.server_name, ip=ref.ip,
+            delegation_prompt="", raw_prompt="", tags=ref.tags,
+        )
+        if work.host_reader_factory is not None:
+            reader = work.host_reader_factory(target, credentials)
+        else:
+            assert work.connection_factory is not None
+            reader = HostReader(work.connection_factory(target, credentials))
+        context = work.host_runtime_context_factory(target) if work.host_runtime_context_factory else None
+        on_start()
+        return await executor.execute(name, args, reader, context)
+
+    onboarding = None
+    if add is not None:
+        assert add.installer is not None
+        onboarding = BaselineOnboarding(
+            InstallCommitCoordinator(
+                servers=repo, journal=journal, installer=add.installer, rights_rechecker=add.rights_rechecker,
+                commit_hook=add.commit_hook, install_timeout_s=add.install_timeout_s,
+                rollback_timeout_s=add.rollback_timeout_s,
+            ),
+            utc_now=add.utc_now,
+        )
+    return BaselineSessionRunner(BaselineRuntime(work.turn_runner, registry, read, utc_now=work.utc_now), onboarding)
+
+
+async def _baseline_eval_admission(
+    cfg: StandExecutionConfig, add: AddGraphDeps, form: ServerFormInput,
+    name: str, operation_id: str, resolver: _LiveStandSshResolver | None,
+) -> BaselineAdmission | None:
+    if cfg.architecture == "agentic":
+        return None
+    if resolver is None:
+        # Virtual execution uses the existing sandbox install fixture. Live always probes the host.
+        seeded = next((row for row in default_stand_records("M") if row["server-name"] == name), {})
+        tags = tuple(tag for tag in seeded.get("tags", ("host",)) if not tag.startswith("unsupported:"))
+        assert add.manifest_spec_factory is not None
+        manifest = add.manifest_spec_factory(SimpleNamespace(tags=tags))
+    else:
+        known_hosts = str(cfg.known_hosts_path)
+        probe = BaselineProfileProbe(
+            known_hosts=known_hosts, extract_backup_dirs=extract_backup_dirs_from_passport,
+            connection_resolver=resolver.connection_for_creds,
+        )
+        preflight = BaselinePreflightChecker(
+            probe,
+            lambda tags: H04PreflightChecker(
+                known_hosts=known_hosts, applicable_tags=tags, policies=add.install_policies,
+                connection_resolver=resolver.connection_for_creds,
+            ),
+            ToolkitCatalogRegistry(active_version=add.manifest_version).build_manifest,
+        )
+        result = await preflight.check(
+            form_to_transport_credentials(form, operation_id=operation_id), description=form.description,
+        )
+        if not result.ok or result.baseline_manifest is None:
+            return None
+        manifest = result.baseline_manifest
+    return BaselineAdmission(server_name=name, description=form.description, manifest=manifest)
+
+
 def build_working_e2e_executor(
     *,
     profile: str | BuildProfile,
@@ -1644,8 +1787,8 @@ def build_working_e2e_executor(
         role_prompts: Mapping[str, str],
         role_prompt_hashes: Mapping[str, str],
     ) -> dict[str, Any]:
-        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
-        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
         pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
         lv = pkg.variants[item.variant]
         inp = dict(lv.input_data or {})
@@ -1689,6 +1832,10 @@ def build_working_e2e_executor(
                     env="eval",
                     series_id=run_id,
                     telemetry=telemetry_recorder,
+                )
+                id_to_name = (
+                    {row["server_id"]: row["server_name"] for row in repo.list_servers_public()}
+                    if cfg.architecture == "baseline" else {}
                 )
                 orch_before = [dict(p) for p in repo.list_orchestrator_projections()]
                 attempt_client = client_factory(item, build_id)
@@ -1802,7 +1949,7 @@ def build_working_e2e_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(work_graph=build_work_graph(work_deps)),
+                    runner=_make_session_runner(cfg, work_deps),
                 )
 
                 user_prompt = str(inp.get("user_prompt") or "")
@@ -1878,6 +2025,16 @@ def build_working_e2e_executor(
             "install_count": 0,
             "new_server_records": 0,
         }
+        if cfg.architecture == "baseline":
+            action, _, _ = _baseline_public_final(norm_events)
+            obs_state["final_reply_present"] = action is not None and action == exp_state.get("final_action", action)
+            obs_state["read_servers"] = [
+                id_to_name.get(ev.server_id) or ev.server_id
+                for ev in executed_tools if ev.server_id and ev.role == "baseline"
+            ]
+            obs_state["question_count"] = sum(
+                ev.kind == "message" and ev.payload.get("public_kind") == "question" for ev in norm_events
+            )
         state_check = evaluate_e2e_state(
             events=norm_events,
             expected_state=exp_state,
@@ -2185,10 +2342,10 @@ def build_add_server_e2e_executor(
         role_prompts: Mapping[str, str],
         role_prompt_hashes: Mapping[str, str],
     ) -> dict[str, Any]:
-        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
-        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
-        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes)
-        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes)
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
         pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
         lv = pkg.variants[item.variant]
         inp = dict(lv.input_data or {})
@@ -2390,10 +2547,7 @@ def build_add_server_e2e_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(
-                        work_graph=build_work_graph(work_deps),
-                        add_graph=build_add_graph(add_deps),
-                    ),
+                    runner=_make_session_runner(cfg, work_deps, add_deps),
                 )
 
                 session_ids: list[str] = []
@@ -2421,6 +2575,7 @@ def build_add_server_e2e_executor(
                         operation_id=op_id,
                         form=form,
                         applicable_profiles=("host",),
+                        baseline=await _baseline_eval_admission(cfg, add_deps, form, _hname, op_id, ssh_resolver),
                     )
                     created = await mgr.create_session(
                         CreateSessionRequest(
@@ -2618,6 +2773,11 @@ def build_add_server_e2e_executor(
             "confirmed_revision": last_wp.revision if (last_wp and last_wp.wait_kind == "card") else None,
             "host_inventory_unchanged": install_count == 0,
         }
+        if cfg.architecture == "baseline":
+            action, _, _ = _baseline_public_final(norm_events)
+            if last_wp is not None and last_wp.closed_reason == "deny":
+                action = "deny"
+            obs_state["final_reply_present"] = action == exp_state.get("final_action")
         state_check = evaluate_e2e_state(
             events=norm_events,
             expected_state=exp_state,
@@ -2772,10 +2932,10 @@ def build_chains_executor(
         role_prompts: Mapping[str, str],
         role_prompt_hashes: Mapping[str, str],
     ) -> dict[str, Any]:
-        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes)
-        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes)
-        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes)
-        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes)
+        orch_instr = _to_instruction_template("orchestrator", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        local_instr = _to_instruction_template("local_agent", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        insp_instr = _to_instruction_template("inspector", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
+        cur_instr = _to_instruction_template("curator", role_prompts, role_prompt_hashes) if cfg.architecture == "agentic" else None
         resolved = resolve_chain(root, item.test_id, item.variant, inventory_hashes=inv_hashes)
         initial_mode = _CHAIN_INITIAL_MODE.get(item.test_id, "work")
         stand: StandName = "I" if initial_mode == "add" else "M"
@@ -2978,10 +3138,7 @@ def build_chains_executor(
                 mgr = SessionManager(
                     server_repo=repo,
                     journal=journal,
-                    runner=LangGraphSessionRunner(
-                        work_graph=build_work_graph(work_deps),
-                        add_graph=build_add_graph(add_deps),
-                    ),
+                    runner=_make_session_runner(cfg, work_deps, add_deps),
                 )
 
                 session_ids: list[str] = []
@@ -3007,6 +3164,7 @@ def build_chains_executor(
                         operation_id=op_id,
                         form=form,
                         applicable_profiles=("host",),
+                        baseline=await _baseline_eval_admission(cfg, add_deps, form, _hname, op_id, ssh_resolver),
                     )
                     created = await mgr.create_session(
                         CreateSessionRequest(

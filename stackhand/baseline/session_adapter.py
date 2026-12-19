@@ -18,7 +18,7 @@ from stackhand.app.journal import redact_secrets
 from stackhand.handles.catalog import Arguments
 from stackhand.inference.turn import JournalStoreTurnObserver, TurnContext
 
-from .planning import PlanCall
+from .planning import Plan, PlanCall
 from .runtime import BaselineRuntime, Conversation
 from .types import ToolResult
 
@@ -34,7 +34,7 @@ class Onboarding(Protocol):
 
 
 class BaselineSessionRunner:
-    def __init__(self, work: BaselineRuntime, onboarding: Onboarding) -> None:
+    def __init__(self, work: BaselineRuntime, onboarding: Onboarding | None) -> None:
         self._work = work
         self._onboarding = onboarding
         self._session_id: str | None = None
@@ -68,6 +68,8 @@ class BaselineSessionRunner:
         self._session_id = session_id
         self._stats = ThreadExecutionStats(thread_id=session_id, starts=1)
         if mode == "add":
+            if self._onboarding is None:
+                raise RuntimeError("This Baseline runner only supports working sessions.")
             return await self._onboarding.start(runtime)
         self._conversation = Conversation()
         return await self._reply(initial_state["prompts"][0], runtime)
@@ -80,6 +82,8 @@ class BaselineSessionRunner:
             raise RuntimeError("Baseline session is no longer active.")
         self._stats.resumes += 1
         if mode == "add":
+            if self._onboarding is None:
+                raise RuntimeError("This Baseline runner only supports working sessions.")
             return await self._onboarding.resume(graph_input, runtime)
         return await self._reply(graph_input["text"], runtime)
 
@@ -117,10 +121,22 @@ class BaselineSessionRunner:
                 error=data if failed else None, result=None if failed else data, **keys,
             )
 
+        def on_plan(context: TurnContext, plan: Plan, results: list[ToolResult]) -> None:
+            json_valid = plan.kind != "invalid" or plan.error == "invalid_terminal_arguments"
+            schema_valid = plan.kind != "invalid" and not any(
+                call.error for call in plan.calls
+            ) and not any(result.data.get("code") in {"invalid_arguments", "invalid_server_id"}
+                          for result in results)
+            runtime.journal.record_dispatch_validation(
+                scope_id=runtime.session_id, model_call_id=context.model_call_id,
+                fmt_json=json_valid, fmt_schema=schema_valid,
+                format_valid=json_valid and schema_valid,
+            )
+
         response = await self._work.reply(
             self._conversation, text, session_id=runtime.session_id,
             observer=JournalStoreTurnObserver(runtime.journal),
-            env=runtime.journal.env, on_tool_start=on_start, on_tool_result=on_result,
+            env=runtime.journal.env, on_tool_start=on_start, on_tool_result=on_result, on_plan=on_plan,
         )
         if response.kind == "question":
             if self._questions >= WORK_QUOTAS.quota_for_key("ask-user").limit:

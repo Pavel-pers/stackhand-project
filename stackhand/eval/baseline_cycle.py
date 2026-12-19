@@ -46,6 +46,7 @@ from time import monotonic_ns
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.baseline.types import Architecture
 from stackhand.eval.baseline_executors import (
     AttemptClientFactory,
     ContextGateMode,
@@ -170,6 +171,34 @@ STAGE_EXECUTION_ORDER: tuple[ExecutionStage, ...] = (
     "node_isolate",
     "chains",
 )
+
+BASELINE_ARCHITECTURE_STAGES: tuple[ExecutionStage, ...] = (
+    "add_server_e2e", "working_e2e", "chains",
+)
+
+
+def resolve_architecture_stages(
+    architecture: Architecture,
+    stages: tuple[ExecutionStage, ...] | None,
+) -> tuple[ExecutionStage, ...] | None:
+    if architecture == "agentic":
+        return stages
+    if architecture != "baseline":
+        raise ValueError(f"Unsupported architecture: {architecture!r}.")
+    if stages and any(stage not in BASELINE_ARCHITECTURE_STAGES for stage in stages):
+        raise ValueError("Baseline architecture supports only add_server_e2e, working_e2e, and chains.")
+    return stages or BASELINE_ARCHITECTURE_STAGES
+
+
+def load_baseline_architecture_prompts() -> tuple[dict[str, str], dict[str, str]]:
+    from stackhand.baseline.runtime import ANALYSIS_PROMPT, PLANNING_PROMPT
+
+    prompts = {
+        "baseline_planning": PLANNING_PROMPT,
+        "baseline_analysis": f"{PLANNING_PROMPT}\n{ANALYSIS_PROMPT}",
+    }
+    return prompts, {key: hashlib.sha256(prompt.encode("utf-8")).hexdigest() for key, prompt in prompts.items()}
+
 
 # Exact E-F08 20-leaf / 24-variant screening slice across 3 axes:
 # - axis1: local_agent + catalog.py (8 leaves / 11 variants)
@@ -2997,6 +3026,17 @@ class BaselineCycleConfig:
     skip_stratified_p5: bool = False
     deadline_utc: str | None = None
     stand_config: StandExecutionConfig | None = None
+    architecture: Architecture = "agentic"
+
+    def __post_init__(self) -> None:
+        stages = resolve_architecture_stages(self.architecture, self.stages)
+        object.__setattr__(self, "stages", stages)
+        if self.architecture == "baseline" and self.phase != "infer":
+            raise ValueError("Baseline architecture supports only the infer phase.")
+        if self.architecture == "baseline" and (
+            self.screening_slice or self.o06_leader_only or self.prompt_candidate or self.handle_variant
+        ):
+            raise ValueError("Baseline architecture cannot use Agentic prompt/handle variants, screening, or O-06.")
 
     @property
     def run_dir(self) -> Path:
@@ -3248,9 +3288,13 @@ def _verify_resume_manifest_compatibility(
     expected_repeat_schedule: RepeatScheduleMode = DEFAULT_REPEAT_SCHEDULE,
     expected_repeat_schedule_hash: str | None = None,
     expected_promoted_to_3x: Sequence[str] = (),
+    expected_architecture: Architecture = "agentic",
 ) -> None:
     """Strictly reject ``--resume`` if digest, model identity, prompt hashes, dataset, or repeat schedule drifted."""
     mismatches: list[str] = []
+    previous_architecture = existing_manifest.get("architecture", "agentic")
+    if previous_architecture != expected_architecture:
+        mismatches.append(f"architecture:{previous_architecture!r}!={expected_architecture!r}")
     ex_model = existing_manifest.get("model") if isinstance(existing_manifest.get("model"), Mapping) else {}
 
     for key in ("model_tag", "runtime_tag_digest", "gguf_sha256", "modelfile_sha256", "ollama_version"):
@@ -3956,6 +4000,7 @@ class BaselineCycleOrchestrator:
             slice_name=plan_full.slice_name,
             repeat_schedule_spec=plan_full.schedule_spec(),
         )
+        manifest["architecture"] = self.config.architecture
         manifest["is_canary"] = bool(self.config.is_canary)
         manifest["planned_repeats"] = int(plan_full.planned_repeats)
         manifest["scheduled_repeat_list"] = list(plan_stage.repeat_list)
@@ -3993,12 +4038,16 @@ class BaselineCycleOrchestrator:
         obs_path = run_dir / "observations.jsonl"
 
         profile, prov, i10, build_id = self._build_identity_and_gates()
-        resolved_prompt_cand = resolve_prompt_candidate(self.config.prompt_candidate)
-        resolved_handle_var = resolve_handle_variant(self.config.handle_variant)
-        role_prompts, prompt_hashes = load_role_prompts(
-            self.config.prompts_dir,
-            prompt_candidate=resolved_prompt_cand,
-        )
+        if self.config.architecture == "baseline":
+            resolved_prompt_cand, resolved_handle_var = "baseline", None
+            role_prompts, prompt_hashes = load_baseline_architecture_prompts()
+        else:
+            resolved_prompt_cand = resolve_prompt_candidate(self.config.prompt_candidate)
+            resolved_handle_var = resolve_handle_variant(self.config.handle_variant)
+            role_prompts, prompt_hashes = load_role_prompts(
+                self.config.prompts_dir,
+                prompt_candidate=resolved_prompt_cand,
+            )
 
         plan_full = build_baseline_cycle_plan(
             self.config.tests_dir,
@@ -4086,6 +4135,7 @@ class BaselineCycleOrchestrator:
                 expected_repeat_schedule=plan_full.repeat_schedule,
                 expected_repeat_schedule_hash=plan_full.repeat_schedule_hash,
                 expected_promoted_to_3x=plan_full.promoted_to_3x,
+                expected_architecture=self.config.architecture,
             )
             existing_records, completed_keys, truncated_recovered = _extract_existing_completed_keys(obs_path)
         else:
@@ -4127,6 +4177,7 @@ class BaselineCycleOrchestrator:
             stand_cfg = (
                 replace(
                     self.config.stand_config,
+                    architecture=self.config.architecture,
                     bundle_export_root=(
                         self.config.stand_config.bundle_export_root
                         if self.config.stand_config.bundle_export_root is not None
@@ -4403,6 +4454,7 @@ class BaselineCycleOrchestrator:
                             judge_status = "not_required"
 
                         obs_record: dict[str, Any] = {
+                            "architecture": self.config.architecture,
                             "test_id": item.test_id,
                             "test_hash": item.test_hash,
                             "variant": item.variant,
@@ -4630,6 +4682,7 @@ class BaselineCycleOrchestrator:
         )
         # Attach coverage metadata & series digest integrity proof to summary
         digest_integrity = check_single_digest_series_integrity(run_dir)
+        summary["architecture"] = self.config.architecture
         summary["coverage"] = coverage
         summary["series_digest_integrity"] = digest_integrity.to_dict()
         summary["first_pass_manual_verification"] = {
@@ -4644,6 +4697,7 @@ class BaselineCycleOrchestrator:
 
         return {
             "run_id": self.config.run_id,
+            "architecture": self.config.architecture,
             "run_dir": str(run_dir),
             "phase": self.config.phase,
             "resumed": self.config.resume,

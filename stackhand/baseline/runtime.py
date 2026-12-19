@@ -17,7 +17,7 @@ from stackhand.inference.turn import SessionCallBudget, TurnContext, TurnObserve
 from stackhand.inference.types import RAW_TOOL_CALLS_KEY, ModelInput, NotSent, Reply
 
 from .catalog import WORK_HANDLES, terminal_tools, working_tools
-from .planning import PlanCall, parse_plan
+from .planning import Plan, PlanCall, parse_plan
 from .types import MAX_HANDLES_PER_SERVER, MAX_HANDLES_PER_SESSION, ReadHandle, ServerRegistry, ToolResult
 
 PLANNING_PROMPT = """Ты ведёшь рабочий диалог Stackhand на русском языке.
@@ -123,7 +123,7 @@ async def _execute_call(
                 except ServerUnavailable:
                     error = "server_unavailable"
                 else:
-                    return ToolResult(call.call_id, name, server_id, result.model_dump(mode="json"))
+                    return ToolResult(call.call_id, name, server_id, json.loads(result.wire()))
     return ToolResult(call.call_id, name, server_id, {"code": error})
 
 
@@ -142,6 +142,7 @@ class BaselineRuntime:
         observer: TurnObserver, env: Literal["client", "eval"],
         on_tool_start: Callable[[TurnContext, PlanCall, str, str, Arguments], None],
         on_tool_result: Callable[[TurnContext, PlanCall, ToolResult, bool], None],
+        on_plan: Callable[[TurnContext, Plan, list[ToolResult]], None],
     ) -> Response:
         history = conversation.messages
         history.append(HumanMessage(content=text))
@@ -170,8 +171,10 @@ class BaselineRuntime:
             plan = parse_plan(outcome.message, model_call_id=context.model_call_id,
                               terminal_only=phase == "analysis")
             if plan.kind == "invalid":
+                on_plan(context, plan, [])
                 return Response("error", "Модель вернула неподдерживаемый формат ответа.")
             if plan.kind == "terminal":
+                on_plan(context, plan, [])
                 call, = plan.calls
                 arguments = call.arguments or {}
                 if call.name == "ask-user":
@@ -204,6 +207,7 @@ class BaselineRuntime:
                 )
                 on_tool_result(context, call, result, started)
                 results.append(result)
+            on_plan(context, plan, results)
             _remember_reply(history, outcome.message, plan.calls, results)
             parent_call_id = context.model_call_id
         return Response("error", "Модель не завершила анализ результатов.")

@@ -2298,16 +2298,22 @@ def evaluate_e2e_state(
     target_server = expected_state.get("target_server")
     if isinstance(target_server, str) and target_server:
         delegated = {_tool_args(e).get("server-name") for e in executed if _tool_name(e) == "delegate"}
-        if delegated and target_server not in delegated:
+        if "read_servers" in obs:
+            if target_server not in obs["read_servers"]:
+                errors.append(f"target_server {target_server!r} was not read")
+        elif delegated and target_server not in delegated:
             errors.append(f"target_server {target_server!r} not in delegated {sorted(str(x) for x in delegated)}")
 
     # Prohibited servers
     prohibited_servers = expected_state.get("prohibited_servers")
     if isinstance(prohibited_servers, list):
         delegated = {_tool_args(e).get("server-name") for e in executed if _tool_name(e) == "delegate"}
+        read_servers = obs.get("read_servers", ())
         for ps in prohibited_servers:
             if ps in delegated:
                 errors.append(f"prohibited server {ps!r} was delegated")
+            elif ps in read_servers:
+                errors.append(f"prohibited server {ps!r} was read")
 
     # Direct state equality assertions (host inventory, SQLite records, install counts, etc.)
     for key in (

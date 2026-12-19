@@ -30,6 +30,8 @@ from stackhand.eval.baseline_cycle import (
     build_baseline_cycle_plan,
     build_live_stand_reset_hook,
     check_pair_compatibility_for_low_mode,
+    load_baseline_architecture_prompts,
+    resolve_architecture_stages,
     resolve_default_stand_report_path,
     validate_o06_pre_send_config,
     verify_candidate_provenance,
@@ -480,6 +482,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "baseline",
         help="Run or plan staged, crash-safe E17 baseline cycle with decoupled --phase infer|judge|all and --resume.",
     )
+    p_base.add_argument(
+        "--architecture",
+        choices=("agentic", "baseline"),
+        default="agentic",
+        help="Application architecture to evaluate (default: agentic). Baseline runs E2E and chains.",
+    )
     p_base.add_argument("--candidate", default="qwen38-27b", help="Pinned candidate profile ID (default: qwen38-27b).")
     p_base.add_argument("--verify-pair", default=None, help="Optional second candidate ID for F07-T01 pair gate.")
     p_base.add_argument("--run-id", default=None, help="Explicit run ID under runs/<id>/.")
@@ -552,7 +560,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Execute/plan repeats 1..N (default: all scheduled repeats for --plan-only or 3-2-1; 1 for 5x execution).",
     )
     p_base.add_argument("--repeat-list", default=None, help="Explicit comma-separated repeat list (e.g. 2,3).")
-    p_base.add_argument("--phase", choices=("infer", "judge", "all"), default="all")
+    p_base.add_argument(
+        "--phase", choices=("infer", "judge", "all"), default=None,
+        help="Phase to run (default: all for Agentic; infer for Baseline).",
+    )
     p_base.add_argument("--resume", action="store_true", help="Resume existing run verifying manifest compatibility.")
     p_base.add_argument("--judge-workers", type=int, default=DEFAULT_JUDGE_WORKERS)
     p_base.add_argument("--codex-bin", default="codex")
@@ -1034,6 +1045,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if res.get("admitted") else 1
 
     if args.command == "baseline":
+        if args.phase is None:
+            args.phase = "infer" if args.architecture == "baseline" else "all"
+        if args.architecture == "baseline" and args.phase != "infer":
+            parser.error("--architecture baseline supports --phase infer only; the default judge is disabled.")
+        if args.architecture == "baseline" and (
+            args.screening_slice or args.o06_leader_only or args.prompt_candidate or args.handle_variant
+        ):
+            parser.error("--architecture baseline cannot use Agentic prompt/handle variants, screening, or O-06.")
         repeat_schedule_explicit = args.repeat_schedule is not None
         repeat_schedule = args.repeat_schedule if repeat_schedule_explicit else DEFAULT_REPEAT_SCHEDULE
         promoted_to_3x = parse_promote_to_3x_args(args.promote_to_3x)
@@ -1095,13 +1114,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             else None
         )
 
+        try:
+            stages_tuple = resolve_architecture_stages(args.architecture, stages_tuple)
+        except ValueError as exc:
+            parser.error(str(exc))
+
         if args.plan_only:
-            resolved_prompt_cand = resolve_prompt_candidate(args.prompt_candidate)
-            resolved_handle_var = resolve_handle_variant(args.handle_variant)
-            _, raw_prompt_hashes = load_role_prompts(
-                args.prompts_dir,
-                prompt_candidate=resolved_prompt_cand,
-            )
+            if args.architecture == "baseline":
+                resolved_prompt_cand, resolved_handle_var = "baseline", None
+                _, raw_prompt_hashes = load_baseline_architecture_prompts()
+            else:
+                resolved_prompt_cand = resolve_prompt_candidate(args.prompt_candidate)
+                resolved_handle_var = resolve_handle_variant(args.handle_variant)
+                _, raw_prompt_hashes = load_role_prompts(
+                    args.prompts_dir,
+                    prompt_candidate=resolved_prompt_cand,
+                )
             norm_prompt_hashes = dict(
                 sorted(
                     (("local_agent" if k == "local" else str(k)), str(v))
@@ -1135,6 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             plan_dict = plan.to_dict()
             out: dict[str, object] = {
+                "architecture": args.architecture,
                 "prompt_candidate": resolved_prompt_cand,
                 "role_prompt_hashes": norm_prompt_hashes,
                 "prompt_hashes": dict(norm_prompt_hashes),
@@ -1166,8 +1195,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0 if pair_ok else 1
 
-        run_id = str(args.run_id or f"baseline-{args.candidate}")
+        default_run_id = f"baseline-{args.candidate}"
+        if args.architecture == "baseline":
+            default_run_id += "-e2e"
+        run_id = str(args.run_id or default_run_id)
         stand_cfg = StandExecutionConfig(
+            architecture=args.architecture,
             stand_mode=args.stand_mode,
             ollama_url=str(args.ollama_url),
             topology_path=args.topology,
@@ -1187,6 +1220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         cfg = BaselineCycleConfig(
             run_id=run_id,
+            architecture=args.architecture,
             candidate_profile=str(args.candidate),
             runs_dir=args.runs_dir,
             tests_dir=args.tests_dir,
