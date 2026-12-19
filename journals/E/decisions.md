@@ -235,6 +235,16 @@
   - Added `test_e_f17_eval_system_non42_and_zero_seed_manifest_and_strict_replay` (`seed=9`, `seed=0` + `bundle_manifest_extra`, custom `ModelConfig` `seed=17`) and `test_e_f17_make_model_config_from_manifest_edge_cases` in `pytests/eval/test_o04_strict_replay.py` (`227/227` `pytests/eval`, `121 passed, 1 skipped` `test_o04_strict_replay.py` + `pytests/observability`, `ruff` clean).
 - **Rationale:** Closes the final CP-O2 seam (`eval_system` non-42 seed divergence at step 0) and eliminates latent `seed=0` / custom-model replay edge cases ahead of CP-O2 sign-off and live 489-run `O-06` execution.
 
+## ED-022 · Wave `E-F18` (Live `O-06` Hotfix at `110/489`): `bundle_anchors.json` `"entries"` Schema, `--resume` Backfill & `*ssh-key*` Dict-Key Audit
+- **Date:** 2026-12-19
+- **Phase:** `E-F18` (`1a52d89` code, synced with `main@9c3a05f`)
+- **Decision:**
+  - Replaced raw `b_slug`/`rel_bp` dict-key writing in `stackhand/eval/baseline_cycle.py` with exported `upsert_bundle_anchors(anchors_path, records)` storing canonical anchor records in a sorted, deduplicated `"entries"` list (`bundle_id`, `bundle_path`, `inventory_sha256`, `test_id`, `variant`, `repeat`, plus optional `inventory_bundle_id` and `trace_ids` as JSON values — never forbidden dict keys), keeping backward-compatible `"anchors"` and `"by_path"` dicts strictly filtered to keys passing `journal.assert_no_secrets`, pruning any pre-existing legacy forbidden keys, and running backfill on `--resume` / `--phase judge` startup immediately after `_extract_existing_completed_keys` so paused unit #110 (`01-ssh-key-rejected`) is anchored without re-running completed units.
+  - Updated `stackhand/eval/cli.py` (`replay-trace --anchors-file`) to hydrate `BundleRegistryAnchor` from both `"entries"` (`bundle_id`, `inventory_bundle_id`, `trace_ids`) and `"anchors"` (plus flat-dict fallback).
+  - Closed 3 additional latent hazards caught during the full `stackhand/eval/` `*ssh-key*` audit: (1) escaped forbidden keys in `stackhand/eval/runner.py::build_run_manifest` (`manifest["seeds"]`) matching `results.py`, (2) guarded `summary["format_metrics"]["by_scope"]` & `summary["integrity"]["scopes"]` in `stackhand/eval/results.py` via `_safe_scope_dict_key`, and (3) preserved `input_data_raw_json` on `direct_entry_snapshot` in `stackhand/eval/strict_replay.py` so real `01-ssh-key-rejected` strict replay passes with 0 key-order divergence.
+  - Added 4 regression tests in `pytests/eval/test_o04_strict_replay.py` covering all 3 frozen `*ssh-key*` test IDs (`01-ssh-key-rejected`, `02-ssh-key-rejected`, `04-c-ssh-key-rejected`) across `bundle_anchors.json`, `--resume` backfill, `replay-trace --anchors-file` match & tamper rejection, `recompute`, and ledger/manifest exports (`42/42` + `14/14` green, `ruff` clean, hygiene clean).
+- **Rationale:** Unblocks live `O-06` (`o06-qwen38-27b`) `--resume` at `110/489` with zero lost GPU work and eliminates all remaining `*ssh-key*` dict-key `SecretLeakageError` hazards across Group E artifacts without touching frozen `tests/`.
+
 
 
 

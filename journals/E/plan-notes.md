@@ -1,6 +1,6 @@
 # Group E — Plan Notes, Dependencies & Deferred Promises
 
-## Completed Group E Roadmap (`E-F01` .. `E-F17`)
+## Completed Group E Roadmap (`E-F01` .. `E-F18`)
 - **E-F01..E-F06:** Merged onto `main` (`E01`–`E16` complete, `canon-E-codex-judge` merged `main@3a059d0`).
 - **E-F07..E-F09:** Merged onto `main` (`CP4-baseline` `E17`/`E18`, `E-F08` L40 prompt/catalog shootout leading to `A-10`, `canon-adr008-rd005` co-signed `APPROVED`, `E-F09` hygiene cleanup).
 - **E-F10..E-F11:** Merged onto `main` (External Audit Findings #2 & #3 closed, `reconcile_chain_report_with_judge` across `infer`/`judge`/`recompute`, `e19-a10` `3/2/1` rebuilt package audited read-only `PASS` with `739/739` Group I `I-9` parity).
@@ -9,7 +9,8 @@
 - **E-F14 (Group E Core Deliverables for `O-06` & `O-07` R1 Ledger + `OD-002`/`O-04` Alignment):** Merged onto `main@f13ebfd` (`95c93e7` code + `3b481c5` docs; all `O-06-T01..T10` & `O-07-T03/T04/T05/T09` strict gates + `OD-002` `SafeLogRecord` forward-compat).
 - **E-F15 (`OD-002` Direct-Entry Runtime Wiring + Strict v2 `O-04` Pre-Reset Bundle Export & Full Offline Replay Runner):** Merged onto `main@da3d26a` (`e7477d8` code + `93d1073` docs; `15/15` `test_o04_strict_replay.py` + 0-diff CP-O2 pre-flight parity with `U-P12`).
 - **E-F16 (`CP-O2 Peer Bug #2` — 3-Way GPU Parity Hotfix):** Merged onto `main@cc2dd3a` (`e97aa55` code + `1599ab9` docs; 18-case 3-way GPU parity `E==U==I` verified in CP-O2).
-- **E-F17 (`CP-O2 Final Bug #6` — `run_system_i06_scenario` `manifest_extra` & Non-42/Zero-Seed Replay Parity — `2626a37`, Ready for merge):** Propagated `ModelConfig` (`seed`, `model_tag`, `sampling_params`) + optional `bundle_manifest_extra` across all 3 v2 export sites (`runner.py`, `baseline_executors.py`), fixed `seed=0` & latent `stream` crash in `strict_replay.py::_make_model_config_from_manifest`; `227/227` `pytests/eval`, `121 passed, 1 skipped` (`test_o04_strict_replay.py` + `pytests/observability`), `ruff` clean.
+- **E-F17 (`CP-O2 Final Bug #6` — `run_system_i06_scenario` `manifest_extra` & Non-42/Zero-Seed Replay Parity):** Merged onto `main@9c3a05f` (`2626a37` code + `d2410df` docs; CP-O2 113/113 green).
+- **E-F18 (Live `O-06` Hotfix at `110/489` — `bundle_anchors.json` `"entries"` + `--resume` backfill + `*ssh-key*` dict-key audit — `1a52d89`, Ready for merge):** Added `upsert_bundle_anchors`, updated `cli.py` `replay-trace --anchors-file`, closed 3 latent hazards (`runner.py` seeds, `results.py` scope keys, `strict_replay.py` `input_data_raw_json`); `42/42` (`O-04`+`O-06`+`CP-O2`) + `14/14` (`runner`+`results`), `ruff` clean, hygiene clean.
 
 ## Post-Release Future Work & Active Watchpoints (Updated for `RD-008`)
 - **P-E04 (Trigger: only if Root requests RD-002 canon sync in a future docs cycle):** Check whether `docs/canon/design/sandbox.md` needs RD-002 alignment via `canon-reviewer`.
