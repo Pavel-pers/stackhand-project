@@ -207,6 +207,14 @@ class PreflightRequest(BaseModel):
     conn_user: Annotated[str, Field(alias="conn-user", min_length=1)]
     conn_ssh_key: Annotated[SecretStr, Field(alias="conn-ssh-key")]
     description: Annotated[str, Field(min_length=1)]
+    server_name: str | None = None
+
+    @field_validator("server_name")
+    @classmethod
+    def _check_server_name(cls, value: str | None) -> str | None:
+        if value is not None and not 1 <= _word_count(value) <= 4:
+            raise ValueError("Server name must contain between one and four words.")
+        return value
 
     @field_validator("conn_ip")
     @classmethod

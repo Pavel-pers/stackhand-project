@@ -220,7 +220,7 @@ def make_request_id() -> str:
 VALID_SPEAKERS = frozenset({"user", "assistant", "system"})
 VALID_PUBLIC_MESSAGE_KINDS = frozenset({"message", "question", "card"})
 VALID_RATINGS = frozenset({"up", "down"})
-VALID_ROLES = frozenset({"orchestrator", "local", "inspector", "curator"})
+VALID_ROLES = frozenset({"orchestrator", "local", "inspector", "curator", "baseline"})
 VALID_HANDLE_ERROR_CODES = frozenset({"infra", "invalid-param", "no-data-for-period"})
 VALID_INFRA_SUBCODES = frozenset(
     {
@@ -1443,6 +1443,12 @@ def _validate_and_normalize_event(
 
     # Deep copy payload via dict conversion & check for secrets BEFORE any JSON serialization.
     payload = dict(event.payload)
+    if event.role == "baseline":
+        payload["architecture"] = "baseline"
+        if event.kind.startswith("model."):
+            payload["phase"] = "analysis" if event.parent_call_id else "planning"
+        elif event.kind.startswith("tool."):
+            payload["phase"] = "planning"
     assert_no_secrets(payload)
 
     session_id = event.session_id

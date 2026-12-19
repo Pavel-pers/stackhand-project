@@ -550,6 +550,17 @@
             "minLength": 1,
             "title": "Description",
             "type": "string"
+          },
+          "server_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Name"
           }
         },
         "required": [

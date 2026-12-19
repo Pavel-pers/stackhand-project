@@ -69,8 +69,8 @@ REQUEST_KINDS: frozenset[str] = frozenset(
     }
 )
 
-NormalizedRole = Literal["orchestrator", "local", "inspector", "curator"]
-NORMALIZED_ROLES: frozenset[str] = frozenset({"orchestrator", "local", "inspector", "curator"})
+NormalizedRole = Literal["orchestrator", "local", "inspector", "curator", "baseline"]
+NORMALIZED_ROLES: frozenset[str] = frozenset({"orchestrator", "local", "inspector", "curator", "baseline"})
 
 ToolClass = Literal["role_action", "delegate", "handle_a", "handle_b", "handle_insp"]
 TOOL_CLASSES: frozenset[str] = frozenset({"role_action", "delegate", "handle_a", "handle_b", "handle_insp"})
@@ -198,7 +198,7 @@ _ZERO_SPAN_HEX = "0" * 16
 
 
 def normalize_role_name(role: str) -> NormalizedRole:
-    """Normalize Stackhand role names to the canonical 4-role vocabulary."""
+    """Normalize Stackhand role names to the canonical journal vocabulary."""
     if not isinstance(role, str):
         raise TypeError(f"Role must be a string, got {type(role).__name__}.")
     if role == "local_agent" or role == "local":
@@ -209,6 +209,8 @@ def normalize_role_name(role: str) -> NormalizedRole:
         return "inspector"
     if role == "curator":
         return "curator"
+    if role == "baseline":
+        return "baseline"
     raise ValueError(f"Unsupported role {role!r}; expected one of {sorted(NORMALIZED_ROLES)}.")
 
 

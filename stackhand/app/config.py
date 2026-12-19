@@ -38,6 +38,7 @@ class AppRuntimeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     env: Literal["client", "eval"]
+    architecture: Literal["agentic", "baseline"] = "agentic"
     host: str = DEFAULT_HOST
     port: int = Field(default=DEFAULT_PORT, ge=0, le=65535)
     db_url: str = "sqlite:///stackhand.db"
@@ -57,6 +58,11 @@ class AppRuntimeConfig(BaseModel):
         if not isinstance(data, dict):
             return data
         updated = dict(data)
+        if updated.get("architecture") == "baseline" and "db_url" not in updated:
+            updated["db_url"] = (
+                "sqlite:///stackhand-baseline-stand.db" if updated.get("env") == "eval"
+                else "sqlite:///stackhand-baseline.db"
+            )
         if "port" in updated and isinstance(updated["port"], bool):
             raise ValueError("port must be an integer, not bool.")
         if "gpu_hourly_rate_usd" in updated and isinstance(updated["gpu_hourly_rate_usd"], bool):

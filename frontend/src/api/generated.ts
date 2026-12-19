@@ -387,6 +387,8 @@ export interface components {
             "conn-user": string;
             /** Description */
             description: string;
+            /** Server Name */
+            server_name?: string | null;
         };
         /**
          * PreflightResponse

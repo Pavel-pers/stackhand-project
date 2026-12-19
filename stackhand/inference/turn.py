@@ -63,14 +63,14 @@ SESSION_CALL_LIMITS: dict[SessionMode, int] = {
     "add": ADD_SESSION_CALL_LIMIT,
 }
 
-TurnRole = Literal["orchestrator", "local", "local_agent", "inspector", "curator"]
-JournalRole = Literal["orchestrator", "local", "inspector", "curator"]
+TurnRole = Literal["orchestrator", "local", "local_agent", "inspector", "curator", "baseline"]
+JournalRole = Literal["orchestrator", "local", "inspector", "curator", "baseline"]
 ModelFinishedStatus = Literal["ok", "network", "timeout", "http", "protocol", "cancelled"]
 ScopeKind = Literal["session", "operation"]
 JournalEnv = Literal["client", "eval"]
 
 VALID_TURN_ROLES: frozenset[str] = frozenset(
-    {"orchestrator", "local", "local_agent", "inspector", "curator"}
+    {"orchestrator", "local", "local_agent", "inspector", "curator", "baseline"}
 )
 _UTC_FIXED_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
@@ -89,6 +89,8 @@ def normalize_journal_role(role: str) -> JournalRole:
         return "inspector"
     if role == "curator":
         return "curator"
+    if role == "baseline":
+        return "baseline"
     raise ValueError(
         f"Unsupported Stackhand role {role!r}; expected one of {sorted(VALID_TURN_ROLES)}"
     )

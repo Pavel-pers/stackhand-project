@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import logging
 from collections.abc import Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Literal, cast
 from uuid import uuid4
@@ -172,6 +173,16 @@ class ServerDeletionService:
             self._locks.pop(server_id, None)
         else:
             self._locks[server_id] = (lock, count - 1)
+
+    @asynccontextmanager
+    async def guard_server_access(self, server_id: str):
+        """Serialize a live read with removal of that exact server record."""
+        lock = self._acquire_server_lock(server_id)
+        try:
+            async with lock:
+                yield
+        finally:
+            self._release_server_lock(server_id)
 
     async def _invoke_remover(
         self,

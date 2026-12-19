@@ -40,6 +40,7 @@ from stackhand.app.servers import (
     TransportCredentials,
     validate_tags,
 )
+from stackhand.handles.profiles import ToolkitManifest
 from stackhand.handles.ssh import (
     Connection,
     HostReader,
@@ -172,6 +173,7 @@ class InstallManifestSpec:
     manifest_version: str
     supported_tags: tuple[str, ...]
     required_sources: tuple[RequiredSourceSpec, ...]
+    baseline_toolkit_manifest: ToolkitManifest | None = None
 
     def __post_init__(self) -> None:
         _require_non_empty_str(self.manifest_version, "manifest_version")
@@ -218,11 +220,14 @@ class InstallManifestSpec:
 
     def to_install_spec_dict(self) -> dict[str, Any]:
         """Serialize into the JSON payload stored in ``InstallIntent.install_spec``."""
-        return {
+        data = {
             "manifest_version": self.manifest_version,
             "supported_tags": list(self.supported_tags),
             "required_sources": [spec.to_dict() for spec in self.required_sources],
         }
+        if self.baseline_toolkit_manifest is not None:
+            data["baseline_toolkit_manifest"] = self.baseline_toolkit_manifest.to_dict()
+        return data
 
     @classmethod
     def from_install_spec_dict(
@@ -241,10 +246,16 @@ class InstallManifestSpec:
         raw_sources = raw.get("required_sources")
         if not isinstance(raw_sources, Sequence) or isinstance(raw_sources, (str, bytes)):
             raise TypeError("install_spec.required_sources must be a sequence of source objects.")
+        raw_manifest = raw.get("baseline_toolkit_manifest")
+        if raw_manifest is not None and not isinstance(raw_manifest, Mapping):
+            raise TypeError("install_spec.baseline_toolkit_manifest must be a mapping.")
         return cls(
             manifest_version=manifest_version,
             supported_tags=tuple(str(t) for t in raw_tags),
             required_sources=tuple(RequiredSourceSpec.from_dict(item) for item in raw_sources),
+            baseline_toolkit_manifest=(
+                ToolkitManifest.from_dict(raw_manifest) if raw_manifest is not None else None
+            ),
         )
 
 

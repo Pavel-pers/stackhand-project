@@ -185,6 +185,7 @@ export interface StackhandContextValue {
     user: string;
     sshKey: string;
     description: string;
+    serverName?: string;
   }) => Promise<AddPreflightOutcome>;
   cancelAddReplace: () => void;
   confirmAddReplace: () => Promise<{ ok: boolean; errorMessage?: string }>;
@@ -1428,6 +1429,7 @@ export function StackhandProvider({
       user: string;
       sshKey: string;
       description: string;
+      serverName?: string;
     }): Promise<AddPreflightOutcome> => {
       // Never proceed during protected installation.
       const curActiveId = activeSessionIdRef.current;
@@ -1448,6 +1450,7 @@ export function StackhandProvider({
         "conn-user": params.user,
         "conn-ssh-key": params.sshKey,
         description: params.description,
+        ...(params.serverName === undefined ? {} : { server_name: params.serverName }),
       });
 
       if (!preflightRes.ok) {

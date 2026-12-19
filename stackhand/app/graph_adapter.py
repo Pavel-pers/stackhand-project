@@ -51,6 +51,7 @@ class PreflightCheckResult:
     code: str | None = None
     message: str | None = None
     applicable_profiles: tuple[str, ...] = ("host",)
+    baseline_manifest: InstallManifestSpec | None = None
 
 
 @runtime_checkable
@@ -219,6 +220,7 @@ class GraphCompletedResult:
     assistant_reply_before_close: str | None = None
     step: str | None = None
     needs_reconciliation: bool = False
+    assistant_role: str | None = None
 
 
 GraphStepResult = GraphInterruptResult | GraphCompletedResult
@@ -233,6 +235,15 @@ class ThreadExecutionStats:
     resumes: int = 0
     last_initial_servers: list[dict[str, Any]] = field(default_factory=list)
     resume_inputs: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BaselineAdmission:
+    """The exact user fields and toolkit manifest verified before consent."""
+
+    server_name: str
+    description: str
+    manifest: InstallManifestSpec
 
 
 @dataclass
@@ -251,6 +262,7 @@ class SessionRuntimeContext:
     telemetry_parent: TelemetryParentContext | None = None
     request_id: str | None = None
     preflight_operation_id: str | None = None
+    baseline_admission: BaselineAdmission | None = None
 
 
 @runtime_checkable

@@ -912,6 +912,17 @@ class SystemToolkitInstaller:
         return self._build_manifest_for_intent(intent)
 
     def _build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest:
+        if intent.install_spec is not None and "baseline_toolkit_manifest" in intent.install_spec:
+            from stackhand.app.install import InstallManifestSpec
+
+            spec = InstallManifestSpec.from_install_spec_dict(intent.install_spec)
+            manifest = spec.baseline_toolkit_manifest
+            if manifest is None or manifest.manifest_version != intent.manifest_version:
+                raise ValueError("Missing or mismatched Baseline toolkit manifest.")
+            required = manifest_to_install_spec(manifest)
+            if (required.supported_tags, required.required_sources) != (spec.supported_tags, spec.required_sources):
+                raise ValueError("Baseline toolkit manifest differs from the confirmed source requirements.")
+            return manifest
         if self._manifest_builder is not None:
             return self._manifest_builder(intent, self.catalog)
         if self._observation_profile_resolver is not None:

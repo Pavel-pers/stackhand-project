@@ -5,7 +5,7 @@ import { handleFocusTrapKeyDown } from "../utils/focusTrap";
 import { normalizeClientIp } from "../utils/ip";
 import { Icon } from "./Icons";
 
-type FormFieldName = "ip" | "user" | "key" | "description";
+type FormFieldName = "ip" | "user" | "key" | "description" | "name";
 
 export function ReplaceChatModal({
   pending,
@@ -93,6 +93,8 @@ export function AddServerFormView(): React.ReactElement {
     preflightAndStartAdd,
   } = useStackhand();
 
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const [baseline, setBaseline] = useState(false);
   const ipRef = useRef<HTMLInputElement | null>(null);
   const userRef = useRef<HTMLInputElement | null>(null);
   // SSH private key lives strictly in an uncontrolled masked multiline textarea ref (NEVER React state/storage).
@@ -113,6 +115,15 @@ export function AddServerFormView(): React.ReactElement {
     };
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/runtime", { cache: "no-store", signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((runtime) => setBaseline(runtime?.architecture === "baseline"))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const clearError = () => {
     if (invalidField !== null) {
       setInvalidField(null);
@@ -124,6 +135,7 @@ export function AddServerFormView(): React.ReactElement {
 
   const focusField = (field: FormFieldName) => {
     const map: Record<FormFieldName, HTMLElement | null> = {
+      name: nameRef.current,
       ip: ipRef.current,
       user: userRef.current,
       key: keyRef.current,
@@ -179,6 +191,12 @@ export function AddServerFormView(): React.ReactElement {
       return;
     }
 
+    const serverName = nameRef.current?.value.trim() ?? "";
+    if (baseline && (!serverName || serverName.split(/\s+/).length > 4)) {
+      failValidation("name", "Введите имя сервера из одного–четырёх слов.");
+      return;
+    }
+
     setChecking(true);
     clearError();
     try {
@@ -186,7 +204,8 @@ export function AddServerFormView(): React.ReactElement {
         ip: canonicalIp,
         user: trimmedUser,
         sshKey: rawKey,
-        description: trimmedDescription,
+        description: baseline ? addFormDraft.description : trimmedDescription,
+        ...(baseline ? { serverName } : {}),
       });
 
       if (!outcome.ok) {
@@ -230,6 +249,18 @@ export function AddServerFormView(): React.ReactElement {
     <section className="ob-form ob-fD ix-add">
       <h1>Добавить сервер</h1>
       <p>Сначала проверим доступ по SSH и права на установку логгеров.</p>
+      {baseline && (
+        <label>
+          Имя сервера
+          <input
+            ref={nameRef}
+            aria-invalid={invalidField === "name"}
+            disabled={checking || isProtectedInstall}
+            onChange={clearError}
+            onKeyDown={handleSingleLineKeyDown}
+          />
+        </label>
+      )}
 
       <div className="ob-duo">
         <div className="ob-fields">

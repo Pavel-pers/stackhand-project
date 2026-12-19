@@ -103,6 +103,12 @@ def build_arg_parser(environ: Mapping[str, str] | None = None) -> argparse.Argum
         help=f"Bind TCP port (default: {DEFAULT_PORT}).",
     )
     parser.add_argument(
+        "--architecture",
+        choices=("agentic", "baseline"),
+        default=env_map.get("STACKHAND_ARCHITECTURE", "agentic"),
+        help="Conversation architecture (default: agentic).",
+    )
+    parser.add_argument(
         "--db",
         default=default_db,
         help="SQLite file path or sqlite:/// URL (default: sqlite:///stackhand.db).",
@@ -205,6 +211,8 @@ def parse_runtime_args(
 
     env: Literal["client", "eval"] = ns.env
     db_url = _normalize_db_url(ns.db, env=env)
+    if ns.architecture == "baseline" and not (ns.db and ns.db.strip()):
+        db_url = "sqlite:///stackhand-baseline-stand.db" if env == "eval" else "sqlite:///stackhand-baseline.db"
 
     resolved_static: Path | None
     if ns.no_static:
@@ -249,6 +257,8 @@ def parse_runtime_args(
             gpu_hourly_rate_usd=ns.gpu_rate,
         )
 
+    config = AppRuntimeConfig.model_validate({**config.model_dump(), "architecture": ns.architecture})
+
     known_hosts = str(Path(ns.known_hosts).expanduser().resolve()) if ns.known_hosts else None
     return ParsedCliLaunch(
         config=config,
@@ -268,6 +278,7 @@ def format_non_secret_config_summary(launch: ParsedCliLaunch) -> dict[str, Any]:
     cfg = launch.config
     return {
         "env": cfg.env,
+        "architecture": cfg.architecture,
         "host": cfg.host,
         "port": cfg.port,
         "db_url": cfg.db_url,

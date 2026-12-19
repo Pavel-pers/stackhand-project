@@ -37,9 +37,11 @@ from stackhand.app.db import (
 )
 from stackhand.app.graph_adapter import (
     AllowAllPreflightChecker,
+    BaselineAdmission,
     CleanServerRemover,
     LangGraphSessionRunner,
     PreflightChecker,
+    PreflightCheckResult,
     ServerRemover,
     SessionGraphRunner,
     SuccessToolkitInstaller,
@@ -581,6 +583,10 @@ def create_app(
     # Server Endpoints (independent of any chat session)
     # ------------------------------------------------------------------
 
+    @app.get("/runtime", include_in_schema=False)
+    async def get_runtime() -> dict[str, str]:
+        return {"architecture": config.architecture if config is not None else "agentic"}
+
     @app.get(
         "/servers",
         response_model=list[ServerListItem],
@@ -662,6 +668,11 @@ def create_app(
         except ServerValidationError as exc:
             safe_msg = scrub_secret_text(exc.message, raw_secret=raw_key)
             err = ErrorDetailResponse(code=exc.code, message=safe_msg)
+            return JSONResponse(status_code=422, content=err.model_dump())
+
+        baseline_mode = services.config is not None and services.config.architecture == "baseline"
+        if baseline_mode and req.server_name is None:
+            err = ErrorDetailResponse(code="missing_server_name", message="Укажите имя сервера.")
             return JSONResponse(status_code=422, content=err.model_dump())
 
         try:
@@ -755,6 +766,25 @@ def create_app(
                 ).model_dump(),
             )
 
+        if check_result.ok and baseline_mode and check_result.baseline_manifest is None:
+            check_result = PreflightCheckResult(
+                ok=False, code="missing_baseline_manifest",
+                message="Не удалось подтвердить манифест установки Baseline.",
+            )
+        if check_result.ok and check_result.baseline_manifest is not None:
+            if req.server_name is None:
+                check_result = PreflightCheckResult(
+                    ok=False, code="missing_server_name", message="Укажите имя сервера.",
+                )
+            elif any(
+                scrub_secret_text(value, raw_secret=raw_key) != value
+                for value in (req.server_name, form.description)
+            ):
+                check_result = PreflightCheckResult(
+                    ok=False, code="secret_in_description",
+                    message="Уберите секреты из имени и описания сервера.",
+                )
+
         pf_dur = max(0, services.journal.now_monotonic_ns() - pf_start_mono)
         if not check_result.ok:
             safe_msg = scrub_secret_text(
@@ -789,6 +819,15 @@ def create_app(
             return JSONResponse(
                 status_code=422,
                 content=ErrorDetailResponse(code="preflight_failed", message=safe_msg).model_dump(),
+            )
+
+        baseline_admission = None
+        if check_result.baseline_manifest is not None:
+            assert req.server_name is not None
+            baseline_admission = BaselineAdmission(
+                server_name=req.server_name,
+                description=form.description,
+                manifest=check_result.baseline_manifest,
             )
 
         if pf_start_storage_failed:
@@ -831,6 +870,7 @@ def create_app(
             operation_id=operation_id,
             form=form,
             applicable_profiles=check_result.applicable_profiles,
+            baseline=baseline_admission,
         )
         return PreflightResponse(
             admission_id=admission.admission_id,

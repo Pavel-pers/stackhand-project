@@ -13,6 +13,7 @@ from uuid import uuid4
 from stackhand.agents.roles import allowed_inputs_for_wait
 from stackhand.agents.types import CloseReason, GraphMode
 from stackhand.app.graph_adapter import (
+    BaselineAdmission,
     GraphCompletedResult,
     GraphInterruptResult,
     LangGraphSessionRunner,
@@ -104,6 +105,7 @@ class AdmissionRecord:
     form: ServerFormInput
     applicable_profiles: tuple[str, ...] = ("host",)
     consumed: bool = False
+    baseline: BaselineAdmission | None = None
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,7 @@ class _LiveSession:
     preflight_operation_id: str | None = None
     transport_credentials: TransportCredentials | None = None
     form_description: str | None = None
+    baseline_admission: BaselineAdmission | None = None
     cursor: int = 0
     pending: PendingWait | None = None
     can_stop: bool = True
@@ -235,6 +238,7 @@ class SessionManager:
         operation_id: str,
         form: ServerFormInput,
         applicable_profiles: tuple[str, ...] = ("host",),
+        baseline: BaselineAdmission | None = None,
     ) -> AdmissionRecord:
         """Store a one-time onboarding admission bound to a verified form snapshot."""
         admission_id = f"adm-{uuid4().hex}"
@@ -244,6 +248,7 @@ class SessionManager:
             form=form,
             applicable_profiles=applicable_profiles,
             consumed=False,
+            baseline=baseline,
         )
         async with self._lock:
             if self._resetting:
@@ -425,6 +430,7 @@ class SessionManager:
                 preflight_operation_id=preflight_operation_id,
                 transport_credentials=transport_creds,
                 form_description=form_description,
+                baseline_admission=admission.baseline if admission is not None else None,
                 cursor=0,
                 can_stop=True,
                 active_request=add_request_handle,
@@ -958,6 +964,7 @@ class SessionManager:
         async with self._lock:
             for session in self._sessions.values():
                 session.shutting_down = True
+                self._release_runner_session(session.session_id)
                 if session.active_request is not None:
                     active_req_ids.append(session.active_request.request_id)
                 for queue in list(session.subscribers):
@@ -1005,6 +1012,7 @@ class SessionManager:
             self._resetting = True
             for session in self._sessions.values():
                 session.shutting_down = True
+                self._release_runner_session(session.session_id)
                 for queue in list(session.subscribers):
                     queue.put_nowait(None)
                 session.subscribers.clear()
@@ -1049,6 +1057,11 @@ class SessionManager:
         if ev.event_type == "closed":
             session.subscribers.clear()
 
+    def _release_runner_session(self, session_id: str) -> None:
+        close = getattr(self._runner, "close_session", None)
+        if close is not None:
+            close(session_id)
+
     def _close_session_immediately_locked(
         self,
         session: _LiveSession,
@@ -1059,6 +1072,7 @@ class SessionManager:
     ) -> None:
         session.cancel_reason = reason
         session.closed_reason = reason
+        self._release_runner_session(session.session_id)
         session.pending = None
         session.can_stop = False
         session.protected_install = False
@@ -1240,6 +1254,7 @@ class SessionManager:
             telemetry_parent=captured_parent,
             request_id=captured_req_id,
             preflight_operation_id=session.preflight_operation_id,
+            baseline_admission=session.baseline_admission,
         )
 
     def _apply_interrupt_locked(
@@ -1416,7 +1431,7 @@ class SessionManager:
                 session.session_id,
                 speaker="assistant",
                 text=result.assistant_reply_before_close,
-                role="orchestrator" if session.mode == "work" else None,
+                role=result.assistant_role or ("orchestrator" if session.mode == "work" else None),
                 parent_context=req_parent,
                 ts=r_ts,
                 clock_source=r_cs,
@@ -1471,6 +1486,7 @@ class SessionManager:
             )
 
         session.closed_reason = result.close_reason
+        self._release_runner_session(session.session_id)
         session.pending = None
         session.can_stop = False
         session.protected_install = False
@@ -1621,6 +1637,7 @@ class SessionManager:
             session.last_assistant_message_id = None
 
         session.closed_reason = "internal_error"
+        self._release_runner_session(session.session_id)
         session.pending = None
         session.can_stop = False
         session.protected_install = False

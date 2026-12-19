@@ -55,6 +55,7 @@ from stackhand.app.graph_adapter import (
     LangGraphSessionRunner,
     PreflightChecker,
     ServerRemover,
+    SessionGraphRunner,
     ToolkitInstaller,
 )
 from stackhand.app.install import (
@@ -77,13 +78,18 @@ from stackhand.app.removal import ServerDeletionService
 from stackhand.app.servers import (
     InstallIntent,
     ServerError,
+    ServerNotFoundError,
     ServerRepository,
     TransportCredentials,
     validate_tags,
 )
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
-from stackhand.handles.catalog import normalize_tags
+from stackhand.baseline.onboarding import BaselineOnboarding, BaselinePreflightChecker, BaselineProfileProbe
+from stackhand.baseline.runtime import BaselineRuntime, ServerUnavailable
+from stackhand.baseline.session_adapter import BaselineSessionRunner
+from stackhand.baseline.types import ServerDescription
+from stackhand.handles.catalog import Arguments, normalize_tags
 from stackhand.handles.executor import HandleExecutor, HandleImpl, HostRuntimeContext
 from stackhand.handles.lifecycle import (
     ConnectionResolver,
@@ -95,6 +101,7 @@ from stackhand.handles.lifecycle import (
     manifest_to_install_spec,
 )
 from stackhand.handles.profiles import HostObservationProfile, ToolkitManifest
+from stackhand.handles.results import HandleResult
 from stackhand.handles.ssh import Connection, HostReader, InstallPolicy, ProfileInstallPolicies
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.context import ContextBudgetGate
@@ -293,7 +300,7 @@ class ProductionServicesBundle:
     attempt_client: AttemptClient
     turn_runner: TurnRunner
     budget_registry: SessionBudgetRegistry
-    runner: LangGraphSessionRunner
+    runner: SessionGraphRunner
     session_manager: SessionManager
     catalog: ToolkitCatalogRegistry
     model_name: str
@@ -632,7 +639,7 @@ def build_production_services(
             except ServerError:
                 backup_paths = ()
 
-        if not backup_paths and server_id is not None:
+        if runtime_cfg.architecture == "agentic" and not backup_paths and server_id is not None:
             try:
                 local_proj = server_repo.get_local_agent_projection(server_id)
                 backup_paths = extract_backup_dirs_from_passport(
@@ -665,7 +672,7 @@ def build_production_services(
 
     # Wire reader_factory into Group A graphs when supplied (otherwise graphs use real HostReader)
     def _open_reader_from_hooks(
-        _context: ResolvedDelegateTarget | InspectorFormProjection,
+        _context: ResolvedDelegateTarget | InspectorFormProjection | None,
         creds: TransportCredentials | None,
     ) -> HostReader:
         if creds is None:
@@ -704,61 +711,120 @@ def build_production_services(
     )
     effective_utc_now = utc_now if utc_now is not None else (lambda: datetime.now(UTC))
 
-    work_deps = WorkGraphDeps(
-        turn_runner=turn_runner,
-        budget_registry=resolved_budget_registry,
-        server_repo=server_repo,
-        journal=journal,
-        handle_executor=resolved_handle_executor,
-        fixture_handle_overrides=fixture_handle_overrides,
-        known_hosts=known_hosts_str,
-        ssh_port=ssh_port,
-        ssh_retry_delay_s=ssh_retry_delay_s,
-        ssh_check_timeout_s=ssh_check_timeout_s,
-        host_reader_factory=effective_work_reader_factory,
-        host_runtime_context_factory=effective_work_host_ctx_factory,
-        env=runtime_cfg.env,
-        utc_now=effective_utc_now,
-    )
+    runner: SessionGraphRunner
+    if runtime_cfg.architecture == "baseline":
+        def current_servers() -> list[ServerDescription]:
+            servers = []
+            for row in server_repo.list_servers_public():
+                server_id = row["server_id"]
+                try:
+                    projection = server_repo.get_local_agent_projection(server_id)
+                except ServerNotFoundError:
+                    continue
+                servers.append(ServerDescription(
+                    server_id, row["server_name"], projection.full_desc, row["ip"],
+                ))
+            return servers
 
-    add_deps = AddGraphDeps(
-        turn_runner=turn_runner,
-        budget_registry=resolved_budget_registry,
-        server_repo=server_repo,
-        journal=journal,
-        handle_executor=resolved_handle_executor,
-        fixture_handle_overrides=fixture_handle_overrides,
-        install_policies=effective_policies,
-        installer=resolved_installer,
-        rights_rechecker=resolved_rights_rechecker,
-        manifest_version=manifest_version,
-        manifest_spec=manifest_spec,
-        manifest_spec_factory=None if manifest_spec is not None else effective_manifest_spec_factory,
-        commit_hook=commit_hook,
-        install_timeout_s=install_timeout_s,
-        rollback_timeout_s=rollback_timeout_s,
-        known_hosts=known_hosts_str,
-        ssh_port=ssh_port,
-        ssh_retry_delay_s=ssh_retry_delay_s,
-        ssh_check_timeout_s=ssh_check_timeout_s,
-        host_reader_factory=effective_add_reader_factory,
-        host_runtime_context_factory=lambda _form: HostRuntimeContext(
+        async def read_handle(
+            server_id: str, name: str, args: Arguments, on_start: Callable[[], None],
+        ) -> HandleResult:
+            async with deletion_service.guard_server_access(server_id):
+                try:
+                    ref = server_repo.resolve_server_by_id(server_id)
+                    creds = server_repo.get_transport_credentials(server_id)
+                except ServerNotFoundError as exc:
+                    raise ServerUnavailable from exc
+                target = ResolvedDelegateTarget(
+                    server_id=server_id, server_name=ref.server_name, ip=ref.ip,
+                    delegation_prompt="", raw_prompt="", tags=ref.tags,
+                )
+                make_reader = effective_work_reader_factory or _open_reader_from_hooks
+                on_start()
+                return await resolved_handle_executor.execute(
+                    name, args, make_reader(target, creds), effective_work_host_ctx_factory(target),
+                )
+
+        if preflight_checker is None:
+            probe = BaselineProfileProbe(
+                known_hosts=known_hosts, extract_backup_dirs=extract_backup_dirs_from_passport,
+                port=ssh_port, timeout_s=ssh_check_timeout_s, retry_delay_s=ssh_retry_delay_s,
+                reader_factory=reader_factory, connection_resolver=connection_resolver,
+            )
+
+            def rights_factory(tags: tuple[str, ...]) -> PreflightChecker:
+                return H04PreflightChecker(
+                    known_hosts=known_hosts, policies=effective_policies, applicable_tags=tags,
+                    port=ssh_port, timeout_s=ssh_check_timeout_s,
+                    retry_delay_s=ssh_retry_delay_s, reader_factory=reader_factory,
+                    connection_resolver=connection_resolver,
+                )
+
+            resolved_preflight = BaselinePreflightChecker(
+                probe, rights_factory,
+                lambda profile: resolved_catalog.build_manifest(profile, version=manifest_version),
+            )
+
+        runner = BaselineSessionRunner(
+            BaselineRuntime(turn_runner, current_servers, read_handle, utc_now=effective_utc_now),
+            BaselineOnboarding(install_coordinator, utc_now=effective_utc_now),
+        )
+    else:
+        work_deps = WorkGraphDeps(
+            turn_runner=turn_runner,
+            budget_registry=resolved_budget_registry,
+            server_repo=server_repo,
+            journal=journal,
+            handle_executor=resolved_handle_executor,
+            fixture_handle_overrides=fixture_handle_overrides,
+            known_hosts=known_hosts_str,
+            ssh_port=ssh_port,
+            ssh_retry_delay_s=ssh_retry_delay_s,
+            ssh_check_timeout_s=ssh_check_timeout_s,
+            host_reader_factory=effective_work_reader_factory,
+            host_runtime_context_factory=effective_work_host_ctx_factory,
+            env=runtime_cfg.env,
+            utc_now=effective_utc_now,
+        )
+
+        add_deps = AddGraphDeps(
+            turn_runner=turn_runner,
+            budget_registry=resolved_budget_registry,
+            server_repo=server_repo,
+            journal=journal,
+            handle_executor=resolved_handle_executor,
+            fixture_handle_overrides=fixture_handle_overrides,
             install_policies=effective_policies,
-            count_tokens=count_tokens_fn,
-            clock=clock,
-        ),
-        env=runtime_cfg.env,
-        utc_now=effective_utc_now,
-    )
+            installer=resolved_installer,
+            rights_rechecker=resolved_rights_rechecker,
+            manifest_version=manifest_version,
+            manifest_spec=manifest_spec,
+            manifest_spec_factory=None if manifest_spec is not None else effective_manifest_spec_factory,
+            commit_hook=commit_hook,
+            install_timeout_s=install_timeout_s,
+            rollback_timeout_s=rollback_timeout_s,
+            known_hosts=known_hosts_str,
+            ssh_port=ssh_port,
+            ssh_retry_delay_s=ssh_retry_delay_s,
+            ssh_check_timeout_s=ssh_check_timeout_s,
+            host_reader_factory=effective_add_reader_factory,
+            host_runtime_context_factory=lambda _form: HostRuntimeContext(
+                install_policies=effective_policies,
+                count_tokens=count_tokens_fn,
+                clock=clock,
+            ),
+            env=runtime_cfg.env,
+            utc_now=effective_utc_now,
+        )
 
-    work_graph = build_work_graph(work_deps)
-    add_graph = build_add_graph(add_deps)
+        work_graph = build_work_graph(work_deps)
+        add_graph = build_add_graph(add_deps)
 
-    runner = LangGraphSessionRunner(
-        work_graph=work_graph,
-        add_graph=add_graph,
-        recursion_limit=recursion_limit,
-    )
+        runner = LangGraphSessionRunner(
+            work_graph=work_graph,
+            add_graph=add_graph,
+            recursion_limit=recursion_limit,
+        )
 
     session_manager = SessionManager(
         server_repo=server_repo,
