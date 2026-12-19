@@ -20,6 +20,8 @@ frontend-sandbox/.vite/
 
 # Local runtime state & secrets
 *.sqlite
+*.sqlite-shm
+*.sqlite-wal
 *.sqlite3
 *.db
 *.db-shm
@@ -34,8 +36,10 @@ infra/keys/
 
 # Large eval observations, scratch dirs & local logs (summary & manifest stay in git)
 runs/*/observations/
+runs/*/bundles/
 runs/*/sandbox_work/
 runs/*/.*.tmp.*
+runs/o06-qwen38-27b/observations.jsonl
 *.log
 .coverage
 htmlcov/

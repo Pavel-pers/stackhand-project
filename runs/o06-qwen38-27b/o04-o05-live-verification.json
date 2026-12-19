@@ -1,0 +1,57 @@
+{
+  "phoenix_project_node_id": "UHJvamVjdDox",
+  "stages": {
+    "add_server_e2e": {
+      "bundle_id": "add_server_e2e__init_e2e_rewrite-short-desc_03-confirm-after-remarks-probe__default__r3",
+      "repeat": 3,
+      "trace_id": "5b03094c3d4fa2866a7aa5c8cca79d13",
+      "replay_status": "matched",
+      "full_replay_verified": true,
+      "immutability_unchanged": true,
+      "isolated": true,
+      "phoenix_ok": true,
+      "phoenix_spans": 57,
+      "phoenix_relay_span_ids": 57,
+      "phoenix_url_valid_relay": true
+    },
+    "chains": {
+      "bundle_id": "chains__chain_07__default__r3",
+      "repeat": 3,
+      "trace_id": "8d79ffe8e2355871e160cf063657451e",
+      "replay_status": "matched",
+      "full_replay_verified": true,
+      "immutability_unchanged": true,
+      "isolated": true,
+      "phoenix_ok": true,
+      "phoenix_spans": 38,
+      "phoenix_relay_span_ids": 38,
+      "phoenix_url_valid_relay": true
+    },
+    "node_isolate": {
+      "bundle_id": "node_isolate__main_node-isolate_orchestrator_report_16-two-servers-composition__B__r2",
+      "repeat": 2,
+      "trace_id": "136f5ae5dd68d88e36ce63c59e64d215",
+      "replay_status": "matched",
+      "full_replay_verified": true,
+      "immutability_unchanged": true,
+      "isolated": true,
+      "phoenix_ok": true,
+      "phoenix_spans": 6,
+      "phoenix_relay_span_ids": 6,
+      "phoenix_url_valid_relay": true
+    },
+    "working_e2e": {
+      "bundle_id": "working_e2e__main_e2e_what-you-can_01-local-side__default__r3",
+      "repeat": 3,
+      "trace_id": "3db365daff98ba79f082c8d356c2ca47",
+      "replay_status": "matched",
+      "full_replay_verified": true,
+      "immutability_unchanged": true,
+      "isolated": true,
+      "phoenix_ok": true,
+      "phoenix_spans": 11,
+      "phoenix_relay_span_ids": 11,
+      "phoenix_url_valid_relay": true
+    }
+  }
+}

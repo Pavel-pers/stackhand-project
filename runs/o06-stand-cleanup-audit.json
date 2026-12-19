@@ -1,0 +1,30 @@
+{
+  "phase": "stand_i_cleanup",
+  "hosts": {
+    "web-01": {
+      "stand_ip": "10.0.1.11",
+      "exit_status": 0,
+      "ok": true
+    },
+    "srv-1c": {
+      "stand_ip": "10.0.1.12",
+      "exit_status": 0,
+      "ok": true
+    },
+    "acc-01": {
+      "stand_ip": "10.0.1.13",
+      "exit_status": 0,
+      "ok": true
+    },
+    "gw-01": {
+      "stand_ip": "10.0.1.1",
+      "exit_status": 0,
+      "ok": true
+    },
+    "cafe-05": {
+      "stand_ip": "10.30.5.10",
+      "exit_status": 0,
+      "ok": true
+    }
+  }
+}
