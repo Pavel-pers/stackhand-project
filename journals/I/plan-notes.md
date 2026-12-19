@@ -9,13 +9,14 @@
 - Senior O (Observability): `3ce46d6a-45c1-49ca-bbdd-d809845c8d6d`
 
 ## Status Summary
-- **ALL Group I Waves (`I-1..I-14`, including live `I-12b` `O-02-T09`) 100% COMPLETE!** (`290/290` in `pytests/inference/` [0 skips], `ruff` & `mypy` 0 errors across 34 files, `CLEAN` zero-leak scan; `O-02-T09` live stand TTFT closed 100% on replacement L40 `Ollama 0.40.21` + `Phoenix 22.3.0` with persisted `o02_t09_live_ttft_report.{json,md}`!).
+- **ALL Group I Waves (`I-1..I-15`) 100% COMPLETE!** (`303/303` in `pytests/inference/` [0 skips], `ruff` & `mypy` 0 errors across 36 files, `ZERO-LEAK OK`; live `O-02-T09` TTFT closed `100%` [`run_id=7d0b824dc2`], and completed live `489/489` `O-06` leader run `runs/o06-qwen38-27b/` independently reconciled **`2,801/2,801` matched, `0` unexplained discrepancies**, `2,156/2,156` exact token parity, `2,156/2,158` live server TTFT parity, dual-view Invariant 6 GPU honesty!).
 
-## Remaining Watchpoints (Post-Live `O-06` Eval)
-1. **Group O `O-06` Leader `3/2/1` Eval & `I12` Audit:** Ready to run full `stackhand.inference.baseline` reconciliation & hardware GPU audit on the live 489-run `O-06` leader `stackhand-qwen38-27b:q8` cycle once Group E/O finishes execution.
-2. **Worktree Note:** `coder-I/frontend/node_modules` lacks `echarts` (added in `O-05`) if full-repo TypeScript compile test is run inside `coder-I`.
+## Remaining Watchpoints (Post-O-06 Author Sign-Off & O-07)
+1. **Author Governance Gates (Transparently Surfaced, Non-Group-I):** R1 manual judge spot-check (`0/137`, awaiting project authors), explicit project-author release decision (`auto_rollback=False`), and open holdout split gap in frozen `0.5` (`RD-008`).
+2. **Optional Group E Follow-Up (Documented in `o06_27b_reconciliation.{json,md}`):** Leaf-level Cartesian variant-metric expansion on 3 multi-variant leaves (`log-summary`, `03-too-many-servers`, `16-two-servers-composition`) marks passing repeats `incomplete` in `summary.json` when disjoint variants test different metrics; Group I reported both views transparently (`0` arithmetic discrepancies).
+3. **Worktree Note:** `coder-I/frontend/node_modules` lacks `echarts` (added in `O-05`) if full-repo TypeScript compile test is run inside `coder-I`.
 
 ## Closed Watchpoints
-- [x] `I-1..I-14` — ALL CLOSED & MERGED (`main@f5b83c8`).
-- [x] `I-12b` (`O-02-T09` live 4-role TTFT capture `run_id=7d0b824dc2` on replacement L40 `Ollama 0.40.21` + `Phoenix 22.3.0`: 4/4 roles positive TTFT + exact parity, 4/4 live fault-injection modes, 4/4 Phoenix spans indexed, persisted `o02_t09_live_ttft_report.{json,md}` + offline gate `290/290`) — **CLOSED (`ff789ca`, ready for merge)!**
+- [x] `I-1..I-14` (incl. live `I-12b` `O-02-T09`) — ALL CLOSED & MERGED (`main@433d772`).
+- [x] `I-15` (Independent `I12` reconciliation of completed `489/489` `runs/o06-qwen38-27b/`: `o06_reconciliation.py`, persisted sanitized `o06_27b_reconciliation.{json,md}` + README upsert, `2,801/2,801` matched with `0` unexplained discrepancies, `2,156/2,156` exact token parity, `2,156/2,158` live server TTFT parity, dual-view Invariant 6 GPU honesty, `303/303` `pytests/inference/`) — **CLOSED (`3adc3a7`, ready for merge)!**
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
