@@ -6,6 +6,15 @@
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
 - Active status: **GROUP O (`O-01..O-07`, 77/77 checks) COMPLETE!** Live `O-07` failure bundle, 3 Google SRE postmortems, `docs/design_doc.md` §9.4–9.5, and `docs/canon/{decisions,traceability}.md` closed and verified (`group-O-code@5894c6d` atop `main@433d772`, `verify_rendered_o07_bundle ok=True`, `153 passed, 1 skipped` in `pytests/observability/`).
 
+## 2026-12-19 17:08 UTC — Canon Reviewer Pass-1 Surgical Fixes (5 Blocking + 3 Polish Items)
+- Applied all 5 blocking fixes and all 3 non-blocking polish notes from the independent read-only Canon Reviewer audit on `main@c715d35` across `docs/design_doc.md` (§9.4–9.5), `docs/canon/decisions.md` (`RD-008`), and `docs/canon/traceability.md`:
+  1. Corrected `cost_and_latency.by_test` `physical_sends` max to `40` (`02-confirm-record-probes::default::r1`: `1..40` across 488 non-timeout units, `0..40` across 489) and aligned non-timeout duration sample (`min 5.703, P50 30.993, max 892.811`; all 489 `min 0.000, P50 30.943`).
+  2. Replaced rounded provenance claims with exact Invariant 6 counts (`912/912` `scope`, `787/912` `event_id`/`seq`/`role`, `911/912` `trace_id`+`bundle_ref`+`sha256`; `332/333` cases with `trace_id`+`bundle_ref`, `294/333` with `event_id`/`seq`, `240/333` with judge criterion).
+  3. Clarified `clean-probe` `residual` audit wording (`residual_diagnostic_verified=true`, `residual_proves_clean_rollback=false`, post-unlock `present_toolkit_paths=[]`, `post_audit_restore_diff.total_changes=2`) vs `clean` (`0-diff`, `cleanliness_proven=true`).
+  4. Separated `o04-o05-live-verification.json` (`4/4` live stages + `112` Phoenix `22.3.0` Relay spans) from `E-F19c` (`470d9c1`, `155/155` live `node_isolate` offline replay) and explicitly labeled heavy local-only artifacts (`observations.jsonl`, `bundles/`, `operator_journal.sqlite`) as non-committed local artifacts.
+  5. Clarified `manifest.json.sandbox_images` inherited `runs/e08-stand/manifest.json` (`ubuntu-22.04-5.15.0-204-generic`, `f823f2c5…`) vs live 18.12.2026 VPC VMs + `clean-probe` provisioned on `Ubuntu 24.04.5 LTS` (`RD-008` п. 7 / `ED-017`).
+  6. Polish: aligned `NULL (подтв. 50.00%, 2/3)` / `NULL (подтв. 8.33%, 6/7)`, added §3.2 `minimal_work_path` (`n=16`, `P50=101.13 с`, `P95=152.28 с > 120 с`, `within_budget=false`), and explicitly itemized `unresolved_count=17` (`6 + 3 + 2 + 2 + 1 + 1 + 2 = 17`).
+
 ## 2026-12-19 16:50 UTC — Phase O-07 Final Live Execution, SRE Postmortems & Design §9.4–9.5 / Canon Closure
 - **Code commit (`group-O-code`):** `5894c6d` (`5894c6d9a2e9c773165dce5e62d6c27fed909d7f`) — `feat(O-07): generate verified live O-06 failure bundle, SRE postmortems & Design §9.4-9.5 report (333 docs / 912 facts)` (atop `main@433d772`).
 - **Delivered (`group-O-code`):**
