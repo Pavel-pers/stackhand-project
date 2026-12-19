@@ -1382,27 +1382,28 @@ describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
     expect(rowWait).toHaveTextContent("wait");
     expect(rowWait).toHaveTextContent("ждёт");
 
-    // Unseen enum string falls back cleanly without crashing
-    const rowUnknown = screen.getByTestId("trace-step-row-evt-status-chatter-0007");
-    expect(rowUnknown).toHaveTextContent("custom_unseen_state");
-
-    // 4. Quick-filter default is "Все события (7)" -> all 7 rows visible
-    expect(screen.getByTestId("trace-filter-all")).toHaveTextContent("Все события (7)");
+    // 4. U-P15 Default ON is "Ключевые шаги (4)" -> state.read / state.write / status hidden by default!
     expect(screen.getByTestId("trace-filter-key")).toHaveTextContent("Ключевые шаги (4)");
-    expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
-
-    // Switch to "Ключевые шаги (4)" -> hides state.read, state.write, status!
-    fireEvent.click(screen.getByTestId("trace-filter-key"));
+    expect(screen.getByTestId("trace-filter-key")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("trace-filter-all")).toHaveTextContent("Все события (7)");
     expect(table.querySelectorAll("tbody tr")).toHaveLength(4);
     expect(screen.queryByTestId("trace-step-row-evt-state-read-0001")).not.toBeInTheDocument();
     expect(screen.queryByTestId("trace-step-row-evt-state-write-0006")).not.toBeInTheDocument();
     expect(screen.queryByTestId("trace-step-row-evt-status-chatter-0007")).not.toBeInTheDocument();
-    expect(screen.getByTestId("trace-step-row-evt-model-retry-0003")).toBeInTheDocument();
-    // Header KPIs MUST remain invariant!
+    // Header KPIs MUST reflect the full trace (invariant under quick filters!)
     expect(screen.getByTestId("trace-steps-count")).toHaveTextContent("2");
     expect(screen.getByTestId("trace-total-events-count")).toHaveTextContent("событий в журнале: 7");
 
-    // Apply Role filter ("local") on top of "Ключевые шаги" -> only 2 local key steps remain!
+    // Switch to "Все события (7)" -> reveals state.read, state.write, status (including unseen enum fallback!)
+    fireEvent.click(screen.getByTestId("trace-filter-all"));
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
+    expect(screen.getByTestId("trace-step-row-evt-state-read-0001")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-state-write-0006")).toBeInTheDocument();
+    const rowUnknown = screen.getByTestId("trace-step-row-evt-status-chatter-0007");
+    expect(rowUnknown).toHaveTextContent("custom_unseen_state");
+
+    // Switch back to "Ключевые шаги (4)" & apply Role filter ("local") -> only 2 local key steps remain!
+    fireEvent.click(screen.getByTestId("trace-filter-key"));
     fireEvent.change(screen.getByTestId("trace-role-filter"), { target: { value: "local" } });
     expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
     expect(screen.getByTestId("trace-step-row-evt-tool-rejected-0004")).toBeInTheDocument();
@@ -1410,8 +1411,456 @@ describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
     expect(screen.queryByTestId("trace-step-row-evt-model-retry-0003")).not.toBeInTheDocument();
     expect(screen.getByTestId("trace-steps-count")).toHaveTextContent("2");
 
-    // Reset quick filters restores all 7 rows
+    // Reset quick filters restores default "Ключевые шаги (4)"
     fireEvent.click(screen.getByTestId("trace-filter-reset"));
-    expect(table.querySelectorAll("tbody tr")).toHaveLength(7);
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(4);
+  });
+
+  it("renders U-P15 task digest summary card, agent flow chips, copyable trace_id, and collapsible toggle", async () => {
+    const traceDigestId = "dddddddddddddddddddddddddddddddd";
+    window.history.replaceState(null, "", `/operator/traces/${traceDigestId}`);
+
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const detail = makeRichDiagnosticTraceDetail(traceDigestId, {
+      path: "add",
+      outcome: "added",
+      task_digest: {
+        user_prompts: ["Добавь сервер 10.20.30.40 (Бухгалтерия)"],
+        questions_asked: ["Подтвердить установку docker-наблюдения?"],
+        cards_shown: [
+          {
+            server_name: "Бухгалтерия Docker",
+            short_desc: "Сервер 1С и контейнеров Docker на 10.20.30.40",
+            tags: ["docker", "host"],
+            tags_short_desc: {
+              docker: "Контейнеры 1С",
+              host: "Ubuntu 24.04",
+            },
+            consent_text: "Установить минимальный тулкит?",
+            revision: 1,
+            wait_id: "w-card-1",
+          },
+        ],
+        final_reply: "Сервер Бухгалтерия Docker успешно добавлен.",
+        agents_invoked: ["inspector", "curator"],
+        tools_invoked_count: 3,
+        model_calls_count: 2,
+        format_retries_count: 1,
+        errors_count: 1,
+        total_gpu_seconds: 36.0,
+        total_gpu_cost_usd: 0.005,
+      },
+    });
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail: vi.fn(async () => detail),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("trace-task-digest-card")).toBeInTheDocument();
+    });
+
+    // Top bar: Phoenix link, agent flow chips, GPU KPI, and 1-click Copy trace_id with feedback
+    expect(screen.getByTestId("trace-phoenix-link")).toHaveTextContent("Открыть в Arize Phoenix ↗");
+    expect(screen.getByTestId("trace-agents-flow")).toHaveTextContent("inspector");
+    expect(screen.getByTestId("trace-agents-flow")).toHaveTextContent("→");
+    expect(screen.getByTestId("trace-agents-flow")).toHaveTextContent("curator");
+    expect(screen.getByTestId("trace-kpi-gpu")).toHaveTextContent("36.00 с");
+    expect(screen.getByTestId("trace-kpi-gpu")).toHaveTextContent("$0.0050");
+
+    const copyBtn = screen.getByTestId("trace-copy-id-btn");
+    expect(copyBtn).toHaveTextContent("Копировать");
+    fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledWith(traceDigestId);
+    expect(copyBtn).toHaveTextContent("Скопировано");
+
+    // Task digest card expanded by default with prompts, questions, structured server card, and final reply
+    const digestBody = screen.getByTestId("trace-task-digest-body");
+    expect(within(digestBody).getByTestId("digest-user-prompts")).toHaveTextContent(
+      "Добавь сервер 10.20.30.40 (Бухгалтерия)",
+    );
+    expect(within(digestBody).getByTestId("digest-questions")).toHaveTextContent(
+      "Подтвердить установку docker-наблюдения?",
+    );
+    const serverCard = within(digestBody).getByTestId("digest-server-card-0");
+    expect(serverCard).toHaveTextContent("Бухгалтерия Docker");
+    expect(serverCard).toHaveTextContent("ревизия #1");
+    expect(serverCard).toHaveTextContent("Сервер 1С и контейнеров Docker на 10.20.30.40");
+    expect(serverCard).toHaveTextContent("docker");
+    expect(serverCard).toHaveTextContent("Контейнеры 1С");
+    expect(serverCard).toHaveTextContent("Установить минимальный тулкит?");
+    expect(within(digestBody).getByTestId("digest-final-reply")).toHaveTextContent(
+      "Сервер Бухгалтерия Docker успешно добавлен.",
+    );
+
+    // Collapsible toggle hides & re-shows digest body cleanly
+    fireEvent.click(screen.getByTestId("trace-task-digest-toggle"));
+    expect(screen.queryByTestId("trace-task-digest-body")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("trace-task-digest-toggle"));
+    expect(screen.getByTestId("trace-task-digest-body")).toBeInTheDocument();
+  });
+
+  it("supports U-P15 tester category chips, expand/collapse all, inline summaries, rich expandable row inspectors, and zero XSS", async () => {
+    const traceInspectorId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    window.history.replaceState(null, "", `/operator/traces/${traceInspectorId}`);
+
+    const xssPayload = "<img src=x onerror=alert(1)>";
+    const baseStep: Omit<OperatorTraceStep, "event_id" | "seq" | "kind"> = {
+      observed_at_utc: "2026-10-20T12:00:01.000Z",
+      role: "inspector",
+      turn_id: "turn-1",
+      run_id: null,
+      call_id: null,
+      parent_call_id: null,
+      model_call_id: null,
+      attempt_no: null,
+      span_id: "1111111111111111",
+      parent_span_id: null,
+      duration_ms: 300,
+      duration_reason: null,
+      is_fixture: false,
+      tool_name: null,
+      tool_class: null,
+      outcome: null,
+      status: null,
+      http_status: null,
+      error_code: null,
+      error_subcode: null,
+      reject_reason: null,
+      ttft_ms: null,
+      ttft_missing_reason: null,
+      gpu_seconds: null,
+      gpu_complete: null,
+      prompt_eval_count: null,
+      eval_count: null,
+      format_valid: null,
+      fmt_json: null,
+      fmt_schema: null,
+      executed: null,
+      ssh_outcome: null,
+      add_step: null,
+      escalation_kind: null,
+      close_reason: null,
+      phoenix_span_verified: true,
+      phoenix_span_url: null,
+    };
+
+    const steps: OperatorTraceStep[] = [
+      {
+        ...baseStep,
+        event_id: "evt-ms-1",
+        seq: 1,
+        kind: "model.started",
+        role: "inspector",
+        model_call_id: "mc-1",
+        attempt_no: 1,
+        model_input_messages: [
+          { role: "system", content: "LONG_SYSTEM_PROMPT_RULES" },
+          { role: "user", content: "Inspect server 10.20.30.40" },
+          { role: "tool", name: "insp.os_info", tool_call_id: "c0", content: '{"os":"ubuntu"}' },
+        ],
+      },
+      {
+        ...baseStep,
+        event_id: "evt-mf-1",
+        seq: 2,
+        kind: "model.finished",
+        role: "inspector",
+        model_call_id: "mc-1",
+        attempt_no: 1,
+        status: "ok",
+        format_valid: false,
+        fmt_json: true,
+        fmt_schema: false,
+        thinking: `Analyzing host 10.20.30.40 ${xssPayload}\nSecond line of thinking`,
+        model_output: {
+          content: "",
+          done_reason: "stop",
+          ollama_tool_calls: [{ id: "c1", function: { name: "insp.hardware", arguments: {} } }],
+        },
+        first_problem: {
+          kind: "call_count_multiple",
+          path: null,
+          message: "получено вызовов — 4",
+        },
+        phoenix_span_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceInspectorId}?selectedSpanNodeId=U3Bhbjoy`,
+      },
+      {
+        ...baseStep,
+        event_id: "evt-tf-ok",
+        seq: 3,
+        kind: "tool.finished",
+        role: "inspector",
+        call_id: "c1",
+        tool_name: "insp.hardware",
+        tool_class: "handle_insp",
+        outcome: "ok",
+        executed: true,
+        tool_args: { target: "10.20.30.40" },
+        tool_result: { data: [{ cpu: 8, note: xssPayload }] },
+        tool_wire_str: '{"data":[{"cpu":8}]}',
+      },
+      {
+        ...baseStep,
+        event_id: "evt-trej-1",
+        seq: 4,
+        kind: "tool.rejected",
+        role: "curator",
+        call_id: "c2",
+        tool_name: "propose-card",
+        tool_class: "role_action",
+        outcome: "rejected",
+        executed: false,
+        reject_reason: "call_count_multiple",
+        format_valid: false,
+        tool_args: { server_name: "Бухгалтерия Docker" },
+        first_problem: {
+          kind: "call_count_multiple",
+          path: null,
+          message: "получено вызовов — 4",
+        },
+      },
+      {
+        ...baseStep,
+        event_id: "evt-tf-err",
+        seq: 5,
+        kind: "tool.finished",
+        role: "local",
+        call_id: "c3",
+        tool_name: "host.volumes_usage",
+        tool_class: "handle_a",
+        outcome: "error",
+        executed: true,
+        error_code: "infra",
+        error_subcode: "timeout",
+        tool_args: { window: "15m" },
+        tool_error: {
+          code: "infra",
+          subcode: "timeout",
+          comment: "SSH timeout on 10.20.30.40",
+          example: "Retry later",
+        },
+      },
+      {
+        ...baseStep,
+        event_id: "evt-msg-card",
+        seq: 6,
+        kind: "message",
+        role: "curator",
+        message_kind: "card",
+        message_content: {
+          server_name: "Бухгалтерия Docker",
+          short_desc: "Docker + 1C host",
+          tags: ["docker", "host"],
+          tags_short_desc: { docker: "Контейнеры", host: "База" },
+          consent_text: "Установить тулкит?",
+          revision: 1,
+          wait_id: "w-c1",
+        },
+      },
+      {
+        ...baseStep,
+        event_id: "evt-add-step",
+        seq: 7,
+        kind: "add.step",
+        role: "curator",
+        add_step: "curator_card",
+        outcome: "shown",
+        raw_payload: { step: "curator_card", outcome: "shown", host_ip: "10.20.30.40" },
+      },
+      {
+        ...baseStep,
+        event_id: "evt-state-noise",
+        seq: 8,
+        kind: "state.read",
+        role: "inspector",
+        raw_payload: { field_name: "servers", source: "sqlite" },
+      },
+    ];
+
+    const detail: OperatorTraceDetailResponse = {
+      snapshot_id: "snap-p15-ui",
+      captured_at_utc: "2026-10-20T12:00:10Z",
+      trace_id: traceInspectorId,
+      trace_mode: "otel_eval",
+      env: "eval",
+      request_id: "req-p15-ui",
+      scope_kind: "session",
+      scope_id: "sess-p15-ui",
+      session_id: "sess-p15-ui",
+      path: "add",
+      outcome: "added",
+      close_reason: "added",
+      correlation_status: "correlated",
+      complete: true,
+      incomplete: false,
+      duration_ms: 3500,
+      duration_reason: null,
+      wait_ms: 0,
+      wait_reason: null,
+      steps_count: 2,
+      phoenix_status: "verified",
+      phoenix_url: `http://127.0.0.1:6006/projects/UHJvamVjdDox/traces/${traceInspectorId}`,
+      phoenix_error_reason: null,
+      task_digest: {
+        user_prompts: ["Добавь 10.20.30.40"],
+        final_reply: "Готово",
+        cards_shown: [],
+        questions_asked: [],
+        agents_invoked: ["inspector", "curator", "local"],
+        tools_invoked_count: 2,
+        model_calls_count: 1,
+        format_retries_count: 1,
+        errors_count: 2,
+        total_gpu_seconds: 12.0,
+        total_gpu_cost_usd: 0.0017,
+      },
+      steps,
+      gaps: [],
+      incomplete_reasons: [],
+    };
+
+    const client: OperatorApiClient = {
+      getOverview: vi.fn(async () => makeOverview()),
+      getRequests: vi.fn(async () => ({
+        snapshot_id: "snap-1",
+        captured_at_utc: "2026-10-20T12:00:00Z",
+        total_count: 0,
+        items: [],
+      })),
+      getTraceDetail: vi.fn(async () => detail),
+    };
+
+    render(<OperatorDashboardApp apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("trace-steps-table")).toBeInTheDocument();
+    });
+
+    // 1. Default "Ключевые шаги" hides state.read (7 key rows visible, 8 total)
+    expect(screen.getByTestId("trace-filter-key")).toHaveTextContent("Ключевые шаги (7)");
+    expect(screen.getByTestId("trace-filter-all")).toHaveTextContent("Все события (8)");
+    expect(screen.queryByTestId("trace-step-row-evt-state-noise")).not.toBeInTheDocument();
+
+    // 2. Inline previews BEFORE expanding!
+    expect(screen.getByTestId("trace-step-row-evt-tf-ok")).toHaveTextContent(
+      'insp.hardware({"target":"10.20.30.40"})',
+    );
+    expect(screen.getByTestId("trace-step-row-evt-trej-1")).toHaveTextContent(
+      "call_count_multiple: получено вызовов — 4",
+    );
+    expect(screen.getByTestId("trace-step-row-evt-msg-card")).toHaveTextContent(
+      "[card #1] Бухгалтерия Docker",
+    );
+
+    // 3. Quick category chips filter cleanly with exact live error count (3)!
+    expect(screen.getByTestId("trace-cat-errors")).toHaveTextContent("Ошибки и отказы (3)");
+
+    fireEvent.click(screen.getByTestId("trace-cat-model"));
+    expect(screen.getByTestId("trace-step-row-evt-ms-1")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-mf-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-tf-ok")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("trace-cat-tools"));
+    expect(screen.getByTestId("trace-step-row-evt-tf-ok")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-trej-1")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-tf-err")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-mf-1")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("trace-cat-messages"));
+    expect(screen.getByTestId("trace-step-row-evt-msg-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-tf-ok")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("trace-cat-errors"));
+    expect(screen.getByTestId("trace-step-row-evt-mf-1")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-trej-1")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-row-evt-tf-err")).toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-row-evt-tf-ok")).not.toBeInTheDocument();
+
+    // Restore "Все" category
+    fireEvent.click(screen.getByTestId("trace-cat-all"));
+
+    // 4. Expand model.finished -> thinking + model_output + red first_problem, and Span link stopPropagation!
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-mf-1"));
+    expect(screen.getByTestId("trace-step-detail-evt-mf-1")).toBeInTheDocument();
+    expect(screen.getByTestId("step-thinking-evt-mf-1")).toHaveTextContent("Analyzing host 10.20.30.40");
+    expect(screen.getByTestId("step-thinking-evt-mf-1")).toHaveTextContent(xssPayload);
+    expect(screen.getByTestId("step-model-output-evt-mf-1")).toHaveTextContent("insp.hardware");
+    expect(screen.getByTestId("step-first-problem-evt-mf-1")).toHaveTextContent(
+      "call_count_multiple: получено вызовов — 4",
+    );
+    // Clicking external Phoenix span link MUST NOT toggle/collapse the row!
+    fireEvent.click(screen.getByTestId("step-phoenix-link-evt-mf-1"));
+    expect(screen.getByTestId("trace-step-detail-evt-mf-1")).toBeInTheDocument();
+
+    // 5. Expand model.started -> system prompt collapsed by default, user & tool expanded immediately!
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-ms-1"));
+    expect(screen.getByTestId("step-input-msg-evt-ms-1-0")).toHaveAttribute("data-expanded", "false");
+    expect(screen.queryByTestId("step-input-msg-body-evt-ms-1-0")).not.toBeInTheDocument();
+    expect(screen.getByTestId("step-input-msg-evt-ms-1-1")).toHaveAttribute("data-expanded", "true");
+    expect(screen.getByTestId("step-input-msg-body-evt-ms-1-1")).toHaveTextContent(
+      "Inspect server 10.20.30.40",
+    );
+    expect(screen.getByTestId("step-input-msg-evt-ms-1-2")).toHaveAttribute("data-expanded", "true");
+    expect(screen.getByTestId("step-input-msg-body-evt-ms-1-2")).toHaveTextContent('{"os":"ubuntu"}');
+    // Expanding the collapsed system message reveals its full prompt!
+    fireEvent.click(screen.getByTestId("step-input-msg-toggle-evt-ms-1-0"));
+    expect(screen.getByTestId("step-input-msg-evt-ms-1-0")).toHaveAttribute("data-expanded", "true");
+    expect(screen.getByTestId("step-input-msg-body-evt-ms-1-0")).toHaveTextContent(
+      "LONG_SYSTEM_PROMPT_RULES",
+    );
+
+    // 6. Expand tool.finished (ok), tool.rejected, tool.finished (error), message (card), add.step
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-tf-ok"));
+    expect(screen.getByTestId("step-tool-args-evt-tf-ok")).toHaveTextContent("10.20.30.40");
+    expect(screen.getByTestId("step-tool-result-evt-tf-ok")).toHaveTextContent(xssPayload);
+    expect(screen.getByTestId("step-tool-wire-evt-tf-ok")).toHaveTextContent('{"data":[{"cpu":8}]}');
+
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-trej-1"));
+    expect(screen.getByTestId("step-tool-args-evt-trej-1")).toHaveTextContent("Бухгалтерия Docker");
+    expect(screen.getByTestId("step-first-problem-evt-trej-1")).toHaveTextContent("получено вызовов — 4");
+
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-tf-err"));
+    expect(screen.getByTestId("step-tool-error-evt-tf-err")).toHaveTextContent(
+      "SSH timeout on 10.20.30.40",
+    );
+
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-msg-card"));
+    expect(screen.getByTestId("step-message-card-evt-msg-card")).toHaveTextContent("Бухгалтерия Docker");
+    expect(screen.getByTestId("step-message-card-evt-msg-card")).toHaveTextContent("Docker + 1C host");
+    expect(screen.getByTestId("step-message-card-evt-msg-card")).toHaveTextContent("Установить тулкит?");
+
+    fireEvent.click(screen.getByTestId("trace-step-row-evt-add-step"));
+    expect(screen.getByTestId("step-raw-payload-evt-add-step")).toHaveTextContent("10.20.30.40");
+
+    // 7. "Свернуть все" / "Развернуть все детали" bulk toggle
+    const expandAllBtn = screen.getByTestId("trace-expand-all-btn");
+    expect(expandAllBtn).toHaveTextContent("Свернуть все");
+    fireEvent.click(expandAllBtn);
+    expect(expandAllBtn).toHaveTextContent("Развернуть все детали");
+    expect(screen.queryByTestId("trace-step-detail-evt-mf-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trace-step-detail-evt-msg-card")).not.toBeInTheDocument();
+
+    fireEvent.click(expandAllBtn);
+    expect(expandAllBtn).toHaveTextContent("Свернуть все");
+    expect(screen.getByTestId("trace-step-detail-evt-mf-1")).toBeInTheDocument();
+    expect(screen.getByTestId("trace-step-detail-evt-msg-card")).toBeInTheDocument();
+
+    // 8. Strict zero-XSS invariant: NO <img> element ever injected into DOM!
+    expect(document.querySelectorAll("img")).toHaveLength(0);
   });
 });

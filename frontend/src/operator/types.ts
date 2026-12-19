@@ -445,6 +445,31 @@ export interface OperatorTraceStep {
   close_reason: string | null;
   phoenix_span_verified: boolean | null;
   phoenix_span_url: string | null;
+  thinking?: string | null;
+  model_output?: Record<string, unknown> | null;
+  model_input_messages?: Array<Record<string, unknown>> | null;
+  tool_args?: Record<string, unknown> | null;
+  tool_result?: unknown;
+  tool_wire_str?: string | null;
+  tool_error?: Record<string, unknown> | null;
+  first_problem?: Record<string, unknown> | string | null;
+  message_kind?: string | null;
+  message_content?: Record<string, unknown> | string | null;
+  raw_payload?: Record<string, unknown> | null;
+}
+
+export interface OperatorTaskDigest {
+  user_prompts: string[];
+  final_reply: string | null;
+  cards_shown: Array<Record<string, unknown>>;
+  questions_asked: string[];
+  agents_invoked: string[];
+  tools_invoked_count: number;
+  model_calls_count: number;
+  format_retries_count: number;
+  errors_count: number;
+  total_gpu_seconds: number | null;
+  total_gpu_cost_usd: number | null;
 }
 
 export type OperatorPhoenixTraceStatus =
@@ -479,6 +504,7 @@ export interface OperatorTraceDetailResponse {
   phoenix_status: OperatorPhoenixTraceStatus;
   phoenix_url: string | null;
   phoenix_error_reason: string | null;
+  task_digest?: OperatorTaskDigest;
   steps: OperatorTraceStep[];
   gaps: OperatorGap[];
   incomplete_reasons: string[];

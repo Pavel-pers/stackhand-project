@@ -1288,8 +1288,11 @@ async def test_o05_t10_readonly_snapshot_isolation_phoenix_fallback_proxy_and_cl
                 for s in root_steps
             )
 
-            # Verify ZERO secret / PII / prompt / thinking / chat text / IP leakage in ANY operator endpoint!
-            for resp_text in (ov_resp.text, tr_resp.text):
+            # Verify ZERO secret / PII / prompt / thinking / chat text / IP leakage on minimized /overview & /requests!
+            reqs_resp = await client.get("/api/operator/requests")
+            assert reqs_resp.status_code == 200
+            assert reqs_resp.headers["cache-control"] == "no-store"
+            for resp_text in (ov_resp.text, reqs_resp.text):
                 for forbidden in (
                     "SECRET_CHAT_TEXT",
                     "SECRET_PROMPT_TEXT",
@@ -1300,6 +1303,19 @@ async def test_o05_t10_readonly_snapshot_isolation_phoenix_fallback_proxy_and_cl
                     "EXPLICIT_TEST_TOKEN",
                 ):
                     assert forbidden not in resp_text
+
+            # U-P15 Direct User Override: /api/operator/traces/{trace_id} preserves unredacted tester diagnostics
+            # and stand IPs while NEVER leaking Phoenix API tokens or SSH PEM private keys!
+            assert "EXPLICIT_TEST_TOKEN" not in tr_resp.text
+            assert "SECRET_CHAT_TEXT 192.0.2.55 root@host" in tr_resp.text
+            assert "SECRET_WIRE_TEXT" in tr_resp.text
+            assert "SECRET_THINKING_TEXT" in tr_resp.text
+            assert "SECRET_MODEL_OUTPUT" in tr_resp.text
+            assert tr_json["task_digest"]["user_prompts"] == ["SECRET_CHAT_TEXT 192.0.2.55 root@host"]
+            assert tr_json["task_digest"]["agents_invoked"] == ["local"]
+            assert tr_json["task_digest"]["model_calls_count"] == 1
+            assert tr_json["task_digest"]["total_gpu_seconds"] == pytest.approx(12.0)
+            assert tr_json["task_digest"]["total_gpu_cost_usd"] == pytest.approx(12.0 * 0.50 / 3600.0)
 
             # Verify 01c header discipline: explicit Bearer present, zero ambient env headers leaked!
             assert seen_headers
@@ -1962,3 +1978,534 @@ async def test_u_p14b_phoenix_relay_global_id_deeplinks_and_fallbacks(tmp_path: 
         if saved_phoenix_mod is not None:
             sys.modules["stackhand.observability.phoenix"] = saved_phoenix_mod
         c_engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# U-P15: Full Tester-Grade Trace Inspector Payloads, Task Digest & PEM-Only Scrubbing
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_u_p15_rich_trace_inspector_payloads_task_digest_and_pem_only_scrubbing(
+    tmp_path: Path,
+) -> None:
+    """U-P15: Unredacted trace steps + mdv first_problem join + task_digest + targeted PEM-only scrubbing."""
+    db_path = tmp_path / "u_p15_trace_inspector.sqlite"
+    engine = create_sqlite_engine(f"sqlite:///{db_path}")
+    try:
+        create_schema(engine)
+        store = JournalStore(engine, env="eval")
+
+        # --- Trace 1: Rich multi-agent `add` scenario with cards, question, mdv first_problem, GPU cost ---
+        store.open_session("s-p15-rich", mode="add")
+        req1 = store.start_request(
+            scope_kind="session",
+            scope_id="s-p15-rich",
+            request_kind="add_session",
+            request_id="req-p15-rich",
+        )
+        store.record_message(
+            "s-p15-rich",
+            speaker="user",
+            text="Добавь сервер 10.20.30.40 (db-prod-01.internal)",
+            parent_context=req1.telemetry_parent,
+        )
+        # Duplicate user prompt -> deduplicated in task_digest.user_prompts!
+        store.record_message(
+            "s-p15-rich",
+            speaker="user",
+            text="Добавь сервер 10.20.30.40 (db-prod-01.internal)",
+            parent_context=req1.telemetry_parent,
+        )
+
+        # Turn 1 (inspector): LangChain `type` messages -> normalized `role` + thinking + output + tool call
+        store.record_turn_started(
+            "session",
+            "s-p15-rich",
+            role="inspector",
+            turn_id="t-1",
+            parent_context=req1.telemetry_parent,
+        )
+        ms1_pos = store.record_model_started(
+            "s-p15-rich",
+            role="inspector",
+            turn_id="t-1",
+            model_call_id="mc-1",
+            attempt_no=1,
+            model_input={
+                "messages": [
+                    {"type": "system", "content": "SYS_PROMPT_INSPECTOR"},
+                    {"type": "human", "content": "Inspect host 10.20.30.40"},
+                ]
+            },
+            sent_http_json={},
+            parent_context=req1.telemetry_parent,
+        )
+        mf1_pos = store.record_model_finished(
+            "s-p15-rich",
+            role="inspector",
+            turn_id="t-1",
+            model_call_id="mc-1",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=900_000_000,
+            expected_tool=True,
+            format_valid=True,
+            fmt_json=True,
+            fmt_schema=True,
+            executed=True,
+            thinking="Проверяю железо на 10.20.30.40 через insp.hardware",
+            output={
+                "content": "",
+                "done_reason": "stop",
+                "ollama_tool_calls": [
+                    {"id": "c1", "function": {"name": "insp.hardware", "arguments": {"target": "10.20.30.40"}}}
+                ],
+                "tool_calls": [{"id": "c1", "name": "insp.hardware", "args": {"target": "10.20.30.40"}}],
+                "invalid_tool_calls": [],
+            },
+            extra_metrics={"active_gpu_time_ns": 12_000_000_000, "gpu_complete": True, "ttft_ns": 120_000_000},
+            parent_context=req1.telemetry_parent,
+        )
+        ts1_pos = store.record_tool_started(
+            "s-p15-rich",
+            call_id="c1",
+            name="insp.hardware",
+            args={"target": "10.20.30.40"},
+            role="inspector",
+            turn_id="t-1",
+            model_call_id="mc-1",
+            tool_class="handle_insp",
+            parent_context=req1.telemetry_parent,
+        )
+        tf1_pos = store.record_tool_finished(
+            "s-p15-rich",
+            call_id="c1",
+            name="insp.hardware",
+            args={"target": "10.20.30.40"},
+            outcome="ok",
+            result={
+                "data": [{"cpu": 8, "ip": "10.20.30.40"}],
+                "observed_at": "2026-10-20T12:00:00Z",
+                "warnings": [],
+                "truncated": False,
+            },
+            wire_str='{"data":[{"cpu":8,"ip":"10.20.30.40"}],"observed_at":"2026-10-20T12:00:00Z","truncated":false,"warnings":[]}',
+            role="inspector",
+            turn_id="t-1",
+            model_call_id="mc-1",
+            tool_class="handle_insp",
+            parent_context=req1.telemetry_parent,
+        )
+        tfin1_pos = store.record_turn_finished(
+            "session",
+            "s-p15-rich",
+            role="inspector",
+            turn_id="t-1",
+            outcome="handoff",
+            next_node="curator",
+            parent_context=req1.telemetry_parent,
+        )
+
+        # Turn 2 (curator): sent_http_json fallback + tool.rejected + mdv.first_problem join + turn retry
+        store.record_turn_started(
+            "session",
+            "s-p15-rich",
+            role="curator",
+            turn_id="t-2",
+            parent_context=req1.telemetry_parent,
+        )
+        ms2_pos = store.record_model_started(
+            "s-p15-rich",
+            role="curator",
+            turn_id="t-2",
+            model_call_id="mc-2",
+            attempt_no=1,
+            model_input={},
+            sent_http_json={
+                "messages": [
+                    {"role": "system", "content": "SYS_CURATOR"},
+                    {"role": "user", "content": "Собери карточку для 10.20.30.40"},
+                ]
+            },
+            parent_context=req1.telemetry_parent,
+        )
+        mf2_pos = store.record_model_finished(
+            "s-p15-rich",
+            role="curator",
+            turn_id="t-2",
+            model_call_id="mc-2",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=1_100_000_000,
+            expected_tool=True,
+            format_valid=None,
+            thinking="Попробую вызвать несколько инструментов сразу",
+            output={"content": "", "done_reason": "stop", "ollama_tool_calls": [{"id": "b1"}, {"id": "b2"}]},
+            extra_metrics={"active_gpu_time_ns": 24_000_000_000, "gpu_complete": True},
+            parent_context=req1.telemetry_parent,
+        )
+        fp_obj = {"kind": "call_count_multiple", "path": None, "message": "получено вызовов — 4"}
+        rej_pos = store.record_tool_rejected(
+            "s-p15-rich",
+            call_id="c-rej",
+            name="propose-card",
+            args={"server_name": "Бухгалтерия Docker"},
+            reason="call_count_multiple",
+            format_valid=False,
+            fmt_json=True,
+            fmt_schema=False,
+            first_problem=fp_obj,
+            role="curator",
+            turn_id="t-2",
+            model_call_id="mc-2",
+            parent_context=req1.telemetry_parent,
+        )
+        tfin2_pos = store.record_turn_finished(
+            "session",
+            "s-p15-rich",
+            role="curator",
+            turn_id="t-2",
+            outcome="retry",
+            first_problem=fp_obj,
+            parent_context=req1.telemetry_parent,
+        )
+
+        # Tool error + SSH attempt error + add.step + question + card + final assistant reply
+        terr_pos = store.record_tool_finished(
+            "s-p15-rich",
+            call_id="c-err",
+            name="host.volumes_usage",
+            args={"window": "15m"},
+            outcome="error",
+            error={
+                "code": "infra",
+                "subcode": "timeout",
+                "comment": "SSH timeout connecting to 10.20.30.40",
+                "example": "Повторите запрос позже",
+            },
+            role="curator",
+            turn_id="t-2",
+            tool_class="handle_a",
+            parent_context=req1.telemetry_parent,
+        )
+        ssh_pos = store.record_ssh_attempt(
+            "session",
+            "s-p15-rich",
+            attempt_no=0,
+            outcome="timeout",
+            error_code="timeout",
+            parent_context=req1.telemetry_parent,
+        )
+        add_pos = store.record_add_step(
+            scope_kind="session",
+            scope_id="s-p15-rich",
+            step="curator_card",
+            outcome="shown",
+            details={"server_name": "Бухгалтерия Docker", "host_ip": "10.20.30.40"},
+            parent_context=req1.telemetry_parent,
+        )
+        q_pos = store.record_question(
+            "s-p15-rich",
+            wait_id="w-q1",
+            text="Подтвердить тег docker для 10.20.30.40?",
+            options=["Да", "Нет"],
+            role="curator",
+            parent_context=req1.telemetry_parent,
+        )
+        card_pos = store.record_card(
+            "s-p15-rich",
+            wait_id="w-c1",
+            revision=1,
+            card={
+                "server_name": "Бухгалтерия Docker",
+                "short_desc": "Сервер 1С и Docker на 10.20.30.40",
+                "tags": ["docker", "host"],
+                "tags_short_desc": {
+                    "docker": "Контейнеры 1С и PostgreSQL",
+                    "host": "Ubuntu 24.04 LTS, 8 vCPU",
+                },
+            },
+            consent_text="Установить минимальный тулкит наблюдения?",
+            role="curator",
+            parent_context=req1.telemetry_parent,
+        )
+        _, reply_pos = store.record_message(
+            "s-p15-rich",
+            speaker="assistant",
+            text="Сервер Бухгалтерия Docker (10.20.30.40) успешно добавлен.",
+            parent_context=req1.telemetry_parent,
+        )
+        store.close_session("s-p15-rich", reason="added", parent_context=req1.telemetry_parent)
+        store.finish_request(req1.request_id, outcome="added", close_reason="added")
+
+        # --- Trace 2: Defense-in-depth PEM private key scrubbing across ALL rich fields + incomplete GPU ---
+        store.open_session("s-p15-pem", mode="work")
+        req2 = store.start_request(
+            scope_kind="session",
+            scope_id="s-p15-pem",
+            request_kind="work_prompt",
+            request_id="req-p15-pem",
+        )
+        _, pem_msg_pos = store.record_message(
+            "s-p15-pem",
+            speaker="user",
+            text="placeholder",
+            parent_context=req2.telemetry_parent,
+        )
+        pem_ms_pos = store.record_model_started(
+            "s-p15-pem",
+            role="local",
+            turn_id="t-pem",
+            model_call_id="mc-pem",
+            attempt_no=1,
+            model_input={"messages": [{"type": "human", "content": "placeholder"}]},
+            sent_http_json={},
+            parent_context=req2.telemetry_parent,
+        )
+        pem_mf_pos = store.record_model_finished(
+            "s-p15-pem",
+            role="local",
+            turn_id="t-pem",
+            model_call_id="mc-pem",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=800_000_000,
+            expected_tool=True,
+            format_valid=True,
+            fmt_json=True,
+            fmt_schema=True,
+            thinking="placeholder",
+            output={"content": "placeholder"},
+            extra_metrics={"active_gpu_time_ns": 10_000_000_000, "gpu_complete": False},
+            parent_context=req2.telemetry_parent,
+        )
+        pem_tf_pos = store.record_tool_finished(
+            "s-p15-pem",
+            call_id="c-pem",
+            name="host.now_resources",
+            args={"host": "198.51.100.77"},
+            outcome="ok",
+            result={"data": [], "observed_at": "2026-10-20T12:00:00Z", "warnings": [], "truncated": False},
+            wire_str="placeholder",
+            role="local",
+            turn_id="t-pem",
+            parent_context=req2.telemetry_parent,
+        )
+        pem_add_pos = store.record_add_step(
+            scope_kind="session",
+            scope_id="s-p15-pem",
+            step="preflight",
+            outcome="ok",
+            details={"host": "198.51.100.77"},
+            parent_context=req2.telemetry_parent,
+        )
+        store.finish_request(req2.request_id, outcome="answered")
+
+        # Directly inject raw PEM private key blocks + explicit private-key dict keys into SQLite payloads
+        pem_block = (
+            "-----BEGIN OPENSSH PRIVATE KEY-----\n"
+            "b3BlbnNzaC1rZXktdjEAAAAAClNVUEVSX1NFQ1JFVFRFU1Q=\n"
+            "-----END OPENSSH PRIVATE KEY-----"
+        )
+        with engine.begin() as conn:
+            updates = {
+                pem_msg_pos.event_id: {
+                    "public_kind": "message",
+                    "message_id": "msg-pem-1",
+                    "speaker": "user",
+                    "text": f"Check 198.51.100.77 /etc/nginx/nginx.conf {pem_block}",
+                },
+                pem_ms_pos.event_id: {
+                    "attempt_no": 1,
+                    "input": {
+                        "messages": [
+                            {
+                                "type": "human",
+                                "content": f"Prompt 198.51.100.77 {pem_block}",
+                                "conn-ssh-key": "RAW_CONN_SSH_KEY_SECRET",
+                            }
+                        ]
+                    },
+                    "sent_http_json": {},
+                },
+                pem_mf_pos.event_id: {
+                    "attempt_no": 1,
+                    "status": "ok",
+                    "elapsed_ns": 800_000_000,
+                    "expected_tool": True,
+                    "format_valid": True,
+                    "thinking": f"Inspecting 198.51.100.77 key={pem_block}",
+                    "output": {
+                        "content": f"Output 198.51.100.77 {pem_block}",
+                        "private_key": "RAW_PRIVATE_KEY_SECRET",
+                    },
+                    "active_gpu_time_ns": 10_000_000_000,
+                    "gpu_complete": False,
+                },
+                pem_tf_pos.event_id: {
+                    "name": "host.now_resources",
+                    "args": {"host": "198.51.100.77", "ssh_key": "RAW_SSH_KEY_SECRET"},
+                    "outcome": "ok",
+                    "executed": True,
+                    "result": {
+                        "data": [{"path": "/etc/nginx/nginx.conf", "raw": pem_block}],
+                        "observed_at": "2026-10-20T12:00:00Z",
+                        "warnings": [],
+                        "truncated": False,
+                    },
+                    "wire_str": f"wire 198.51.100.77 {pem_block}",
+                },
+                pem_add_pos.event_id: {
+                    "step": "preflight",
+                    "outcome": "ok",
+                    "host": "198.51.100.77",
+                    "conn-ssh-key": "RAW_ADD_STEP_KEY_SECRET",
+                    "note": f"note {pem_block}",
+                },
+            }
+            for eid, new_payload in updates.items():
+                conn.execute(
+                    text("UPDATE journal_events SET payload = :p WHERE event_id = :eid"),
+                    {"p": json.dumps(new_payload, ensure_ascii=False), "eid": eid},
+                )
+
+        eval_cfg = build_stand_config(db_url=f"sqlite:///{db_path}", tracing_enabled=False)
+        app = create_app(engine=engine, journal=store, config=eval_cfg)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            # 1. Verify Trace 1 rich structured fields & task_digest
+            r1 = await client.get(f"/api/operator/traces/{req1.trace_id}")
+            assert r1.status_code == 200
+            assert r1.headers["cache-control"] == "no-store"
+            d1 = r1.json()
+            by_id = {s["event_id"]: s for s in d1["steps"]}
+
+            # model.started (input.messages normalized type -> role + sent_http_json fallback)
+            assert by_id[ms1_pos.event_id]["model_input_messages"] == [
+                {"type": "system", "role": "system", "content": "SYS_PROMPT_INSPECTOR"},
+                {"type": "human", "role": "user", "content": "Inspect host 10.20.30.40"},
+            ]
+            assert by_id[ms2_pos.event_id]["model_input_messages"] == [
+                {"role": "system", "content": "SYS_CURATOR"},
+                {"role": "user", "content": "Собери карточку для 10.20.30.40"},
+            ]
+
+            # model.finished (thinking + model_output + mdv first_problem join!)
+            assert by_id[mf1_pos.event_id]["thinking"] == "Проверяю железо на 10.20.30.40 через insp.hardware"
+            assert by_id[mf1_pos.event_id]["model_output"]["done_reason"] == "stop"
+            assert by_id[mf1_pos.event_id]["model_output"]["ollama_tool_calls"][0]["function"]["name"] == "insp.hardware"
+            assert by_id[mf2_pos.event_id]["format_valid"] is False
+            assert by_id[mf2_pos.event_id]["first_problem"] == fp_obj
+
+            # tool.started / tool.finished / tool.rejected
+            assert by_id[ts1_pos.event_id]["tool_args"] == {"target": "10.20.30.40"}
+            assert by_id[tf1_pos.event_id]["tool_args"] == {"target": "10.20.30.40"}
+            assert by_id[tf1_pos.event_id]["tool_result"]["data"] == [{"cpu": 8, "ip": "10.20.30.40"}]
+            assert by_id[tf1_pos.event_id]["tool_wire_str"].startswith('{"data":[{"cpu":8,"ip":"10.20.30.40"}]')
+            assert by_id[terr_pos.event_id]["tool_error"] == {
+                "code": "infra",
+                "subcode": "timeout",
+                "comment": "SSH timeout connecting to 10.20.30.40",
+                "example": "Повторите запрос позже",
+            }
+            assert by_id[rej_pos.event_id]["tool_args"] == {"server_name": "Бухгалтерия Docker"}
+            assert by_id[rej_pos.event_id]["first_problem"] == fp_obj
+
+            # message events (question, card, assistant reply)
+            assert by_id[q_pos.event_id]["message_kind"] == "question"
+            assert by_id[q_pos.event_id]["message_content"]["text"] == "Подтвердить тег docker для 10.20.30.40?"
+            assert by_id[q_pos.event_id]["message_content"]["options"] == ["Да", "Нет"]
+            assert by_id[card_pos.event_id]["message_kind"] == "card"
+            assert by_id[card_pos.event_id]["message_content"]["server_name"] == "Бухгалтерия Docker"
+            assert by_id[card_pos.event_id]["message_content"]["tags"] == ["docker", "host"]
+            assert by_id[card_pos.event_id]["message_content"]["revision"] == 1
+            assert by_id[reply_pos.event_id]["message_kind"] == "assistant"
+            assert by_id[reply_pos.event_id]["message_content"]["text"] == (
+                "Сервер Бухгалтерия Docker (10.20.30.40) успешно добавлен."
+            )
+
+            # raw_payload preserved on add.step, ssh.attempt, turn.finished
+            assert by_id[add_pos.event_id]["raw_payload"]["host_ip"] == "10.20.30.40"
+            assert by_id[ssh_pos.event_id]["raw_payload"]["outcome"] == "timeout"
+            assert by_id[tfin1_pos.event_id]["raw_payload"]["next_node"] == "curator"
+            assert by_id[tfin2_pos.event_id]["first_problem"] == fp_obj
+
+            # task_digest summary assertions
+            td = d1["task_digest"]
+            assert td["user_prompts"] == ["Добавь сервер 10.20.30.40 (db-prod-01.internal)"]
+            assert td["questions_asked"] == ["Подтвердить тег docker для 10.20.30.40?"]
+            assert len(td["cards_shown"]) == 1
+            assert td["cards_shown"][0]["server_name"] == "Бухгалтерия Docker"
+            assert td["final_reply"] == "Сервер Бухгалтерия Docker (10.20.30.40) успешно добавлен."
+            assert td["agents_invoked"] == ["inspector", "curator"]
+            assert td["tools_invoked_count"] == 2  # c1 (started+finished once) + c-err (rejected excluded!)
+            assert td["model_calls_count"] == 2  # mc-1#1 + mc-2#1
+            assert td["format_retries_count"] == 1  # deduplicated per turn-2
+            assert td["errors_count"] == 3  # tool.rejected + tool.finished(error) + ssh.attempt(timeout)
+            assert td["total_gpu_seconds"] == pytest.approx(36.0)
+            assert td["total_gpu_cost_usd"] == pytest.approx(0.005)
+
+            # 2. Verify Trace 2 targeted PEM-only scrubbing & incomplete GPU -> None
+            r2 = await client.get(f"/api/operator/traces/{req2.trace_id}")
+            assert r2.status_code == 200
+            for forbidden_secret in (
+                "BEGIN OPENSSH PRIVATE KEY",
+                "END OPENSSH PRIVATE KEY",
+                "b3BlbnNzaC1rZXktdjEAAAAAClNVUEVSX1NFQ1JFVFRFU1Q=",
+                "RAW_CONN_SSH_KEY_SECRET",
+                "RAW_PRIVATE_KEY_SECRET",
+                "RAW_SSH_KEY_SECRET",
+                "RAW_ADD_STEP_KEY_SECRET",
+            ):
+                assert forbidden_secret not in r2.text
+
+            d2 = r2.json()
+            s2 = {s["event_id"]: s for s in d2["steps"]}
+            # Non-secret stand IP & path preserved verbatim alongside [REDACTED_PRIVATE_KEY]!
+            assert d2["task_digest"]["user_prompts"] == [
+                "Check 198.51.100.77 /etc/nginx/nginx.conf [REDACTED_PRIVATE_KEY]"
+            ]
+            assert s2[pem_ms_pos.event_id]["model_input_messages"][0]["content"] == (
+                "Prompt 198.51.100.77 [REDACTED_PRIVATE_KEY]"
+            )
+            assert s2[pem_ms_pos.event_id]["model_input_messages"][0]["conn-ssh-key"] == "[REDACTED_PRIVATE_KEY]"
+            assert s2[pem_mf_pos.event_id]["thinking"] == "Inspecting 198.51.100.77 key=[REDACTED_PRIVATE_KEY]"
+            assert s2[pem_mf_pos.event_id]["model_output"]["content"] == "Output 198.51.100.77 [REDACTED_PRIVATE_KEY]"
+            assert s2[pem_mf_pos.event_id]["model_output"]["private_key"] == "[REDACTED_PRIVATE_KEY]"
+            assert s2[pem_tf_pos.event_id]["tool_args"] == {
+                "host": "198.51.100.77",
+                "ssh_key": "[REDACTED_PRIVATE_KEY]",
+            }
+            assert s2[pem_tf_pos.event_id]["tool_result"]["data"] == [
+                {"path": "/etc/nginx/nginx.conf", "raw": "[REDACTED_PRIVATE_KEY]"}
+            ]
+            assert s2[pem_tf_pos.event_id]["tool_wire_str"] == "wire 198.51.100.77 [REDACTED_PRIVATE_KEY]"
+            assert s2[pem_add_pos.event_id]["raw_payload"]["conn-ssh-key"] == "[REDACTED_PRIVATE_KEY]"
+            assert s2[pem_add_pos.event_id]["raw_payload"]["note"] == "note [REDACTED_PRIVATE_KEY]"
+            assert d2["task_digest"]["total_gpu_seconds"] is None
+            assert d2["task_digest"]["total_gpu_cost_usd"] is None
+
+            # 3. Verify /overview & /requests remain STRICTLY minimized even with rich & PEM data in DB!
+            ov = await client.get("/api/operator/overview")
+            reqs = await client.get("/api/operator/requests")
+            assert ov.status_code == 200
+            assert reqs.status_code == 200
+            for minimized_text in (ov.text, reqs.text):
+                for forbidden in (
+                    "10.20.30.40",
+                    "198.51.100.77",
+                    "SYS_PROMPT_INSPECTOR",
+                    "Проверяю железо",
+                    "Бухгалтерия Docker",
+                    "BEGIN OPENSSH PRIVATE KEY",
+                    "RAW_SSH_KEY_SECRET",
+                ):
+                    assert forbidden not in minimized_text
+
+        await app.state.services.session_manager.shutdown()
+    finally:
+        engine.dispose()
