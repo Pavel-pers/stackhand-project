@@ -1,4 +1,4 @@
-"""Offline unit and persisted-artifact tests for Wave I-15 O-06 27B reconciliation (I12)."""
+"""Offline unit and persisted-artifact tests for Waves I-15 / I-16 O-06 27B open & closed-holdout reconciliation (I12)."""
 
 from __future__ import annotations
 
@@ -25,13 +25,22 @@ from stackhand.inference.o02_t09_live import (
 )
 from stackhand.inference.o06_reconciliation import (
     CANONICAL_ROLE_KEYS,
+    DEFAULT_O06_HOLDOUT_PLANNED_UNITS,
+    DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME,
+    DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME,
+    DEFAULT_O06_HOLDOUT_SCHEDULE_HASH,
+    DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+    DEFAULT_O06_HOLDOUT_SPLIT,
     DEFAULT_O06_MODEL_TAG,
     DEFAULT_O06_RECONCILIATION_JSON_FILENAME,
     DEFAULT_O06_RECONCILIATION_MD_FILENAME,
     DEFAULT_O06_REPEAT_SCHEDULE,
     DEFAULT_O06_TAG_DIGEST,
+    O06_27B_HOLDOUT_README_END_MARKER,
+    O06_27B_HOLDOUT_README_MARKER,
     O06_27B_README_END_MARKER,
     O06_27B_README_MARKER,
+    assert_closed_holdout_report_sanitized,
     build_o06_reconciliation,
     compute_o06_gpu_reconciliation,
     compute_o06_ttft_reconciliation,
@@ -1412,3 +1421,945 @@ def test_persisted_o06_27b_reconciliation_artifacts_verified_and_sanitized() -> 
     assert fmt["fmt_schema"]["honest_value"] is None
     assert fmt["fmt_schema"]["confirmed_below_99_target"] is True
     assert fmt["fmt_schema"]["confirmed_below_97_alert"] is True
+
+
+def _write_synthetic_closed_holdout_run_dir(
+    run_dir: Path,
+    *,
+    compact_observations_wire: bool = True,
+    write_bundles: bool = True,
+    tamper_bundle_sha256: bool = False,
+    tamper_contamination: bool = False,
+) -> tuple[Path, str]:
+    """Create a complete synthetic 3-repeat closed-holdout run dir (2 tests × 3 repeats = 6 units)."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    test_ids = (
+        "holdout/e2e/syn-a/01-case",
+        "holdout/e2e/syn-b/01-case",
+    )
+    repeats_by_test_id = {tid: 3 for tid in test_ids}
+    selected_leaves = [
+        {
+            "test_id": tid,
+            "kind": "e2e",
+            "applicable_variants": ["default"],
+            "metrics": [],
+            "planned_repeats": 3,
+        }
+        for tid in test_ids
+    ]
+    planned_runs_by_repeat = {"1": 2, "2": 2, "3": 2}
+    planned_units_total = 6
+    sched_hash = compute_repeat_schedule_hash(
+        repeat_schedule=DEFAULT_O06_REPEAT_SCHEDULE,
+        repeat_schedule_version=DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+        promoted_to_3x=(),
+        repeats_by_test_id=repeats_by_test_id,
+    )
+
+    manifest: dict[str, Any] = {
+        "run_id": run_dir.name,
+        "methodology_version": "0.5",
+        "dataset_version": "0.5",
+        "dataset_hash": "b" * 64,
+        "split": DEFAULT_O06_HOLDOUT_SPLIT,
+        "dataset_split": DEFAULT_O06_HOLDOUT_SPLIT,
+        "holdout_registry_version": DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+        "holdout_contamination_report": {
+            "ok": not tamper_contamination,
+            "has_custom_registry": True,
+            "exact_id_overlaps": ["overlap-1"] if tamper_contamination else [],
+            "exact_hash_overlaps": [],
+            "near_duplicate_matches": [],
+            "missing_registry_ids": [],
+            "reasons": ["contaminated"] if tamper_contamination else [],
+        },
+        "repeat_schedule": DEFAULT_O06_REPEAT_SCHEDULE,
+        "repeat_schedule_version": DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+        "repeat_schedule_hash": sched_hash,
+        "promoted_to_3x": [],
+        "repeats_by_test_id": repeats_by_test_id,
+        "planned_runs_by_repeat": planned_runs_by_repeat,
+        "planned_units_total": planned_units_total,
+        "planned_repeats": 3,
+        "selection": {"selected_leaves": selected_leaves},
+        "seeds": {tid: {"1": 101, "2": 102, "3": 103} for tid in test_ids},
+        "pricing": {"gpu_hourly_rate_usd": 0.5, "currency": "USD", "rate_source": "RD-003"},
+        "model": {
+            "candidate_id": "qwen38-27b",
+            "model_tag": DEFAULT_O06_MODEL_TAG,
+            "version": DEFAULT_O06_MODEL_TAG,
+            "runtime_tag_digest": DEFAULT_O06_TAG_DIGEST,
+            "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+            "gguf_sha256_verified": True,
+            "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+            "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+            "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+            "ollama_version": OLLAMA_TARGET_VERSION,
+            "renderer_name": "qwen3.8",
+            "parser_name": "qwen3.5",
+            "sampling_params": {
+                "num_ctx": 65536,
+                "num_predict": 8192,
+                "max_input_tokens": 57344,
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "top_k": 20,
+                "think": "low",
+                "truncate": False,
+            },
+            "parameters": {
+                "num_ctx": 65536,
+                "num_predict": 8192,
+                "max_input_tokens": 57344,
+                "temperature": 1.0,
+                "top_p": 0.95,
+                "top_k": 20,
+                "think": "low",
+                "truncate": False,
+                "seed": 1,
+            },
+            "canonical_compatible": True,
+        },
+        "provenance_gate": {
+            "candidate_id": "qwen38-27b",
+            "model_tag": DEFAULT_O06_MODEL_TAG,
+            "runtime_tag_digest": DEFAULT_O06_TAG_DIGEST,
+            "ollama_version": OLLAMA_TARGET_VERSION,
+            "actual_renderer": "qwen3.8",
+        },
+    }
+
+    observations: list[dict[str, Any]] = []
+    bundles_root = run_dir / "bundles"
+    if write_bundles:
+        bundles_root.mkdir(parents=True, exist_ok=True)
+
+    # Outcome matrix: syn-a passes e2e-expected-state on R1/R2/R3; syn-b passes on R1 only -> 4/6 (66.67%)
+    expected_state_pass = {
+        ("holdout/e2e/syn-a/01-case", 1): True,
+        ("holdout/e2e/syn-a/01-case", 2): True,
+        ("holdout/e2e/syn-a/01-case", 3): True,
+        ("holdout/e2e/syn-b/01-case", 1): True,
+        ("holdout/e2e/syn-b/01-case", 2): False,
+        ("holdout/e2e/syn-b/01-case", 3): False,
+    }
+
+    call_idx = 0
+    for tid in test_ids:
+        for rep in (1, 2, 3):
+            call_idx += 1
+            sid = f"ho-sess-{call_idx}"
+            role = "orchestrator" if tid.endswith("syn-a/01-case") else "local_agent"
+            full_evs = _make_model_pair_events(
+                scope_id=sid,
+                model_call_id=f"mc-{call_idx}",
+                role=role,
+                repeat=rep,
+                test_id=tid,
+                local_in=1000 * call_idx,
+                server_in=1000 * call_idx,
+                eval_count=100 * call_idx,
+                elapsed_ns=10_000_000_000,
+                ttft_ns=500_000_000 * call_idx,
+                gpu_time_ns=8_000_000_000,
+                fmt_valid=(call_idx != 6),  # 5/6 valid format
+            )
+            req_sha = f"{call_idx:064x}"
+            full_evs[0]["payload"]["request_body_sha256"] = req_sha
+
+            if write_bundles:
+                bdir = bundles_root / f"bundle-{call_idx}"
+                bdir.mkdir(parents=True, exist_ok=True)
+                bundle_evs = json.loads(json.dumps(full_evs))
+                if tamper_bundle_sha256 and call_idx == 1:
+                    bundle_evs[0]["payload"]["request_body_sha256"] = "f" * 64
+                (bdir / "events.json").write_text(json.dumps(bundle_evs), encoding="utf-8")
+
+            obs_evs = json.loads(json.dumps(full_evs))
+            if compact_observations_wire:
+                obs_evs[0]["payload"]["sent_http_json"] = {
+                    "model": DEFAULT_O06_MODEL_TAG,
+                    "messages_count": 2,
+                    "tools_count": 3,
+                    "sha256": req_sha,
+                }
+
+            es_status = "pass" if expected_state_pass[(tid, rep)] else "fail"
+            observations.append(
+                {
+                    "test_id": tid,
+                    "variant": "default",
+                    "repeat": rep,
+                    "kind": "e2e",
+                    "split": DEFAULT_O06_HOLDOUT_SPLIT,
+                    "is_closed_holdout": True,
+                    "session_id": sid,
+                    "runtime_tag_digest": DEFAULT_O06_TAG_DIGEST,
+                    "new_events": obs_evs,
+                    "metric_observations": [
+                        {"metric": "e2e-expected-state", "status": es_status, "variant": "default"},
+                        {"metric": "e2e", "status": "fail", "variant": "default"},
+                    ],
+                    "judge_results": {},
+                    "gpu_measurement": {
+                        "gpu_seconds": 8.0,
+                        "gpu_complete": True,
+                        "gpu_source": "nvidia_smi_l40_100ms",
+                    },
+                }
+            )
+
+    all_fin = [
+        ev["payload"]
+        for obs in observations
+        for ev in obs["new_events"]
+        if ev["kind"] == "model.finished"
+    ]
+    from stackhand.inference.baseline import compute_percentile
+
+    conf_in = sum(int(p["prompt_eval_count"]) for p in all_fin)
+    conf_out = sum(int(p["eval_count"]) for p in all_fin)
+    gpu_s = sum(int(p["gpu_time_ns"]) / 1e9 for p in all_fin)
+    el_s = sum(int(p["elapsed_ns"]) / 1e9 for p in all_fin)
+    eng_s = sum(int(p["total_duration"]) / 1e9 for p in all_fin)
+    ttft_s = sorted(int(p["ttft_ns"]) / 1e9 for p in all_fin)
+    ttft_p50 = compute_percentile(ttft_s, 0.50)
+    ttft_p95 = compute_percentile(ttft_s, 0.95)
+    fmt_pass = sum(1 for p in all_fin if p["fmt_json"] == 1)
+    r1_fin = [
+        ev["payload"]
+        for obs in observations
+        if obs["repeat"] == 1
+        for ev in obs["new_events"]
+        if ev["kind"] == "model.finished"
+    ]
+    r1_fmt_pass = sum(1 for p in r1_fin if p["fmt_json"] == 1)
+
+    summary: dict[str, Any] = {
+        "run_id": run_dir.name,
+        "split": DEFAULT_O06_HOLDOUT_SPLIT,
+        "dataset_split": DEFAULT_O06_HOLDOUT_SPLIT,
+        "coverage_status": "complete",
+        "coverage": {
+            "schedule_mode": DEFAULT_O06_REPEAT_SCHEDULE,
+            "repeat_schedule": DEFAULT_O06_REPEAT_SCHEDULE,
+            "repeat_schedule_version": DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+            "repeat_schedule_hash": sched_hash,
+            "planned_repeats": 3,
+            "planned_runs_by_repeat": planned_runs_by_repeat,
+            "planned_units_total": planned_units_total,
+            "scheduled_completed_units": planned_units_total,
+            "extra_unscheduled_units": 0,
+            "completed_units": planned_units_total,
+            "pending_judge_units": 0,
+            "coverage_status": "complete",
+        },
+        "plan_vs_fact": {
+            "planned_count": 6,
+            "fact_count": 6,
+            "matched_count": 6,
+            "missing_count": 0,
+            "mismatched_count": 0,
+            "extra_count": 0,
+            "conflict_count": 0,
+            "invalid_plan_count": 0,
+            "invalid_fact_count": 0,
+        },
+        "integrity": {
+            "duplicate_events_collapsed": 0,
+            "duplicate_observations_collapsed": 0,
+            "conflicts": [],
+            "scopes": {f"session:{obs['session_id']}": {"complete": True} for obs in observations},
+        },
+        "series_digest_integrity": {
+            "valid": True,
+            "expected_digest": DEFAULT_O06_TAG_DIGEST,
+            "observed_digests": [DEFAULT_O06_TAG_DIGEST],
+            "violations": [],
+        },
+        "primary_metrics": {},
+        "e2e_metrics": {
+            "e2e": {"numerator": 0, "denominator": 6, "incomplete": 0, "value": 0.0},
+            "e2e-expected-state": {"numerator": 4, "denominator": 6, "incomplete": 0, "value": 4.0 / 6.0},
+        },
+        "equal_weight_metrics": {
+            "e2e": {
+                "applicable_tests": 2,
+                "complete_tests": 2,
+                "incomplete_tests": 0,
+                "value": 0.0,
+                "confirmed_value": 0.0,
+                "by_test": [
+                    {
+                        "test_id": tid,
+                        "planned_repeats": 3,
+                        "evaluated_repeats": 3,
+                        "passed_repeats": 0,
+                        "failed_repeats": 3,
+                        "incomplete_repeats": 0,
+                        "test_pass_rate": 0.0,
+                        "repeat_outcomes": {"1": "fail", "2": "fail", "3": "fail"},
+                    }
+                    for tid in test_ids
+                ],
+            },
+            "e2e-expected-state": {
+                "applicable_tests": 2,
+                "complete_tests": 2,
+                "incomplete_tests": 0,
+                "value": 4.0 / 6.0,
+                "confirmed_value": 4.0 / 6.0,
+                "by_test": [
+                    {
+                        "test_id": "holdout/e2e/syn-a/01-case",
+                        "planned_repeats": 3,
+                        "evaluated_repeats": 3,
+                        "passed_repeats": 3,
+                        "failed_repeats": 0,
+                        "incomplete_repeats": 0,
+                        "test_pass_rate": 1.0,
+                        "repeat_outcomes": {"1": "pass", "2": "pass", "3": "pass"},
+                    },
+                    {
+                        "test_id": "holdout/e2e/syn-b/01-case",
+                        "planned_repeats": 3,
+                        "evaluated_repeats": 3,
+                        "passed_repeats": 1,
+                        "failed_repeats": 2,
+                        "incomplete_repeats": 0,
+                        "test_pass_rate": 1.0 / 3.0,
+                        "repeat_outcomes": {"1": "pass", "2": "fail", "3": "fail"},
+                    },
+                ],
+            },
+        },
+        "repeat_spread": {
+            "r1_r3_fixed": {
+                "repeats": [1, 2, 3],
+                "selected_tests_count": 2,
+                "by_metric": {
+                    "e2e": {
+                        "fixed_test_count": 2,
+                        "by_repeat": {
+                            "1": {"numerator": 0, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 0.0},
+                            "2": {"numerator": 0, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 0.0},
+                            "3": {"numerator": 0, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 0.0},
+                        },
+                        "min": 0.0,
+                        "max": 0.0,
+                        "range_pp": 0.0,
+                        "complete": True,
+                    },
+                    "e2e-expected-state": {
+                        "fixed_test_count": 2,
+                        "by_repeat": {
+                            "1": {"numerator": 2, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 1.0},
+                            "2": {"numerator": 1, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 0.5},
+                            "3": {"numerator": 1, "denominator": 2, "evaluated": 2, "incomplete": 0, "value": 0.5},
+                        },
+                        "min": 0.5,
+                        "max": 1.0,
+                        "range_pp": 50.0,
+                        "complete": True,
+                    },
+                },
+            }
+        },
+        "format_metrics": {
+            "fmt-json": {
+                "confirmed_numerator": fmt_pass,
+                "confirmed_denominator": 6,
+                "value": fmt_pass / 6.0,
+                "gaps": [],
+            },
+            "fmt-schema": {
+                "confirmed_numerator": fmt_pass,
+                "confirmed_denominator": 6,
+                "value": fmt_pass / 6.0,
+                "gaps": [],
+            },
+            "excluded_preflight_refusals": 0,
+            "excluded_failed_sends": 0,
+            "scripted_model_turns": 0,
+        },
+        "chains": {"total": 0, "passed": 0, "failed": 0, "incomplete": 0},
+        "r1_only_slice": {
+            "repeat": 1,
+            "planned_units": 2,
+            "completed_units": 2,
+            "pending_judge_units": 0,
+            "primary_metrics": {},
+            "e2e_metrics": {
+                "e2e": {"numerator": 0, "denominator": 2, "incomplete": 0, "value": 0.0},
+                "e2e-expected-state": {"numerator": 2, "denominator": 2, "incomplete": 0, "value": 1.0},
+            },
+            "format_metrics": {
+                "fmt-json": {"confirmed_numerator": r1_fmt_pass, "confirmed_denominator": 2},
+                "fmt-schema": {"confirmed_numerator": r1_fmt_pass, "confirmed_denominator": 2},
+            },
+            "chains": {"total": 0, "passed": 0, "failed": 0},
+        },
+        "extra_observations": {"count": 0, "items": []},
+        "cost_and_latency": {
+            "pricing": {"gpu_hourly_rate_usd": 0.5, "currency": "USD", "rate_source": "RD-003"},
+            "judge_calls": 0,
+            "cycle": {
+                "logical_requests": 6,
+                "physical_sends": 6,
+                "replies_received": 6,
+                "preflight_not_sent": 0,
+                "unterminated_attempts": 0,
+                "judge_calls": 0,
+                "tokens": {
+                    "confirmed_input_tokens": conf_in,
+                    "confirmed_output_tokens": conf_out,
+                    "total_input_tokens": conf_in,
+                    "total_output_tokens": conf_out,
+                    "usage_coverage": {"label": "6/6"},
+                },
+                "duration": {
+                    "confirmed_client_elapsed_s": el_s,
+                    "diagnostic_engine_total_duration_s": eng_s,
+                },
+                "ttft": {
+                    "sample_size": 6,
+                    "excluded_count": 0,
+                    "min_s": min(ttft_s),
+                    "p50_s": ttft_p50,
+                    "p95_s": ttft_p95,
+                    "max_s": max(ttft_s),
+                    "missing_reasons": [],
+                },
+                "gpu": {
+                    "measured_gpu_seconds": gpu_s,
+                    "total_gpu_hours": gpu_s / 3600.0,
+                    "total_cost_usd": gpu_s * 0.5 / 3600.0,
+                    "gpu_coverage": {"label": "6/6"},
+                },
+            },
+            "extra_observations": {"physical_sends": 0},
+            "latency": {"ttft": {"sample_size": 6, "p50_s": ttft_p50, "p95_s": ttft_p95}},
+        },
+        "first_pass_manual_verification": {
+            "total_repeat1_verdicts": 0,
+            "exported_verdicts_count": 0,
+            "coverage_ratio": 1.0,
+            "manual_review_summary": {"reviewed": 0, "pending_human_review": 0},
+        },
+    }
+
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    (run_dir / "observations.jsonl").write_text(
+        "\n".join(json.dumps(obs) for obs in observations) + "\n",
+        encoding="utf-8",
+    )
+    return run_dir, sched_hash
+
+
+def test_holdout_lazy_exports_from_stackhand_inference() -> None:
+    """All Wave I-16 closed-holdout constants & sanitizer are lazily exported from stackhand.inference."""
+    for name in (
+        "DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME",
+        "DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME",
+        "O06_27B_HOLDOUT_README_MARKER",
+        "O06_27B_HOLDOUT_README_END_MARKER",
+        "DEFAULT_O06_HOLDOUT_SPLIT",
+        "DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION",
+        "DEFAULT_O06_HOLDOUT_SCHEDULE_HASH",
+        "DEFAULT_O06_HOLDOUT_PLANNED_UNITS",
+        "assert_closed_holdout_report_sanitized",
+    ):
+        assert hasattr(inf, name), f"Missing lazy export {name}"
+    assert inf.DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME == "o06_27b_holdout_reconciliation.json"
+    assert inf.DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME == "o06_27b_holdout_reconciliation.md"
+    assert inf.O06_27B_HOLDOUT_README_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->"
+    assert inf.O06_27B_HOLDOUT_README_END_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->"
+
+
+def test_synthetic_closed_holdout_reconciliation_bundle_wire_and_cli_gates(tmp_path: Path) -> None:
+    """Closed-holdout reconciler audits compacted wire via bundles/*/events.json, rejects drift & supports custom CLI flags."""
+    run_dir, sched_hash = _write_synthetic_closed_holdout_run_dir(tmp_path / "o06-ho-syn")
+    o02_path = tmp_path / "o02.json"
+    o02_path.write_text(json.dumps(_make_synthetic_o02_report()), encoding="utf-8")
+
+    rep = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-syn",
+        o02_t09_report_path=o02_path,
+        expected_split=DEFAULT_O06_HOLDOUT_SPLIT,
+        expected_schedule_version=DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+        expected_schedule_hash=sched_hash,
+        expected_planned_units=6,
+    )
+    assert rep["metadata"]["phase"] == "I-16"
+    assert rep["metadata"]["split"] == "closed_holdout"
+    assert rep["cross_audit_scoreboard"]["audit_passed"] is True
+    assert rep["cross_audit_scoreboard"]["unexplained_discrepancy_count"] == 0
+    assert rep["cross_audit_scoreboard"]["matched_checks"] == rep["cross_audit_scoreboard"]["total_checks"]
+    assert {"plan_vs_fact", "repeat_spread", "split_and_hygiene"}.issubset(
+        set(rep["cross_audit_scoreboard"]["sections_audited"])
+    )
+
+    wire = rep["manifest_and_params_06_2"]["wire_sent_http_json_audit"]
+    assert wire["wire_audit_source"] == "bundles_events_json_fallback"
+    assert wire["bundle_fallback_used"] is True
+    assert wire["full_payload_checked"] == 6
+    assert wire["stream_false_confirmed"] == 6
+    assert wire["bundle_attempt_id_parity"] is True
+    assert wire["bundle_request_body_sha256_matches"] == 6
+    assert rep["manifest_and_params_06_2"]["checks"]["stream_false"] is True
+    assert rep["manifest_and_params_06_2"]["checks"]["holdout_contamination_clean"] is True
+    assert rep["gpu_and_cost_reconciliation"]["unit_level_invariant_6"]["coverage_complete"] is True
+    assert rep["gpu_and_cost_reconciliation"]["unit_level_invariant_6"]["total_cost_usd"] is not None
+    assert rep["format_metrics_reconciliation"]["fmt_json"]["honest_value"] == pytest.approx(5 / 6, abs=1e-5)
+
+    # Drift checks fail closed cleanly
+    wrong_split = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-syn",
+        o02_t09_report_path=o02_path,
+        expected_split="main",
+    )
+    assert wrong_split["manifest_and_params_06_2"]["checks"]["split_match"] is False
+    assert wrong_split["cross_audit_scoreboard"]["audit_passed"] is False
+
+    wrong_ver = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-syn",
+        o02_t09_report_path=o02_path,
+        expected_schedule_version="wrong-v9",
+    )
+    assert wrong_ver["manifest_and_params_06_2"]["checks"]["repeat_schedule_version_match"] is False
+    assert wrong_ver["cross_audit_scoreboard"]["audit_passed"] is False
+
+    wrong_units = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-syn",
+        o02_t09_report_path=o02_path,
+        expected_planned_units=999,
+    )
+    assert wrong_units["manifest_and_params_06_2"]["checks"]["planned_units_match"] is False
+    assert wrong_units["cross_audit_scoreboard"]["audit_passed"] is False
+
+    with pytest.raises(ValueError, match="repeat_schedule_hash"):
+        build_o06_reconciliation(
+            run_dir,
+            run_dir_label="runs/o06-ho-syn",
+            o02_t09_report_path=o02_path,
+            expected_schedule_hash="0" * 64,
+        )
+
+    # Contaminated holdout manifest fails closed
+    bad_contam_dir, _ = _write_synthetic_closed_holdout_run_dir(
+        tmp_path / "o06-ho-contam",
+        tamper_contamination=True,
+    )
+    rep_contam = build_o06_reconciliation(
+        bad_contam_dir,
+        run_dir_label="runs/o06-ho-contam",
+        o02_t09_report_path=o02_path,
+    )
+    assert rep_contam["manifest_and_params_06_2"]["checks"]["holdout_contamination_clean"] is False
+    assert rep_contam["cross_audit_scoreboard"]["audit_passed"] is False
+
+    # Tampered bundle request_body_sha256 fails wire stream=False verification
+    bad_bundle_dir, _ = _write_synthetic_closed_holdout_run_dir(
+        tmp_path / "o06-ho-bad-sha",
+        tamper_bundle_sha256=True,
+    )
+    rep_bad_sha = build_o06_reconciliation(
+        bad_bundle_dir,
+        run_dir_label="runs/o06-ho-bad-sha",
+        o02_t09_report_path=o02_path,
+    )
+    assert rep_bad_sha["manifest_and_params_06_2"]["checks"]["stream_false"] is False
+    assert rep_bad_sha["cross_audit_scoreboard"]["audit_passed"] is False
+
+    # CLI with custom filenames, markers & expected-* flags works cleanly
+    cli_out = tmp_path / "ho_cli_out"
+    rc = main(
+        [
+            "--run-dir",
+            str(run_dir),
+            "--run-dir-label",
+            "runs/o06-ho-syn",
+            "--o02-t09-report",
+            str(o02_path),
+            "--output-dir",
+            str(cli_out),
+            "--json-filename",
+            "custom_ho.json",
+            "--md-filename",
+            "custom_ho.md",
+            "--readme-marker",
+            "<!-- CUSTOM_HO_START -->",
+            "--readme-end-marker",
+            "<!-- CUSTOM_HO_END -->",
+            "--expected-split",
+            "closed_holdout",
+            "--expected-schedule-version",
+            DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION,
+            "--expected-schedule-hash",
+            sched_hash,
+            "--expected-planned-units",
+            "6",
+        ]
+    )
+    assert rc == 0
+    assert (cli_out / "custom_ho.json").is_file()
+    assert (cli_out / "custom_ho.md").is_file()
+    readme_txt = (cli_out / "README.md").read_text(encoding="utf-8")
+    assert readme_txt.count("<!-- CUSTOM_HO_START -->") == 1
+    assert readme_txt.count("<!-- CUSTOM_HO_END -->") == 1
+    assert "custom_ho.json" in readme_txt
+    assert "custom_ho.md" in readme_txt
+
+
+def test_closed_holdout_privacy_guard_rejects_prose_keys_and_leaks(tmp_path: Path) -> None:
+    """O-07 07.6 sanitizer blocks forbidden holdout prose/rubric/verdict/tool-arg keys & excerpts before write."""
+    run_dir, _ = _write_synthetic_closed_holdout_run_dir(tmp_path / "o06-ho-priv")
+    o02_path = tmp_path / "o02.json"
+    o02_path.write_text(json.dumps(_make_synthetic_o02_report()), encoding="utf-8")
+    base_report = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-priv",
+        o02_t09_report_path=o02_path,
+    )
+    assert_closed_holdout_report_sanitized(base_report, context="clean_holdout")
+
+    out_dir = tmp_path / "out_priv"
+    for bad_key in (
+        "prompt",
+        "user_message",
+        "rubric",
+        "verdict_prose",
+        "basis",
+        "thinking",
+        "tool_arguments",
+        "messages",
+        "judge_results",
+        "raw_response",
+    ):
+        tampered = json.loads(json.dumps(base_report))
+        tampered["metadata"][bad_key] = "redacted-test-value"
+        with pytest.raises(ValueError, match="07.6"):
+            write_o06_reconciliation_artifacts(tampered, out_dir)
+        assert not (out_dir / DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME).exists()
+
+    with pytest.raises(ValueError, match="07.6"):
+        assert_closed_holdout_report_sanitized(
+            "Contains leaked holdout excerpt XYZ-999",
+            forbidden_substrings=["leaked holdout excerpt XYZ-999"],
+            context="excerpt_check",
+        )
+
+
+def test_holdout_readme_upsert_idempotent_and_preserves_six_prior_sections(tmp_path: Path) -> None:
+    """Holdout README upsert preserves all 6 earlier sections byte-for-byte and is idempotent on repeat writes."""
+    run_dir, _ = _write_synthetic_closed_holdout_run_dir(tmp_path / "o06-ho-readme")
+    o02_path = tmp_path / "o02.json"
+    o02_path.write_text(json.dumps(_make_synthetic_o02_report()), encoding="utf-8")
+    report = build_o06_reconciliation(
+        run_dir,
+        run_dir_label="runs/o06-ho-readme",
+        o02_t09_report_path=o02_path,
+    )
+
+    out_dir = tmp_path / "reports"
+    out_dir.mkdir()
+    prior_readme = (STAND_REPORTS_DIR / "README.md").read_text(encoding="utf-8")
+    cut_idx = prior_readme.find(O06_27B_HOLDOUT_README_MARKER)
+    six_sections_only = (prior_readme[:cut_idx].rstrip() + "\n") if cut_idx != -1 else prior_readme
+    (out_dir / "README.md").write_text(six_sections_only, encoding="utf-8")
+
+    json_p, md_p, _ = write_o06_reconciliation_artifacts(report, out_dir)
+    assert json_p.name == DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME
+    assert md_p.name == DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME
+
+    first_readme = (out_dir / "README.md").read_text(encoding="utf-8")
+    assert first_readme.startswith(six_sections_only.rstrip())
+    assert first_readme.count(O06_27B_HOLDOUT_README_MARKER) == 1
+    assert first_readme.count(O06_27B_HOLDOUT_README_END_MARKER) == 1
+
+    write_o06_reconciliation_artifacts(report, out_dir)
+    second_readme = (out_dir / "README.md").read_text(encoding="utf-8")
+    assert second_readme == first_readme
+
+
+def test_persisted_o06_27b_holdout_reconciliation_artifacts_verified_and_sanitized() -> None:
+    """Wave I-16 offline gate: verify persisted closed-holdout 24/24 reconciliation artifacts, README & O-07 hygiene."""
+    json_path = STAND_REPORTS_DIR / DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME
+    md_path = STAND_REPORTS_DIR / DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME
+    open_json_path = STAND_REPORTS_DIR / DEFAULT_O06_RECONCILIATION_JSON_FILENAME
+    open_md_path = STAND_REPORTS_DIR / DEFAULT_O06_RECONCILIATION_MD_FILENAME
+    o02_path = STAND_REPORTS_DIR / DEFAULT_O02_T09_JSON_FILENAME
+    readme_path = STAND_REPORTS_DIR / "README.md"
+
+    assert json_path.is_file(), f"Missing persisted O-06 holdout reconciliation JSON: {json_path}"
+    assert md_path.is_file(), f"Missing persisted O-06 holdout reconciliation Markdown: {md_path}"
+    assert open_json_path.is_file(), f"Missing open O-06 reconciliation JSON: {open_json_path}"
+    assert open_md_path.is_file(), f"Missing open O-06 reconciliation Markdown: {open_md_path}"
+    assert o02_path.is_file(), f"Missing O-02-T09 live TTFT report: {o02_path}"
+    assert readme_path.is_file(), f"Missing stand_reports README: {readme_path}"
+
+    # All earlier stand reports remain present and intact.
+    for legacy_file in (
+        "adr008_baseline_analysis.json",
+        "adr008_baseline_analysis.md",
+        "adr008_e19_a10_analysis.json",
+        "adr008_e19_a10_analysis.md",
+        "o02_t09_live_ttft_report.json",
+        "o02_t09_live_ttft_report.md",
+        "o06_27b_reconciliation.json",
+        "o06_27b_reconciliation.md",
+        "i11_live_paths.json",
+        "qwen38-27b.json",
+        "qwen36-35b-a3b.json",
+        "qwen36-35b-a3b-r38.json",
+        "stand_verification_report.json",
+    ):
+        assert (STAND_REPORTS_DIR / legacy_file).is_file(), f"Earlier stand report missing: {legacy_file}"
+
+    forbidden_ips = collect_forbidden_public_ips(REPO_ROOT)
+    raw_json_text = json_path.read_text(encoding="utf-8")
+    md_text = md_path.read_text(encoding="utf-8")
+    readme_text = readme_path.read_text(encoding="utf-8")
+    doc: dict[str, Any] = json.loads(raw_json_text)
+    o02_doc: dict[str, Any] = json.loads(o02_path.read_text(encoding="utf-8"))
+
+    # Collect holdout prompt/rubric prose lines from tracked tests_holdout/ (offline, self-contained in repo).
+    holdout_prose_snippets: list[str] = []
+    tests_holdout_dir = REPO_ROOT / "tests_holdout"
+    if tests_holdout_dir.is_dir():
+        for md_file in sorted(tests_holdout_dir.rglob("*.md")):
+            if md_file.name == "README.md":
+                continue
+            for ln in md_file.read_text(encoding="utf-8").splitlines():
+                stripped = ln.strip()
+                if len(stripped) >= 30 and not stripped.startswith(("#", "|")):
+                    holdout_prose_snippets.append(stripped[:80])
+
+    # 1. Strict O-07 07.6 closed-holdout hygiene + zero secrets / public IPs / personal paths.
+    assert_closed_holdout_report_sanitized(
+        doc,
+        forbidden_public_ips=forbidden_ips,
+        forbidden_substrings=holdout_prose_snippets,
+        context="persisted_o06_holdout_json",
+    )
+    assert_closed_holdout_report_sanitized(
+        raw_json_text,
+        forbidden_public_ips=forbidden_ips,
+        forbidden_substrings=holdout_prose_snippets,
+        context="persisted_o06_holdout_json_text",
+    )
+    assert_closed_holdout_report_sanitized(
+        md_text,
+        forbidden_public_ips=forbidden_ips,
+        forbidden_substrings=holdout_prose_snippets,
+        context="persisted_o06_holdout_md",
+    )
+    assert_artifact_clean(readme_text, forbidden_public_ips=forbidden_ips, context="persisted_readme")
+    personal_prefix = "/" + "Users" + "/"
+    assert personal_prefix not in raw_json_text
+    assert personal_prefix not in md_text
+    assert personal_prefix not in readme_text
+
+    # 2. README preserves all 6 earlier sections + exactly 1 Wave I-16 holdout section.
+    for marker in (
+        I5_STAND_CHECK_README_MARKER,
+        I11_README_MARKER,
+        I12_README_MARKER,
+        I12_E19_A10_README_MARKER,
+        O02_T09_README_MARKER,
+        O06_27B_README_MARKER,
+        O06_27B_README_END_MARKER,
+        O06_27B_HOLDOUT_README_MARKER,
+        O06_27B_HOLDOUT_README_END_MARKER,
+    ):
+        assert readme_text.count(marker) == 1, f"Expected marker {marker!r} once in README.md"
+
+    ho_start = readme_text.index(O06_27B_HOLDOUT_README_MARKER)
+    ho_end = readme_text.index(O06_27B_HOLDOUT_README_END_MARKER)
+    assert_closed_holdout_report_sanitized(
+        readme_text[ho_start:ho_end],
+        forbidden_public_ips=forbidden_ips,
+        forbidden_substrings=holdout_prose_snippets,
+        context="persisted_readme_holdout_section",
+    )
+
+    # 3. Cross-audit scoreboard verdict (all 13 sections, 0 unexplained discrepancies).
+    audit = doc["cross_audit_scoreboard"]
+    assert audit["audit_passed"] is True
+    assert audit["unexplained_discrepancy_count"] == 0
+    assert audit["unexplained_discrepancies"] == []
+    assert audit["total_checks"] == 529
+    assert audit["matched_checks"] == 529
+    assert audit["sections_audited"] == [
+        "chains",
+        "cost_and_latency",
+        "coverage",
+        "e2e_metrics",
+        "equal_weight_metrics",
+        "extra_observations",
+        "format_metrics",
+        "integrity",
+        "plan_vs_fact",
+        "primary_metrics",
+        "r1_only_slice",
+        "repeat_spread",
+        "split_and_hygiene",
+    ]
+
+    # 4. Strict 06.2 holdout manifest schedule, contamination & wire parameters.
+    meta = doc["metadata"]
+    assert meta["phase"] == "I-16"
+    assert meta["split"] == DEFAULT_O06_HOLDOUT_SPLIT
+    assert meta["source_files"]["run_dir"] == "runs/o06-holdout-qwen38-27b"
+
+    mp = doc["manifest_and_params_06_2"]
+    assert mp["passed"] is True
+    assert mp["split"] == DEFAULT_O06_HOLDOUT_SPLIT
+    assert mp["dataset_split"] == DEFAULT_O06_HOLDOUT_SPLIT
+    assert mp["holdout_registry_version"] == DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION
+    assert mp["holdout_contamination_report"]["ok"] is True
+    assert mp["holdout_contamination_report"]["exact_id_overlaps_count"] == 0
+    assert mp["holdout_contamination_report"]["exact_hash_overlaps_count"] == 0
+    assert mp["holdout_contamination_report"]["near_duplicate_matches_count"] == 0
+    assert mp["holdout_contamination_report"]["missing_registry_ids_count"] == 0
+    assert mp["repeat_schedule"] == "3-2-1"
+    assert mp["repeat_schedule_version"] == DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION
+    assert mp["repeat_schedule_hash"] == DEFAULT_O06_HOLDOUT_SCHEDULE_HASH
+    assert mp["hash_valid"] is True
+    assert mp["planned_runs_by_repeat"] == {"1": 8, "2": 8, "3": 8}
+    assert mp["planned_units_total"] == DEFAULT_O06_HOLDOUT_PLANNED_UNITS
+    assert mp["model_tag"] == DEFAULT_O06_MODEL_TAG
+    assert mp["runtime_tag_digest"] == DEFAULT_O06_TAG_DIGEST
+    assert mp["ollama_version"] == OLLAMA_TARGET_VERSION
+    sp = mp["sampling_params"]
+    assert sp["temperature"] == 1.0
+    assert sp["top_p"] == 0.95
+    assert sp["top_k"] == 20
+    assert sp["num_ctx"] == 65536
+    assert sp["num_predict"] == 8192
+    assert sp["think"] == "low"
+    assert sp["truncate"] is False
+    assert sp["stream"] is False
+    wire = mp["wire_sent_http_json_audit"]
+    assert wire["full_payload_checked"] == 219
+    assert wire["stream_false_confirmed"] == 219
+    assert wire["stream_non_false_count"] == 0
+    assert wire["bundle_attempt_id_parity"] is True
+    assert wire["bundle_request_body_sha256_matches"] == 219
+
+    # 5. Single-digest series integrity & unit coverage.
+    si = doc["series_integrity"]
+    assert si["series_valid"] is True
+    assert si["single_digest_verified"] is True
+    assert si["observed_unit_digests"] == [DEFAULT_O06_TAG_DIGEST]
+    assert si["violations_count"] == 0
+    assert si["fixture_sends"] == 0
+
+    cov = doc["unit_coverage"]
+    assert cov["observed_units_by_repeat"] == {"1": 8, "2": 8, "3": 8}
+    assert cov["scheduled_completed_units"] == 24
+    assert cov["extra_observations_count"] == 0
+    assert cov["pending_judge_units"] == 0
+    assert cov["coverage_status"] == "complete"
+    assert cov["stand_cleanup_audit"]["all_hosts_clean"] is True
+
+    # 6. Physical sends & 100% token parity (219/219).
+    st = doc["sends_and_tokens"]
+    assert st["physical_sends"] == 219
+    assert st["ok_sends"] == 219
+    assert st["timeout_sends"] == 0
+    assert st["preflight_not_sent"] == 0
+    assert st["unterminated_attempts"] == 0
+    assert st["fixture_sends"] == 0
+    assert st["judge_calls"] == 18
+    assert st["non_ok_attempts"] == []
+    tok = st["tokens"]
+    assert tok["confirmed_input_tokens"] == 2_101_032
+    assert tok["total_input_tokens"] == 2_101_032
+    assert tok["confirmed_output_tokens"] == 106_215
+    assert tok["total_output_tokens"] == 106_215
+    assert tok["usage_coverage"]["label"] == "219/219"
+    assert tok["usage_coverage"]["pct"] == 100.0
+    assert tok["local_vs_server_parity"]["exact_matches"] == 219
+    assert tok["local_vs_server_parity"]["mismatches"] == 0
+    assert tok["local_vs_server_parity"]["parity_passed"] is True
+    assert sum(v["physical_sends"] for v in st["by_role"].values()) == 219
+    assert sum(v["confirmed_input_tokens"] for v in st["by_role"].values()) == 2_101_032
+    assert sum(v["physical_sends"] for v in st["by_repeat"].values()) == 219
+    assert set(st["by_repeat"].keys()) == {"1", "2", "3"}
+
+    # 7. Live server TTFT (219/219, 100%) & O-02-T09 parity.
+    tt = doc["ttft_reconciliation"]
+    assert tt["invariants"]["passed"] is True
+    assert tt["invariants"]["measured_sends"] == 219
+    assert tt["invariants"]["unmeasured_sends"] == 0
+    assert tt["invariants"]["engine_duration_substituted_count"] == 0
+    assert tt["invariants"]["violations_count"] == 0
+    tt_all = tt["overall"]
+    assert tt_all["coverage_label"] == "219/219"
+    assert tt_all["coverage_pct"] == 100.0
+    assert tt_all["missing_reasons"] == []
+    assert tt_all["min_ns"] == 555_574_421
+    assert tt_all["max_ns"] == 15_911_048_978
+    assert tt_all["p50_ms"] == pytest.approx(2152.735, abs=1e-3)
+    assert tt_all["p95_ms"] == pytest.approx(11661.245, abs=1e-3)
+
+    o02_p = tt["o02_t09_parity"]
+    assert o02_p["parity_passed"] is True
+    assert o02_p["ttft_clock_parity"] is True
+    assert o02_p["ttft_measurer_parity"] is True
+    assert o02_p["stand_identity_parity"] is True
+    assert o02_p["o02_t09_ttft_clock"] == o02_doc["stand_config"]["expected_ttft_clock"]
+    assert o02_p["o02_t09_ttft_measurer"] == o02_doc["stand_config"]["expected_ttft_measurer"]
+
+    # 8. Complete hardware GPU occupancy & cost at BOTH attempt (219/219) AND unit (24/24) levels.
+    gpu = doc["gpu_and_cost_reconciliation"]
+    att_overall = gpu["attempt_level"]["overall"]
+    assert att_overall["coverage_label"] == "219/219"
+    assert att_overall["coverage_complete"] is True
+    assert att_overall["gpu_measurement_source"] == "nvidia_smi_l40_100ms"
+    assert att_overall["total_gpu_seconds"] == pytest.approx(5175.221561, abs=1e-3)
+    assert att_overall["total_gpu_hours"] == pytest.approx(1.43756154, abs=1e-5)
+    assert att_overall["total_cost_usd"] == pytest.approx(0.718781, abs=1e-4)
+    assert gpu["engine_durations_non_substitute"]["is_gpu_occupancy_substitute"] is False
+    assert gpu["summary_gpu_reconciliation"]["attempt_level_matches_summary"] is True
+
+    u6 = gpu["unit_level_invariant_6"]
+    assert u6["coverage_label"] == "24/24"
+    assert u6["coverage_complete"] is True
+    assert u6["incomplete_units_count"] == 0
+    assert u6["total_gpu_seconds"] == pytest.approx(5175.221561, abs=1e-3)
+    assert u6["total_gpu_hours"] == pytest.approx(1.43756154, abs=1e-5)
+    assert u6["total_cost_usd"] == pytest.approx(0.718781, abs=1e-4)
+
+    # 9. Format validity (complete non-None value) & E2E parity.
+    fmt = doc["format_metrics_reconciliation"]
+    assert fmt["scope_completeness"]["scope_complete"] is True
+    assert fmt["fmt_json"]["confirmed_numerator"] == 197
+    assert fmt["fmt_json"]["confirmed_denominator"] == 219
+    assert fmt["fmt_json"]["confirmed_pct"] == 89.95
+    assert fmt["fmt_json"]["honest_value"] == pytest.approx(197 / 219, abs=1e-5)
+    assert fmt["fmt_json"]["confirmed_below_99_target"] is True
+    assert fmt["fmt_json"]["confirmed_below_97_alert"] is True
+
+    assert fmt["fmt_schema"]["confirmed_numerator"] == 197
+    assert fmt["fmt_schema"]["confirmed_denominator"] == 219
+    assert fmt["fmt_schema"]["confirmed_pct"] == 89.95
+    assert fmt["fmt_schema"]["honest_value"] == pytest.approx(197 / 219, abs=1e-5)
+    assert fmt["fmt_schema"]["confirmed_below_99_target"] is True
+    assert fmt["fmt_schema"]["confirmed_below_97_alert"] is True
+
+    e2e_sum = doc["quality_and_chains_summary"]["e2e_summary"]
+    assert e2e_sum["equal_weight_e2e_expected_state"] == pytest.approx(15 / 24, abs=1e-6)
+    assert e2e_sum["leaf_repeat_e2e_expected_state"]["numerator"] == 15
+    assert e2e_sum["leaf_repeat_e2e_expected_state"]["denominator"] == 24
+    assert e2e_sum["equal_weight_e2e"] == 0.0
+    assert e2e_sum["leaf_repeat_e2e"]["numerator"] == 0
+    assert e2e_sum["leaf_repeat_e2e"]["denominator"] == 24

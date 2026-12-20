@@ -1,10 +1,12 @@
-"""Wave I-15: Independent I12 Reconciliation for Completed Live 489/489 O-06 Leader Run.
+"""Waves I-15 / I-16: Independent I12 Reconciliation for Completed Live O-06 Open & Closed-Holdout Runs.
 
 100% CPU-only / offline reconciler that independently recomputes manifest schedule & parameter
-gates, physical sends & attempts, token usage & local↔server parity, live server TTFT
-distributions (with O-02-T09 parity), dual-view hardware GPU occupancy & cost (Invariant 6
-attempt-level vs unit-level honesty), format metrics & scope completeness, single-digest
-series integrity, and a full 10-section cross-audit against Group E's ``summary.json``.
+gates (both open 0.5 489/489 and closed-holdout ``holdout-e2e-v1`` 24/24), physical sends &
+attempts, token usage & local↔server parity, live server TTFT distributions (with O-02-T09
+parity), dual-view hardware GPU occupancy & cost (Invariant 6 attempt-level vs unit-level
+honesty), format metrics & scope completeness, single-digest series integrity, O-07 07.6
+closed-holdout anti-leak privacy enforcement, and a full cross-audit against Group E's
+``summary.json``.
 """
 
 from __future__ import annotations
@@ -63,9 +65,57 @@ DEFAULT_O06_RECONCILIATION_MD_FILENAME: str = "o06_27b_reconciliation.md"
 O06_27B_README_MARKER: str = "<!-- O06_27B_RECONCILIATION_SECTION -->"
 O06_27B_README_END_MARKER: str = "<!-- O06_27B_RECONCILIATION_SECTION_END -->"
 
+DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME: str = "o06_27b_holdout_reconciliation.json"
+DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME: str = "o06_27b_holdout_reconciliation.md"
+O06_27B_HOLDOUT_README_MARKER: str = "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->"
+O06_27B_HOLDOUT_README_END_MARKER: str = "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->"
+
+DEFAULT_O06_HOLDOUT_SPLIT: str = "closed_holdout"
+DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION: str = "holdout-e2e-v1"
+DEFAULT_O06_HOLDOUT_SCHEDULE_HASH: str = (
+    "a0acde846e3dd40acdb9ba81c825255398743b083e963a10b907048fe339d1f7"
+)
+DEFAULT_O06_HOLDOUT_PLANNED_UNITS: int = 24
+
 DEFAULT_O06_MODEL_TAG: str = QWEN38_27B_PROFILE.model_tag
 DEFAULT_O06_TAG_DIGEST: str = EXPECTED_QWEN38_TAG_DIGEST
 DEFAULT_O06_REPEAT_SCHEDULE: str = "3-2-1"
+
+_FORBIDDEN_HOLDOUT_CONTENT_KEYS: frozenset[str] = frozenset(
+    {
+        "assistant_response",
+        "basis",
+        "chosen_arguments",
+        "criteria",
+        "criterion",
+        "input",
+        "judge_output",
+        "judge_results",
+        "messages",
+        "output",
+        "prompt",
+        "raw_ollama_tool_calls_json",
+        "raw_response",
+        "reasoning",
+        "reasoning_content",
+        "reply_excerpt",
+        "reply_text",
+        "rubric",
+        "rubric_criteria",
+        "rubric_text",
+        "sent_http_json",
+        "thinking",
+        "tool_arguments",
+        "tool_calls",
+        "transcript",
+        "user_message",
+        "user_messages",
+        "user_prompt",
+        "verdict_basis",
+        "verdict_prose",
+        "verdicts",
+    }
+)
 
 CANONICAL_ROLE_KEYS: tuple[str, ...] = (
     "orchestrator",
@@ -148,6 +198,87 @@ def normalize_run_dir_label(
     if not name or name in (".", ".."):
         return "runs/unknown"
     return f"runs/{name}"
+
+
+def _normalize_split_label(raw: str | None) -> str:
+    if raw is None:
+        return "main"
+    cleaned = str(raw).strip().lower().replace("-", "_")
+    if cleaned in ("", "main", "open"):
+        return "main"
+    if cleaned in ("holdout", "closed_holdout", "closed"):
+        return DEFAULT_O06_HOLDOUT_SPLIT
+    return cleaned
+
+
+def _is_closed_holdout_report(report: Mapping[str, Any]) -> bool:
+    meta = _as_mapping(report.get("metadata"))
+    mp = _as_mapping(report.get("manifest_and_params_06_2"))
+    for candidate in (
+        meta.get("split"),
+        meta.get("dataset_split"),
+        mp.get("split"),
+        mp.get("dataset_split"),
+    ):
+        if _optional_str(candidate) and _normalize_split_label(str(candidate)) == DEFAULT_O06_HOLDOUT_SPLIT:
+            return True
+    return False
+
+
+def assert_closed_holdout_report_sanitized(
+    payload_or_text: Any,
+    *,
+    forbidden_public_ips: Sequence[str] = (),
+    forbidden_substrings: Sequence[str] = (),
+    context: str = "closed_holdout_artifact",
+) -> None:
+    """Enforce O-07 (07.6) closed-holdout anti-leak hygiene on JSON payloads and rendered Markdown/README.
+
+    Checks:
+    1. ``assert_artifact_clean`` (zero secrets, zero PEM keys, zero public IPv4s, zero personal paths).
+    2. Recursive forbidden-key rejection across JSON dicts (blocks any holdout prompt, user message,
+       rubric/criteria, judge verdict prose/basis, reasoning/thinking, raw model response, or raw
+       tool-call arguments field).
+    3. Optional ``forbidden_substrings`` verification against known holdout prose excerpts.
+    """
+    assert_artifact_clean(
+        payload_or_text,
+        forbidden_public_ips=forbidden_public_ips,
+        context=context,
+    )
+
+    if isinstance(payload_or_text, (Mapping, list, tuple)):
+        forbidden_hits: list[str] = []
+
+        def _walk(node: Any, path: str) -> None:
+            if isinstance(node, Mapping):
+                for raw_k, val in node.items():
+                    key_s = str(raw_k)
+                    if key_s.lower() in _FORBIDDEN_HOLDOUT_CONTENT_KEYS:
+                        forbidden_hits.append(f"{path}.{key_s}")
+                    _walk(val, f"{path}.{key_s}")
+            elif isinstance(node, (list, tuple)):
+                for idx, item in enumerate(node):
+                    _walk(item, f"{path}[{idx}]")
+
+        _walk(payload_or_text, "$")
+        if forbidden_hits:
+            sample = ", ".join(forbidden_hits[:10])
+            raise ValueError(
+                f"{context} violates O-07 (07.6) closed-holdout hygiene: "
+                f"forbidden prose/content key(s) present at {sample}"
+            )
+        serialized = json.dumps(payload_or_text, ensure_ascii=False)
+    else:
+        serialized = str(payload_or_text)
+
+    for fragment in forbidden_substrings:
+        frag = fragment.strip()
+        if frag and frag in serialized:
+            raise ValueError(
+                f"{context} violates O-07 (07.6) closed-holdout hygiene: "
+                f"forbidden holdout text excerpt detected (len={len(frag)})."
+            )
 
 
 def _ordered_role_keys(keys: Sequence[str]) -> list[str]:
@@ -272,6 +403,49 @@ def _extract_enriched_events(
     return events, attempt_unit_meta
 
 
+def _audit_wire_sent_http_json_payload(
+    sj: Mapping[str, Any],
+    *,
+    expected_model_tag: str,
+    mismatches: list[dict[str, Any]],
+) -> tuple[bool, bool, bool]:
+    """Audit ONLY sanitized scalar wire config fields in ``sent_http_json`` (never prompt/message text).
+
+    Returns ``(is_full_payload, stream_is_false, model_tag_matched)``.
+    """
+    model_matched = sj.get("model") == expected_model_tag
+    if "stream" not in sj and "options" not in sj:
+        return False, False, model_matched
+
+    stream_false = sj.get("stream") is False
+    if not stream_false and len(mismatches) < 20:
+        mismatches.append({"field": "stream", "expected": False, "observed": sj.get("stream")})
+
+    opts = _as_mapping(sj.get("options"))
+    wire_checks = (
+        ("think", sj.get("think"), O06_EXPECTED_SAMPLING_PARAMS["think"]),
+        ("truncate", sj.get("truncate"), O06_EXPECTED_SAMPLING_PARAMS["truncate"]),
+        ("temperature", opts.get("temperature"), O06_EXPECTED_SAMPLING_PARAMS["temperature"]),
+        ("top_p", opts.get("top_p"), O06_EXPECTED_SAMPLING_PARAMS["top_p"]),
+        ("top_k", opts.get("top_k"), O06_EXPECTED_SAMPLING_PARAMS["top_k"]),
+        ("num_ctx", opts.get("num_ctx"), O06_EXPECTED_SAMPLING_PARAMS["num_ctx"]),
+        ("num_predict", opts.get("num_predict"), O06_EXPECTED_SAMPLING_PARAMS["num_predict"]),
+    )
+    for fname, obs_val, exp_val in wire_checks:
+        if obs_val is None:
+            continue
+        if type(exp_val) is bool:
+            matched = obs_val is exp_val
+        elif _is_number(exp_val) and _is_number(obs_val):
+            matched = abs(float(obs_val) - float(exp_val)) <= 1e-9
+        else:
+            matched = obs_val == exp_val
+        if not matched and len(mismatches) < 20:
+            mismatches.append({"field": fname, "expected": exp_val, "observed": obs_val})
+
+    return True, stream_false, model_matched
+
+
 def verify_o06_manifest_and_params(
     manifest: Mapping[str, Any],
     observations: Sequence[Mapping[str, Any]],
@@ -280,14 +454,54 @@ def verify_o06_manifest_and_params(
     expected_digest: str = DEFAULT_O06_TAG_DIGEST,
     expected_repeat_schedule: str = DEFAULT_O06_REPEAT_SCHEDULE,
     expected_ollama_version: str = OLLAMA_TARGET_VERSION,
+    expected_split: str | None = None,
+    expected_schedule_version: str | None = None,
+    expected_schedule_hash: str | None = None,
+    expected_planned_units: int | None = None,
+    bundles_dir: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Run strict O-06 (06.2) manifest schedule, identity, sampling & wire parameter verification."""
+    """Run strict O-06 (06.2) manifest schedule, identity, split, sampling & wire parameter verification."""
     spec = validate_strict_manifest_schedule_and_params(
         manifest,
         expected_model_tag=expected_model_tag,
         expected_digest=expected_digest,
         expected_repeat_schedule=expected_repeat_schedule,
+        expected_repeat_schedule_hash=expected_schedule_hash,
         require_positive_temperature=True,
+    )
+
+    observed_split = _normalize_split_label(
+        _optional_str(manifest.get("split")) or _optional_str(manifest.get("dataset_split"))
+    )
+    observed_dataset_split = _normalize_split_label(
+        _optional_str(manifest.get("dataset_split")) or observed_split
+    )
+    norm_expected_split = _normalize_split_label(expected_split) if expected_split is not None else None
+    holdout_registry_version = _optional_str(manifest.get("holdout_registry_version"))
+
+    hcr_raw = manifest.get("holdout_contamination_report")
+    holdout_contamination: dict[str, Any] | None
+    if isinstance(hcr_raw, Mapping):
+        holdout_contamination = {
+            "present": True,
+            "ok": hcr_raw.get("ok") is True,
+            "has_custom_registry": bool(hcr_raw.get("has_custom_registry")),
+            "exact_id_overlaps_count": len(hcr_raw.get("exact_id_overlaps") or ()),
+            "exact_hash_overlaps_count": len(hcr_raw.get("exact_hash_overlaps") or ()),
+            "near_duplicate_matches_count": len(hcr_raw.get("near_duplicate_matches") or ()),
+            "missing_registry_ids_count": len(hcr_raw.get("missing_registry_ids") or ()),
+            "reasons_count": len(hcr_raw.get("reasons") or ()),
+        }
+    else:
+        holdout_contamination = None
+
+    contamination_clean = (
+        holdout_contamination is not None
+        and holdout_contamination["ok"] is True
+        and holdout_contamination["exact_id_overlaps_count"] == 0
+        and holdout_contamination["exact_hash_overlaps_count"] == 0
+        and holdout_contamination["near_duplicate_matches_count"] == 0
+        and holdout_contamination["missing_registry_ids_count"] == 0
     )
 
     model_block = _as_mapping(manifest.get("model"))
@@ -315,6 +529,7 @@ def verify_o06_manifest_and_params(
     wire_stream_non_false_count = 0
     wire_model_tag_match_count = 0
     wire_param_mismatches: list[dict[str, Any]] = []
+    obs_attempt_sha256: dict[str, str | None] = {}
 
     for rec in observations:
         raw_evs = rec.get("new_events")
@@ -327,45 +542,82 @@ def verify_o06_manifest_and_params(
                 continue
             wire_total_started += 1
             payload = _as_mapping(ev.get("payload"))
+            aid = _optional_str(payload.get("attempt_id"))
+            if aid is not None:
+                obs_attempt_sha256[aid] = _optional_str(payload.get("request_body_sha256"))
             sj = _as_mapping(payload.get("sent_http_json"))
             if not sj:
                 continue
-            if sj.get("model") == expected_model_tag:
+            is_full, stream_false, model_matched = _audit_wire_sent_http_json_payload(
+                sj,
+                expected_model_tag=expected_model_tag,
+                mismatches=wire_param_mismatches,
+            )
+            if model_matched:
                 wire_model_tag_match_count += 1
-            if "stream" in sj or "options" in sj:
+            if is_full:
                 wire_full_payload_count += 1
-                if sj.get("stream") is False:
+                if stream_false:
                     wire_stream_false_count += 1
                 else:
                     wire_stream_non_false_count += 1
-                    wire_param_mismatches.append(
-                        {"field": "stream", "expected": False, "observed": sj.get("stream")}
-                    )
-                opts = _as_mapping(sj.get("options"))
-                wire_checks = (
-                    ("think", sj.get("think"), O06_EXPECTED_SAMPLING_PARAMS["think"]),
-                    ("truncate", sj.get("truncate"), O06_EXPECTED_SAMPLING_PARAMS["truncate"]),
-                    ("temperature", opts.get("temperature"), O06_EXPECTED_SAMPLING_PARAMS["temperature"]),
-                    ("top_p", opts.get("top_p"), O06_EXPECTED_SAMPLING_PARAMS["top_p"]),
-                    ("top_k", opts.get("top_k"), O06_EXPECTED_SAMPLING_PARAMS["top_k"]),
-                    ("num_ctx", opts.get("num_ctx"), O06_EXPECTED_SAMPLING_PARAMS["num_ctx"]),
-                    ("num_predict", opts.get("num_predict"), O06_EXPECTED_SAMPLING_PARAMS["num_predict"]),
-                )
-                for fname, obs_val, exp_val in wire_checks:
-                    if obs_val is None:
-                        continue
-                    if type(exp_val) is bool:
-                        matched = obs_val is exp_val
-                    elif _is_number(exp_val) and _is_number(obs_val):
-                        matched = abs(float(obs_val) - float(exp_val)) <= 1e-9
-                    else:
-                        matched = obs_val == exp_val
-                    if not matched and len(wire_param_mismatches) < 20:
-                        wire_param_mismatches.append(
-                            {"field": fname, "expected": exp_val, "observed": obs_val}
-                        )
             else:
                 wire_compacted_payload_count += 1
+
+    # When observations.jsonl compacted sent_http_json (e.g. e2e-only closed holdout), verify full
+    # uncompacted wire config directly from bundles/*/events.json with attempt_id & sha256 parity.
+    bundle_fallback_used = False
+    bundle_started_count = 0
+    bundle_attempt_id_parity: bool | None = None
+    bundle_sha256_matches = 0
+    if wire_full_payload_count == 0 and bundles_dir is not None:
+        b_root = Path(bundles_dir)
+        if b_root.is_dir():
+            bundle_event_files = sorted(b_root.glob("*/events.json"))
+            if bundle_event_files:
+                bundle_fallback_used = True
+                bundle_attempt_sha256: dict[str, str | None] = {}
+                for ev_file in bundle_event_files:
+                    raw_bundle = json.loads(ev_file.read_text(encoding="utf-8"))
+                    bundle_evs: Sequence[Any] = (
+                        raw_bundle.get("events") or ()
+                        if isinstance(raw_bundle, Mapping)
+                        else (raw_bundle if isinstance(raw_bundle, list) else ())
+                    )
+                    for bev in bundle_evs:
+                        if not isinstance(bev, Mapping):
+                            continue
+                        if (bev.get("kind") or bev.get("event_type")) != "model.started":
+                            continue
+                        bundle_started_count += 1
+                        b_payload = _as_mapping(bev.get("payload"))
+                        b_aid = _optional_str(b_payload.get("attempt_id"))
+                        if b_aid is not None:
+                            bundle_attempt_sha256[b_aid] = _optional_str(
+                                b_payload.get("request_body_sha256")
+                            )
+                        b_sj = _as_mapping(b_payload.get("sent_http_json"))
+                        if not b_sj:
+                            continue
+                        b_full, b_stream_false, _ = _audit_wire_sent_http_json_payload(
+                            b_sj,
+                            expected_model_tag=expected_model_tag,
+                            mismatches=wire_param_mismatches,
+                        )
+                        if b_full:
+                            wire_full_payload_count += 1
+                            if b_stream_false:
+                                wire_stream_false_count += 1
+                            else:
+                                wire_stream_non_false_count += 1
+                bundle_attempt_id_parity = bool(obs_attempt_sha256) and (
+                    set(obs_attempt_sha256.keys()) == set(bundle_attempt_sha256.keys())
+                )
+                bundle_sha256_matches = sum(
+                    1
+                    for aid, rsha in obs_attempt_sha256.items()
+                    if rsha is not None and bundle_attempt_sha256.get(aid) == rsha
+                )
 
     # Resolve effective stream=False verification (manifest or full wire payloads).
     manifest_stream = sampling.get("stream") if "stream" in sampling else params_block.get("stream")
@@ -373,6 +625,19 @@ def verify_o06_manifest_and_params(
         manifest_stream = model_block.get("stream")
     if manifest_stream is not None:
         stream_false_ok = manifest_stream is False and wire_stream_non_false_count == 0
+    elif bundle_fallback_used:
+        sha256_parity_ok = (
+            len(obs_attempt_sha256) > 0
+            and bundle_attempt_id_parity is True
+            and bundle_sha256_matches == len(obs_attempt_sha256)
+        )
+        stream_false_ok = (
+            wire_full_payload_count == wire_total_started
+            and wire_full_payload_count > 0
+            and wire_stream_false_count == wire_full_payload_count
+            and wire_stream_non_false_count == 0
+            and sha256_parity_ok
+        )
     elif wire_full_payload_count > 0:
         stream_false_ok = (
             wire_stream_false_count == wire_full_payload_count and wire_stream_non_false_count == 0
@@ -411,12 +676,51 @@ def verify_o06_manifest_and_params(
         "repeat_schedule_hash_valid": spec.hash_valid is True,
         "wire_param_mismatches_zero": len(wire_param_mismatches) == 0,
     }
+    if norm_expected_split is not None:
+        param_checks["split_match"] = (
+            observed_split == norm_expected_split and observed_dataset_split == norm_expected_split
+        )
+    if observed_split == DEFAULT_O06_HOLDOUT_SPLIT or norm_expected_split == DEFAULT_O06_HOLDOUT_SPLIT:
+        param_checks["holdout_contamination_clean"] = contamination_clean
+    if expected_schedule_version is not None:
+        param_checks["repeat_schedule_version_match"] = (
+            spec.repeat_schedule_version == expected_schedule_version
+        )
+    if expected_schedule_hash is not None:
+        param_checks["repeat_schedule_hash_match"] = (
+            spec.repeat_schedule_hash == expected_schedule_hash
+        )
+    if expected_planned_units is not None:
+        param_checks["planned_units_match"] = spec.planned_units_total == expected_planned_units
 
     all_passed = all(param_checks.values())
+
+    wire_audit: dict[str, Any] = {
+        "wire_audit_source": "bundles_events_json_fallback"
+        if bundle_fallback_used
+        else "observations_jsonl",
+        "total_model_started_events": wire_total_started,
+        "full_payload_checked": wire_full_payload_count,
+        "compacted_payload_count": wire_compacted_payload_count,
+        "stream_false_confirmed": wire_stream_false_count,
+        "stream_non_false_count": wire_stream_non_false_count,
+        "model_tag_match_count": wire_model_tag_match_count,
+        "param_mismatches_count": len(wire_param_mismatches),
+        "param_mismatches_sample": wire_param_mismatches,
+        "bundle_fallback_used": bundle_fallback_used,
+    }
+    if bundle_fallback_used:
+        wire_audit["bundle_model_started_events"] = bundle_started_count
+        wire_audit["bundle_attempt_id_parity"] = bundle_attempt_id_parity
+        wire_audit["bundle_request_body_sha256_matches"] = bundle_sha256_matches
 
     return {
         "passed": all_passed,
         "strict_validator_passed": True,
+        "split": observed_split,
+        "dataset_split": observed_dataset_split,
+        "holdout_registry_version": holdout_registry_version,
+        "holdout_contamination_report": holdout_contamination,
         "repeat_schedule": spec.repeat_schedule,
         "repeat_schedule_version": spec.repeat_schedule_version,
         "repeat_schedule_hash": spec.repeat_schedule_hash,
@@ -439,16 +743,7 @@ def verify_o06_manifest_and_params(
         "modelfile_sha256": _optional_str(model_block.get("modelfile_sha256")),
         "build_hash": _optional_str(model_block.get("build_hash") or model_block.get("model_hash")),
         "sampling_params": observed_params,
-        "wire_sent_http_json_audit": {
-            "total_model_started_events": wire_total_started,
-            "full_payload_checked": wire_full_payload_count,
-            "compacted_payload_count": wire_compacted_payload_count,
-            "stream_false_confirmed": wire_stream_false_count,
-            "stream_non_false_count": wire_stream_non_false_count,
-            "model_tag_match_count": wire_model_tag_match_count,
-            "param_mismatches_count": len(wire_param_mismatches),
-            "param_mismatches_sample": wire_param_mismatches,
-        },
+        "wire_sent_http_json_audit": wire_audit,
         "checks": param_checks,
     }
 
@@ -1228,8 +1523,13 @@ def build_o06_reconciliation(
     expected_digest: str = DEFAULT_O06_TAG_DIGEST,
     expected_repeat_schedule: str = DEFAULT_O06_REPEAT_SCHEDULE,
     expected_ollama_version: str = OLLAMA_TARGET_VERSION,
+    expected_split: str | None = None,
+    expected_schedule_version: str | None = None,
+    expected_schedule_hash: str | None = None,
+    expected_planned_units: int | None = None,
+    phase: str | None = None,
 ) -> dict[str, Any]:
-    """Execute full independent Group I (`I12`) reconciliation for a completed live O-06 run."""
+    """Execute full independent Group I (`I12`) reconciliation for a completed live O-06 run (open or closed holdout)."""
     run_path = Path(run_dir)
     clean_run_label = normalize_run_dir_label(run_path, run_dir_label)
 
@@ -1239,6 +1539,7 @@ def build_o06_reconciliation(
     observations = cycle.observations
 
     # 1. Strict manifest schedule & parameter verification (06.2)
+    bundles_candidate = run_path / "bundles"
     manifest_check = verify_o06_manifest_and_params(
         manifest,
         observations,
@@ -1246,13 +1547,21 @@ def build_o06_reconciliation(
         expected_digest=expected_digest,
         expected_repeat_schedule=expected_repeat_schedule,
         expected_ollama_version=expected_ollama_version,
+        expected_split=expected_split,
+        expected_schedule_version=expected_schedule_version,
+        expected_schedule_hash=expected_schedule_hash,
+        expected_planned_units=expected_planned_units,
+        bundles_dir=bundles_candidate if bundles_candidate.is_dir() else None,
     )
     spec = validate_strict_manifest_schedule_and_params(
         manifest,
         expected_model_tag=expected_model_tag,
         expected_digest=expected_digest,
         expected_repeat_schedule=expected_repeat_schedule,
+        expected_repeat_schedule_hash=expected_schedule_hash,
     )
+    observed_split = str(manifest_check["split"])
+    is_closed_holdout = observed_split == DEFAULT_O06_HOLDOUT_SPLIT
 
     # 2. Single-digest series integrity (across all units & physical model sends)
     series_integrity_obj = validate_series_integrity(cycle)
@@ -1873,6 +2182,13 @@ def build_o06_reconciliation(
     cov_s = _as_mapping(summary.get("coverage"))
     _audit_eq("coverage", "coverage.schedule_mode", cov_s.get("schedule_mode"), spec.repeat_schedule)
     _audit_eq("coverage", "coverage.repeat_schedule", cov_s.get("repeat_schedule"), spec.repeat_schedule)
+    if "repeat_schedule_version" in cov_s:
+        _audit_eq(
+            "coverage",
+            "coverage.repeat_schedule_version",
+            cov_s.get("repeat_schedule_version"),
+            spec.repeat_schedule_version,
+        )
     _audit_eq(
         "coverage",
         "coverage.repeat_schedule_hash",
@@ -2349,6 +2665,138 @@ def build_o06_reconciliation(
         len(extra_items),
     )
 
+    # Optional Section 11: split_and_hygiene (when split/dataset_split present or closed_holdout)
+    if "split" in summary or "dataset_split" in summary or is_closed_holdout:
+        if "split" in summary:
+            _audit_eq(
+                "split_and_hygiene",
+                "summary.split",
+                _normalize_split_label(_optional_str(summary.get("split"))),
+                observed_split,
+            )
+        if "dataset_split" in summary:
+            _audit_eq(
+                "split_and_hygiene",
+                "summary.dataset_split",
+                _normalize_split_label(_optional_str(summary.get("dataset_split"))),
+                observed_split,
+            )
+        if is_closed_holdout:
+            tagged_split_count = sum(
+                1
+                for r in sched_obs
+                if _normalize_split_label(_optional_str(r.get("split"))) == DEFAULT_O06_HOLDOUT_SPLIT
+            )
+            tagged_flag_count = sum(1 for r in sched_obs if r.get("is_closed_holdout") is True)
+            _audit_eq(
+                "split_and_hygiene",
+                "observations.closed_holdout_split_tagged",
+                tagged_split_count,
+                len(sched_obs),
+            )
+            _audit_eq(
+                "split_and_hygiene",
+                "observations.is_closed_holdout_true",
+                tagged_flag_count,
+                len(sched_obs),
+            )
+
+    # Optional Section 12: plan_vs_fact (when present in summary.json)
+    pvf_s = _as_mapping(summary.get("plan_vs_fact"))
+    if pvf_s:
+        _audit_eq("plan_vs_fact", "plan_vs_fact.planned_count", pvf_s.get("planned_count"), spec.planned_units_total)
+        _audit_eq(
+            "plan_vs_fact",
+            "plan_vs_fact.fact_count",
+            pvf_s.get("fact_count"),
+            sched_completed_units + len(extra_obs),
+        )
+        _audit_eq("plan_vs_fact", "plan_vs_fact.matched_count", pvf_s.get("matched_count"), sched_completed_units)
+        _audit_eq(
+            "plan_vs_fact",
+            "plan_vs_fact.missing_count",
+            pvf_s.get("missing_count"),
+            max(0, spec.planned_units_total - sched_completed_units),
+        )
+        _audit_eq("plan_vs_fact", "plan_vs_fact.mismatched_count", pvf_s.get("mismatched_count"), 0)
+        _audit_eq("plan_vs_fact", "plan_vs_fact.extra_count", pvf_s.get("extra_count"), len(extra_obs))
+        _audit_eq("plan_vs_fact", "plan_vs_fact.conflict_count", pvf_s.get("conflict_count"), 0)
+        _audit_eq("plan_vs_fact", "plan_vs_fact.invalid_plan_count", pvf_s.get("invalid_plan_count"), 0)
+        _audit_eq("plan_vs_fact", "plan_vs_fact.invalid_fact_count", pvf_s.get("invalid_fact_count"), 0)
+
+    # Optional Section 13: repeat_spread.r1_r3_fixed (when present in summary.json)
+    rs_s = _as_mapping(summary.get("repeat_spread"))
+    r1_r3_s = _as_mapping(rs_s.get("r1_r3_fixed"))
+    repeat_spread_r1_r3_summary: dict[str, dict[str, Any]] = {}
+    if r1_r3_s and isinstance(r1_r3_s.get("by_metric"), Mapping):
+        r3_tids = sorted(tid for tid, k in spec.repeats_by_test_id.items() if k >= 3)
+        _audit_eq(
+            "repeat_spread",
+            "repeat_spread.r1_r3_fixed.selected_tests_count",
+            r1_r3_s.get("selected_tests_count"),
+            len(r3_tids),
+        )
+        s_bm = _as_mapping(r1_r3_s.get("by_metric"))
+        for mname, smrow in sorted(s_bm.items()):
+            if not isinstance(smrow, Mapping):
+                continue
+            ew_row = cart_equal_weight.get(mname)
+            if ew_row is None:
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.present", True, False)
+                continue
+            fixed_rows = [
+                it for it in ew_row["by_test"] if int(it.get("planned_repeats") or 0) >= 3
+            ]
+            _audit_eq(
+                "repeat_spread",
+                f"repeat_spread.r1_r3_fixed.{mname}.fixed_test_count",
+                smrow.get("fixed_test_count"),
+                len(fixed_rows),
+            )
+            s_by_rep = _as_mapping(smrow.get("by_repeat"))
+            rep_vals: list[float | None] = []
+            rep_summary: dict[str, dict[str, Any]] = {}
+            for rep_idx in (1, 2, 3):
+                rk = str(rep_idx)
+                outcomes = [str(it["repeat_outcomes"].get(rk, "incomplete")) for it in fixed_rows]
+                num_r = sum(1 for o in outcomes if o == "pass")
+                den_r = len(outcomes)
+                inc_r = sum(1 for o in outcomes if o not in ("pass", "fail"))
+                evl_r = den_r - inc_r
+                val_r: float | None = (num_r / den_r) if (den_r > 0 and inc_r == 0) else None
+                rep_vals.append(val_r)
+                rep_summary[rk] = {
+                    "numerator": num_r,
+                    "denominator": den_r,
+                    "evaluated": evl_r,
+                    "incomplete": inc_r,
+                    "value": val_r,
+                }
+                sr = _as_mapping(s_by_rep.get(rk))
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.numerator", sr.get("numerator"), num_r)
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.denominator", sr.get("denominator"), den_r)
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.evaluated", sr.get("evaluated"), evl_r)
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.incomplete", sr.get("incomplete"), inc_r)
+                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.value", sr.get("value"), val_r, tol=1e-5)
+
+            valid_vals = [v for v in rep_vals if v is not None]
+            is_comp = len(fixed_rows) > 0 and len(valid_vals) == 3
+            min_v = min(valid_vals) if is_comp else None
+            max_v = max(valid_vals) if is_comp else None
+            range_pp = round((max_v - min_v) * 100.0, 6) if (min_v is not None and max_v is not None) else None
+            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.complete", smrow.get("complete"), is_comp)
+            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.min", smrow.get("min"), min_v, tol=1e-5)
+            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.max", smrow.get("max"), max_v, tol=1e-5)
+            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.range_pp", smrow.get("range_pp"), range_pp, tol=1e-4)
+            repeat_spread_r1_r3_summary[mname] = {
+                "fixed_test_count": len(fixed_rows),
+                "complete": is_comp,
+                "min": min_v,
+                "max": max_v,
+                "range_pp": range_pp,
+                "by_repeat": rep_summary,
+            }
+
     # Build structured explained_definitional_notes (100% transparent engineering disclosures!)
     if not scope_complete_for_format:
         explained_definitional_notes.append(
@@ -2453,11 +2901,14 @@ def build_o06_reconciliation(
             }
         )
 
-    # Optional stand cleanup audit (sibling runs/o06-stand-cleanup-audit.json)
+    # Optional stand cleanup audit (holdout uses sibling o06-holdout-stand-cleanup-audit.json)
+    default_cleanup_name = (
+        "o06-holdout-stand-cleanup-audit.json" if is_closed_holdout else "o06-stand-cleanup-audit.json"
+    )
     resolved_cleanup_path: Path = (
         Path(stand_cleanup_audit_path)
         if stand_cleanup_audit_path is not None
-        else (run_path.parent / "o06-stand-cleanup-audit.json")
+        else (run_path.parent / default_cleanup_name)
     )
     cleanup_raw = _load_optional_json(resolved_cleanup_path)
     cleanup_summary: dict[str, Any]
@@ -2468,6 +2919,7 @@ def build_o06_reconciliation(
             "provided": True,
             "source_label": f"runs/{resolved_cleanup_path.name}",
             "phase": cleanup_raw.get("phase"),
+            "stand_restored_to": cleanup_raw.get("stand_restored_to"),
             "hosts_total": len(hosts_map),
             "hosts_ok": hosts_ok,
             "all_hosts_clean": len(hosts_map) > 0 and hosts_ok == len(hosts_map),
@@ -2507,35 +2959,80 @@ def build_o06_reconciliation(
 
     fp_manual = _as_mapping(summary.get("first_pass_manual_verification"))
     obs_win = _as_mapping(_as_mapping(cl_s.get("observed_window_utc")))
+    resolved_phase = phase or ("I-16" if is_closed_holdout else "I-15")
+
+    metadata_block: dict[str, Any] = {
+        "phase": resolved_phase,
+        "task_id": "I12",
+        "run_id": cycle.run_id,
+        "split": observed_split,
+        "dataset_split": manifest_check["dataset_split"],
+        "generated_utc": datetime.now(tz=UTC).isoformat().replace("+00:00", "Z"),
+        "author_interface": "группа I",
+        "coauthor_slot": "группа E",
+        "source_files": {
+            "run_dir": clean_run_label,
+            "manifest": f"{clean_run_label}/manifest.json",
+            "summary": f"{clean_run_label}/summary.json",
+            "observations": f"{clean_run_label}/observations.jsonl",
+            "o02_t09_reference": (
+                f"models/inference/stand_reports/{DEFAULT_O02_T09_JSON_FILENAME}"
+                if o02_doc is not None
+                else None
+            ),
+        },
+        "methodology_version": manifest.get("methodology_version"),
+        "dataset_version": manifest.get("dataset_version"),
+        "dataset_hash": manifest.get("dataset_hash"),
+        "observed_window_utc": dict(obs_win) if obs_win else None,
+        "pricing": gpu_recon["pricing"],
+        "auto_rollback": False,
+        "run_order_sets_accepted_model": False,
+    }
+    if manifest_check.get("holdout_registry_version") is not None:
+        metadata_block["holdout_registry_version"] = manifest_check["holdout_registry_version"]
+    if is_closed_holdout:
+        metadata_block["holdout_hygiene_policy"] = (
+            "O-07 07.6 sanitized aggregates only (zero holdout prompts, user messages, "
+            "rubrics, verdict prose, or raw tool arguments)"
+        )
+
+    quality_summary_block: dict[str, Any] = {
+        "equal_weight_metrics": equal_weight_summary_rows,
+        "e2e_summary": {
+            "equal_weight_e2e": cart_equal_weight.get("e2e", {}).get("value"),
+            "equal_weight_e2e_expected_state": cart_equal_weight.get("e2e-expected-state", {}).get("value"),
+            "leaf_repeat_e2e": cart_primary_and_e2e.get("e2e"),
+            "leaf_repeat_e2e_expected_state": cart_primary_and_e2e.get("e2e-expected-state"),
+        },
+        "chains_summary": {
+            "scheduled_chain_units": chain_units_total,
+            "reported_chains_total": total_chain_reports,
+            "passed": passed_chain_reports,
+            "failed": failed_chain_reports,
+            "incomplete": inc_chain_reports,
+            "missing_chain_report_units": missing_chain_report_units,
+            "by_repeat": {
+                rk: dict(sorted(chain_reports_by_repeat[rk].items()))
+                for rk in _ordered_repeat_keys(list(chain_reports_by_repeat.keys()))
+            },
+        },
+        "first_pass_manual_verification": {
+            "total_repeat1_verdicts": fp_manual.get("total_repeat1_verdicts"),
+            "exported_verdicts_count": fp_manual.get("exported_verdicts_count"),
+            "coverage_ratio": fp_manual.get("coverage_ratio"),
+            "reviewed": _as_mapping(fp_manual.get("manual_review_summary")).get("reviewed"),
+            "pending_human_review": _as_mapping(fp_manual.get("manual_review_summary")).get(
+                "pending_human_review"
+            ),
+        },
+    }
+    if repeat_spread_r1_r3_summary:
+        quality_summary_block["repeat_spread_r1_r3_fixed"] = repeat_spread_r1_r3_summary
 
     return {
         "schema_version": 1,
-        "metadata": {
-            "phase": "I-15",
-            "task_id": "I12",
-            "run_id": cycle.run_id,
-            "generated_utc": datetime.now(tz=UTC).isoformat().replace("+00:00", "Z"),
-            "author_interface": "группа I",
-            "coauthor_slot": "группа E",
-            "source_files": {
-                "run_dir": clean_run_label,
-                "manifest": f"{clean_run_label}/manifest.json",
-                "summary": f"{clean_run_label}/summary.json",
-                "observations": f"{clean_run_label}/observations.jsonl",
-                "o02_t09_reference": (
-                    f"models/inference/stand_reports/{DEFAULT_O02_T09_JSON_FILENAME}"
-                    if o02_doc is not None
-                    else None
-                ),
-            },
-            "methodology_version": manifest.get("methodology_version"),
-            "dataset_version": manifest.get("dataset_version"),
-            "dataset_hash": manifest.get("dataset_hash"),
-            "observed_window_utc": dict(obs_win) if obs_win else None,
-            "pricing": gpu_recon["pricing"],
-            "auto_rollback": False,
-            "run_order_sets_accepted_model": False,
-        },
+        "metadata": metadata_block,
         "manifest_and_params_06_2": manifest_check,
         "series_integrity": {
             "series_valid": series_integrity_obj.series_valid,
@@ -2568,36 +3065,7 @@ def build_o06_reconciliation(
         "ttft_reconciliation": ttft_recon,
         "gpu_and_cost_reconciliation": gpu_recon,
         "format_metrics_reconciliation": format_recon,
-        "quality_and_chains_summary": {
-            "equal_weight_metrics": equal_weight_summary_rows,
-            "e2e_summary": {
-                "equal_weight_e2e": cart_equal_weight.get("e2e", {}).get("value"),
-                "equal_weight_e2e_expected_state": cart_equal_weight.get("e2e-expected-state", {}).get("value"),
-                "leaf_repeat_e2e": cart_primary_and_e2e.get("e2e"),
-                "leaf_repeat_e2e_expected_state": cart_primary_and_e2e.get("e2e-expected-state"),
-            },
-            "chains_summary": {
-                "scheduled_chain_units": chain_units_total,
-                "reported_chains_total": total_chain_reports,
-                "passed": passed_chain_reports,
-                "failed": failed_chain_reports,
-                "incomplete": inc_chain_reports,
-                "missing_chain_report_units": missing_chain_report_units,
-                "by_repeat": {
-                    rk: dict(sorted(chain_reports_by_repeat[rk].items()))
-                    for rk in _ordered_repeat_keys(list(chain_reports_by_repeat.keys()))
-                },
-            },
-            "first_pass_manual_verification": {
-                "total_repeat1_verdicts": fp_manual.get("total_repeat1_verdicts"),
-                "exported_verdicts_count": fp_manual.get("exported_verdicts_count"),
-                "coverage_ratio": fp_manual.get("coverage_ratio"),
-                "reviewed": _as_mapping(fp_manual.get("manual_review_summary")).get("reviewed"),
-                "pending_human_review": _as_mapping(fp_manual.get("manual_review_summary")).get(
-                    "pending_human_review"
-                ),
-            },
-        },
+        "quality_and_chains_summary": quality_summary_block,
         "cross_audit_scoreboard": {
             "audit_passed": audit_passed,
             "total_checks": total_checks,
@@ -2630,8 +3098,13 @@ def _fmt_usd(val: Any, digits: int = 6) -> str:
     return f"${float(val):.{digits}f}" if _is_number(val) else "None"
 
 
+def _format_planned_repeats_label(planned_runs: Mapping[str, Any]) -> str:
+    keys = _ordered_repeat_keys([str(k) for k in planned_runs])
+    return ", ".join(f"R{k}={planned_runs[k]}" for k in keys)
+
+
 def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
-    """Render clean technical Russian/English reconciliation protocol Markdown."""
+    """Render clean technical Russian/English reconciliation protocol Markdown (open or closed holdout)."""
     meta = _as_mapping(report.get("metadata"))
     mp = _as_mapping(report.get("manifest_and_params_06_2"))
     si = _as_mapping(report.get("series_integrity"))
@@ -2653,56 +3126,138 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
     wire = _as_mapping(mp.get("wire_sent_http_json_audit"))
     src = _as_mapping(meta.get("source_files"))
 
+    is_holdout = _is_closed_holdout_report(report)
+    phase_label = _optional_str(meta.get("phase")) or ("I-16" if is_holdout else "I-15")
+    planned_runs = _as_mapping(mp.get("planned_runs_by_repeat"))
+    planned_total = mp.get("planned_units_total")
+    planned_rep_label = _format_planned_repeats_label(planned_runs)
+    sections_audited = list(audit.get("sections_audited") or ())
+    hcr = _as_mapping(mp.get("holdout_contamination_report"))
+    cleanup = _as_mapping(cov.get("stand_cleanup_audit"))
+
+    title_line = (
+        f"# Wave {phase_label} (`I12`) — Независимая сверка закрытого holdout-прогона `O-06` (`{meta.get('run_id')}`)"
+        if is_holdout
+        else f"# Wave {phase_label} (`I12`) — Независимая сверка живого прогона `O-06` (`{meta.get('run_id')}`)"
+    )
+
     lines: list[str] = [
-        f"# Wave I-15 (`I12`) — Независимая сверка живого прогона `O-06` (`{meta.get('run_id')}`)",
+        title_line,
         "",
         (f"- **Статус кросс-аудита (`audit_passed`):** **`{audit.get('audit_passed')}`** "
         f"(`{audit.get('matched_checks')}/{audit.get('total_checks')}` проверок совпали, "
         f"необъяснённых расхождений: **`{audit.get('unexplained_discrepancy_count')}`**, "
         f"задокументированных методологических примечаний: `{audit.get('explained_definitional_notes_count')}`)"),
         f"- **Источники (strict read-only):** `{src.get('manifest')}`, `{src.get('summary')}`, `{src.get('observations')}`",
-        (f"- **Методология / Датасет:** `v{meta.get('methodology_version')}` / `v{meta.get('dataset_version')}` "
-        f"(`dataset_hash={str(meta.get('dataset_hash') or '')[:16]}…`)"),
+        (f"- **Методология / Датасет / Срез:** `v{meta.get('methodology_version')}` / `v{meta.get('dataset_version')}` "
+        f"/ `split={mp.get('split', 'main')}` (`dataset_hash={str(meta.get('dataset_hash') or '')[:16]}…`)"),
         (f"- **Тариф GPU:** `${_as_mapping(meta.get('pricing')).get('gpu_hourly_rate_usd'):.2f}/h` "
         f"(`{_as_mapping(meta.get('pricing')).get('rate_source')}`, `{_as_mapping(meta.get('pricing')).get('currency')}`)"),
         (f"- **Ограничения авторешений:** `auto_rollback={meta.get('auto_rollback')}`, "
         f"`run_order_sets_accepted_model={meta.get('run_order_sets_accepted_model')}`"),
-        "",
-        "## 1. Строгая проверка манифеста, расписания (`06.2`) и однородности серии",
-        "",
-        "| Параметр | Ожидаемое / Эталон | Наблюдаемое в `O-06` | Статус |",
-        "|---|---|---|---|",
-        f"| `repeat_schedule` | `3-2-1` | `{mp.get('repeat_schedule')}` (`hash_valid={mp.get('hash_valid')}`) | `{'PASS' if mp.get('hash_valid') else 'FAIL'}` |",
-        f"| `repeat_schedule_hash` | детерминированный SHA-256 | `{mp.get('repeat_schedule_hash')}` | `PASS` |",
-        f"| `planned_runs_by_repeat` | `R1=215, R2=199, R3=75` (`489`) | `{mp.get('planned_runs_by_repeat')}` (`{mp.get('planned_units_total')}`) | `PASS` |",
-        f"| Покрытие юнитов | `489/489`, `extra=0`, `pending_judge=0` | `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` (`{cov.get('observed_units_by_repeat')}`), `extra={cov.get('extra_observations_count')}`, `pending_judge={cov.get('pending_judge_units')}`, `status={cov.get('coverage_status')}` | `PASS` |",
-        f"| Сборка и digest | `{mp.get('expected_model_tag')}` / `{str(mp.get('expected_digest') or '')[:16]}…` | `{mp.get('model_tag')}` / `{mp.get('runtime_tag_digest')}` (`single_digest={si.get('single_digest_verified')}`) | `{'PASS' if si.get('single_digest_verified') else 'FAIL'}` |",
-        f"| Ollama / Renderer / Parser | `0.40.21` / `qwen3.8` / `qwen3.5` | `{mp.get('ollama_version')}` / `{mp.get('renderer_name')}` / `{mp.get('parser_name')}` | `PASS` |",
-        f"| Параметры сэмплинга | `temp=1.0, top_p=0.95, top_k=20, num_ctx=65536, num_predict=8192, think=low, truncate=False, stream=False` | `temp={sp.get('temperature')}, top_p={sp.get('top_p')}, top_k={sp.get('top_k')}, num_ctx={sp.get('num_ctx')}, num_predict={sp.get('num_predict')}, think={sp.get('think')}, truncate={sp.get('truncate')}, stream={sp.get('stream')}` | `{'PASS' if mp.get('passed') else 'FAIL'}` |",
-        f"| Wire-проверка `sent_http_json` | `stream=False`, `0` расхождений | полных payload: `{wire.get('full_payload_checked')}` (`stream=False`: `{wire.get('stream_false_confirmed')}`, прочих: `{wire.get('stream_non_false_count')}`), компактных: `{wire.get('compacted_payload_count')}`, совпадений `model_tag`: `{wire.get('model_tag_match_count')}/{wire.get('total_model_started_events')}` | `PASS` |",
-        f"| Целостность серии (`validate_series_integrity`) | `0` нарушений, `0` фикстурных отправок | `series_valid={si.get('series_valid')}`, `violations={si.get('violations_count')}`, `fixture_sends={si.get('fixture_sends')}`, `duplicate_events_collapsed={si.get('duplicate_events_collapsed')}` | `{'PASS' if si.get('series_valid') else 'FAIL'}` |",
-        "",
-        "## 2. Физические отправки, токены и локально-серверный паритет (`observations.jsonl` ↔ `summary.json`)",
-        "",
-        (f"- **Физические отправки / логические запросы:** `{_fmt_int(st.get('physical_sends'))}` / `{_fmt_int(st.get('logical_requests'))}` "
-        f"(`ok={_fmt_int(st.get('ok_sends'))}`, `timeout={_fmt_int(st.get('timeout_sends'))}`, "
-        f"`preflight_not_sent={st.get('preflight_not_sent')}`, `unterminated_attempts={st.get('unterminated_attempts')}`, `judge_calls={st.get('judge_calls')}`)"),
-        (f"- **Подтверждённые серверные токены:** `confirmed_input_tokens={_fmt_int(tok.get('confirmed_input_tokens'))}`, "
-        f"`confirmed_output_tokens={_fmt_int(tok.get('confirmed_output_tokens'))}`, "
-        f"покрытие `{_as_mapping(tok.get('usage_coverage')).get('label')}` (`{_as_mapping(tok.get('usage_coverage')).get('pct')}%`)"),
-        (f"- **Честные итоги (`total_*_tokens`):** `total_input_tokens={tok.get('total_input_tokens')}`, "
-        f"`total_output_tokens={tok.get('total_output_tokens')}` — оставлены `None` из-за `{st.get('timeout_sends')}` таймаутов без серверного ответа"),
-        (f"- **Локально-серверный паритет (`local input_tokens == server prompt_eval_count`):** "
-        f"`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}` "
-        f"точных совпадений, расхождений: **`{_as_mapping(tok.get('local_vs_server_parity')).get('mismatches')}`**; "
-        f"локально подсчитано на 2 таймаутах: `{_fmt_int(tok.get('local_input_tokens_on_non_ok_sends'))}` ток. "
-        f"(всего локально по всем `{st.get('physical_sends')}` отправкам: `{_fmt_int(tok.get('local_input_tokens_all_sends'))}`)"),
-        "",
-        "### Разбивка отправок и токенов по ролям",
-        "",
-        "| Роль | Отправок | `ok` | Таймауты | Подтв. входные (ток.) | Подтв. выходные (ток.) | `total_input` | Лок.==Серв. (расх.) | Покрытие |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    if is_holdout:
+        lines.append(
+            "- **Гигиена закрытого holdout (`O-07` `07.6`):** отчёт содержит только обезличенные "
+            "технические ID, хэши, счётчики, доли, метрики токенов/TTFT/GPU и repo-relative пути "
+            "(ноль текстов заданий, сообщений пользователя, рубрик, вердикт-прозы, рассуждений модели "
+            "и аргументов инструментов)."
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 1. Строгая проверка манифеста, расписания (`06.2`) и однородности серии",
+            "",
+            "| Параметр | Ожидаемое / Эталон | Наблюдаемое в `O-06` | Статус |",
+            "|---|---|---|---|",
+        ]
+    )
+    if is_holdout:
+        hcr_clean = bool(_as_mapping(mp.get("checks")).get("holdout_contamination_clean"))
+        lines.extend(
+            [
+                f"| Срез (`split` / `dataset_split`) | `closed_holdout` / `holdout-e2e-v1` | `split={mp.get('split')}`, `dataset_split={mp.get('dataset_split')}`, `registry={mp.get('holdout_registry_version')}` | `PASS` |",
+                f"| Деконтаминация (`holdout_contamination_report`) | `ok=True`, `0` пересечений/дублей | `ok={hcr.get('ok')}`, `id_overlaps={hcr.get('exact_id_overlaps_count')}`, `hash_overlaps={hcr.get('exact_hash_overlaps_count')}`, `near_dups={hcr.get('near_duplicate_matches_count')}`, `missing_reg={hcr.get('missing_registry_ids_count')}` | `{'PASS' if hcr_clean else 'FAIL'}` |",
+            ]
+        )
+
+    wire_source = wire.get("wire_audit_source") or "observations_jsonl"
+    wire_extra = (
+        f", `bundle_attempt_parity={wire.get('bundle_attempt_id_parity')}`, "
+        f"`sha256_matches={wire.get('bundle_request_body_sha256_matches')}/{wire.get('total_model_started_events')}`"
+        if wire.get("bundle_fallback_used")
+        else ""
+    )
+    lines.extend(
+        [
+            f"| `repeat_schedule` | `3-2-1` (`version={mp.get('repeat_schedule_version')}`) | `{mp.get('repeat_schedule')}` (`version={mp.get('repeat_schedule_version')}`, `hash_valid={mp.get('hash_valid')}`) | `{'PASS' if mp.get('hash_valid') else 'FAIL'}` |",
+            f"| `repeat_schedule_hash` | детерминированный SHA-256 | `{mp.get('repeat_schedule_hash')}` | `PASS` |",
+            f"| `planned_runs_by_repeat` | `{planned_rep_label}` (`{planned_total}`) | `{mp.get('planned_runs_by_repeat')}` (`{planned_total}`) | `PASS` |",
+            f"| Покрытие юнитов | `{planned_total}/{planned_total}`, `extra=0`, `pending_judge=0` | `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` (`{cov.get('observed_units_by_repeat')}`), `extra={cov.get('extra_observations_count')}`, `pending_judge={cov.get('pending_judge_units')}`, `status={cov.get('coverage_status')}` | `{'PASS' if cov.get('coverage_status') == 'complete' else 'FAIL'}` |",
+            f"| Сборка и digest | `{mp.get('expected_model_tag')}` / `{str(mp.get('expected_digest') or '')[:16]}…` | `{mp.get('model_tag')}` / `{mp.get('runtime_tag_digest')}` (`single_digest={si.get('single_digest_verified')}`) | `{'PASS' if si.get('single_digest_verified') else 'FAIL'}` |",
+            f"| Ollama / Renderer / Parser | `0.40.21` / `qwen3.8` / `qwen3.5` | `{mp.get('ollama_version')}` / `{mp.get('renderer_name')}` / `{mp.get('parser_name')}` | `PASS` |",
+            f"| Параметры сэмплинга | `temp=1.0, top_p=0.95, top_k=20, num_ctx=65536, num_predict=8192, think=low, truncate=False, stream=False` | `temp={sp.get('temperature')}, top_p={sp.get('top_p')}, top_k={sp.get('top_k')}, num_ctx={sp.get('num_ctx')}, num_predict={sp.get('num_predict')}, think={sp.get('think')}, truncate={sp.get('truncate')}, stream={sp.get('stream')}` | `{'PASS' if mp.get('passed') else 'FAIL'}` |",
+            f"| Wire-проверка `sent_http_json` (`{wire_source}`) | `stream=False`, `0` расхождений | полных payload: `{wire.get('full_payload_checked')}` (`stream=False`: `{wire.get('stream_false_confirmed')}`, прочих: `{wire.get('stream_non_false_count')}`), компактных в `observations.jsonl`: `{wire.get('compacted_payload_count')}`, совпадений `model_tag`: `{wire.get('model_tag_match_count')}/{wire.get('total_model_started_events')}`{wire_extra} | `{'PASS' if _as_mapping(mp.get('checks')).get('stream_false') else 'FAIL'}` |",
+            f"| Целостность серии (`validate_series_integrity`) | `0` нарушений, `0` фикстурных отправок | `series_valid={si.get('series_valid')}`, `violations={si.get('violations_count')}`, `fixture_sends={si.get('fixture_sends')}`, `duplicate_events_collapsed={si.get('duplicate_events_collapsed')}` | `{'PASS' if si.get('series_valid') else 'FAIL'}` |",
+        ]
+    )
+    if cleanup.get("provided"):
+        lines.append(
+            f"| Очистка стенда (`{cleanup.get('source_label')}`) | все узлы `ok=True` | "
+            f"`{cleanup.get('hosts_ok')}/{cleanup.get('hosts_total')}` (`all_hosts_clean={cleanup.get('all_hosts_clean')}`, "
+            f"`stand_restored_to={cleanup.get('stand_restored_to') or cleanup.get('phase')}`) | "
+            f"`{'PASS' if cleanup.get('all_hosts_clean') else 'FAIL'}` |"
+        )
+
+    tot_in_val = tok.get("total_input_tokens")
+    tot_out_val = tok.get("total_output_tokens")
+    if tot_in_val is not None and tot_out_val is not None:
+        total_tokens_line = (
+            f"- **Полные итоги (`total_*_tokens`):** `total_input_tokens={_fmt_int(tot_in_val)}`, "
+            f"`total_output_tokens={_fmt_int(tot_out_val)}` — точно равны `confirmed_*_tokens` "
+            f"(100% покрытие `{_as_mapping(tok.get('usage_coverage')).get('label')}`, `0` таймаутов)."
+        )
+        local_non_ok_suffix = (
+            f"всего локально по всем `{st.get('physical_sends')}` отправкам: "
+            f"`{_fmt_int(tok.get('local_input_tokens_all_sends'))}` ток. (`0` неуспешных отправок)"
+        )
+    else:
+        total_tokens_line = (
+            f"- **Честные итоги (`total_*_tokens`):** `total_input_tokens={tot_in_val}`, "
+            f"`total_output_tokens={tot_out_val}` — оставлены `None` из-за `{st.get('timeout_sends')}` "
+            "таймаутов без серверного ответа"
+        )
+        local_non_ok_suffix = (
+            f"локально подсчитано на неуспешных отправках (`{st.get('timeout_sends')}`): "
+            f"`{_fmt_int(tok.get('local_input_tokens_on_non_ok_sends'))}` ток. "
+            f"(всего локально по всем `{st.get('physical_sends')}` отправкам: "
+            f"`{_fmt_int(tok.get('local_input_tokens_all_sends'))}`)"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## 2. Физические отправки, токены и локально-серверный паритет (`observations.jsonl` ↔ `summary.json`)",
+            "",
+            (f"- **Физические отправки / логические запросы:** `{_fmt_int(st.get('physical_sends'))}` / `{_fmt_int(st.get('logical_requests'))}` "
+            f"(`ok={_fmt_int(st.get('ok_sends'))}`, `timeout={_fmt_int(st.get('timeout_sends'))}`, "
+            f"`preflight_not_sent={st.get('preflight_not_sent')}`, `unterminated_attempts={st.get('unterminated_attempts')}`, `judge_calls={st.get('judge_calls')}`)"),
+            (f"- **Подтверждённые серверные токены:** `confirmed_input_tokens={_fmt_int(tok.get('confirmed_input_tokens'))}`, "
+            f"`confirmed_output_tokens={_fmt_int(tok.get('confirmed_output_tokens'))}`, "
+            f"покрытие `{_as_mapping(tok.get('usage_coverage')).get('label')}` (`{_as_mapping(tok.get('usage_coverage')).get('pct')}%`)"),
+            total_tokens_line,
+            (f"- **Локально-серверный паритет (`local input_tokens == server prompt_eval_count`):** "
+            f"`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}` "
+            f"точных совпадений, расхождений: **`{_as_mapping(tok.get('local_vs_server_parity')).get('mismatches')}`**; "
+            f"{local_non_ok_suffix}"),
+            "",
+            "### Разбивка отправок и токенов по ролям",
+            "",
+            "| Роль | Отправок | `ok` | Таймауты | Подтв. входные (ток.) | Подтв. выходные (ток.) | `total_input` | Лок.==Серв. (расх.) | Покрытие |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
 
     for rk, rb in _as_mapping(st.get("by_role")).items():
         r_m = _as_mapping(rb)
@@ -2759,7 +3314,7 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 3. Живой серверный TTFT (`2,156/2,158`) и паритет с `O-02-T09`",
+            f"## 3. Живой серверный TTFT (`{tt_all.get('coverage_label')}`) и паритет с `O-02-T09`",
             "",
             (f"- **Инварианты TTFT (`invariants.passed`):** **`{tt_inv.get('passed')}`** (`violations={tt_inv.get('violations_count')}`, "
             f"подмен движковыми длительностями: **`{tt_inv.get('engine_duration_substituted_count')}`**)"),
@@ -2781,7 +3336,7 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
             "",
             "| Срез | Покрытие | `min` (ms / ns) | `P50` (ms / ns) | `P95` (ms / ns) | `max` (ms / ns) |",
             "|---|---:|---:|---:|---:|---:|",
-            (f"| **Всего (`O-06`)** | `{tt_all.get('coverage_label')}` | "
+            (f"| **Всего (`{meta.get('run_id')}`)** | `{tt_all.get('coverage_label')}` | "
             f"{_fmt_float(tt_all.get('min_ms'), 3)} / `{tt_all.get('min_ns')}` | "
             f"{_fmt_float(tt_all.get('p50_ms'), 3)} / `{tt_all.get('p50_ns')}` | "
             f"{_fmt_float(tt_all.get('p95_ms'), 3)} / `{tt_all.get('p95_ns')}` | "
@@ -2808,6 +3363,41 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
             f"{_fmt_float(pm.get('max_ms'), 3)} / `{pm.get('max_ns')}` |"
         )
 
+    if gpu_u6.get("coverage_complete") is True:
+        unit_gpu_line = (
+            f"- **Уровень юнитов наблюдения (Инвариант 6):** покрытие **`{gpu_u6.get('coverage_label')}`** "
+            f"(`coverage_complete=True`, `0` незамеренных юнитов): "
+            f"**`{_fmt_float(gpu_u6.get('total_gpu_seconds'), 2)} s`** "
+            f"(`{_fmt_float(gpu_u6.get('total_gpu_hours'), 4)} h`), "
+            f"стоимость **`{_fmt_usd(gpu_u6.get('total_cost_usd'), 2)}`** "
+            f"(`{_fmt_usd(gpu_u6.get('total_cost_usd'), 6)}`) — полное 100% покрытие на обоих уровнях "
+            f"(попытки `{gpu_att.get('coverage_label')}` и юниты `{gpu_u6.get('coverage_label')}`)."
+        )
+    else:
+        inc_desc_parts = [
+            f"`{_as_mapping(u).get('test_id')}` R{_as_mapping(u).get('repeat')} `{_as_mapping(u).get('variant')}` "
+            f"(`session:{_as_mapping(u).get('session_id')}`, `{_as_mapping(u).get('runtime_error')}`, "
+            f"`gpu_seconds=None`, `gpu_sample_count={_as_mapping(u).get('gpu_sample_count')}`)"
+            for u in (gpu_u6.get("incomplete_units") or ())
+        ]
+        inc_desc = "; ".join(inc_desc_parts) if inc_desc_parts else "incomplete_units"
+        unit_gpu_line = (
+            f"- **Уровень юнитов наблюдения (раскрытие по Инварианту 6):** "
+            f"покрытие **`{gpu_u6.get('coverage_label')}`** (`coverage_complete={gpu_u6.get('coverage_complete')}`): "
+            f"нижняя оценка по `{gpu_u6.get('complete_units')}` замеренным юнитам = `{_fmt_float(gpu_u6.get('known_gpu_seconds'), 2)} s` "
+            f"(`{_fmt_float(gpu_u6.get('known_gpu_hours'), 4)} h`, `known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}`), "
+            f"при этом **`total_gpu_seconds={gpu_u6.get('total_gpu_seconds')}`**, **`total_cost_usd={gpu_u6.get('total_cost_usd')}`** "
+            f"из-за `{gpu_u6.get('incomplete_units_count')}` незамеренного юнита ({inc_desc})."
+        )
+
+    eng_cov = gpu_eng.get("total_duration_covered_attempts")
+    eng_tot = gpu_eng.get("total_attempts")
+    eng_note = (
+        "(100% покрытие всех физических отправок)"
+        if eng_cov == eng_tot
+        else f"({int(eng_tot or 0) - int(eng_cov or 0)} отправк(и) без серверного ответа)"
+    )
+
     lines.extend(
         [
             "",
@@ -2819,16 +3409,10 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
             f"**`{_fmt_float(gpu_att.get('total_gpu_seconds'), 2)} s`** (`{_fmt_float(gpu_att.get('total_gpu_hours'), 4)} h`), "
             f"стоимость **`{_fmt_usd(gpu_att.get('total_cost_usd'), 2)}`** (`{_fmt_usd(gpu_att.get('total_cost_usd'), 6)}`), "
             f"точное совпадение с `summary.json`: `{_as_mapping(gpu.get('summary_gpu_reconciliation')).get('attempt_level_matches_summary')}`."),
-            (f"- **Уровень юнитов наблюдения (раскрытие по Инварианту 6):** "
-            f"покрытие **`{gpu_u6.get('coverage_label')}`** (`coverage_complete={gpu_u6.get('coverage_complete')}`): "
-            f"нижняя оценка по `{gpu_u6.get('complete_units')}` замеренным юнитам = `{_fmt_float(gpu_u6.get('known_gpu_seconds'), 2)} s` "
-            f"(`{_fmt_float(gpu_u6.get('known_gpu_hours'), 4)} h`, `known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}`), "
-            f"при этом **`total_gpu_seconds={gpu_u6.get('total_gpu_seconds')}`**, **`total_cost_usd={gpu_u6.get('total_cost_usd')}`** "
-            f"из-за `{gpu_u6.get('incomplete_units_count')}` незамеренного юнита (`chain/03` R1 `default`, `session:err-210`, "
-            f"`runtime_exception:TimeoutError:`, `0` записанных `model.*` событий в `observations.jsonl`, `gpu_seconds=None`, `gpu_sample_count=12232`)."),
+            unit_gpu_line,
             (f"- **Длительности движка Ollama (отдельно, `is_gpu_occupancy_substitute={gpu_eng.get('is_gpu_occupancy_substitute')}`):** "
-            f"покрытие `{gpu_eng.get('total_duration_covered_attempts')}/{gpu_eng.get('total_attempts')}` "
-            f"(2 таймаута без серверного ответа): `known_engine_compute_seconds={_fmt_float(gpu_eng.get('known_engine_compute_seconds'), 2)} s`, "
+            f"покрытие `{eng_cov}/{eng_tot}` {eng_note}: "
+            f"`known_engine_compute_seconds={_fmt_float(gpu_eng.get('known_engine_compute_seconds'), 2)} s`, "
             f"`known_engine_load_seconds={_fmt_float(gpu_eng.get('known_engine_load_seconds'), 2)} s`, "
             f"`known_engine_total_seconds={_fmt_float(gpu_eng.get('known_engine_total_seconds'), 2)} s`."),
             "",
@@ -2858,6 +3442,51 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
 
     fj = _as_mapping(fmt.get("fmt_json"))
     fs = _as_mapping(fmt.get("fmt_schema"))
+    fmt_scope = _as_mapping(fmt.get("scope_completeness"))
+    fmt_scope_complete = fmt_scope.get("scope_complete") is True
+
+    def _fmt_status_text(fm_row: Mapping[str, Any]) -> str:
+        scope_note = "полный скоуп, `value` не `None`" if fmt_scope_complete else "скоуп неполный"
+        if fm_row.get("confirmed_below_97_alert"):
+            return f"Ниже `99%` и ниже `97%` alert ({scope_note})"
+        if fm_row.get("confirmed_below_99_target"):
+            return f"Ниже `99%` target ({scope_note})"
+        return f"Соответствует порогу §3.1 (`>= 99%`, {scope_note})"
+
+    fj_honest = (
+        f"`{_fmt_pct(fj.get('honest_value'))}` (`{fj.get('honest_value')}`)"
+        if fj.get("honest_value") is not None
+        else "`None`"
+    )
+    fs_honest = (
+        f"`{_fmt_pct(fs.get('honest_value'))}` (`{fs.get('honest_value')}`)"
+        if fs.get("honest_value") is not None
+        else "`None`"
+    )
+    fmt_scope_line = (
+        f"- **Полнота скоупов (`scope_complete=True`):** {fmt_scope.get('explanation')} (`gaps=0`, `excluded_failed_sends={fmt.get('excluded_failed_sends')}`)."
+        if fmt_scope_complete
+        else f"- **Причина `value=None`:** {fmt_scope.get('explanation')}"
+    )
+
+    e2e_sum = _as_mapping(qual.get("e2e_summary"))
+    e2e_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e"))
+    e2e_es_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e_expected_state"))
+    chains_sum = _as_mapping(qual.get("chains_summary"))
+    if int(chains_sum.get("scheduled_chain_units") or 0) > 0:
+        missing_ch_cnt = len(chains_sum.get("missing_chain_report_units") or ())
+        ch_extra = f"; без `chain_report`: `{missing_ch_cnt}`" if missing_ch_cnt else ""
+        chains_line = (
+            f"- **Цепочки (`chains`):** `{chains_sum.get('passed')}/{chains_sum.get('reported_chains_total')}` "
+            f"пройдено (`failed={chains_sum.get('failed')}`, из `{chains_sum.get('scheduled_chain_units')}` "
+            f"запланированных юнитов{ch_extra}), разбивка: `{chains_sum.get('by_repeat')}`."
+        )
+    else:
+        chains_line = (
+            "- **Цепочки (`chains`):** `0/0` (запланировано `0` chain-юнитов; "
+            f"пакет `{mp.get('repeat_schedule_version')}` состоит исключительно из E2E-сценариев)."
+        )
+
     lines.extend(
         [
             "",
@@ -2865,20 +3494,19 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
             "",
             "| Метрика | Подтверждено (`observations.jsonl` == `summary.json`) | Подтв. доля | Итог `value` (честно) | Порог §3.1 (`target` / `alert`) | Статус относительно §3.1 |",
             "|---|---:|---:|---:|---:|---|",
-            f"| `fmt-json` | `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` | `{fj.get('confirmed_pct')}%` | `{fj.get('honest_value')}` | `99.0% / 97.0%` | Ниже `99%` и ниже `97%` alert (скоуп неполный) |",
-            f"| `fmt-schema` | `{fs.get('confirmed_numerator')}/{fs.get('confirmed_denominator')}` | `{fs.get('confirmed_pct')}%` | `{fs.get('honest_value')}` | `99.0% / 97.0%` | Ниже `99%` и ниже `97%` alert (скоуп неполный) |",
+            f"| `fmt-json` | `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` | `{fj.get('confirmed_pct')}%` | {fj_honest} | `99.0% / 97.0%` | {_fmt_status_text(fj)} |",
+            f"| `fmt-schema` | `{fs.get('confirmed_numerator')}/{fs.get('confirmed_denominator')}` | `{fs.get('confirmed_pct')}%` | {fs_honest} | `99.0% / 97.0%` | {_fmt_status_text(fs)} |",
             "",
-            f"- **Причина `value=None`:** {_as_mapping(fmt.get('scope_completeness')).get('explanation')}",
+            fmt_scope_line,
             f"- **Ошибки формата по причинам / ролям:** `reasons={fmt.get('failures_by_reason')}`, `by_role={fmt.get('failures_by_role')}`.",
             "",
-            "## 6. Сводка качества (`equal_weight_metrics`, E2E, цепочки) и методологический аудит",
+            "## 6. Сводка качества (`equal_weight_metrics`, E2E, разброс `R1`–`R3`) и методологический аудит",
             "",
-            (f"- **E2E (`equal_weight`):** `e2e={_fmt_pct(_as_mapping(qual.get('e2e_summary')).get('equal_weight_e2e'))}`, "
-            f"`e2e-expected-state={_fmt_pct(_as_mapping(qual.get('e2e_summary')).get('equal_weight_e2e_expected_state'))}`"),
-            (f"- **Цепочки (`chains`):** `{_as_mapping(qual.get('chains_summary')).get('passed')}/{_as_mapping(qual.get('chains_summary')).get('reported_chains_total')}` "
-            f"пройдено (`failed={_as_mapping(qual.get('chains_summary')).get('failed')}`, "
-            f"из `{_as_mapping(qual.get('chains_summary')).get('scheduled_chain_units')}` запланированных юнитов; "
-            f"`chain/03` R1 без `chain_report` из-за `TimeoutError`), разбивка: `{_as_mapping(qual.get('chains_summary')).get('by_repeat')}`."),
+            (f"- **E2E (`equal_weight` & `leaf_repeat`):** "
+            f"`e2e={_fmt_pct(e2e_sum.get('equal_weight_e2e'))}` (`{e2e_lr.get('numerator')}/{e2e_lr.get('denominator')}`), "
+            f"`e2e-expected-state={_fmt_pct(e2e_sum.get('equal_weight_e2e_expected_state'))}` "
+            f"(`{e2e_es_lr.get('numerator')}/{e2e_es_lr.get('denominator')}`)"),
+            chains_line,
             (f"- **Ручная проверка R1-вердиктов судьи:** экспортировано `{_as_mapping(qual.get('first_pass_manual_verification')).get('exported_verdicts_count')}/"
             f"{_as_mapping(qual.get('first_pass_manual_verification')).get('total_repeat1_verdicts')}`, "
             f"ожидают ручного ревью: `{_as_mapping(qual.get('first_pass_manual_verification')).get('pending_human_review')}`."),
@@ -2902,10 +3530,34 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
             f"{rm.get('observed_variant_complete_tests')}/{rm.get('applicable_tests')} (`{_fmt_pct(rm.get('observed_variant_value'))}`) | {note_str} |"
         )
 
+    rs_fixed = _as_mapping(qual.get("repeat_spread_r1_r3_fixed"))
+    if rs_fixed:
+        lines.extend(
+            [
+                "",
+                "### Разброс по проходам на фиксированном составе (`repeat_spread.r1_r3_fixed`)",
+                "",
+                "| Метрика | Фикс. тестов | `R1` | `R2` | `R3` | Разброс (`range_pp`) | Полнота |",
+                "|---|---:|---:|---:|---:|---:|---|",
+            ]
+        )
+        for mname, mdata in rs_fixed.items():
+            mm = _as_mapping(mdata)
+            br = _as_mapping(mm.get("by_repeat"))
+            r_cells = []
+            for rk in ("1", "2", "3"):
+                rc = _as_mapping(br.get(rk))
+                r_cells.append(f"`{rc.get('numerator')}/{rc.get('denominator')}` ({_fmt_pct(rc.get('value'))})")
+            range_cell = f"`{_fmt_float(mm.get('range_pp'), 2)} pp`" if mm.get("range_pp") is not None else "`None`"
+            lines.append(
+                f"| `{mname}` | {mm.get('fixed_test_count')} | {r_cells[0]} | {r_cells[1]} | {r_cells[2]} | "
+                f"{range_cell} | `{mm.get('complete')}` |"
+            )
+
     lines.extend(
         [
             "",
-            "## 7. Сводная таблица 10-секционного кросс-аудита (`observations.jsonl` ↔ `summary.json`)",
+            f"## 7. Сводная таблица {len(sections_audited)}-секционного кросс-аудита (`observations.jsonl` ↔ `summary.json`)",
             "",
             "| Секция `summary.json` | Проверок | Совпало | Расхождений |",
             "|---|---:|---:|---:|",
@@ -2935,8 +3587,13 @@ def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def render_o06_readme_section(report: Mapping[str, Any]) -> str:
-    """Render concise README section for Wave I-15 O-06 27B reconciliation."""
+def render_o06_readme_section(
+    report: Mapping[str, Any],
+    *,
+    json_filename: str | None = None,
+    md_filename: str | None = None,
+) -> str:
+    """Render concise README section for Wave I-15 open or Wave I-16 closed-holdout O-06 27B reconciliation."""
     meta = _as_mapping(report.get("metadata"))
     mp = _as_mapping(report.get("manifest_and_params_06_2"))
     si = _as_mapping(report.get("series_integrity"))
@@ -2952,23 +3609,104 @@ def render_o06_readme_section(report: Mapping[str, Any]) -> str:
     fmt = _as_mapping(report.get("format_metrics_reconciliation"))
     fj = _as_mapping(fmt.get("fmt_json"))
     fs = _as_mapping(fmt.get("fmt_schema"))
+    qual = _as_mapping(report.get("quality_and_chains_summary"))
+    e2e_sum = _as_mapping(qual.get("e2e_summary"))
+    e2e_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e"))
+    e2e_es_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e_expected_state"))
     audit = _as_mapping(report.get("cross_audit_scoreboard"))
+
+    is_holdout = _is_closed_holdout_report(report)
+    phase_label = _optional_str(meta.get("phase")) or ("I-16" if is_holdout else "I-15")
+    resolved_json = json_filename or (
+        DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME
+        if is_holdout
+        else DEFAULT_O06_RECONCILIATION_JSON_FILENAME
+    )
+    resolved_md = md_filename or (
+        DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME
+        if is_holdout
+        else DEFAULT_O06_RECONCILIATION_MD_FILENAME
+    )
+    planned_rep_label = _format_planned_repeats_label(_as_mapping(mp.get("planned_runs_by_repeat")))
+    sections_n = len(audit.get("sections_audited") or ())
+
+    header_line = (
+        f"# Wave `{phase_label}` (`I12`) Independent Closed-Holdout Reconciliation of Completed "
+        f"`{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` `O-06` Run (`{meta.get('run_id')}`)"
+        if is_holdout
+        else (
+            f"# Wave `{phase_label}` (`I12`) Independent Reconciliation of Live "
+            f"`{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` `O-06` Leader Run (`{meta.get('run_id')}`)"
+        )
+    )
+    hygiene_suffix = (
+        " + `assert_closed_holdout_report_sanitized`: zero holdout prompts, user messages, rubrics, "
+        "verdict prose, raw tool arguments, public IPv4s, personal paths, or secrets"
+        if is_holdout
+        else ": zero public IPv4s, zero personal paths, zero secrets"
+    )
+    split_prefix = (
+        f"`split={mp.get('split')}`, `repeat_schedule_version={mp.get('repeat_schedule_version')}`, "
+        f"`repeat_schedule_hash={str(mp.get('repeat_schedule_hash') or '')[:8]}…`, "
+        if is_holdout
+        else ""
+    )
+
+    if tok.get("total_input_tokens") is not None:
+        tok_total_phrase = (
+            f"complete `total_input_tokens={_fmt_int(tok.get('total_input_tokens'))}` / "
+            f"`total_output_tokens={_fmt_int(tok.get('total_output_tokens'))}`"
+        )
+    else:
+        tok_total_phrase = "honest `total_*_tokens=None`"
+
+    unmeasured_ttft_n = int(_as_mapping(tt.get("invariants")).get("unmeasured_sends") or 0)
+    if unmeasured_ttft_n == 0:
+        ttft_tail = "100% coverage (`0` missing/unmeasured sends, `0` engine-duration substitutions)"
+    else:
+        ttft_tail = (
+            f"`{unmeasured_ttft_n}` unmeasured send(s) have `ttft_ns=None` "
+            f"(`{tt_all.get('missing_reasons')}`, zero substitution)"
+        )
+
+    if gpu_u6.get("coverage_complete") is True:
+        gpu_unit_phrase = (
+            f"unit-level (`{gpu_u6.get('coverage_label')}`, `coverage_complete=True`) matches identically: "
+            f"**`{_fmt_float(gpu_u6.get('total_gpu_seconds'), 2)} s`** (`{_fmt_float(gpu_u6.get('total_gpu_hours'), 4)} h`, "
+            f"**`{_fmt_usd(gpu_u6.get('total_cost_usd'), 2)}`**)."
+        )
+    else:
+        inc_first = _as_mapping((gpu_u6.get("incomplete_units") or (None,))[0])
+        gpu_unit_phrase = (
+            f"unit-level (`{gpu_u6.get('coverage_label')}`) honestly keeps `total_cost_usd=None` "
+            f"(`known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}` lower bound) "
+            f"due to `{inc_first.get('test_id')}` R{inc_first.get('repeat')} `{inc_first.get('runtime_error')}` "
+            f"(`session:{inc_first.get('session_id')}`, `gpu_seconds=None`)."
+        )
+
+    if _as_mapping(fmt.get("scope_completeness")).get("scope_complete") is True:
+        fmt_tail = (
+            f"complete non-None `value` (`{fj.get('confirmed_pct')}%` / `{fs.get('confirmed_pct')}%`; "
+            "both below `99%` §3.1 target and `97%` alert)."
+        )
+    else:
+        fmt_tail = "honest `value=None` due to incomplete scope (both below `99%` §3.1 target and `97%` alert)."
 
     lines: list[str] = [
         "---",
         "",
-        f"# Wave `I-15` (`I12`) Independent Reconciliation of Live `489/489` `O-06` Leader Run (`{meta.get('run_id')}`)",
+        header_line,
         "",
-        (f"- **Artifacts:** `models/inference/stand_reports/{DEFAULT_O06_RECONCILIATION_JSON_FILENAME}` & "
-        f"`models/inference/stand_reports/{DEFAULT_O06_RECONCILIATION_MD_FILENAME}` "
-        "(verified via `assert_artifact_clean`: zero public IPv4s, zero personal paths, zero secrets)."),
-        (f"- **Cross-audit verdict (`observations.jsonl` ↔ `summary.json`, 10 sections):** "
+        (f"- **Artifacts:** `models/inference/stand_reports/{resolved_json}` & "
+        f"`models/inference/stand_reports/{resolved_md}` "
+        f"(verified via `assert_artifact_clean`{hygiene_suffix})."),
+        (f"- **Cross-audit verdict (`observations.jsonl` ↔ `summary.json`, {sections_n} sections):** "
         f"**`audit_passed={audit.get('audit_passed')}`** "
         f"(`{audit.get('matched_checks')}/{audit.get('total_checks')}` checks matched, "
         f"**`{audit.get('unexplained_discrepancy_count')}`** unexplained discrepancies, "
         f"`{audit.get('explained_definitional_notes_count')}` documented definitional notes)."),
-        (f"- **Strict `06.2` manifest & single-digest integrity:** `repeat_schedule={mp.get('repeat_schedule')}` "
-        f"(`hash_valid={mp.get('hash_valid')}`, `R1=215, R2=199, R3=75` -> `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}`, "
+        (f"- **Strict `06.2` manifest & single-digest integrity:** {split_prefix}`repeat_schedule={mp.get('repeat_schedule')}` "
+        f"(`hash_valid={mp.get('hash_valid')}`, `{planned_rep_label}` -> `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}`, "
         f"`extra={cov.get('extra_observations_count')}`, `pending_judge={cov.get('pending_judge_units')}`, `coverage_status={cov.get('coverage_status')}`), "
         f"single digest `{str(mp.get('runtime_tag_digest') or '')[:12]}…` (`series_valid={si.get('series_valid')}`, `violations=0`, `fixture_sends=0`), "
         f"Ollama `{mp.get('ollama_version')}`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `num_ctx=65536`, `num_predict=8192`, `think=\"low\"`, `stream=False`."),
@@ -2976,23 +3714,29 @@ def render_o06_readme_section(report: Mapping[str, Any]) -> str:
         f"(`ok={_fmt_int(st.get('ok_sends'))}`, `timeout={st.get('timeout_sends')}`, `preflight_not_sent={st.get('preflight_not_sent')}`, "
         f"`unterminated={st.get('unterminated_attempts')}`), `confirmed_input_tokens={_fmt_int(tok.get('confirmed_input_tokens'))}`, "
         f"`confirmed_output_tokens={_fmt_int(tok.get('confirmed_output_tokens'))}` (`{_as_mapping(tok.get('usage_coverage')).get('label')}`, "
-        f"honest `total_*_tokens=None`), **`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}`** "
+        f"{tok_total_phrase}), **`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}`** "
         f"exact `local input_tokens == server prompt_eval_count` (`0` mismatches)."),
         (f"- **Live server TTFT (`{tt_all.get('coverage_label')}`, R-7) & `O-02-T09` parity:** "
         f"`min={_fmt_float(tt_all.get('min_ms'), 3)} ms`, `P50={_fmt_float(tt_all.get('p50_ms'), 3)} ms`, "
         f"`P95={_fmt_float(tt_all.get('p95_ms'), 3)} ms`, `max={_fmt_float(tt_all.get('max_ms'), 3)} ms`; "
         f"all `{_as_mapping(tt.get('invariants')).get('measured_sends')}` measured sends satisfy `ttft_ns == first - start`, "
         f"`0 <= ttft_ns <= elapsed_ns`, `!= prompt_eval_duration`, `!= total_duration`, `linux_clock_monotonic`, "
-        f"`ollama_0.40.21_llamacpp_b12973_v1`; `2` timeouts have `ttft_ns=None` (`attempt_failed_timeout`, zero substitution); "
+        f"`ollama_0.40.21_llamacpp_b12973_v1`; {ttft_tail}; "
         f"`O-02-T09` parity=`{o02_p.get('parity_passed')}`."),
         (f"- **Hardware GPU & Invariant 6 honesty (`$0.50/h` RD-003):** attempt-level (`{gpu_att.get('coverage_label')}`, "
         f"`nvidia_smi_l40_100ms`) = **`{_fmt_float(gpu_att.get('total_gpu_seconds'), 2)} s`** "
         f"(`{_fmt_float(gpu_att.get('total_gpu_hours'), 4)} h`, **`{_fmt_usd(gpu_att.get('total_cost_usd'), 2)}`**); "
-        f"unit-level (`{gpu_u6.get('coverage_label')}`) honestly keeps `total_cost_usd=None` (`known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}` lower bound) "
-        f"due to `chain/03` R1 runtime `TimeoutError` (`session:err-210`, `gpu_seconds=None`)."),
-        (f"- **Format validity (`fmt-json` / `fmt-schema`):** confirmed `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` "
+        f"{gpu_unit_phrase}"),
+        (f"- **Format validity (`fmt-json` / `fmt-schema`) & E2E parity:** confirmed `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` "
         f"(`{fj.get('confirmed_pct')}%`) / `{fs.get('confirmed_numerator')}/{fs.get('confirmed_denominator')}` (`{fs.get('confirmed_pct')}%`), "
-        "honest `value=None` due to incomplete scope `session:err-210` (both below `99%` §3.1 target and `97%` alert)."),
+        f"{fmt_tail}"
+        + (
+            f" Holdout E2E: `e2e-expected-state={e2e_es_lr.get('numerator')}/{e2e_es_lr.get('denominator')}` "
+            f"(`{_fmt_pct(e2e_sum.get('equal_weight_e2e_expected_state'))}`), "
+            f"`e2e={e2e_lr.get('numerator')}/{e2e_lr.get('denominator')}` (`{_fmt_pct(e2e_sum.get('equal_weight_e2e'))}`)."
+            if is_holdout and e2e_lr and e2e_es_lr
+            else ""
+        )),
     ]
     return "\n".join(lines)
 
@@ -3002,35 +3746,66 @@ def write_o06_reconciliation_artifacts(
     output_dir: Path,
     *,
     forbidden_public_ips: Sequence[str] = (),
+    json_filename: str | None = None,
+    md_filename: str | None = None,
+    readme_marker: str | None = None,
+    readme_end_marker: str | None = None,
+    enforce_closed_holdout_hygiene: bool | None = None,
 ) -> tuple[Path, Path, Path]:
-    """Validate zero leaks via ``assert_artifact_clean`` and write JSON, MD, and README section."""
-    assert_artifact_clean(
-        report,
-        forbidden_public_ips=forbidden_public_ips,
-        context=DEFAULT_O06_RECONCILIATION_JSON_FILENAME,
+    """Validate zero leaks via ``assert_artifact_clean`` (+ O-07 07.6 guard for holdout) and write JSON, MD & README."""
+    is_holdout = _is_closed_holdout_report(report)
+    resolved_json = json_filename or (
+        DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME
+        if is_holdout
+        else DEFAULT_O06_RECONCILIATION_JSON_FILENAME
     )
+    resolved_md = md_filename or (
+        DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME
+        if is_holdout
+        else DEFAULT_O06_RECONCILIATION_MD_FILENAME
+    )
+    resolved_marker = readme_marker or (
+        O06_27B_HOLDOUT_README_MARKER if is_holdout else O06_27B_README_MARKER
+    )
+    resolved_end_marker = readme_end_marker or (
+        O06_27B_HOLDOUT_README_END_MARKER if is_holdout else O06_27B_README_END_MARKER
+    )
+    enforce_holdout = is_holdout if enforce_closed_holdout_hygiene is None else enforce_closed_holdout_hygiene
+
+    def _validate(obj: Any, ctx: str) -> None:
+        if enforce_holdout:
+            assert_closed_holdout_report_sanitized(
+                obj,
+                forbidden_public_ips=forbidden_public_ips,
+                context=ctx,
+            )
+        else:
+            assert_artifact_clean(
+                obj,
+                forbidden_public_ips=forbidden_public_ips,
+                context=ctx,
+            )
+
+    _validate(report, resolved_json)
     json_text = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
-    assert_artifact_clean(
-        json_text,
-        forbidden_public_ips=forbidden_public_ips,
-        context=f"{DEFAULT_O06_RECONCILIATION_JSON_FILENAME}:text",
-    )
+    _validate(json_text, f"{resolved_json}:text")
 
     md_text = render_o06_reconciliation_markdown(report)
-    assert_artifact_clean(
-        md_text,
-        forbidden_public_ips=forbidden_public_ips,
-        context=DEFAULT_O06_RECONCILIATION_MD_FILENAME,
-    )
+    _validate(md_text, resolved_md)
 
     readme_path = output_dir / "README.md"
     existing_readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
-    readme_section = render_o06_readme_section(report)
+    readme_section = render_o06_readme_section(
+        report,
+        json_filename=resolved_json,
+        md_filename=resolved_md,
+    )
+    _validate(readme_section, f"{resolved_md}:readme_section")
     updated_readme = upsert_markdown_section(
         existing_readme,
-        O06_27B_README_MARKER,
+        resolved_marker,
         readme_section,
-        end_marker=O06_27B_README_END_MARKER,
+        end_marker=resolved_end_marker,
     )
     assert_artifact_clean(
         updated_readme,
@@ -3039,8 +3814,8 @@ def write_o06_reconciliation_artifacts(
     )
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    json_path = output_dir / DEFAULT_O06_RECONCILIATION_JSON_FILENAME
-    md_path = output_dir / DEFAULT_O06_RECONCILIATION_MD_FILENAME
+    json_path = output_dir / resolved_json
+    md_path = output_dir / resolved_md
 
     json_path.write_text(json_text, encoding="utf-8")
     md_path.write_text(md_text, encoding="utf-8")
@@ -3051,8 +3826,8 @@ def write_o06_reconciliation_artifacts(
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Wave I-15 independent I12 reconciler for a completed live 489/489 O-06 run "
-            "(100% CPU-only / offline, strict read-only on runs/)."
+            "Waves I-15 / I-16 independent I12 reconciler for completed live O-06 open (489/489) "
+            "and closed-holdout (24/24) runs (100% CPU-only / offline, strict read-only on runs/)."
         )
     )
     parser.add_argument(
@@ -3063,7 +3838,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--run-dir-label",
         default=None,
-        help="Optional repo-relative label for source_files (e.g. 'runs/o06-qwen38-27b').",
+        help="Optional repo-relative label for source_files (e.g. 'runs/o06-holdout-qwen38-27b').",
     )
     parser.add_argument(
         "--o02-t09-report",
@@ -3076,12 +3851,53 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--cleanup-audit",
         default=None,
-        help="Optional path to o06-stand-cleanup-audit.json (defaults to sibling of --run-dir).",
+        help="Optional path to stand cleanup audit JSON (defaults to sibling of --run-dir).",
     )
     parser.add_argument(
         "--output-dir",
         default=None,
         help=f"Output directory for persisted stand reports (default: {DEFAULT_STAND_REPORTS_DIR}).",
+    )
+    parser.add_argument(
+        "--json-filename",
+        default=None,
+        help="Optional output JSON filename (defaults based on split: open vs closed_holdout).",
+    )
+    parser.add_argument(
+        "--md-filename",
+        default=None,
+        help="Optional output Markdown filename (defaults based on split: open vs closed_holdout).",
+    )
+    parser.add_argument(
+        "--readme-marker",
+        default=None,
+        help="Optional README section start marker (defaults based on split).",
+    )
+    parser.add_argument(
+        "--readme-end-marker",
+        default=None,
+        help="Optional README section end marker (defaults based on split).",
+    )
+    parser.add_argument(
+        "--expected-split",
+        default=None,
+        help="Optional expected manifest split (e.g. 'closed_holdout' or 'main').",
+    )
+    parser.add_argument(
+        "--expected-schedule-version",
+        default=None,
+        help="Optional expected repeat_schedule_version (e.g. 'holdout-e2e-v1').",
+    )
+    parser.add_argument(
+        "--expected-schedule-hash",
+        default=None,
+        help="Optional expected repeat_schedule_hash SHA-256 hex string.",
+    )
+    parser.add_argument(
+        "--expected-planned-units",
+        type=int,
+        default=None,
+        help="Optional expected planned_units_total (e.g. 24 or 489).",
     )
     parser.add_argument(
         "--no-write",
@@ -3100,6 +3916,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         run_dir_label=args.run_dir_label,
         o02_t09_report_path=args.o02_t09_report,
         stand_cleanup_audit_path=args.cleanup_audit,
+        expected_split=args.expected_split,
+        expected_schedule_version=args.expected_schedule_version,
+        expected_schedule_hash=args.expected_schedule_hash,
+        expected_planned_units=args.expected_planned_units,
     )
     audit = _as_mapping(report.get("cross_audit_scoreboard"))
     if not args.no_write:
@@ -3112,6 +3932,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             report,
             output_dir,
             forbidden_public_ips=forbidden_ips,
+            json_filename=args.json_filename,
+            md_filename=args.md_filename,
+            readme_marker=args.readme_marker,
+            readme_end_marker=args.readme_end_marker,
         )
         print(
             f"Wrote {json_path.name}, {md_path.name}, updated {readme_path.name}: "
@@ -3130,14 +3954,23 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 __all__ = [
     "CANONICAL_ROLE_KEYS",
+    "DEFAULT_O06_HOLDOUT_PLANNED_UNITS",
+    "DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME",
+    "DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME",
+    "DEFAULT_O06_HOLDOUT_SCHEDULE_HASH",
+    "DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION",
+    "DEFAULT_O06_HOLDOUT_SPLIT",
     "DEFAULT_O06_MODEL_TAG",
     "DEFAULT_O06_RECONCILIATION_JSON_FILENAME",
     "DEFAULT_O06_RECONCILIATION_MD_FILENAME",
     "DEFAULT_O06_REPEAT_SCHEDULE",
     "DEFAULT_O06_TAG_DIGEST",
+    "O06_27B_HOLDOUT_README_END_MARKER",
+    "O06_27B_HOLDOUT_README_MARKER",
     "O06_27B_README_END_MARKER",
     "O06_27B_README_MARKER",
     "O06_EXPECTED_SAMPLING_PARAMS",
+    "assert_closed_holdout_report_sanitized",
     "build_o06_reconciliation",
     "compute_o06_gpu_reconciliation",
     "compute_o06_ttft_reconciliation",

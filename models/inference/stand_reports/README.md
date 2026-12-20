@@ -267,3 +267,19 @@ In addition to the persisted `seed=42` live run above (`i5-qwen36-35b-a3b-r38-1d
 - **Format validity (`fmt-json` / `fmt-schema`):** confirmed `2008/2156` (`93.14%`) / `2004/2156` (`92.95%`), honest `value=None` due to incomplete scope `session:err-210` (both below `99%` §3.1 target and `97%` alert).
 
 <!-- O06_27B_RECONCILIATION_SECTION_END -->
+
+<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->
+
+---
+
+# Wave `I-16` (`I12`) Independent Closed-Holdout Reconciliation of Completed `24/24` `O-06` Run (`o06-holdout-qwen38-27b`)
+
+- **Artifacts:** `models/inference/stand_reports/o06_27b_holdout_reconciliation.json` & `models/inference/stand_reports/o06_27b_holdout_reconciliation.md` (verified via `assert_artifact_clean` + `assert_closed_holdout_report_sanitized`: zero holdout prompts, user messages, rubrics, verdict prose, raw tool arguments, public IPv4s, personal paths, or secrets).
+- **Cross-audit verdict (`observations.jsonl` ↔ `summary.json`, 13 sections):** **`audit_passed=True`** (`529/529` checks matched, **`0`** unexplained discrepancies, `0` documented definitional notes).
+- **Strict `06.2` manifest & single-digest integrity:** `split=closed_holdout`, `repeat_schedule_version=holdout-e2e-v1`, `repeat_schedule_hash=a0acde84…`, `repeat_schedule=3-2-1` (`hash_valid=True`, `R1=8, R2=8, R3=8` -> `24/24`, `extra=0`, `pending_judge=0`, `coverage_status=complete`), single digest `fc2c2411d9ff…` (`series_valid=True`, `violations=0`, `fixture_sends=0`), Ollama `0.40.21`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `num_ctx=65536`, `num_predict=8192`, `think="low"`, `stream=False`.
+- **Physical sends & token parity:** `219` sends (`ok=219`, `timeout=0`, `preflight_not_sent=0`, `unterminated=0`), `confirmed_input_tokens=2,101,032`, `confirmed_output_tokens=106,215` (`219/219`, complete `total_input_tokens=2,101,032` / `total_output_tokens=106,215`), **`219/219`** exact `local input_tokens == server prompt_eval_count` (`0` mismatches).
+- **Live server TTFT (`219/219`, R-7) & `O-02-T09` parity:** `min=555.574 ms`, `P50=2,152.735 ms`, `P95=11,661.245 ms`, `max=15,911.049 ms`; all `219` measured sends satisfy `ttft_ns == first - start`, `0 <= ttft_ns <= elapsed_ns`, `!= prompt_eval_duration`, `!= total_duration`, `linux_clock_monotonic`, `ollama_0.40.21_llamacpp_b12973_v1`; 100% coverage (`0` missing/unmeasured sends, `0` engine-duration substitutions); `O-02-T09` parity=`True`.
+- **Hardware GPU & Invariant 6 honesty (`$0.50/h` RD-003):** attempt-level (`219/219`, `nvidia_smi_l40_100ms`) = **`5,175.22 s`** (`1.4376 h`, **`$0.72`**); unit-level (`24/24`, `coverage_complete=True`) matches identically: **`5,175.22 s`** (`1.4376 h`, **`$0.72`**).
+- **Format validity (`fmt-json` / `fmt-schema`) & E2E parity:** confirmed `197/219` (`89.95%`) / `197/219` (`89.95%`), complete non-None `value` (`89.95%` / `89.95%`; both below `99%` §3.1 target and `97%` alert). Holdout E2E: `e2e-expected-state=15/24` (`62.50%`), `e2e=0/24` (`0.00%`).
+
+<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->
