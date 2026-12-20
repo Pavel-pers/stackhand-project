@@ -37,6 +37,33 @@ infra/keys/
 # Large eval observations, scratch dirs & local logs (summary & manifest stay in git)
 runs/*/observations/
 runs/*/bundles/
+# O-07-Traces-Memory: publish ONLY the 12 audited O-04 replay bundles for INC-O06-001..003 & §9.5
+!runs/o06-qwen38-27b/bundles/
+runs/o06-qwen38-27b/bundles/*
+!runs/o06-qwen38-27b/bundles/chains__chain_03__default__r2/
+!runs/o06-qwen38-27b/bundles/chains__chain_03__default__r2/**
+!runs/o06-qwen38-27b/bundles/chains__chain_03__default__r3/
+!runs/o06-qwen38-27b/bundles/chains__chain_03__default__r3/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_01-disk-usage__default__r1/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_01-disk-usage__default__r1/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_01-disk-usage__default__r2/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_01-disk-usage__default__r2/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_04-cpu-history__default__r1/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_04-cpu-history__default__r1/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_04-cpu-history__default__r2/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_04-cpu-history__default__r2/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_12-best-backup-window__default__r1/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_12-best-backup-window__default__r1/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_12-best-backup-window__default__r2/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_12-best-backup-window__default__r2/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_16-two-servers-composition__B__r2/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_orchestrator_report_16-two-servers-composition__B__r2/**
+!runs/o06-qwen38-27b/bundles/add_server_e2e__init_e2e_1c-site_01-no-question__srv-1c__r1/
+!runs/o06-qwen38-27b/bundles/add_server_e2e__init_e2e_1c-site_01-no-question__srv-1c__r1/**
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_local_error-formulation_01-ssh-key-rejected__default__r1/
+!runs/o06-qwen38-27b/bundles/node_isolate__main_node-isolate_local_error-formulation_01-ssh-key-rejected__default__r1/**
+!runs/o06-qwen38-27b/bundles/chains__chain_07__default__r3/
+!runs/o06-qwen38-27b/bundles/chains__chain_07__default__r3/**
 runs/*/sandbox_work/
 runs/*/.*.tmp.*
 runs/o06-qwen38-27b/observations.jsonl
