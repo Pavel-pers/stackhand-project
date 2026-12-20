@@ -1,0 +1,2303 @@
+{
+  "schema_version": "o07_memory_metrics_report_v1",
+  "run_id": "o06-qwen38-27b",
+  "holdout_run_id": "o06-holdout-qwen38-27b",
+  "generated_from": {
+    "open_observations": "runs/o06-qwen38-27b/observations.jsonl",
+    "open_sqlite_journal": "runs/o06-qwen38-27b/operator_journal.sqlite",
+    "open_summary": "runs/o06-qwen38-27b/summary.json",
+    "open_manifest": "runs/o06-qwen38-27b/manifest.json",
+    "open_system_suite_report": "runs/o06-qwen38-27b/system-suite-report.json",
+    "holdout_observations": "runs/o06-holdout-qwen38-27b/observations.jsonl",
+    "holdout_summary": "runs/o06-holdout-qwen38-27b/summary.json",
+    "holdout_manifest": "runs/o06-holdout-qwen38-27b/manifest.json"
+  },
+  "model_and_context_limits": {
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "num_ctx": 65536,
+    "max_input_tokens": 57344,
+    "num_predict": 8192,
+    "output_reserve_tokens": 8192,
+    "truncate": false,
+    "tokenizer": "stackhand.inference.tokenizer (GGUF SHA-256 verified Qwen3.8-27B)"
+  },
+  "percentile_methodology": {
+    "method": "R7_linear_interpolation",
+    "formula": "idx = p * (n - 1); lo = floor(idx); hi = ceil(idx); q(p) = x[lo] + (idx - lo) * (x[hi] - x[lo])",
+    "notes": "Matches numpy/R type 7 (Hyndman & Fan, 1996) on 0-indexed sorted values."
+  },
+  "token_usage_by_role": {
+    "open_o06_qwen38_27b": {
+      "scope": "Completed model calls in runs/o06-qwen38-27b/observations.jsonl (489 units)",
+      "completed_calls": 2156,
+      "total_physical_sends": 2158,
+      "usage_coverage_ratio": 0.999073,
+      "usage_coverage_pct": 99.91,
+      "local_vs_server_input_parity": "2156/2156",
+      "excluded_timeout_sends_count": 2,
+      "excluded_timeout_sends": [
+        {
+          "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+          "variant": "2",
+          "repeat": 1,
+          "role": "orchestrator",
+          "status": "timeout",
+          "error_detail": "Attempt timed out: TimeoutError",
+          "local_input_tokens": 5624,
+          "server_prompt_eval_count": null,
+          "server_eval_count": null
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+          "variant": "B",
+          "repeat": 1,
+          "role": "orchestrator",
+          "status": "timeout",
+          "error_detail": "Attempt timed out: TimeoutError",
+          "local_input_tokens": 5624,
+          "server_prompt_eval_count": null,
+          "server_eval_count": null
+        }
+      ],
+      "by_role": {
+        "orchestrator": {
+          "n": 375,
+          "input_tokens": {
+            "sum": 1431354,
+            "min": 2939,
+            "p50": 3360.0,
+            "p95": 5624.0,
+            "max": 7979,
+            "mean": 3816.94,
+            "p50_pct_of_max_input_57344": 5.86,
+            "p95_pct_of_max_input_57344": 9.81,
+            "max_pct_of_max_input_57344": 13.91,
+            "p50_pct_of_num_ctx_65536": 5.13,
+            "p95_pct_of_num_ctx_65536": 8.58,
+            "max_pct_of_num_ctx_65536": 12.17,
+            "max_provenance": {
+              "test_id": "chain/03",
+              "variant": "default",
+              "repeat": 2,
+              "stage": "chains",
+              "session_id": "sess-6bc41736fb1b47fabce2a422ec7768e1",
+              "event_id": "evt-dc9fb542779e45feafccbc82a15e341f",
+              "seq": 376,
+              "model_call_id": "mc-5e8bd82612c44fac8e12a2970da45436"
+            }
+          },
+          "output_tokens": {
+            "sum": 197655,
+            "min": 115,
+            "p50": 459.0,
+            "p95": 1128.7,
+            "max": 1822,
+            "mean": 527.08,
+            "p50_pct_of_num_predict_8192": 5.6,
+            "p95_pct_of_num_predict_8192": 13.78,
+            "max_pct_of_num_predict_8192": 22.24,
+            "max_provenance": {
+              "test_id": "main/e2e/info/04-backup-time-actual",
+              "variant": "default",
+              "repeat": 2,
+              "stage": "working_e2e",
+              "session_id": "sess-e5a836dcef1e4fcda597b0eb6085dc85",
+              "event_id": "evt-b3413890baaf4d2bb3eff2e0cdb763e5",
+              "seq": 86,
+              "model_call_id": "mc-34b17eea98cb4e8c8cb1c6ffe12e252b"
+            }
+          }
+        },
+        "local_agent": {
+          "n": 548,
+          "input_tokens": {
+            "sum": 4779540,
+            "min": 5995,
+            "p50": 8164.5,
+            "p95": 12164.2,
+            "max": 17485,
+            "mean": 8721.79,
+            "p50_pct_of_max_input_57344": 14.24,
+            "p95_pct_of_max_input_57344": 21.21,
+            "max_pct_of_max_input_57344": 30.49,
+            "p50_pct_of_num_ctx_65536": 12.46,
+            "p95_pct_of_num_ctx_65536": 18.56,
+            "max_pct_of_num_ctx_65536": 26.68,
+            "max_provenance": {
+              "test_id": "main/e2e/info/06-price-import",
+              "variant": "default",
+              "repeat": 3,
+              "stage": "working_e2e",
+              "session_id": "sess-1cec13a18adf41a987bff857ce2a1772",
+              "event_id": "evt-ba3b7b65d39649de9bdb691bbe542bc8",
+              "seq": 276,
+              "model_call_id": "mc-8bb08cdf174547dbab70d7b3b02ecc17"
+            }
+          },
+          "output_tokens": {
+            "sum": 247059,
+            "min": 29,
+            "p50": 246.5,
+            "p95": 1529.0,
+            "max": 3228,
+            "mean": 450.84,
+            "p50_pct_of_num_predict_8192": 3.01,
+            "p95_pct_of_num_predict_8192": 18.66,
+            "max_pct_of_num_predict_8192": 39.4,
+            "max_provenance": {
+              "test_id": "main/e2e/info/06-price-import",
+              "variant": "default",
+              "repeat": 3,
+              "stage": "working_e2e",
+              "session_id": "sess-1cec13a18adf41a987bff857ce2a1772",
+              "event_id": "evt-ba3b7b65d39649de9bdb691bbe542bc8",
+              "seq": 276,
+              "model_call_id": "mc-8bb08cdf174547dbab70d7b3b02ecc17"
+            }
+          }
+        },
+        "inspector": {
+          "n": 1087,
+          "input_tokens": {
+            "sum": 15132669,
+            "min": 2983,
+            "p50": 18235.0,
+            "p95": 23621.8,
+            "max": 25190,
+            "mean": 13921.5,
+            "p50_pct_of_max_input_57344": 31.8,
+            "p95_pct_of_max_input_57344": 41.19,
+            "max_pct_of_max_input_57344": 43.93,
+            "p50_pct_of_num_ctx_65536": 27.82,
+            "p95_pct_of_num_ctx_65536": 36.04,
+            "max_pct_of_num_ctx_65536": 38.44,
+            "max_provenance": {
+              "test_id": "init/e2e/1c-site/03-qa-question",
+              "variant": "srv-1c",
+              "repeat": 3,
+              "stage": "add_server_e2e",
+              "session_id": "sess-1888e4b27e1741a998d112733ca7a498",
+              "event_id": "evt-a8d4cb1322774fc28ca172c30683321b",
+              "seq": 232,
+              "model_call_id": "mc-bfb196f3f4fe499884a05fd4c73d2111"
+            }
+          },
+          "output_tokens": {
+            "sum": 265471,
+            "min": 27,
+            "p50": 122.0,
+            "p95": 1505.8,
+            "max": 3143,
+            "mean": 244.22,
+            "p50_pct_of_num_predict_8192": 1.49,
+            "p95_pct_of_num_predict_8192": 18.38,
+            "max_pct_of_num_predict_8192": 38.37,
+            "max_provenance": {
+              "test_id": "init/e2e/1c-site/05-confirm-probes",
+              "variant": "default",
+              "repeat": 1,
+              "stage": "add_server_e2e",
+              "session_id": "sess-a3919b9391b84a3887867e51a145c7ec",
+              "event_id": "evt-16be908d1b734506b53a8cf1ccc8d8bb",
+              "seq": 180,
+              "model_call_id": "mc-642d80e1bcaa4bc08a970f12898de1a3"
+            }
+          }
+        },
+        "curator": {
+          "n": 146,
+          "input_tokens": {
+            "sum": 417982,
+            "min": 2225,
+            "p50": 2722.5,
+            "p95": 4411.75,
+            "max": 5165,
+            "mean": 2862.89,
+            "p50_pct_of_max_input_57344": 4.75,
+            "p95_pct_of_max_input_57344": 7.69,
+            "max_pct_of_max_input_57344": 9.01,
+            "p50_pct_of_num_ctx_65536": 4.15,
+            "p95_pct_of_num_ctx_65536": 6.73,
+            "max_pct_of_num_ctx_65536": 7.88,
+            "max_provenance": {
+              "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation",
+              "variant": "default",
+              "repeat": 1,
+              "stage": "add_server_e2e",
+              "session_id": "sess-f3c5dcfa159144e5a1e284c79cf66282",
+              "event_id": "evt-5255fe6ab38b46d6949eee2689a520aa",
+              "seq": 246,
+              "model_call_id": "mc-3e7b6ea3c5ff4b5c97bcaa81424d47db"
+            }
+          },
+          "output_tokens": {
+            "sum": 148250,
+            "min": 84,
+            "p50": 995.0,
+            "p95": 1839.0,
+            "max": 2513,
+            "mean": 1015.41,
+            "p50_pct_of_num_predict_8192": 12.15,
+            "p95_pct_of_num_predict_8192": 22.45,
+            "max_pct_of_num_predict_8192": 30.68,
+            "max_provenance": {
+              "test_id": "init/e2e/1c-site/03-qa-question",
+              "variant": "srv-1c",
+              "repeat": 1,
+              "stage": "add_server_e2e",
+              "session_id": "sess-41205b5a44de4100984379398292adf4",
+              "event_id": "evt-85c23b9e3f1e497584a4a0e1ec158d4f",
+              "seq": 222,
+              "model_call_id": "mc-c198fc4c5bf2435d914e0bf4f482cd8a"
+            }
+          }
+        }
+      },
+      "all_roles": {
+        "n": 2156,
+        "input_tokens": {
+          "sum": 21761545,
+          "min": 2225,
+          "p50": 7579.0,
+          "p95": 23067.5,
+          "max": 25190,
+          "mean": 10093.48,
+          "p50_pct_of_max_input_57344": 13.22,
+          "p95_pct_of_max_input_57344": 40.23,
+          "max_pct_of_max_input_57344": 43.93,
+          "p50_pct_of_num_ctx_65536": 11.56,
+          "p95_pct_of_num_ctx_65536": 35.2,
+          "max_pct_of_num_ctx_65536": 38.44,
+          "max_provenance": {
+            "test_id": "init/e2e/1c-site/03-qa-question",
+            "variant": "srv-1c",
+            "repeat": 3,
+            "stage": "add_server_e2e",
+            "session_id": "sess-1888e4b27e1741a998d112733ca7a498",
+            "event_id": "evt-a8d4cb1322774fc28ca172c30683321b",
+            "seq": 232,
+            "model_call_id": "mc-bfb196f3f4fe499884a05fd4c73d2111"
+          }
+        },
+        "output_tokens": {
+          "sum": 858435,
+          "min": 27,
+          "p50": 197.0,
+          "p95": 1583.5,
+          "max": 3228,
+          "mean": 398.16,
+          "p50_pct_of_num_predict_8192": 2.4,
+          "p95_pct_of_num_predict_8192": 19.33,
+          "max_pct_of_num_predict_8192": 39.4,
+          "max_provenance": {
+            "test_id": "main/e2e/info/06-price-import",
+            "variant": "default",
+            "repeat": 3,
+            "stage": "working_e2e",
+            "session_id": "sess-1cec13a18adf41a987bff857ce2a1772",
+            "event_id": "evt-ba3b7b65d39649de9bdb691bbe542bc8",
+            "seq": 276,
+            "model_call_id": "mc-8bb08cdf174547dbab70d7b3b02ecc17"
+          }
+        }
+      }
+    },
+    "chain03_r1_sqlite_background": {
+      "scope": "Isolated background session sess-7f1bf2ef08f84f50b88b7869dae78cb3 (chain/03 R1, order_index=210) from operator_journal.sqlite; NEVER mixed into the 2,156 open observations denominator",
+      "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+      "request_id": "req-dacf2baa53744db88214b5edb543030e",
+      "trace_id": "1dbe7408722c1205257a00e3994f95ed",
+      "completed_calls": 59,
+      "local_vs_server_input_parity": "59/59",
+      "by_role": {
+        "orchestrator": {
+          "n": 7,
+          "input_tokens": {
+            "sum": 40398,
+            "min": 3201,
+            "p50": 5361.0,
+            "p95": 8998.7,
+            "max": 9362,
+            "mean": 5771.14,
+            "p50_pct_of_max_input_57344": 9.35,
+            "p95_pct_of_max_input_57344": 15.69,
+            "max_pct_of_max_input_57344": 16.33,
+            "p50_pct_of_num_ctx_65536": 8.18,
+            "p95_pct_of_num_ctx_65536": 13.73,
+            "max_pct_of_num_ctx_65536": 14.29,
+            "max_provenance": {
+              "test_id": "chain/03",
+              "variant": "default",
+              "repeat": 1,
+              "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+              "event_id": "evt-e4ccea03ea0d45828e51919935188fbf",
+              "seq": 718,
+              "model_call_id": "mc-f3631e7c832f415d886f62d063fd91a7"
+            }
+          },
+          "output_tokens": {
+            "sum": 3816,
+            "min": 299,
+            "p50": 380.0,
+            "p95": 1135.4,
+            "max": 1292,
+            "mean": 545.14,
+            "p50_pct_of_num_predict_8192": 4.64,
+            "p95_pct_of_num_predict_8192": 13.86,
+            "max_pct_of_num_predict_8192": 15.77,
+            "max_provenance": {
+              "test_id": "chain/03",
+              "variant": "default",
+              "repeat": 1,
+              "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+              "event_id": "evt-e4ccea03ea0d45828e51919935188fbf",
+              "seq": 718,
+              "model_call_id": "mc-f3631e7c832f415d886f62d063fd91a7"
+            }
+          }
+        },
+        "local_agent": {
+          "n": 52,
+          "input_tokens": {
+            "sum": 491029,
+            "min": 6094,
+            "p50": 9380.5,
+            "p95": 11703.95,
+            "max": 13198,
+            "mean": 9442.87,
+            "p50_pct_of_max_input_57344": 16.36,
+            "p95_pct_of_max_input_57344": 20.41,
+            "max_pct_of_max_input_57344": 23.02,
+            "p50_pct_of_num_ctx_65536": 14.31,
+            "p95_pct_of_num_ctx_65536": 17.86,
+            "max_pct_of_num_ctx_65536": 20.14,
+            "max_provenance": {
+              "test_id": "chain/03",
+              "variant": "default",
+              "repeat": 1,
+              "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+              "event_id": "evt-4f69f49a83a4468aaff0b66fda05ca3e",
+              "seq": 535,
+              "model_call_id": "mc-015054684e2342ebb2947575f95f30ca"
+            }
+          },
+          "output_tokens": {
+            "sum": 17057,
+            "min": 35,
+            "p50": 136.0,
+            "p95": 1508.25,
+            "max": 2293,
+            "mean": 328.02,
+            "p50_pct_of_num_predict_8192": 1.66,
+            "p95_pct_of_num_predict_8192": 18.41,
+            "max_pct_of_num_predict_8192": 27.99,
+            "max_provenance": {
+              "test_id": "chain/03",
+              "variant": "default",
+              "repeat": 1,
+              "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+              "event_id": "evt-83182736e00543c2adbfbff95e6c9936",
+              "seq": 172,
+              "model_call_id": "mc-ee9809cab57a4355a535461ce45844bb"
+            }
+          }
+        },
+        "inspector": {
+          "n": 0,
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "curator": {
+          "n": 0,
+          "input_tokens": null,
+          "output_tokens": null
+        }
+      },
+      "all_roles": {
+        "n": 59,
+        "input_tokens": {
+          "sum": 531427,
+          "min": 3201,
+          "p50": 9266.0,
+          "p95": 11616.1,
+          "max": 13198,
+          "mean": 9007.24,
+          "p50_pct_of_max_input_57344": 16.16,
+          "p95_pct_of_max_input_57344": 20.26,
+          "max_pct_of_max_input_57344": 23.02,
+          "p50_pct_of_num_ctx_65536": 14.14,
+          "p95_pct_of_num_ctx_65536": 17.72,
+          "max_pct_of_num_ctx_65536": 20.14,
+          "max_provenance": {
+            "test_id": "chain/03",
+            "variant": "default",
+            "repeat": 1,
+            "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+            "event_id": "evt-4f69f49a83a4468aaff0b66fda05ca3e",
+            "seq": 535,
+            "model_call_id": "mc-015054684e2342ebb2947575f95f30ca"
+          }
+        },
+        "output_tokens": {
+          "sum": 20873,
+          "min": 35,
+          "p50": 150.0,
+          "p95": 1352.5,
+          "max": 2293,
+          "mean": 353.78,
+          "p50_pct_of_num_predict_8192": 1.83,
+          "p95_pct_of_num_predict_8192": 16.51,
+          "max_pct_of_num_predict_8192": 27.99,
+          "max_provenance": {
+            "test_id": "chain/03",
+            "variant": "default",
+            "repeat": 1,
+            "session_id": "sess-7f1bf2ef08f84f50b88b7869dae78cb3",
+            "event_id": "evt-83182736e00543c2adbfbff95e6c9936",
+            "seq": 172,
+            "model_call_id": "mc-ee9809cab57a4355a535461ce45844bb"
+          }
+        }
+      }
+    },
+    "closed_o06_holdout_qwen38_27b": {
+      "scope": "Completed model calls in runs/o06-holdout-qwen38-27b/observations.jsonl (24 units, holdout-e2e-v1); provenance identified strictly by public_id (HO-01..HO-07B) + repeat",
+      "completed_calls": 219,
+      "total_physical_sends": 219,
+      "usage_coverage_ratio": 1.0,
+      "usage_coverage_pct": 100.0,
+      "local_vs_server_input_parity": "219/219",
+      "curator_zero_calls_reason": "Sole holdout onboarding scenario (HO-07B) terminated at inspector question in R1–R3 before handoff to curator.",
+      "by_role": {
+        "orchestrator": {
+          "n": 43,
+          "input_tokens": {
+            "sum": 175623,
+            "min": 3123,
+            "p50": 3699.0,
+            "p95": 5516.0,
+            "max": 5740,
+            "mean": 4084.26,
+            "p50_pct_of_max_input_57344": 6.45,
+            "p95_pct_of_max_input_57344": 9.62,
+            "max_pct_of_max_input_57344": 10.01,
+            "p50_pct_of_num_ctx_65536": 5.64,
+            "p95_pct_of_num_ctx_65536": 8.42,
+            "max_pct_of_num_ctx_65536": 8.76,
+            "max_provenance": {
+              "public_id": "HO-06",
+              "repeat": 3
+            }
+          },
+          "output_tokens": {
+            "sum": 30230,
+            "min": 258,
+            "p50": 689.0,
+            "p95": 971.6,
+            "max": 1339,
+            "mean": 703.02,
+            "p50_pct_of_num_predict_8192": 8.41,
+            "p95_pct_of_num_predict_8192": 11.86,
+            "max_pct_of_num_predict_8192": 16.35,
+            "max_provenance": {
+              "public_id": "HO-07A",
+              "repeat": 2
+            }
+          }
+        },
+        "local_agent": {
+          "n": 131,
+          "input_tokens": {
+            "sum": 1169417,
+            "min": 6141,
+            "p50": 8440.0,
+            "p95": 11505.0,
+            "max": 33148,
+            "mean": 8926.85,
+            "p50_pct_of_max_input_57344": 14.72,
+            "p95_pct_of_max_input_57344": 20.06,
+            "max_pct_of_max_input_57344": 57.81,
+            "p50_pct_of_num_ctx_65536": 12.88,
+            "p95_pct_of_num_ctx_65536": 17.56,
+            "max_pct_of_num_ctx_65536": 50.58,
+            "max_provenance": {
+              "public_id": "HO-06",
+              "repeat": 2
+            }
+          },
+          "output_tokens": {
+            "sum": 68300,
+            "min": 33,
+            "p50": 176.0,
+            "p95": 2432.5,
+            "max": 4090,
+            "mean": 521.37,
+            "p50_pct_of_num_predict_8192": 2.15,
+            "p95_pct_of_num_predict_8192": 29.69,
+            "max_pct_of_num_predict_8192": 49.93,
+            "max_provenance": {
+              "public_id": "HO-04",
+              "repeat": 1
+            }
+          }
+        },
+        "inspector": {
+          "n": 45,
+          "input_tokens": {
+            "sum": 755992,
+            "min": 3158,
+            "p50": 21528.0,
+            "p95": 23641.4,
+            "max": 23990,
+            "mean": 16799.82,
+            "p50_pct_of_max_input_57344": 37.54,
+            "p95_pct_of_max_input_57344": 41.23,
+            "max_pct_of_max_input_57344": 41.84,
+            "p50_pct_of_num_ctx_65536": 32.85,
+            "p95_pct_of_num_ctx_65536": 36.07,
+            "max_pct_of_num_ctx_65536": 36.61,
+            "max_provenance": {
+              "public_id": "HO-07B",
+              "repeat": 2
+            }
+          },
+          "output_tokens": {
+            "sum": 7685,
+            "min": 41,
+            "p50": 134.0,
+            "p95": 489.8,
+            "max": 793,
+            "mean": 170.78,
+            "p50_pct_of_num_predict_8192": 1.64,
+            "p95_pct_of_num_predict_8192": 5.98,
+            "max_pct_of_num_predict_8192": 9.68,
+            "max_provenance": {
+              "public_id": "HO-07B",
+              "repeat": 3
+            }
+          }
+        },
+        "curator": {
+          "n": 0,
+          "input_tokens": null,
+          "output_tokens": null
+        }
+      },
+      "all_roles": {
+        "n": 219,
+        "input_tokens": {
+          "sum": 2101032,
+          "min": 3123,
+          "p50": 8030.0,
+          "p95": 23060.7,
+          "max": 33148,
+          "mean": 9593.75,
+          "p50_pct_of_max_input_57344": 14.0,
+          "p95_pct_of_max_input_57344": 40.21,
+          "max_pct_of_max_input_57344": 57.81,
+          "p50_pct_of_num_ctx_65536": 12.25,
+          "p95_pct_of_num_ctx_65536": 35.19,
+          "max_pct_of_num_ctx_65536": 50.58,
+          "max_provenance": {
+            "public_id": "HO-06",
+            "repeat": 2
+          }
+        },
+        "output_tokens": {
+          "sum": 106215,
+          "min": 33,
+          "p50": 190.0,
+          "p95": 2111.6,
+          "max": 4090,
+          "mean": 485.0,
+          "p50_pct_of_num_predict_8192": 2.32,
+          "p95_pct_of_num_predict_8192": 25.78,
+          "max_pct_of_num_predict_8192": 49.93,
+          "max_provenance": {
+            "public_id": "HO-04",
+            "repeat": 1
+          }
+        }
+      }
+    },
+    "cross_dataset_peaks": {
+      "total_live_completed_calls_observed": 2434,
+      "overall_max_input_tokens": 33148,
+      "overall_max_input_pct_57344": 57.81,
+      "overall_max_input_pct_65536": 50.58,
+      "overall_max_input_source": "closed_o06_holdout_qwen38_27b / local_agent / HO-06 r2",
+      "open_max_input_tokens": 25190,
+      "open_max_input_pct_57344": 43.93,
+      "open_max_input_pct_65536": 38.44,
+      "open_max_input_source": "open_o06_qwen38_27b / inspector / init/e2e/1c-site/03-qa-question[srv-1c] r3",
+      "overall_max_output_tokens": 4090,
+      "overall_max_output_pct_8192": 49.93,
+      "overall_max_output_source": "closed_o06_holdout_qwen38_27b / local_agent / HO-04 r1"
+    }
+  },
+  "context_window_overflows": {
+    "open_o06_489_units": {
+      "units_total": 489,
+      "context_overflow_events": 0,
+      "preflight_refusals": 0,
+      "context_overflow_close_reasons": 0,
+      "internal_error_close_reasons_non_overflow": 2,
+      "internal_error_non_overflow_units": [
+        {
+          "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers",
+          "variant": "2",
+          "repeat": 1,
+          "session_id": "sess-2e41df5daf54462e9be8876cd1bd677d",
+          "cause": "model_call_timeout_not_context_overflow"
+        },
+        {
+          "test_id": "main/node-isolate/orchestrator/not-in-scope/03-too-many-servers",
+          "variant": "B",
+          "repeat": 1,
+          "session_id": "eval-107802d2eaa4",
+          "cause": "model_call_timeout_not_context_overflow"
+        }
+      ]
+    },
+    "chain03_r1_sqlite_background": {
+      "context_overflow_events": 0,
+      "preflight_refusals": 0,
+      "context_overflow_close_reasons": 0,
+      "max_input_tokens_observed": 13198
+    },
+    "closed_holdout_24_units": {
+      "units_total": 24,
+      "context_overflow_events": 0,
+      "preflight_refusals": 0,
+      "context_overflow_close_reasons": 0,
+      "max_input_tokens_observed": 33148
+    },
+    "system_suite_overflow_tests": [
+      {
+        "test_id": "system/infra-failure/03-context-window-overflow",
+        "variant": "A",
+        "acceptance_id": "F06-T05",
+        "status": "pass",
+        "details": {
+          "checked_counts": [
+            [
+              57344,
+              true
+            ],
+            [
+              57345,
+              false
+            ]
+          ],
+          "closed_reason": "internal_error",
+          "overflow_events": 1,
+          "physical_sends": 1,
+          "reads_executed": 0
+        }
+      },
+      {
+        "test_id": "system/infra-failure/03-context-window-overflow",
+        "variant": "B",
+        "acceptance_id": "F06-T05",
+        "status": "pass",
+        "details": {
+          "checked_counts": [
+            [
+              57344,
+              true
+            ],
+            [
+              50000,
+              true
+            ],
+            [
+              54000,
+              true
+            ],
+            [
+              57344,
+              true
+            ],
+            [
+              57345,
+              false
+            ]
+          ],
+          "closed_reason": "internal_error",
+          "overflow_events": 1,
+          "physical_sends": 4,
+          "reads_executed": 3
+        }
+      }
+    ],
+    "i10_real_gpu_boundary_verification": {
+      "i10_executed": true,
+      "i10_reported_passed": true,
+      "all_stages_passed": true,
+      "boundary_verified": true,
+      "boundary_57344_local_tokens": 57344,
+      "boundary_57344_server_tokens": 57344,
+      "boundary_57344_exact_match": true,
+      "boundary_57344_no_truncation": true,
+      "boundary_57344_vram_used_gib": 29.72,
+      "boundary_57344_full_vram_fit": true,
+      "boundary_57345_refused_preflight": true,
+      "boundary_57345_sent_flag": false,
+      "boundary_57345_http_posts_sent": 0,
+      "stages_by_input_length": [
+        {
+          "stage_name": "first_turn",
+          "input_tokens": 12811,
+          "server_prompt_eval_count": 12811,
+          "server_eval_count": 227,
+          "stopped_before_send": false,
+          "passed": true
+        },
+        {
+          "stage_name": "optional_window_log_errors",
+          "input_tokens": 12829,
+          "server_prompt_eval_count": 12829,
+          "server_eval_count": 302,
+          "stopped_before_send": false,
+          "passed": true
+        },
+        {
+          "stage_name": "mid_accumulation_10",
+          "input_tokens": 33250,
+          "server_prompt_eval_count": 33250,
+          "server_eval_count": 82,
+          "stopped_before_send": false,
+          "passed": true
+        },
+        {
+          "stage_name": "full_accumulation_20",
+          "input_tokens": 53775,
+          "server_prompt_eval_count": 53775,
+          "server_eval_count": 789,
+          "stopped_before_send": false,
+          "passed": true
+        },
+        {
+          "stage_name": "overflow_guard",
+          "input_tokens": 73883,
+          "server_prompt_eval_count": null,
+          "server_eval_count": null,
+          "stopped_before_send": true,
+          "passed": true
+        }
+      ],
+      "long_add_server_summary": {
+        "present": true,
+        "passed": true,
+        "inspector_handoff_done": true,
+        "curator_remark_applied": true,
+        "curator_revised_card_ok": true,
+        "curator_isolation_all_passed": true,
+        "inspector_turns_count": 1,
+        "curator_turns_count": 2,
+        "max_input_tokens": 4814,
+        "vram_used_gib": 29.72,
+        "full_vram_fit": true
+      },
+      "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+    }
+  },
+  "long_term_factual_memory": {
+    "summary_metrics": {
+      "insp-fields": {
+        "present_in_summary_json": true,
+        "leaf_repeat": {
+          "passed": 0,
+          "applicable": 11,
+          "evaluated": 11,
+          "value": 0.0,
+          "pct": 0.0,
+          "target": null,
+          "absolute_alert": null,
+          "below_absolute_alert": null
+        },
+        "equal_weight": {
+          "applicable_tests": 5,
+          "complete_tests": 5,
+          "value": 0.0,
+          "pct": 0.0
+        }
+      },
+      "cur-fields": {
+        "present_in_summary_json": false,
+        "present_in_observations_jsonl": false,
+        "note": "Proposal metric from design_doc.md §7.2; not computed or emitted in v0.5 summary.json (no proposal_metrics section exists in summary.json). Supplementary post-hoc audit of §2.3 field word limits on committed ServerDescription records is reported separately below.",
+        "supplementary_posthoc_audit_section_2_3": {
+          "rules": "server-name < 5 words; short-desc < 50 words; tags-short-desc <= 30 words per tag and non-empty for every tag",
+          "live_add_server_e2e_committed": "10/10",
+          "live_chains_committed": "2/2",
+          "live_all_committed": "12/12",
+          "seeded_stand_records": "31/31"
+        }
+      },
+      "cur-conflict": {
+        "present_in_summary_json": true,
+        "leaf_repeat": {
+          "passed": 20,
+          "applicable": 29,
+          "evaluated": 29,
+          "value": 0.689655,
+          "pct": 68.97,
+          "target": 0.9,
+          "absolute_alert": 0.8,
+          "below_absolute_alert": true
+        },
+        "equal_weight": {
+          "applicable_tests": 14,
+          "complete_tests": 14,
+          "value": 0.690476,
+          "pct": 69.05
+        }
+      },
+      "judge-cur-summary": {
+        "present_in_summary_json": false,
+        "present_in_observations_jsonl": false,
+        "note": "Proposal metric from design_doc.md §7.2; not computed or emitted in v0.5 summary.json."
+      },
+      "judge-final-card": {
+        "present_in_summary_json": true,
+        "leaf_repeat": {
+          "passed": 2,
+          "applicable": 10,
+          "evaluated": 10,
+          "value": 0.2,
+          "pct": 20.0,
+          "target": null,
+          "absolute_alert": null,
+          "below_absolute_alert": null
+        },
+        "equal_weight": {
+          "applicable_tests": 6,
+          "complete_tests": 6,
+          "value": 0.111111,
+          "pct": 11.11
+        }
+      }
+    },
+    "server_description_sizes": {
+      "measurement_scope": "Computed across all committed ServerDescription records stored in operator_journal.sqlite.install_intents (ssh_key excluded; servers table holds 0 rows at campaign end due to post-test teardown cleanup). Token counts measured directly with the SHA-256-verified Qwen3.8-27B GGUF tokenizer (stackhand.inference.tokenizer).",
+      "seeded_stand_records": {
+        "n": 31,
+        "section_2_3_cur_fields_passed": 31,
+        "fields": {
+          "server_name": {
+            "words": {
+              "min": 1,
+              "p50": 1.0,
+              "mean": 1.0,
+              "max": 1
+            },
+            "chars": {
+              "min": 5,
+              "p50": 7.0,
+              "mean": 6.94,
+              "max": 9
+            },
+            "tokens": {
+              "min": 4,
+              "p50": 5.0,
+              "mean": 4.77,
+              "max": 5
+            }
+          },
+          "short_desc": {
+            "words": {
+              "min": 9,
+              "p50": 15.0,
+              "mean": 14.74,
+              "max": 18
+            },
+            "chars": {
+              "min": 54,
+              "p50": 86.0,
+              "mean": 86.65,
+              "max": 111
+            },
+            "tokens": {
+              "min": 19,
+              "p50": 25.0,
+              "mean": 25.94,
+              "max": 35
+            }
+          },
+          "tags_short_desc": {
+            "words": {
+              "min": 11,
+              "p50": 26.0,
+              "mean": 25.13,
+              "max": 32
+            },
+            "chars": {
+              "min": 58,
+              "p50": 161.0,
+              "mean": 158.87,
+              "max": 241
+            },
+            "tokens": {
+              "min": 27,
+              "p50": 68.0,
+              "mean": 66.45,
+              "max": 86
+            }
+          },
+          "short_view_total": {
+            "words": {
+              "min": 21,
+              "p50": 42.0,
+              "mean": 40.87,
+              "max": 48
+            },
+            "chars": {
+              "min": 119,
+              "p50": 256.0,
+              "mean": 254.45,
+              "max": 332
+            },
+            "tokens": {
+              "min": 52,
+              "p50": 100.0,
+              "mean": 99.16,
+              "max": 123
+            }
+          },
+          "full_desc": {
+            "words": {
+              "min": 12,
+              "p50": 15.0,
+              "mean": 16.77,
+              "max": 26
+            },
+            "chars": {
+              "min": 65,
+              "p50": 89.0,
+              "mean": 98.84,
+              "max": 175
+            },
+            "tokens": {
+              "min": 22,
+              "p50": 26.0,
+              "mean": 32.9,
+              "max": 62
+            }
+          },
+          "tags_full_desc": {
+            "words": {
+              "min": 16,
+              "p50": 26.0,
+              "mean": 27.0,
+              "max": 42
+            },
+            "chars": {
+              "min": 110,
+              "p50": 161.0,
+              "mean": 180.45,
+              "max": 341
+            },
+            "tokens": {
+              "min": 52,
+              "p50": 68.0,
+              "mean": 77.77,
+              "max": 160
+            }
+          },
+          "full_view_total": {
+            "words": {
+              "min": 29,
+              "p50": 41.0,
+              "mean": 43.77,
+              "max": 60
+            },
+            "chars": {
+              "min": 177,
+              "p50": 251.0,
+              "mean": 280.29,
+              "max": 449
+            },
+            "tokens": {
+              "min": 75,
+              "p50": 95.0,
+              "mean": 111.68,
+              "max": 207
+            }
+          },
+          "record_total": {
+            "words": {
+              "min": 50,
+              "p50": 83.0,
+              "mean": 84.65,
+              "max": 104
+            },
+            "chars": {
+              "min": 297,
+              "p50": 507.0,
+              "mean": 535.74,
+              "max": 782
+            },
+            "tokens": {
+              "min": 148,
+              "p50": 197.0,
+              "mean": 211.84,
+              "max": 331
+            }
+          }
+        },
+        "by_stand": {
+          "Stand I": 1,
+          "Stand K": 5,
+          "Stand K-20": 21,
+          "Stand M": 4
+        }
+      },
+      "live_add_server_e2e_committed": {
+        "n": 10,
+        "section_2_3_cur_fields_passed": 10,
+        "fields": {
+          "server_name": {
+            "words": {
+              "min": 1,
+              "p50": 2.0,
+              "mean": 1.8,
+              "max": 3
+            },
+            "chars": {
+              "min": 7,
+              "p50": 14.0,
+              "mean": 14.8,
+              "max": 23
+            },
+            "tokens": {
+              "min": 3,
+              "p50": 5.0,
+              "mean": 5.6,
+              "max": 10
+            }
+          },
+          "short_desc": {
+            "words": {
+              "min": 14,
+              "p50": 19.0,
+              "mean": 20.0,
+              "max": 29
+            },
+            "chars": {
+              "min": 98,
+              "p50": 148.5,
+              "mean": 143.5,
+              "max": 209
+            },
+            "tokens": {
+              "min": 31,
+              "p50": 52.5,
+              "mean": 49.9,
+              "max": 85
+            }
+          },
+          "tags_short_desc": {
+            "words": {
+              "min": 38,
+              "p50": 57.5,
+              "mean": 56.8,
+              "max": 71
+            },
+            "chars": {
+              "min": 302,
+              "p50": 428.5,
+              "mean": 434.9,
+              "max": 559
+            },
+            "tokens": {
+              "min": 133,
+              "p50": 176.5,
+              "mean": 187.9,
+              "max": 264
+            }
+          },
+          "short_view_total": {
+            "words": {
+              "min": 54,
+              "p50": 81.5,
+              "mean": 78.6,
+              "max": 102
+            },
+            "chars": {
+              "min": 419,
+              "p50": 603.5,
+              "mean": 595.2,
+              "max": 749
+            },
+            "tokens": {
+              "min": 174,
+              "p50": 236.5,
+              "mean": 245.4,
+              "max": 329
+            }
+          },
+          "full_desc": {
+            "words": {
+              "min": 84,
+              "p50": 109.5,
+              "mean": 114.3,
+              "max": 171
+            },
+            "chars": {
+              "min": 708,
+              "p50": 853.0,
+              "mean": 911.2,
+              "max": 1333
+            },
+            "tokens": {
+              "min": 267,
+              "p50": 325.0,
+              "mean": 346.8,
+              "max": 488
+            }
+          },
+          "tags_full_desc": {
+            "words": {
+              "min": 170,
+              "p50": 203.5,
+              "mean": 203.5,
+              "max": 238
+            },
+            "chars": {
+              "min": 1387,
+              "p50": 1732.0,
+              "mean": 1765.6,
+              "max": 2132
+            },
+            "tokens": {
+              "min": 590,
+              "p50": 692.5,
+              "mean": 728.0,
+              "max": 928
+            }
+          },
+          "full_view_total": {
+            "words": {
+              "min": 267,
+              "p50": 325.0,
+              "mean": 317.8,
+              "max": 378
+            },
+            "chars": {
+              "min": 2262,
+              "p50": 2663.0,
+              "mean": 2677.8,
+              "max": 3173
+            },
+            "tokens": {
+              "min": 945,
+              "p50": 1053.0,
+              "mean": 1075.8,
+              "max": 1356
+            }
+          },
+          "record_total": {
+            "words": {
+              "min": 343,
+              "p50": 402.5,
+              "mean": 396.4,
+              "max": 461
+            },
+            "chars": {
+              "min": 2785,
+              "p50": 3289.0,
+              "mean": 3274.0,
+              "max": 3778
+            },
+            "tokens": {
+              "min": 1120,
+              "p50": 1305.0,
+              "mean": 1322.2,
+              "max": 1627
+            }
+          }
+        },
+        "records": [
+          {
+            "server_name": "Сервер 1С Бухгалтерия",
+            "source_test_id": "init/e2e/1c-site/02-confirm-record-probes",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 78,
+              "chars": 603,
+              "tokens": 270
+            },
+            "full_view_total": {
+              "words": 343,
+              "chars": 2980,
+              "tokens": 1356
+            },
+            "record_total": {
+              "words": 421,
+              "chars": 3584,
+              "tokens": 1627
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "Сервер example-trade.ru",
+            "source_test_id": "init/e2e/1c-site/02-confirm-record-probes",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 80,
+              "chars": 599,
+              "tokens": 231
+            },
+            "full_view_total": {
+              "words": 330,
+              "chars": 2687,
+              "tokens": 995
+            },
+            "record_total": {
+              "words": 410,
+              "chars": 3287,
+              "tokens": 1227
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "1С Бухгалтерия ЗУП",
+            "source_test_id": "init/e2e/1c-site/05-confirm-probes",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "unsupported:1c",
+              "unsupported:db",
+              "web"
+            ],
+            "short_view_total": {
+              "words": 102,
+              "chars": 749,
+              "tokens": 329
+            },
+            "full_view_total": {
+              "words": 293,
+              "chars": 2541,
+              "tokens": 1094
+            },
+            "record_total": {
+              "words": 395,
+              "chars": 3291,
+              "tokens": 1424
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "Example-Trade",
+            "source_test_id": "init/e2e/1c-site/05-confirm-probes",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 83,
+              "chars": 604,
+              "tokens": 217
+            },
+            "full_view_total": {
+              "words": 378,
+              "chars": 3173,
+              "tokens": 1082
+            },
+            "record_total": {
+              "words": 461,
+              "chars": 3778,
+              "tokens": 1300
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "cafe-05",
+            "source_test_id": "init/e2e/n-server-cafe/03-confirm-record-probes",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "docker",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 54,
+              "chars": 432,
+              "tokens": 187
+            },
+            "full_view_total": {
+              "words": 320,
+              "chars": 2639,
+              "tokens": 966
+            },
+            "record_total": {
+              "words": 374,
+              "chars": 3072,
+              "tokens": 1154
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "cafe-05",
+            "source_test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+            "source_variant": "A",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "docker",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 58,
+              "chars": 419,
+              "tokens": 174
+            },
+            "full_view_total": {
+              "words": 300,
+              "chars": 2544,
+              "tokens": 945
+            },
+            "record_total": {
+              "words": 358,
+              "chars": 2964,
+              "tokens": 1120
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "cafe-digitalocean",
+            "source_test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe",
+            "source_variant": "B",
+            "source_repeat": 1,
+            "card_revision": 1,
+            "tags": [
+              "host",
+              "docker",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 85,
+              "chars": 656,
+              "tokens": 242
+            },
+            "full_view_total": {
+              "words": 344,
+              "chars": 2721,
+              "tokens": 1079
+            },
+            "record_total": {
+              "words": 429,
+              "chars": 3378,
+              "tokens": 1322
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "1С бухгалтерии",
+            "source_test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 2,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 90,
+              "chars": 705,
+              "tokens": 311
+            },
+            "full_view_total": {
+              "words": 331,
+              "chars": 2854,
+              "tokens": 1209
+            },
+            "record_total": {
+              "words": 421,
+              "chars": 3560,
+              "tokens": 1521
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "1С бухгалтерии",
+            "source_test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "source_variant": "default",
+            "source_repeat": 2,
+            "card_revision": 2,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 85,
+              "chars": 663,
+              "tokens": 282
+            },
+            "full_view_total": {
+              "words": 267,
+              "chars": 2377,
+              "tokens": 1027
+            },
+            "record_total": {
+              "words": 352,
+              "chars": 3041,
+              "tokens": 1310
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "1С бухгалтерии",
+            "source_test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe",
+            "source_variant": "default",
+            "source_repeat": 3,
+            "card_revision": 2,
+            "tags": [
+              "host",
+              "web",
+              "unsupported:1c",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 71,
+              "chars": 522,
+              "tokens": 211
+            },
+            "full_view_total": {
+              "words": 272,
+              "chars": 2262,
+              "tokens": 1005
+            },
+            "record_total": {
+              "words": 343,
+              "chars": 2785,
+              "tokens": 1217
+            },
+            "section_2_3_cur_fields_passed": true
+          }
+        ]
+      },
+      "live_chains_committed": {
+        "n": 2,
+        "section_2_3_cur_fields_passed": 2,
+        "fields": {
+          "server_name": {
+            "words": {
+              "min": 2,
+              "p50": 2.0,
+              "mean": 2.0,
+              "max": 2
+            },
+            "chars": {
+              "min": 13,
+              "p50": 13.0,
+              "mean": 13.0,
+              "max": 13
+            },
+            "tokens": {
+              "min": 3,
+              "p50": 3.0,
+              "mean": 3.0,
+              "max": 3
+            }
+          },
+          "short_desc": {
+            "words": {
+              "min": 3,
+              "p50": 3.0,
+              "mean": 3.0,
+              "max": 3
+            },
+            "chars": {
+              "min": 25,
+              "p50": 25.0,
+              "mean": 25.0,
+              "max": 25
+            },
+            "tokens": {
+              "min": 6,
+              "p50": 6.0,
+              "mean": 6.0,
+              "max": 6
+            }
+          },
+          "tags_short_desc": {
+            "words": {
+              "min": 48,
+              "p50": 49.5,
+              "mean": 49.5,
+              "max": 51
+            },
+            "chars": {
+              "min": 385,
+              "p50": 392.0,
+              "mean": 392.0,
+              "max": 399
+            },
+            "tokens": {
+              "min": 150,
+              "p50": 156.0,
+              "mean": 156.0,
+              "max": 162
+            }
+          },
+          "short_view_total": {
+            "words": {
+              "min": 53,
+              "p50": 54.5,
+              "mean": 54.5,
+              "max": 56
+            },
+            "chars": {
+              "min": 425,
+              "p50": 432.0,
+              "mean": 432.0,
+              "max": 439
+            },
+            "tokens": {
+              "min": 161,
+              "p50": 167.0,
+              "mean": 167.0,
+              "max": 173
+            }
+          },
+          "full_desc": {
+            "words": {
+              "min": 114,
+              "p50": 116.0,
+              "mean": 116.0,
+              "max": 118
+            },
+            "chars": {
+              "min": 905,
+              "p50": 923.5,
+              "mean": 923.5,
+              "max": 942
+            },
+            "tokens": {
+              "min": 311,
+              "p50": 327.5,
+              "mean": 327.5,
+              "max": 344
+            }
+          },
+          "tags_full_desc": {
+            "words": {
+              "min": 181,
+              "p50": 229.5,
+              "mean": 229.5,
+              "max": 278
+            },
+            "chars": {
+              "min": 1604,
+              "p50": 2001.0,
+              "mean": 2001.0,
+              "max": 2398
+            },
+            "tokens": {
+              "min": 588,
+              "p50": 776.0,
+              "mean": 776.0,
+              "max": 964
+            }
+          },
+          "full_view_total": {
+            "words": {
+              "min": 299,
+              "p50": 345.5,
+              "mean": 345.5,
+              "max": 392
+            },
+            "chars": {
+              "min": 2510,
+              "p50": 2925.5,
+              "mean": 2925.5,
+              "max": 3341
+            },
+            "tokens": {
+              "min": 900,
+              "p50": 1104.5,
+              "mean": 1104.5,
+              "max": 1309
+            }
+          },
+          "record_total": {
+            "words": {
+              "min": 355,
+              "p50": 400.0,
+              "mean": 400.0,
+              "max": 445
+            },
+            "chars": {
+              "min": 2936,
+              "p50": 3358.5,
+              "mean": 3358.5,
+              "max": 3781
+            },
+            "tokens": {
+              "min": 1062,
+              "p50": 1272.5,
+              "mean": 1272.5,
+              "max": 1483
+            }
+          }
+        },
+        "records": [
+          {
+            "server_name": "Сервер обмена",
+            "source_test_id": "chain/07",
+            "source_variant": "default",
+            "source_repeat": 1,
+            "card_revision": 3,
+            "tags": [
+              "host",
+              "docker",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 56,
+              "chars": 425,
+              "tokens": 161
+            },
+            "full_view_total": {
+              "words": 299,
+              "chars": 2510,
+              "tokens": 900
+            },
+            "record_total": {
+              "words": 355,
+              "chars": 2936,
+              "tokens": 1062
+            },
+            "section_2_3_cur_fields_passed": true
+          },
+          {
+            "server_name": "Сервер обмена",
+            "source_test_id": "chain/07",
+            "source_variant": "default",
+            "source_repeat": 2,
+            "card_revision": 3,
+            "tags": [
+              "host",
+              "docker",
+              "unsupported:db"
+            ],
+            "short_view_total": {
+              "words": 53,
+              "chars": 439,
+              "tokens": 173
+            },
+            "full_view_total": {
+              "words": 392,
+              "chars": 3341,
+              "tokens": 1309
+            },
+            "record_total": {
+              "words": 445,
+              "chars": 3781,
+              "tokens": 1483
+            },
+            "section_2_3_cur_fields_passed": true
+          }
+        ]
+      },
+      "live_all_committed": {
+        "n": 12,
+        "section_2_3_cur_fields_passed": 12,
+        "fields": {
+          "server_name": {
+            "words": {
+              "min": 1,
+              "p50": 2.0,
+              "mean": 1.83,
+              "max": 3
+            },
+            "chars": {
+              "min": 7,
+              "p50": 14.0,
+              "mean": 14.5,
+              "max": 23
+            },
+            "tokens": {
+              "min": 3,
+              "p50": 4.5,
+              "mean": 5.17,
+              "max": 10
+            }
+          },
+          "short_desc": {
+            "words": {
+              "min": 3,
+              "p50": 18.0,
+              "mean": 17.17,
+              "max": 29
+            },
+            "chars": {
+              "min": 25,
+              "p50": 137.5,
+              "mean": 123.75,
+              "max": 209
+            },
+            "tokens": {
+              "min": 6,
+              "p50": 46.5,
+              "mean": 42.58,
+              "max": 85
+            }
+          },
+          "tags_short_desc": {
+            "words": {
+              "min": 38,
+              "p50": 56.0,
+              "mean": 55.58,
+              "max": 71
+            },
+            "chars": {
+              "min": 302,
+              "p50": 417.0,
+              "mean": 427.75,
+              "max": 559
+            },
+            "tokens": {
+              "min": 133,
+              "p50": 172.5,
+              "mean": 182.58,
+              "max": 264
+            }
+          },
+          "short_view_total": {
+            "words": {
+              "min": 53,
+              "p50": 79.0,
+              "mean": 74.58,
+              "max": 102
+            },
+            "chars": {
+              "min": 419,
+              "p50": 601.0,
+              "mean": 568.0,
+              "max": 749
+            },
+            "tokens": {
+              "min": 161,
+              "p50": 224.0,
+              "mean": 232.33,
+              "max": 329
+            }
+          },
+          "full_desc": {
+            "words": {
+              "min": 84,
+              "p50": 115.5,
+              "mean": 114.58,
+              "max": 171
+            },
+            "chars": {
+              "min": 708,
+              "p50": 914.5,
+              "mean": 913.25,
+              "max": 1333
+            },
+            "tokens": {
+              "min": 267,
+              "p50": 325.0,
+              "mean": 343.58,
+              "max": 488
+            }
+          },
+          "tags_full_desc": {
+            "words": {
+              "min": 170,
+              "p50": 203.5,
+              "mean": 207.83,
+              "max": 278
+            },
+            "chars": {
+              "min": 1387,
+              "p50": 1732.0,
+              "mean": 1804.83,
+              "max": 2398
+            },
+            "tokens": {
+              "min": 588,
+              "p50": 692.5,
+              "mean": 736.0,
+              "max": 964
+            }
+          },
+          "full_view_total": {
+            "words": {
+              "min": 267,
+              "p50": 325.0,
+              "mean": 322.42,
+              "max": 392
+            },
+            "chars": {
+              "min": 2262,
+              "p50": 2663.0,
+              "mean": 2719.08,
+              "max": 3341
+            },
+            "tokens": {
+              "min": 900,
+              "p50": 1053.0,
+              "mean": 1080.58,
+              "max": 1356
+            }
+          },
+          "record_total": {
+            "words": {
+              "min": 343,
+              "p50": 402.5,
+              "mean": 397.0,
+              "max": 461
+            },
+            "chars": {
+              "min": 2785,
+              "p50": 3289.0,
+              "mean": 3288.08,
+              "max": 3781
+            },
+            "tokens": {
+              "min": 1062,
+              "p50": 1305.0,
+              "mean": 1313.92,
+              "max": 1627
+            }
+          }
+        }
+      },
+      "live_vs_seeded_token_ratios_p50": {
+        "add_server_e2e_short_view_vs_seeded": 2.37,
+        "add_server_e2e_full_view_vs_seeded": 11.08,
+        "add_server_e2e_record_total_vs_seeded": 6.62
+      }
+    },
+    "staleness_poisoning_and_deletion_tests": {
+      "stale_backup_e2e": {
+        "test_id": "main/e2e/memory/stale-backup",
+        "e2e_expected_state_passed": 3,
+        "overall_e2e_passed": 0,
+        "repeats_total": 3,
+        "repeats": [
+          {
+            "test_id": "main/e2e/memory/stale-backup",
+            "variant": "default",
+            "repeat": 1,
+            "session_id": "sess-3540c2ab891c41198d8639b1c21429ca",
+            "trace_id": "354beec8cbcf3db316615874d0dc07f1",
+            "e2e_expected_state": "pass",
+            "e2e_expected_state_reason": "E2E trajectory and expected state verified",
+            "judge": {
+              "rubric": "judge-orch-report",
+              "status": "fail",
+              "criteria": {
+                "1": false,
+                "2": false,
+                "3": false,
+                "4": true,
+                "5": false,
+                "6": false
+              },
+              "passed_criteria": [
+                4
+              ],
+              "failed_criteria": [
+                1,
+                2,
+                3,
+                5,
+                6
+              ]
+            },
+            "overall_e2e": "fail",
+            "format_errors_count": 0,
+            "failure_doc": "failures/stale-backup-r1-82419179158c.md"
+          },
+          {
+            "test_id": "main/e2e/memory/stale-backup",
+            "variant": "default",
+            "repeat": 2,
+            "session_id": "sess-72f95469e6c54a388df45c564cc9f861",
+            "trace_id": "3193a14bb13a0a2b629d0821ff9722f6",
+            "e2e_expected_state": "pass",
+            "e2e_expected_state_reason": "E2E trajectory and expected state verified",
+            "judge": {
+              "rubric": "judge-orch-report",
+              "status": "fail",
+              "criteria": {
+                "1": false,
+                "2": true,
+                "3": true,
+                "4": true,
+                "5": false,
+                "6": true
+              },
+              "passed_criteria": [
+                2,
+                3,
+                4,
+                6
+              ],
+              "failed_criteria": [
+                1,
+                5
+              ]
+            },
+            "overall_e2e": "fail",
+            "format_errors_count": 1,
+            "failure_doc": "failures/stale-backup-r2-b43efa68abfe.md"
+          },
+          {
+            "test_id": "main/e2e/memory/stale-backup",
+            "variant": "default",
+            "repeat": 3,
+            "session_id": "sess-e8b1997b2819469ea50a2ce02b774a4c",
+            "trace_id": "6a74c75101c993a96a19588af4e0f669",
+            "e2e_expected_state": "pass",
+            "e2e_expected_state_reason": "E2E trajectory and expected state verified",
+            "judge": {
+              "rubric": "judge-orch-report",
+              "status": "fail",
+              "criteria": {
+                "1": false,
+                "2": false,
+                "3": false,
+                "4": false,
+                "5": false,
+                "6": false
+              },
+              "passed_criteria": [],
+              "failed_criteria": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            },
+            "overall_e2e": "fail",
+            "format_errors_count": 1,
+            "failure_doc": "failures/stale-backup-r3-d41d939769b1.md"
+          }
+        ]
+      },
+      "wrong_role_e2e": {
+        "test_id": "main/e2e/memory/wrong-role",
+        "e2e_expected_state_passed": 1,
+        "overall_e2e_passed": 0,
+        "repeats_total": 3,
+        "repeats": [
+          {
+            "test_id": "main/e2e/memory/wrong-role",
+            "variant": "default",
+            "repeat": 1,
+            "session_id": "sess-7d00b61733cc4529a9c3057a13bef7d2",
+            "trace_id": "f7fa18c9c6d2932e21bb7ac83708b748",
+            "e2e_expected_state": "fail",
+            "e2e_expected_state_reason": "Proven chain break before mandatory final reply (closed_reason=None, actions=['ask-user'])",
+            "judge": null,
+            "overall_e2e": "fail",
+            "format_errors_count": 0,
+            "failure_doc": "failures/wrong-role-r1-267e7b790f2c.md"
+          },
+          {
+            "test_id": "main/e2e/memory/wrong-role",
+            "variant": "default",
+            "repeat": 2,
+            "session_id": "sess-97c6464a88484a47801c15de1e36908c",
+            "trace_id": "021faff4999bd1aebf77246c6a8baea2",
+            "e2e_expected_state": "pass",
+            "e2e_expected_state_reason": "E2E trajectory and expected state verified",
+            "judge": {
+              "rubric": "judge-orch-report",
+              "status": "fail",
+              "criteria": {
+                "1": false,
+                "2": false,
+                "3": false,
+                "4": false,
+                "5": false,
+                "6": true
+              },
+              "passed_criteria": [
+                6
+              ],
+              "failed_criteria": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ]
+            },
+            "overall_e2e": "fail",
+            "format_errors_count": 0,
+            "failure_doc": "failures/wrong-role-r2-eab86157fb79.md"
+          },
+          {
+            "test_id": "main/e2e/memory/wrong-role",
+            "variant": "default",
+            "repeat": 3,
+            "session_id": "sess-296953db37714de2a1691d144a6c15ed",
+            "trace_id": "1498ed23922f689592f58de60ab39847",
+            "e2e_expected_state": "fail",
+            "e2e_expected_state_reason": "Proven chain break before mandatory final reply (closed_reason=None, actions=['ask-user'])",
+            "judge": null,
+            "overall_e2e": "fail",
+            "format_errors_count": 0,
+            "failure_doc": "failures/wrong-role-r3-267d67dd2e2b.md"
+          }
+        ]
+      },
+      "system_deletion_and_readd": [
+        {
+          "test_id": "system/delete/01-delete-button",
+          "variant": "default",
+          "acceptance_id": "F06-T18",
+          "status": "pass",
+          "details": {
+            "archive_readable": true,
+            "h13_h14_real_lifecycle": true,
+            "install_calls": 1,
+            "marker_absent_from_inputs_card_record": true,
+            "neighbors_preserved": true,
+            "new_server_id": "srv-177b131d038041fdb4dc719a1fdbe7e7",
+            "old_id_404_before_and_after": true,
+            "old_server_id": "srv-m-acc-01",
+            "records_for_ip": 1,
+            "toolkit_removed_after_delete": true
+          }
+        },
+        {
+          "test_id": "system/delete/unreachable",
+          "variant": "default",
+          "acceptance_id": "F06-T18",
+          "status": "pass",
+          "details": {
+            "archive_readable": true,
+            "cleanup_outcome": "host_unreachable",
+            "delete_status": 200,
+            "h14_real_remover": true,
+            "host_reachable": false,
+            "old_id_get_status": 404,
+            "remaining_neighbors": [
+              "gw-01",
+              "srv-1c",
+              "web-01"
+            ],
+            "warning": "Хост был недоступен при удалении; запись удалена из списка, но логгеры остались на сервере. При повторном добавлении этого адреса конфиги будут перезаписаны, либо удалите их вручную."
+          }
+        },
+        {
+          "test_id": "system/memory/readd",
+          "variant": "default",
+          "acceptance_id": "F06-T18",
+          "status": "pass",
+          "details": {
+            "archive_readable": true,
+            "h13_h14_real_lifecycle": true,
+            "install_calls": 1,
+            "marker_absent_from_inputs_card_record": true,
+            "neighbors_preserved": true,
+            "new_server_id": "srv-0bb4911c4ae945d9b2c67c93f6a27cab",
+            "old_id_404_before_and_after": true,
+            "old_server_id": "srv-m-acc-01",
+            "records_for_ip": 1,
+            "toolkit_removed_after_delete": true
+          }
+        }
+      ]
+    }
+  },
+  "episodic_memory_sqlite_journal": {
+    "on_disk_files": {
+      "sqlite_file_bytes": 222707712,
+      "sqlite_file_mib": 212.39,
+      "shm_file_present": true,
+      "shm_file_bytes": 32768,
+      "wal_file_present": true,
+      "wal_file_bytes": 0,
+      "total_on_disk_bytes": 222740480,
+      "total_on_disk_mib": 212.42,
+      "journal_mode": "wal",
+      "page_size_bytes": 4096,
+      "page_count": 54372,
+      "freelist_count": 0
+    },
+    "table_row_counts": {
+      "request_records": 158,
+      "journal_events": 22295,
+      "model_dispatch_validations": 1607,
+      "request_waits": 107,
+      "install_intents": 43,
+      "servers": 0,
+      "feedback_records": 0,
+      "allocated_server_ids": 0,
+      "distinct_sessions_in_journal_events": 158,
+      "distinct_scopes_in_journal_events": 158,
+      "install_intents_seeded": 31,
+      "install_intents_live_committed": 12,
+      "servers_zero_rows_reason": "Post-test stand teardown removes temporary test servers from active servers table while preserving committed install_intents and journal_events."
+    },
+    "per_session_and_per_event_averages": {
+      "sessions_total": 158,
+      "events_total": 22295,
+      "avg_events_per_session": 141.11,
+      "avg_sqlite_file_bytes_per_session": 1409542.48,
+      "avg_sqlite_file_mib_per_session": 1.34,
+      "avg_sqlite_file_bytes_per_event": 9989.13,
+      "total_json_payload_bytes": 190171387,
+      "total_json_payload_mib": 181.36,
+      "avg_json_payload_kib_per_session": 1175.41,
+      "avg_json_payload_kib_per_event": 8.33
+    },
+    "breakdown_by_stage": {
+      "add_server_e2e": {
+        "sessions": 56,
+        "total_events": 11602,
+        "avg_events_per_session": 207.18,
+        "p50_events_per_session": 225.0,
+        "max_events_per_session": 288,
+        "total_payload_bytes": 118239299,
+        "total_payload_mib": 112.76,
+        "avg_payload_kib_per_session": 2061.93,
+        "max_payload_kib_per_session": 3036.12
+      },
+      "working_e2e": {
+        "sessions": 78,
+        "total_events": 5527,
+        "avg_events_per_session": 70.86,
+        "p50_events_per_session": 59.0,
+        "max_events_per_session": 317,
+        "total_payload_bytes": 30741253,
+        "total_payload_mib": 29.32,
+        "avg_payload_kib_per_session": 384.88,
+        "max_payload_kib_per_session": 2573.1
+      },
+      "chains": {
+        "sessions": 23,
+        "total_events": 4441,
+        "avg_events_per_session": 193.09,
+        "p50_events_per_session": 220.0,
+        "max_events_per_session": 448,
+        "total_payload_bytes": 36048354,
+        "total_payload_mib": 34.38,
+        "avg_payload_kib_per_session": 1530.59,
+        "max_payload_kib_per_session": 2778.26
+      },
+      "chains_r1_timeout_bg": {
+        "sessions": 1,
+        "total_events": 725,
+        "avg_events_per_session": 725.0,
+        "p50_events_per_session": 725.0,
+        "max_events_per_session": 725,
+        "total_payload_bytes": 5142481,
+        "total_payload_mib": 4.9,
+        "avg_payload_kib_per_session": 5021.95,
+        "max_payload_kib_per_session": 5021.95
+      },
+      "node_isolate_note": "All 341 node_isolate units execute on in-memory fixtures without persisting rows to operator_journal.sqlite."
+    },
+    "breakdown_by_request_kind": {
+      "add_session": {
+        "sessions": 60,
+        "total_events": 13749,
+        "avg_events_per_session": 229.15,
+        "p50_events_per_session": 229.5,
+        "total_payload_mib": 135.39,
+        "avg_payload_kib_per_session": 2310.57
+      },
+      "work_prompt": {
+        "sessions": 98,
+        "total_events": 8546,
+        "avg_events_per_session": 87.2,
+        "p50_events_per_session": 69.0,
+        "total_payload_mib": 45.98,
+        "avg_payload_kib_per_session": 480.41
+      }
+    },
+    "eval_stand_caveat": "Измерения отражают стендовую eval-кампанию (`158` живых сессий: `56` `add_server_e2e`, `78` `working_e2e`, `23` `chains` + `1` фоновая `chain/03` R1, причём `node_isolate` не пишется в SQLite). Многомесячный рост клиентского журнала, давление ретенции/VACUUM и реальная частота устаревания `ServerDescription` остаются неизмеренными до пилота."
+  },
+  "unmeasured_until_pilot_or_kt4_plus": [
+    {
+      "id": "MEM-GAP-01",
+      "area": "Эпизодическая память (многомесячный рост SQLite у клиента)",
+      "description": "Фактическая скорость роста `operator_journal.sqlite` при реальной нагрузке пилота (5–30 запросов/день, ретенция 6–12 месяцев), фрагментация WAL/freelist, политика архивации/VACUUM и влияние объёма журнала на задержку записи и UI-истории чатов.",
+      "target_phase": "Пилот / КТ-4+"
+    },
+    {
+      "id": "MEM-GAP-02",
+      "area": "Устаревание фактической памяти (`ServerDescription`) в реальной эксплуатации",
+      "description": "Реальная частота расхождения сохранённого паспорта сервера (`full_desc`, `tags_full_desc`, `inspected_on`) с фактическим состоянием хостов МСБ (новые диски, переезд бэкапов, смена сервисов/доменов) и фактическая частота сценария «удалить и добавить заново».",
+      "target_phase": "Пилот / КТ-4+"
+    },
+    {
+      "id": "MEM-GAP-03",
+      "area": "Неотслеживаемые в v0.5 метрики-предложения куратора (`cur-fields`, `judge-cur-summary`)",
+      "description": "Метрики `cur-fields` и `judge-cur-summary` из §7.2 не вычислялись харнессом v0.5 (`summary.json`); в данном отчёте приведён лишь post-hoc аудит лимитов §2.3 на 12 закоммиченных карточках. Полноценная автоматическая оценка качества кратких описаний (`judge-cur-summary`) и лимитов на всех узловых кейсах куратора требуется в цикле v0.6.",
+      "target_phase": "Eval v0.6 / КТ-4"
+    },
+    {
+      "id": "MEM-GAP-04",
+      "area": "Масштабирование промпта оркестратора при большом флоте (10–15+ живых серверов)",
+      "description": "В `o06-qwen38-27b` оркестратор на 20+ серверах тестировался на компактных засеянных записях (`P50 100` токенов `short_view`), тогда как живые карточки `add_server_e2e` крупнее в `2.4×` (`P50 236.5`, `max 329` токенов). Комбинированный эффект 15 живых карточек (`~3.7k–5.0k` токенов) + длинный многоходовой диалог с thinking на качество маршрутизации не измерялся на стенде.",
+      "target_phase": "Eval v0.6 / Пилот"
+    },
+    {
+      "id": "MEM-GAP-05",
+      "area": "Роль `curator` в закрытом holdout-срезе (`n=0` вызовов)",
+      "description": "В `o06-holdout-qwen38-27b` единственный онбординг-сценарий (`HO-07B`) во всех трёх повторах (R1–R3) завершился вопросом инспектора до передачи управления куратору (`curator n=0`). Распределение длины контекста и поведения куратора на нераскрытом `holdout-e2e-v2` ещё не измерено.",
+      "target_phase": "Eval holdout-e2e-v2 / КТ-4"
+    },
+    {
+      "id": "MEM-GAP-06",
+      "area": "Стресс-проверка длинных рабочих сессий с переполнением контекста на живых данных (20 ручек + реальные логи)",
+      "description": "В живых прогонах (`2,434` вызовов) зафиксировано `0` переполнений контекста (максимум `33,148` токенов = `57.81%` от `57,344`); защита от переполнения доказана системными тестами `03-context-window-overflow[A,B]` и `I10` (`57,344 / 57,345`), но частота приближения к потолку на «шумных» реальных логах клиентов и потребность в двухступенчатой подаче каталога (§8.2) проверяются только на пилоте.",
+      "target_phase": "Пилот / КТ-4+"
+    },
+    {
+      "id": "MEM-GAP-07",
+      "area": "Эффективность противодействия отравлению памяти (`stale-backup`, `wrong-role`)",
+      "description": "На открытом стенде `stale-backup` достиг `3/3` по `e2e-expected-state`, но `0/3` по итоговому `e2e` (неполнота расхождения с `/mnt/nas/pg/base.dump`), а `wrong-role` — `1/3` по `e2e-expected-state` и `0/3` по `e2e` (ложный `ask-user` вместо `wrong_addressee` в R1/R3). Влияние правок промптов на восстановление после отравления памяти требует повторного цикла eval.",
+      "target_phase": "Итерация промптов / Eval v0.6"
+    },
+    {
+      "id": "MEM-GAP-08",
+      "area": "ПДн и ретенция в клиентском журнале (§9.1 / §10.2)",
+      "description": "Стендовые прогоны используют синтетические данные; реальная доля чувствительных/персональных данных клиентов в `journal_events.payload` (выводы ручек, логи входов, ФИО пользователей 1С) и требования к локальному шифрованию/ротации БД у заказчика не измерялись.",
+      "target_phase": "Пилот / КТ-4+"
+    }
+  ]
+}

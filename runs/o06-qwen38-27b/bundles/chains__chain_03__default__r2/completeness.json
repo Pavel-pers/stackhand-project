@@ -1,0 +1,1 @@
+{"env":"eval","extraction_verified":true,"schema_version":2,"scopes":[{"event_count":383,"extraction_verified":true,"first_event_id":"evt-12892dba89cb4b06b13857b483f65326","last_event_id":"evt-req-fin-req-0c55af91b52b42eca1204f110e982cc8","scope_id":"sess-6bc41736fb1b47fabce2a422ec7768e1","scope_kind":"session","seq_end":383,"seq_start":1}]}
