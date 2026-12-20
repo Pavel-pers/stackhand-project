@@ -4,7 +4,16 @@
 - Base revision: `1fef295` (`main`) + Group O bootstrap (`RD-008`).
 - Plans imported into `docs/plans/O/` (`README.md`, `REUSE.md`, `OSS.md`, `O-01.md`..`O-07.md`, `MR-1e.md`, `MR-1e.trace.json`, `REVIEW.md`).
 - Phase order: `O-01 → O-02 → O-03 → (O-04 || O-05) → O-06 → O-07` (77 acceptance checks).
-- Active status: **GROUP O (`O-01..O-07`, 77/77 checks) + CLOSED HOLDOUT (`holdout-e2e-v1`, `24/24`, `closed_split_status="complete"`) + `O-07-Disclosure` (`RD-009`, 20.12.2026) COMPLETE!** Design §9.4–9.5, `docs/canon/{decisions,traceability}.md`, and `journals/O/*` synced with owner-authorized holdout failure breakdown, holdout R1 ledger, and 52-unit `origin/baseline@e341c50` vs `main` R1 comparison (`171 passed, 1 skipped`).
+- Active status: **GROUP O (`O-01..O-07`, 77/77 checks) + CLOSED HOLDOUT (`24/24`) + `O-07-Disclosure` (`RD-009`) + `O-07-Traces-Memory` (`group-O-code@5db3748`) COMPLETE!** All 12 `O-04` incident bundles + extracted `INC-O06-001` SQLite trace and reproducible `memory-metrics-report.{json,md}` are committed and verified (`171 passed, 1 skipped`) ready for `design-agent`.
+
+## 2026-12-20 14:14 UTC — Wave `O-07-Traces-Memory` (Incident Traces in Repo & Memory Metrics Report for `design-agent`, `OD-014`)
+- **Code/Artifacts commit (`group-O-code`):** `5db3748` (`5db374813fa02d84db3c4797e5bb94c5d269cff4`) atop `main@4db0dd0` (`115` files changed: `4` modified, `111` added; `0` touches to `docs/design_doc.md`, `tests/`, `stackhand/observability/*`, `models/inference/stand_reports/*`).
+- **Delivered (`group-O-code`):**
+  - Attached all **12** bit-for-bit unmodified `O-04` strict v2 replay bundles referenced by `INC-O06-001..003` & §9.5 (`12/12` `load_and_verify_replay_bundle` `strict_v2, full_replay_verified=True`, exact `bundle_anchors.json` SHA-256 match) via targeted `.gitignore` exceptions (keeping ~476 sibling bundles & holdout bundles ignored).
+  - Extracted full `chain/03` R1 SQLite trace (`sess-7f1bf2ef08f84f50b88b7869dae78cb3`, `seq=1..725`, `59/59` calls with unmodified prompts/thinking/outputs/validations + `chain/04` R1 `189.138s` overlap control) into `runs/o06-qwen38-27b/incident_traces/INC-O06-001-chain03-r1-sqlite-trace.json`.
+  - Added `## Attached Trace Artifacts (In Repo)` with relative Markdown links to `INC-O06-001..003.md`.
+  - Generated reproducible `runs/o06-qwen38-27b/memory-metrics-report.{json,md}` (all 4 roles across open `2,156`, isolated `chain/03` R1 `59`, and holdout `219`; `0` live context overflows + `2/2` system tests + `I10` `57,344/57,345`; `ServerDescription` GGUF token sizes & §6.6 `stale-backup`/`wrong-role`/`system/delete/*`; `212.39 MiB` SQLite episodic journal across `158` sessions / `22,295` events; `8` explicit `MEM-GAP-01..08` unmeasured pilot items).
+- **Verified checks:** `0` leaks across all `115` files, `53/53` relative Markdown links valid, `verify_rendered_o07_bundle ok=True` (`333/333`, `912/912`, `0` errors), `12/12` `O-04` strict v2 verified, `pytest -W ignore pytests/observability/ pytests/inference/test_o06_reconciliation.py` -> **`171 passed, 1 skipped in 13.92s`**.
 
 ## 2026-12-20 12:22 UTC — Wave `O-07-Disclosure` (`RD-009`: Holdout Failure Breakdown & Baseline Comparison in Design §9.4–9.5 & Canon, `OD-013`)
 - **Base revision:** `main@0611d7e` (zero code/eval/report edits; untouched `stackhand/observability/*`, `tests/`, `models/inference/stand_reports/o06_27b_holdout_reconciliation.{json,md}`, `runs/o06-qwen38-27b/{design_9_4_9_5.md,failures/*}`).
