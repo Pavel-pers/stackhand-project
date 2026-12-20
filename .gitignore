@@ -41,9 +41,7 @@ runs/*/sandbox_work/
 runs/*/.*.tmp.*
 runs/o06-qwen38-27b/observations.jsonl
 runs/o06-holdout-qwen38-27b/observations.jsonl
-runs/o06-holdout-qwen38-27b/judge-spot-check-r1.json
-runs/o06-holdout-qwen38-27b/judge-spot-check-r1.md
-runs/baseline-qwen38-27b-r1-judged-by-main/
+runs/baseline-qwen38-27b-r1-judged-by-main/observations.jsonl
 *.log
 .coverage
 htmlcov/

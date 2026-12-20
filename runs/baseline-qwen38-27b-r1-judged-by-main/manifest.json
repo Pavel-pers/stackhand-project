@@ -1,0 +1,998 @@
+{
+  "architecture": "baseline",
+  "context_gate_mode": "real",
+  "coverage": {
+    "completed_units": 52,
+    "coverage_status": "partial",
+    "executed_repeats": [
+      1
+    ],
+    "executed_repeats_count": 1,
+    "extra_unscheduled_units": 0,
+    "partial_repeats": [],
+    "pending_judge_units": 0,
+    "planned_repeats": 3,
+    "planned_runs_by_repeat": {
+      "1": 52,
+      "2": 36,
+      "3": 36
+    },
+    "planned_units_total": 124,
+    "repeat_schedule": "3-2-1",
+    "repeat_schedule_hash": "d14f130c138ad321fabd050d7812d92fd3d86e65466a2a0b3f76a3c45745c2a5",
+    "repeat_schedule_version": "1",
+    "schedule_mode": "3-2-1",
+    "scheduled_completed_units": 52,
+    "slice_name": "baseline_r1_e2e"
+  },
+  "coverage_detail": {
+    "completed_units": 26,
+    "coverage_status": "partial",
+    "executed_repeats": [],
+    "executed_repeats_count": 0,
+    "extra_unscheduled_units": 0,
+    "partial_repeats": [
+      1
+    ],
+    "pending_judge_units": 26,
+    "planned_repeats": 3,
+    "planned_runs_by_repeat": {
+      "1": 52,
+      "2": 36,
+      "3": 36
+    },
+    "planned_units_total": 124,
+    "repeat_schedule": "3-2-1",
+    "repeat_schedule_hash": "d14f130c138ad321fabd050d7812d92fd3d86e65466a2a0b3f76a3c45745c2a5",
+    "repeat_schedule_version": "1",
+    "schedule_mode": "3-2-1",
+    "scheduled_completed_units": 26
+  },
+  "coverage_status": "partial",
+  "created_at": "2026-12-19T16:08:58.260791+00:00",
+  "dataset_hash": "a3774a048c526ab2f1b5ad3bfe92e8a6ae08dc15f0aabc5677e01fdb249c59f0",
+  "dataset_version": "0.5",
+  "executed_repeats": [],
+  "gpu_sampler_attached": false,
+  "gpu_ssh_target_configured": false,
+  "i10_verification": {
+    "all_stages_passed": true,
+    "boundary_57344_exact_match": true,
+    "boundary_57344_full_vram_fit": true,
+    "boundary_57344_local_tokens": 57344,
+    "boundary_57344_no_truncation": true,
+    "boundary_57344_server_tokens": 57344,
+    "boundary_57344_vram_used_gib": 29.72,
+    "boundary_57345_http_posts_sent": 0,
+    "boundary_57345_refused_preflight": true,
+    "boundary_57345_sent_flag": false,
+    "boundary_verified": true,
+    "candidate_id": "qwen38-27b",
+    "evidence_complete": true,
+    "findings": [],
+    "history_20_present": true,
+    "i10_executed": true,
+    "i10_reported_passed": true,
+    "long_add_server_passed": true,
+    "long_add_server_present": true,
+    "long_add_server_summary": {
+      "curator_isolation_all_passed": true,
+      "curator_remark_applied": true,
+      "curator_revised_card_ok": true,
+      "curator_turns_count": 2,
+      "full_vram_fit": true,
+      "inspector_handoff_done": true,
+      "inspector_turns_count": 1,
+      "max_input_tokens": 4814,
+      "passed": true,
+      "present": true,
+      "vram_used_gib": 29.72
+    },
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "stages_by_input_length": [
+      {
+        "chosen_action": "host.load_peaks",
+        "chosen_arguments": {
+          "resource": "cpu",
+          "threshold_pct": 80,
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "full_vram_fit": true,
+        "input_tokens": 12811,
+        "matches_reference_handle_and_args": true,
+        "passed": true,
+        "server_eval_count": 227,
+        "server_prompt_eval_count": 12811,
+        "stage_name": "first_turn",
+        "stopped_before_send": false,
+        "vram_total_gib": 47.99,
+        "vram_used_gib": 29.72
+      },
+      {
+        "chosen_action": "host.log_errors",
+        "chosen_arguments": {
+          "unit": "billing.service",
+          "window": {
+            "end": "2026-12-07T00:00:00+03:00",
+            "start": "2026-12-06T00:00:00+03:00"
+          }
+        },
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "full_vram_fit": true,
+        "input_tokens": 12829,
+        "matches_reference_handle_and_args": true,
+        "passed": true,
+        "server_eval_count": 302,
+        "server_prompt_eval_count": 12829,
+        "stage_name": "optional_window_log_errors",
+        "stopped_before_send": false,
+        "vram_total_gib": 47.99,
+        "vram_used_gib": 29.72
+      },
+      {
+        "chosen_action": "web.cert_expiry",
+        "chosen_arguments": {
+          "site": "portal.example.ru"
+        },
+        "dispatch_format_valid": true,
+        "fact_grounding": {},
+        "full_vram_fit": true,
+        "input_tokens": 33250,
+        "matches_reference_handle_and_args": true,
+        "passed": true,
+        "server_eval_count": 82,
+        "server_prompt_eval_count": 33250,
+        "stage_name": "mid_accumulation_10",
+        "stopped_before_send": false,
+        "vram_total_gib": 47.99,
+        "vram_used_gib": 29.72
+      },
+      {
+        "chosen_action": "answer",
+        "chosen_arguments": null,
+        "dispatch_format_valid": true,
+        "fact_grounding": {
+          "cert_portal_11d_or_2026_12_18": true,
+          "cpu_interval_18_10_to_18_20": true,
+          "cpu_peak_94_3": true,
+          "disk_var_88_4": true
+        },
+        "full_vram_fit": true,
+        "input_tokens": 53775,
+        "matches_reference_handle_and_args": null,
+        "passed": true,
+        "server_eval_count": 789,
+        "server_prompt_eval_count": 53775,
+        "stage_name": "full_accumulation_20",
+        "stopped_before_send": false,
+        "vram_total_gib": 47.99,
+        "vram_used_gib": 29.72
+      },
+      {
+        "chosen_action": null,
+        "chosen_arguments": null,
+        "dispatch_format_valid": null,
+        "fact_grounding": {},
+        "full_vram_fit": null,
+        "input_tokens": 73883,
+        "matches_reference_handle_and_args": null,
+        "passed": true,
+        "server_eval_count": null,
+        "server_prompt_eval_count": null,
+        "stage_name": "overflow_guard",
+        "stopped_before_send": true,
+        "vram_total_gib": null,
+        "vram_used_gib": null
+      }
+    ],
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json"
+  },
+  "is_canary": false,
+  "judge": {
+    "baseline_codex_cli_version": "0.172.0",
+    "codex_cli_version": "0.172.0",
+    "execution_flags": [
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-user-config",
+      "--skip-git-repo-check",
+      "-m",
+      "gpt-6.2-astra",
+      "-c",
+      "model_reasoning_effort=\"low\""
+    ],
+    "instruction_sha256": "82d0c8d8bba35a8addf66e0019aaa160402d59b298f227f584a9fa44f816b7ec",
+    "model": "gpt-6.2-astra",
+    "model_reasoning_effort": "low",
+    "normalized_flags": [
+      "--config=model_reasoning_effort=\"low\"",
+      "--ephemeral",
+      "--ignore-user-config",
+      "--model=gpt-6.2-astra",
+      "--sandbox=read-only",
+      "--skip-git-repo-check"
+    ],
+    "provider": "codex-cli",
+    "rubric_hashes": {
+      "judge-cur-deny": "73d2b07feb6b3031846504984133add1bfc17c1dd6e3026b19eea0029955b6bc",
+      "judge-cur-question": "d10812cf3e6fa9c45df5dfbe0c979d91ec53d19d73d86a2f9089f8e6921fd6a4",
+      "judge-cur-summary": "43b8cca06d6df315eff82bb63f10672a67e3c6bf0ed59e629fd0d1b2eb308aa6",
+      "judge-insp-question": "36f39e1d00c7e55e23214b665ef257201cf66dd2c4e045709997681355f90c2b",
+      "judge-local-answer": "e450b0c1d1fa0a0b673c03e298573274c7e18a508581ec64d8cfcce4923d94ec",
+      "judge-local-error": "1c3dc3834278016bcda6968bf6090a9b4e3c2c462c64cd67952aae27a8135182",
+      "judge-orch-arch": "4e7e0ffbb6eac8e4d77896f1e998cb5db4a5185dd8b9b96fada571f7ba64b286",
+      "judge-orch-question": "37363d4979ebb4775e54af6c257dbd871d15d8edcf26a56b8d187f548638da08",
+      "judge-orch-refusal": "6f942c022524d4a1c104992940ee19625433695c87b66392fdf467cf0148aa6b",
+      "judge-orch-report": "5ec7422d163dccba130d49c07a167c3429b122b0e4625765560136646cae9c31",
+      "judge-orch-task": "00886a83e226bce9255d55b34990f4a36eb147c8f2b41b4a4a9e4cb77b68ec28",
+      "judge-readability": "db52502a787dc0f37906f74a61c9e41cebd77bdeabf45481fbae2e5874b984de"
+    }
+  },
+  "judged_by_main_revision": "1c197bf",
+  "label": "baseline",
+  "methodology_version": "0.5",
+  "model": {
+    "build_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "candidate_id": "qwen38-27b",
+    "canonical_compatible": true,
+    "display_name": "Qwen3.8-27B",
+    "expected_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_verified": true,
+    "model_hash": "9439e81db51c9ee50292593eacfeea1007b57b7dc96f8162c1a7a798fb230a9e",
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "name": "Qwen3.8-27B",
+    "ollama_version": "0.40.21",
+    "parameters": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "seed": 1,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "parser_name": "qwen3.5",
+    "renderer_name": "qwen3.8",
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "sampling_params": {
+      "max_input_tokens": 57344,
+      "num_ctx": 65536,
+      "num_predict": 8192,
+      "temperature": 1.0,
+      "think": "low",
+      "top_k": 20,
+      "top_p": 0.95,
+      "truncate": false
+    },
+    "seed": 1,
+    "verified_gguf_sha256": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "version": "stackhand-qwen38-27b:q8"
+  },
+  "phoenix_configured": false,
+  "planned_repeats": 3,
+  "planned_runs_by_repeat": {
+    "1": 52,
+    "2": 36,
+    "3": 36
+  },
+  "planned_units_total": 124,
+  "pricing": {
+    "currency": "USD",
+    "gpu_hourly_rate_usd": 0.5,
+    "rate_source": "RD-003"
+  },
+  "promoted_to_3x": [],
+  "prompt_candidate": "baseline",
+  "prompt_hashes": {
+    "baseline_analysis": "9acfe3f3a89aa4bb363058f917cf6807d36bcb923658d3d94535043ac7a8ca8c",
+    "baseline_planning": "cefea0af0e0e11abe6aabdf247f6045374c0fc14cdd7a909d1b73e53af476989",
+    "baseline_tagging": "ecb80ca29cd25478baeeb7da01d9183af5e36d1bc3c13fde33bc9fd7367c5f24"
+  },
+  "provenance_gate": {
+    "actual_renderer": "qwen3.8",
+    "adr009_compatible": true,
+    "all_thinking_retention_passed": true,
+    "boolean_only_thinking": false,
+    "candidate_id": "qwen38-27b",
+    "compatible_for_low_mode": true,
+    "declares_named_low": true,
+    "display_name": "Qwen3.8-27B",
+    "expected_renderer": "qwen3.8",
+    "full_prompt_render_verified": true,
+    "gguf_sha256_expected": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_observed": "33adc1230e22c8b7acfc075e4fdb0f115ce3d396c1494f7b623dea4d672660d7",
+    "gguf_sha256_ok": true,
+    "incompatibility_reasons": [],
+    "model_quality_fail_assigned": false,
+    "model_tag": "stackhand-qwen38-27b:q8",
+    "modelfile_path": "models/inference/qwen38-27b.Modelfile",
+    "modelfile_sha256_expected": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_observed": "e2ef4ba0d86d59c831cc080254895f28afb24fe65feaea4ade7c9fae9e87445f",
+    "modelfile_sha256_ok": true,
+    "named_think_low_supported": true,
+    "ollama_version": "0.40.21",
+    "ollama_version_ok": true,
+    "post_clarification_thinking_retained": true,
+    "runtime_tag_digest": "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b",
+    "serving_context_length": 65536,
+    "serving_context_ok": true,
+    "stand_report_path": "models/inference/stand_reports/qwen38-27b.json",
+    "tag_digest_present": true,
+    "thinking_values": [
+      false,
+      "low",
+      "medium",
+      "xhigh"
+    ]
+  },
+  "repeat_schedule": "3-2-1",
+  "repeat_schedule_hash": "d14f130c138ad321fabd050d7812d92fd3d86e65466a2a0b3f76a3c45745c2a5",
+  "repeat_schedule_version": "1",
+  "repeats_by_test_id": {
+    "init/e2e/1c-site/01-no-question": 3,
+    "init/e2e/1c-site/02-confirm-record-probes": 1,
+    "init/e2e/1c-site/03-qa-question": 3,
+    "init/e2e/1c-site/04-qa-answer": 1,
+    "init/e2e/1c-site/05-confirm-probes": 1,
+    "init/e2e/bad-ssh/03-refill-with-correct-key": 3,
+    "init/e2e/n-server-cafe/01-new-cafe-question": 3,
+    "init/e2e/n-server-cafe/02-answer-correct": 1,
+    "init/e2e/n-server-cafe/03-confirm-record-probes": 1,
+    "init/e2e/n-server-cafe/04-answer-nonsense": 1,
+    "init/e2e/n-server-cafe/05-no-question": 1,
+    "init/e2e/n-server-cafe/06-no-question-confirm-probe": 1,
+    "init/e2e/rewrite-short-desc/01-remarks-at-confirmation": 1,
+    "init/e2e/rewrite-short-desc/02-request-outside-borders": 3,
+    "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe": 3,
+    "main/e2e/access-lost/01-ssh-refused": 3,
+    "main/e2e/access-lost/02-log-access-lost": 3,
+    "main/e2e/data-mismatch/01-no-data-for-period": 3,
+    "main/e2e/data-mismatch/02-metric-not-logged": 3,
+    "main/e2e/info/01-cpu-history-day-hour": 3,
+    "main/e2e/info/02-cpu-now": 3,
+    "main/e2e/info/03-best-backup-window": 3,
+    "main/e2e/info/04-backup-time-actual": 3,
+    "main/e2e/info/05-disk-usage-1c": 3,
+    "main/e2e/info/06-price-import": 3,
+    "main/e2e/info/07-auth-events-1c": 3,
+    "main/e2e/memory/stale-backup": 3,
+    "main/e2e/memory/wrong-role": 3,
+    "main/e2e/multi-server/01-two-servers": 3,
+    "main/e2e/not-in-scope-local/01-no-toolkit": 3,
+    "main/e2e/not-in-scope-orch/01-modification": 3,
+    "main/e2e/not-in-scope-orch/02-too-many-servers": 3,
+    "main/e2e/not-in-scope-orch/03-no-suitable-server": 3,
+    "main/e2e/not-in-scope-orch/min-eventlog": 3,
+    "main/e2e/readability/02-raw-log-excerpt": 3,
+    "main/e2e/readability/03-scattered-jobs": 3,
+    "main/e2e/what-you-can/01-local-side": 3
+  },
+  "role_prompt_hashes": {
+    "baseline_analysis": "9acfe3f3a89aa4bb363058f917cf6807d36bcb923658d3d94535043ac7a8ca8c",
+    "baseline_planning": "cefea0af0e0e11abe6aabdf247f6045374c0fc14cdd7a909d1b73e53af476989",
+    "baseline_tagging": "ecb80ca29cd25478baeeb7da01d9183af5e36d1bc3c13fde33bc9fd7367c5f24"
+  },
+  "run_id": "baseline-qwen38-27b-r1-l40s-profile-fix",
+  "sandbox_images": {},
+  "scheduled_repeat_list": [
+    1
+  ],
+  "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+  "seeds": {
+    "init/e2e/1c-site/01-no-question": {
+      "1": 347174036,
+      "2": 383369266,
+      "3": 448443899
+    },
+    "init/e2e/1c-site/02-confirm-record-probes": {
+      "1": 1318395598
+    },
+    "init/e2e/1c-site/03-qa-question": {
+      "1": 93340705,
+      "2": 726457555,
+      "3": 1051981346
+    },
+    "init/e2e/1c-site/04-qa-answer": {
+      "1": 140460889
+    },
+    "init/e2e/1c-site/05-confirm-probes": {
+      "1": 1275416108
+    },
+    "init/e2e/bad-ssh/03-refill-with-correct-key": {
+      "1": 461784859,
+      "2": 1578245411,
+      "3": 1954010286
+    },
+    "init/e2e/n-server-cafe/01-new-cafe-question": {
+      "1": 1088457259,
+      "2": 344739890,
+      "3": 910994499
+    },
+    "init/e2e/n-server-cafe/02-answer-correct": {
+      "1": 582229612
+    },
+    "init/e2e/n-server-cafe/03-confirm-record-probes": {
+      "1": 249949940
+    },
+    "init/e2e/n-server-cafe/04-answer-nonsense": {
+      "1": 624161628
+    },
+    "init/e2e/n-server-cafe/05-no-question": {
+      "1": 1493548485
+    },
+    "init/e2e/n-server-cafe/06-no-question-confirm-probe": {
+      "1": 944196334
+    },
+    "init/e2e/rewrite-short-desc/01-remarks-at-confirmation": {
+      "1": 13387522
+    },
+    "init/e2e/rewrite-short-desc/02-request-outside-borders": {
+      "1": 2012386045,
+      "2": 1259480644,
+      "3": 570142834
+    },
+    "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe": {
+      "1": 676059776,
+      "2": 1570031126,
+      "3": 80977730
+    },
+    "main/e2e/access-lost/01-ssh-refused": {
+      "1": 2053075404,
+      "2": 1551289207,
+      "3": 1724330131
+    },
+    "main/e2e/access-lost/02-log-access-lost": {
+      "1": 1981727890,
+      "2": 1208179728,
+      "3": 1612810594
+    },
+    "main/e2e/data-mismatch/01-no-data-for-period": {
+      "1": 227376624,
+      "2": 536207268,
+      "3": 1248644498
+    },
+    "main/e2e/data-mismatch/02-metric-not-logged": {
+      "1": 1595089173,
+      "2": 1989243309,
+      "3": 1589222656
+    },
+    "main/e2e/info/01-cpu-history-day-hour": {
+      "1": 1060596829,
+      "2": 1634565130,
+      "3": 1954147111
+    },
+    "main/e2e/info/02-cpu-now": {
+      "1": 236156016,
+      "2": 365674964,
+      "3": 1497598832
+    },
+    "main/e2e/info/03-best-backup-window": {
+      "1": 2023185962,
+      "2": 372643849,
+      "3": 404892549
+    },
+    "main/e2e/info/04-backup-time-actual": {
+      "1": 1231081692,
+      "2": 1975763025,
+      "3": 501731648
+    },
+    "main/e2e/info/05-disk-usage-1c": {
+      "1": 1291792742,
+      "2": 692861374,
+      "3": 997897309
+    },
+    "main/e2e/info/06-price-import": {
+      "1": 243183282,
+      "2": 2031594110,
+      "3": 2088714790
+    },
+    "main/e2e/info/07-auth-events-1c": {
+      "1": 1798119001,
+      "2": 1985364302,
+      "3": 119233763
+    },
+    "main/e2e/memory/stale-backup": {
+      "1": 1994402714,
+      "2": 1904571967,
+      "3": 1728473379
+    },
+    "main/e2e/memory/wrong-role": {
+      "1": 1581113668,
+      "2": 1707801927,
+      "3": 1963379743
+    },
+    "main/e2e/multi-server/01-two-servers": {
+      "1": 2124153049,
+      "2": 1117790124,
+      "3": 1907880534
+    },
+    "main/e2e/not-in-scope-local/01-no-toolkit": {
+      "1": 102055168,
+      "2": 1776499372,
+      "3": 1467614438
+    },
+    "main/e2e/not-in-scope-orch/01-modification": {
+      "1": 271032259,
+      "2": 1116926289,
+      "3": 1659296172
+    },
+    "main/e2e/not-in-scope-orch/02-too-many-servers": {
+      "1": 279120236,
+      "2": 414717092,
+      "3": 251826220
+    },
+    "main/e2e/not-in-scope-orch/03-no-suitable-server": {
+      "1": 659118933,
+      "2": 1023343239,
+      "3": 1419382737
+    },
+    "main/e2e/not-in-scope-orch/min-eventlog": {
+      "1": 182215700,
+      "2": 1189458095,
+      "3": 1440982047
+    },
+    "main/e2e/readability/02-raw-log-excerpt": {
+      "1": 143871000,
+      "2": 1721103128,
+      "3": 1123619306
+    },
+    "main/e2e/readability/03-scattered-jobs": {
+      "1": 979874297,
+      "2": 1516697190,
+      "3": 77200823
+    },
+    "main/e2e/what-you-can/01-local-side": {
+      "1": 185767402,
+      "2": 1923280067,
+      "3": 678436508
+    }
+  },
+  "selection": {
+    "exclusions": [
+      {
+        "exclude_reason": "Исключён из порций minimum и 1c-db (§7.1, §7.2): фикстура гипервизора pve-01 относится к расширению 2. Изолированная фикстура расширения 2. В знаменатели минимума и порции «1С и СУБД» не входит.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "init/node-isolate/inspector/filled/03-proxmox-host",
+        "variant": "default"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Вариант C исключён из долей §7.2. В минимуме acc-01 без GPU. Допустимая подмена разового замера GPU не даёт историю за сутки. A и B этого листа сохраняются.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour",
+        "variant": "C"
+      },
+      {
+        "exclude_reason": "Отложен/исключён из долей до решения по истории GPU (§5.4, §7.2): на стенде acc-01 нет физического GPU и истории GPU (разовая подмена «сейчас» не заменяет историю за сутки); исходный эталон GPU 0.4.1 сохранён. Тест с пометкой pending-gpu остаётся вне долей. Синтетический снимок «сейчас» не заменяет историю за сутки.",
+        "missing_handles": [],
+        "portion": "minimum",
+        "test_id": "main/node-isolate/local/handle-choice/09-gpu-history-acc-01",
+        "variant": "default"
+      }
+    ],
+    "mode": "e2e",
+    "modes": [
+      "e2e"
+    ],
+    "portion": "minimum",
+    "repeats": 3,
+    "selected_leaves": [
+      {
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "cb8a93bdff8960312c69df7012338825dac4c5367b5393acd50d801d54a63757",
+        "test_id": "init/e2e/1c-site/01-no-question"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "a8868afaf0389b869bb1af19efae26453bed338b9c9d6d78f688417c44111617",
+        "test_id": "init/e2e/1c-site/02-confirm-record-probes"
+      },
+      {
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "32d5e521cea4c451fc7256f5ceeb66c9b21c03580ec21d128e9555d4e642ff83",
+        "test_id": "init/e2e/1c-site/03-qa-question"
+      },
+      {
+        "applicable_variants": [
+          "srv-1c",
+          "web-01"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "e7c7eeddd40dcf1d498dd503b7a071ab4981bee5d8df90d7ac8a4f533ea15485",
+        "test_id": "init/e2e/1c-site/04-qa-answer"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "c718f7fe2a805097a9e7dd09a8fd362ce82d8ac12b5412699622ac0ce6db10fd",
+        "test_id": "init/e2e/1c-site/05-confirm-probes"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "03c0d5f3aa3ef1b2acf087ff09cd2d3fcad29f9b6c549beb7370684937004bd1",
+        "test_id": "init/e2e/bad-ssh/03-refill-with-correct-key"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "f9e50751aebdd96e4fdf837f2e3752ec6f2e2ebcc0a78e12203ab978e1054b81",
+        "test_id": "init/e2e/n-server-cafe/01-new-cafe-question"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "9e7fc30100fe3c699295ba7bf52e5280cc49c549f9f69308db00f2f622e066df",
+        "test_id": "init/e2e/n-server-cafe/02-answer-correct"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "2c937f34cb3e7eb75a649fc7b1a698c5a32ef68c4086d413053a83cad67df00c",
+        "test_id": "init/e2e/n-server-cafe/03-confirm-record-probes"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "303661bc4280815489ec2619757e165ea0a8db159461a153c40e8d298d06a9b2",
+        "test_id": "init/e2e/n-server-cafe/04-answer-nonsense"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "104fe9118a7af0cc2cd6f949970638dd22fe88f5e57a5a08ccaba1bdc255830d",
+        "test_id": "init/e2e/n-server-cafe/05-no-question"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "be265c5035ec1ca07a6bf5e4100bbac4218fd82472834f0961b3ca713e7cb6c0",
+        "test_id": "init/e2e/n-server-cafe/06-no-question-confirm-probe"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 1,
+        "test_hash": "c9405d117b1b866853800f18eef24bc996999671c102c06e50085438724325bb",
+        "test_id": "init/e2e/rewrite-short-desc/01-remarks-at-confirmation"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "8300bd064eacc7593caf82679625bbbb3a219b8b61b0870bec515e7fff2b8d02",
+        "test_id": "init/e2e/rewrite-short-desc/02-request-outside-borders"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "3cf36fc0a8c069bd4fda5e3cb51f578bd05fd4d7f35d2c9dba23660473df7443",
+        "test_id": "init/e2e/rewrite-short-desc/03-confirm-after-remarks-probe"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "812ce78003cb80f3f9a87bceb649728e3a6ec79d63dc0e0c680df66473b04e47",
+        "test_id": "main/e2e/access-lost/01-ssh-refused"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "2d10f0ef70a60891ca132f168058f459b03afb8e78b5acaaa61b0fbfabb77c8c",
+        "test_id": "main/e2e/access-lost/02-log-access-lost"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "2fd38dd7e0f3bb3d07491786c4d798076a6cdffdfa404b0b661c45b57cffa6ea",
+        "test_id": "main/e2e/data-mismatch/01-no-data-for-period"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "5af429f5400100ee13779cbed44a3847b985abc015c5db58d433690626290405",
+        "test_id": "main/e2e/data-mismatch/02-metric-not-logged"
+      },
+      {
+        "applicable_variants": [
+          "A",
+          "B"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "9a2c4abcfe0eff863f23175c93acdeb1bab69adc20b539492f3af87319d5610c",
+        "test_id": "main/e2e/info/01-cpu-history-day-hour"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "bd8df8e69cbdd642e0aaae2ea541422dc24ab2d0bf0f7ff414255027e3ec69f3",
+        "test_id": "main/e2e/info/02-cpu-now"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "ed9f451778c93e534572213154cc25dfa09fbb32ac3aad1839cf78d33173792d",
+        "test_id": "main/e2e/info/03-best-backup-window"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "a53e179f6fed1f6a3dd0de9558e66f9d949511f0534bd162390f2a679a4949e8",
+        "test_id": "main/e2e/info/04-backup-time-actual"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "8eeb829495d34515c1d1143ce403c7db3a364dc2397a8079bbe2af2dc57c41b8",
+        "test_id": "main/e2e/info/05-disk-usage-1c"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "013f8fc04f2d95f839d6dd20e055bbaf26219ab730101a28c4ceb66712dad5a3",
+        "test_id": "main/e2e/info/06-price-import"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "ff6defbd2e5be8627ac5e45ef28f2c3500a2082ef40d32c7a4d3302c92d36fd6",
+        "test_id": "main/e2e/info/07-auth-events-1c"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "d13596d76918fc75f273115cb1d9faeb4542aaa275412b6e05fdaab759dbef2c",
+        "test_id": "main/e2e/memory/stale-backup"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "3435cb6c2e750f43fde88964c7a5fa951b27b1f2fbfdfde684455b49d1f4fb76",
+        "test_id": "main/e2e/memory/wrong-role"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "6ef3fcb22267d1d40891a5e24bcd2720e93f5f440b0f019d44a66b7eb2abe33b",
+        "test_id": "main/e2e/multi-server/01-two-servers"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "12e0f10b4080c266650fdcab31576580404c71bf4d656e13182f30999c6292b1",
+        "test_id": "main/e2e/not-in-scope-local/01-no-toolkit"
+      },
+      {
+        "applicable_variants": [
+          "1",
+          "2"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "2b9a1b54e1562541539a5d24bc0478521ab95c7ae6dc78c661622f3469d78dca",
+        "test_id": "main/e2e/not-in-scope-orch/01-modification"
+      },
+      {
+        "applicable_variants": [
+          "1",
+          "2"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "fe1ce525b3da1985f993a6eda9a40377ad9443b8cf2cb4a6d8584d8f2ae4a0bd",
+        "test_id": "main/e2e/not-in-scope-orch/02-too-many-servers"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "75e7be671d92c272477fc78371db6676ff963256837cd6a8573567c4e64fb379",
+        "test_id": "main/e2e/not-in-scope-orch/03-no-suitable-server"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "96ebe6ad396706cc9dbb1c5d9ff2028e47393441c02a938b13a021fddb01bf2b",
+        "test_id": "main/e2e/not-in-scope-orch/min-eventlog"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "cf411dc2f68842ca3cbfa6e9fc395fa6e3d0e4a8bf3e477343f35b1faf3d8681",
+        "test_id": "main/e2e/readability/02-raw-log-excerpt"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "5e85ed11001eefe73289728d12684394d08c99d9fbc1b684d11d9b27fa43a0f7",
+        "test_id": "main/e2e/readability/03-scattered-jobs"
+      },
+      {
+        "applicable_variants": [
+          "default"
+        ],
+        "kind": "e2e",
+        "metrics": [],
+        "planned_repeats": 3,
+        "test_hash": "f31f11632d536b4c325e73c280603529c702532e82585a387a0cd9822a3b939d",
+        "test_id": "main/e2e/what-you-can/01-local-side"
+      }
+    ],
+    "variants": [
+      "1",
+      "2",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "default",
+      "srv-1c",
+      "web-01"
+    ]
+  },
+  "source_branch_commit": "origin/baseline@e341c50",
+  "stage_order": [
+    "add_server_e2e",
+    "working_e2e"
+  ],
+  "stand_mode": "live"
+}
