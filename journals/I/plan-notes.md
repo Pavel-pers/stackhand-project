@@ -9,14 +9,14 @@
 - Senior O (Observability): `3ce46d6a-45c1-49ca-bbdd-d809845c8d6d`
 
 ## Status Summary
-- **ALL Group I Waves (`I-1..I-15`) 100% COMPLETE!** (`303/303` in `pytests/inference/` [0 skips], `ruff` & `mypy` 0 errors across 36 files, `ZERO-LEAK OK`; live `O-02-T09` TTFT closed `100%` [`run_id=7d0b824dc2`], and completed live `489/489` `O-06` leader run `runs/o06-qwen38-27b/` independently reconciled **`2,801/2,801` matched, `0` unexplained discrepancies**, `2,156/2,156` exact token parity, `2,156/2,158` live server TTFT parity, dual-view Invariant 6 GPU honesty!).
+- **ALL Group I Waves (`I-1..I-16`) 100% COMPLETE!** (`308/308` in `pytests/inference/` [0 skips], `ruff` & `mypy` 0 errors across 36 files, `ZERO-LEAK OK`; live `O-02-T09` TTFT closed `100%` [`run_id=7d0b824dc2`]; open `489/489` `O-06` reconciled **`2,801/2,801` matched, `0` unexplained**; closed holdout `24/24` `O-06` reconciled **`529/529` matched across 13 sections, `0` unexplained**, `219/219` exact token/TTFT/HW-GPU/wire parity, `0` holdout prose leaks!).
 
-## Remaining Watchpoints (Post-O-06 Author Sign-Off & O-07)
-1. **Author Governance Gates (Transparently Surfaced, Non-Group-I):** R1 manual judge spot-check (`0/137`, awaiting project authors), explicit project-author release decision (`auto_rollback=False`), and open holdout split gap in frozen `0.5` (`RD-008`).
-2. **Optional Group E Follow-Up (Documented in `o06_27b_reconciliation.{json,md}`):** Leaf-level Cartesian variant-metric expansion on 3 multi-variant leaves (`log-summary`, `03-too-many-servers`, `16-two-servers-composition`) marks passing repeats `incomplete` in `summary.json` when disjoint variants test different metrics; Group I reported both views transparently (`0` arithmetic discrepancies).
+## Remaining Watchpoints (Post-O-06 Author Sign-Off)
+1. **Author Governance Gates (Transparently Surfaced, Non-Group-I):** R1 manual judge spot-check (open & holdout) and explicit project-author release decision (`auto_rollback=False`).
+2. **Optional Group E Follow-Up (Documented in `o06_27b_reconciliation.{json,md}`):** Leaf-level Cartesian variant-metric expansion on 3 multi-variant leaves (`log-summary`, `03-too-many-servers`, `16-two-servers-composition`) in open `0.5` `summary.json`.
 3. **Worktree Note:** `coder-I/frontend/node_modules` lacks `echarts` (added in `O-05`) if full-repo TypeScript compile test is run inside `coder-I`.
 
 ## Closed Watchpoints
-- [x] `I-1..I-14` (incl. live `I-12b` `O-02-T09`) — ALL CLOSED & MERGED (`main@433d772`).
-- [x] `I-15` (Independent `I12` reconciliation of completed `489/489` `runs/o06-qwen38-27b/`: `o06_reconciliation.py`, persisted sanitized `o06_27b_reconciliation.{json,md}` + README upsert, `2,801/2,801` matched with `0` unexplained discrepancies, `2,156/2,156` exact token parity, `2,156/2,158` live server TTFT parity, dual-view Invariant 6 GPU honesty, `303/303` `pytests/inference/`) — **CLOSED (`3adc3a7`, ready for merge)!**
+- [x] `I-1..I-15` (incl. live `O-02-T09` & open `489/489` `O-06` `I12` reconciliation) — ALL CLOSED & MERGED (`main@87a3c73`).
+- [x] `I-16` (Independent `I12` closed-holdout reconciliation of `24/24` `runs/o06-holdout-qwen38-27b/`: `o06_27b_holdout_reconciliation.{json,md}` + README upsert, `529/529` matched across 13 sections with `0` unexplained discrepancies, `219/219` exact token/TTFT/HW-GPU/bundle-wire parity, `assert_closed_holdout_report_sanitized` `ZERO-LEAK OK` across 968 prose snippets & 16 public IPs, `308/308` `pytests/inference/`) — **CLOSED (`c22c164`, ready for merge)!**
 - [ ] **Trigger: Any SDK upgrade (`langchain-ollama`, `langchain-core`, `ollama`, `httpx`)** → Re-run `test_pinned_sdk_baseline_reproduces_four_loss_modes`.
