@@ -897,16 +897,59 @@ SIX_SUBMODULES = ("actions", "context", "projections", "roles", "serialization",
 
 
 def test_six_submodules_explicit_all_hygiene() -> None:
-    """All 6 core submodules expose explicit, complete, duplicate-free `__all__` without `_` helpers."""
+    """All 6 core submodules expose explicit, complete, duplicate-free `__all__` without `_` helpers.
+
+    Also enforces the AG-02 PEP 562 lazy export invariant on `stackhand/agents/__init__.py`:
+    zero eager relative submodule imports at top level, and 100% parity between `_EXPORTS`,
+    `__all__`, and `if TYPE_CHECKING:` stubs.
+    """
     init_source = (AGENTS_DIR / "__init__.py").read_text(encoding="utf-8")
     init_tree = ast.parse(init_source)
-    reexports_by_mod: dict[str, set[str]] = {mod: set() for mod in SIX_SUBMODULES}
+
+    # Zero eager relative submodule imports at module top level (PEP 562 lazy package barrel).
+    eager_relative = [
+        node.module
+        for node in init_tree.body
+        if isinstance(node, ast.ImportFrom) and node.level >= 1
+    ]
+    assert not eager_relative, (
+        f"stackhand/agents/__init__.py must not eagerly import submodules: {eager_relative}"
+    )
+
+    # Extract `if TYPE_CHECKING:` stubs and verify 100% parity with `_EXPORTS` and `__all__`.
+    tc_exports: dict[str, tuple[str, str]] = {}
     for node in init_tree.body:
-        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module in reexports_by_mod:
-            for alias in node.names:
-                reexports_by_mod[node.module].add(alias.name)
+        if (
+            isinstance(node, ast.If)
+            and isinstance(node.test, ast.Name)
+            and node.test.id == "TYPE_CHECKING"
+        ):
+            for stmt in node.body:
+                if isinstance(stmt, ast.ImportFrom) and stmt.level == 1 and stmt.module:
+                    for alias in stmt.names:
+                        export_name = alias.asname or alias.name
+                        tc_exports[export_name] = (f".{stmt.module}", alias.name)
+
+    lazy_exports: dict[str, tuple[str, str]] = agents_pkg._EXPORTS
+    assert isinstance(lazy_exports, dict) and lazy_exports
+    assert lazy_exports == tc_exports, (
+        "stackhand/agents/__init__.py `_EXPORTS` and `if TYPE_CHECKING:` stubs drifted: "
+        f"only_in_exports={sorted(set(lazy_exports) - set(tc_exports))}, "
+        f"only_in_tc={sorted(set(tc_exports) - set(lazy_exports))}"
+    )
+    assert set(agents_pkg.__all__) == set(lazy_exports), (
+        "stackhand/agents/__init__.py `__all__` and `_EXPORTS` keys drifted"
+    )
+
+    reexports_by_mod: dict[str, set[str]] = {mod: set() for mod in SIX_SUBMODULES}
+    for export_name, (rel_mod, attr_name) in lazy_exports.items():
+        mod_short = rel_mod.lstrip(".")
+        if mod_short in reexports_by_mod:
+            assert export_name == attr_name
+            reexports_by_mod[mod_short].add(attr_name)
 
     for mod_name in SIX_SUBMODULES:
+        assert reexports_by_mod[mod_name], f"Expected re-exports from stackhand.agents.{mod_name}"
         mod = importlib.import_module(f"stackhand.agents.{mod_name}")
         assert hasattr(mod, "__all__"), f"stackhand.agents.{mod_name} must define __all__"
         exported = mod.__all__

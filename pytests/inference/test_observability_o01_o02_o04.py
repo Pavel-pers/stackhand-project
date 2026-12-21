@@ -54,16 +54,9 @@ from stackhand.inference import (
     ADD_SESSION_CALL_LIMIT,
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_SOURCE,
-    DEFAULT_TTFT_MEASURER,
-    EXPECTED_TTFT_CLOCK,
     GPU_MEASUREMENT_SOURCE,
     QWEN38_27B_PROFILE,
     REASONING_CONTENT_KEY,
-    STACKHAND_ATTEMPT_ID_HEADER,
-    STACKHAND_TTFT_CLOCK_HEADER,
-    STACKHAND_TTFT_FIRST_TOKEN_HEADER,
-    STACKHAND_TTFT_MEASURER_HEADER,
-    STACKHAND_TTFT_START_HEADER,
     WORK_SESSION_CALL_LIMIT,
     ContextBudgetGate,
     Failure,
@@ -104,7 +97,16 @@ from stackhand.inference.stand.i11_runner import (
     compute_minimal_e2e_ns,
     run_i11_live_paths,
 )
-from stackhand.inference.types import OLLAMA_TARGET_VERSION
+from stackhand.inference.types import (
+    DEFAULT_TTFT_MEASURER,
+    EXPECTED_TTFT_CLOCK,
+    OLLAMA_TARGET_VERSION,
+    STACKHAND_ATTEMPT_ID_HEADER,
+    STACKHAND_TTFT_CLOCK_HEADER,
+    STACKHAND_TTFT_FIRST_TOKEN_HEADER,
+    STACKHAND_TTFT_MEASURER_HEADER,
+    STACKHAND_TTFT_START_HEADER,
+)
 
 TEST_CONFIG = QWEN38_27B_PROFILE.to_model_config(seed=42)
 STATIC_LOCAL_PROMPT = "Инструкция локального агента Stackhand (O-02)."

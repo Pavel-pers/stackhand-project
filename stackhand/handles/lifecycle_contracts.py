@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, runtime_checkable
 
 ReceiptOutcome = Literal["ready", "failed_clean", "failed_residual", "unknown"]
 CompensationOutcome = Literal["cleaned", "partial", "unknown"]
@@ -221,13 +221,69 @@ class ServerRemovalResult:
     warning: str | None = None
 
 
+@runtime_checkable
+class TransportCredentialsLike(Protocol):
+    """Structural protocol satisfied by backend SSH transport credentials (e.g. ``TransportCredentials``)."""
+
+    @property
+    def ip(self) -> str: ...
+
+    @property
+    def user(self) -> str: ...
+
+    def get_ssh_key(self) -> str: ...
+
+
+@runtime_checkable
+class InstallIntentLike(Protocol):
+    """Structural protocol satisfied by persisted install intents (e.g. ``InstallIntent``)."""
+
+    @property
+    def operation_id(self) -> str: ...
+
+    @property
+    def server_id(self) -> str: ...
+
+    @property
+    def manifest_version(self) -> str: ...
+
+    @property
+    def tags(self) -> Sequence[str]: ...
+
+
+@runtime_checkable
+class RightsRecheckResultLike(Protocol):
+    """Structural protocol satisfied by pre-mutation rights recheck results."""
+
+    @property
+    def ok(self) -> bool: ...
+
+    @property
+    def detail(self) -> str: ...
+
+
+@runtime_checkable
+class RightsRecheckerLike(Protocol):
+    """Structural protocol satisfied by pre-mutation rights recheckers."""
+
+    async def recheck(
+        self,
+        credentials: Any,
+        supported_tags: Sequence[str],
+    ) -> RightsRecheckResultLike: ...
+
+
 __all__ = [
     "CompensationOutcome",
     "CompensationReceipt",
+    "InstallIntentLike",
     "InstallManifestSpec",
     "InstallReceipt",
     "ReceiptOutcome",
     "RequiredSourceSpec",
+    "RightsRecheckResultLike",
+    "RightsRecheckerLike",
     "ServerCleanupOutcome",
     "ServerRemovalResult",
+    "TransportCredentialsLike",
 ]

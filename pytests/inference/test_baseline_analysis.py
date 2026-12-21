@@ -41,6 +41,13 @@ from stackhand.eval.runner import (
     run_system_i06_scenario,
 )
 from stackhand.inference import (
+    ScriptedAttemptClient,
+    ScriptedProvenance,
+    SessionCallBudget,
+    make_scripted_failure,
+)
+from stackhand.inference import baseline as baseline_mod
+from stackhand.inference.baseline import (
     DEFAULT_ADR008_JSON_FILENAME,
     DEFAULT_ADR008_MD_FILENAME,
     DEFAULT_GPU_HOURLY_RATE_USD,
@@ -59,9 +66,6 @@ from stackhand.inference import (
     LatencyInterval,
     RepeatScheduleSpec,
     RollbackBuildSpec,
-    ScriptedAttemptClient,
-    ScriptedProvenance,
-    SessionCallBudget,
     analyze_eval_cycle,
     assert_adr008_artifact_clean,
     build_i12_adr008_analysis,
@@ -77,7 +81,6 @@ from stackhand.inference import (
     load_eval_cycle,
     load_journal_events,
     load_stand_provenance,
-    make_scripted_failure,
     normalize_coverage_status,
     partition_scheduled_and_extra_observations,
     render_adr008_markdown,
@@ -88,7 +91,6 @@ from stackhand.inference import (
     validate_series_integrity,
     write_i12_adr008_artifacts,
 )
-from stackhand.inference import baseline as baseline_mod
 from stackhand.inference.baseline import main as baseline_cli_main
 from stackhand.inference.stand.i11_runner import I11_README_MARKER, load_topology_coordinates
 

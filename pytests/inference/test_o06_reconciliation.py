@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 import stackhand.inference as inf
+import stackhand.inference.stand.o06_reconciliation as o06_mod
 from stackhand.inference.baseline import (
     I12_E19_A10_README_MARKER,
     I12_README_MARKER,
@@ -839,8 +840,8 @@ def _write_synthetic_run_dir(
     return run_dir
 
 
-def test_lazy_exports_from_stackhand_inference() -> None:
-    """All Wave I-15 reconciliation symbols are lazily exported from stackhand.inference."""
+def test_o06_reconciliation_exports_pruned_from_package_root() -> None:
+    """Wave I-15 reconciliation symbols live on o06_reconciliation, not stackhand.inference root."""
     for name in (
         "DEFAULT_O06_RECONCILIATION_JSON_FILENAME",
         "DEFAULT_O06_RECONCILIATION_MD_FILENAME",
@@ -854,7 +855,8 @@ def test_lazy_exports_from_stackhand_inference() -> None:
         "render_o06_readme_section",
         "write_o06_reconciliation_artifacts",
     ):
-        assert hasattr(inf, name), f"Missing lazy export {name}"
+        assert hasattr(o06_mod, name), f"Missing export {name} on o06_reconciliation"
+        assert not hasattr(inf, name), f"Stand-only export {name} should not be on stackhand.inference root"
     assert normalize_role_name("local") == "local_agent"
     assert normalize_role_name("orchestrator") == "orchestrator"
     assert normalize_run_dir_label("/tmp/some/o06-qwen38-27b") == "runs/o06-qwen38-27b"
@@ -1859,8 +1861,8 @@ def _write_synthetic_closed_holdout_run_dir(
     return run_dir, sched_hash
 
 
-def test_holdout_lazy_exports_from_stackhand_inference() -> None:
-    """All Wave I-16 closed-holdout constants & sanitizer are lazily exported from stackhand.inference."""
+def test_holdout_exports_from_o06_reconciliation_and_pruned_from_package_root() -> None:
+    """Wave I-16 closed-holdout constants live on o06_reconciliation, not stackhand.inference root."""
     for name in (
         "DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME",
         "DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME",
@@ -1872,11 +1874,12 @@ def test_holdout_lazy_exports_from_stackhand_inference() -> None:
         "DEFAULT_O06_HOLDOUT_PLANNED_UNITS",
         "assert_closed_holdout_report_sanitized",
     ):
-        assert hasattr(inf, name), f"Missing lazy export {name}"
-    assert inf.DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME == "o06_27b_holdout_reconciliation.json"
-    assert inf.DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME == "o06_27b_holdout_reconciliation.md"
-    assert inf.O06_27B_HOLDOUT_README_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->"
-    assert inf.O06_27B_HOLDOUT_README_END_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->"
+        assert hasattr(o06_mod, name), f"Missing export {name} on o06_reconciliation"
+        assert not hasattr(inf, name), f"Stand-only export {name} should not be on stackhand.inference root"
+    assert o06_mod.DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME == "o06_27b_holdout_reconciliation.json"
+    assert o06_mod.DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME == "o06_27b_holdout_reconciliation.md"
+    assert o06_mod.O06_27B_HOLDOUT_README_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->"
+    assert o06_mod.O06_27B_HOLDOUT_README_END_MARKER == "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->"
 
 
 def test_synthetic_closed_holdout_reconciliation_bundle_wire_and_cli_gates(tmp_path: Path) -> None:

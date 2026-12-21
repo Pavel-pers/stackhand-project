@@ -24,12 +24,10 @@ from stackhand.handles import (
     SOURCES_BY_NAME,
     CommandResult,
     DirEntry,
-    FileBoundary,
     HandleError,
     HandleExecutor,
     HostRuntimeContext,
     Observation,
-    ObservedSourceFile,
     PathStat,
     ToolkitManifest,
     TransportFailure,
@@ -38,6 +36,7 @@ from stackhand.handles import (
     parse_observation_stream,
     verify_manifest_readiness,
 )
+from stackhand.handles.boundaries import FileBoundary, ObservedSourceFile
 from stackhand.handles.profiles import extract_backup_dirs_from_passport
 from stackhand.sandbox.history_builder import (
     HistoryBundle,

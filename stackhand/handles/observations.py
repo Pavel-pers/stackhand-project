@@ -835,37 +835,42 @@ def _matches_entry_tags(obs: ParsedObservation, entry: SourceManifestEntry) -> b
     return not (entry.input_id is not None and obs.input_id != entry.input_id)
 
 
-def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceManifestEntry) -> bool:
-    if obs.is_coverage:
+def validate_periodic_fields(
+    src: str,
+    name: str,
+    tags: Mapping[str, Any],
+    fields: Mapping[str, Any],
+) -> bool:
+    """Validate that a periodic/snapshot observation carries canonical domain fields for ``src``."""
+    if fields.get("record_class") == "coverage":
         return False
-    fields = obs.fields
 
-    if entry.src == "cpu":
+    if src == "cpu":
         # H-P4-T04: percentage CPU requires 2nd comparable sample (usage_* in 0..100).
         return any(
             is_finite_number(fields.get(k)) and 0.0 <= float(fields[k]) <= 100.0
             for k in _CPU_PERCENT_FIELDS
         )
 
-    if entry.src == "mem":
+    if src == "mem":
         return any(is_finite_number(fields.get(k)) for k in _MEM_FIELDS)
 
-    if entry.src == "diskio":
+    if src == "diskio":
         return any(is_finite_number(fields.get(k)) for k in _DISKIO_FIELDS)
 
-    if entry.src == "gpu":
+    if src == "gpu":
         return any(is_finite_number(fields.get(k)) for k in _GPU_FIELDS)
 
-    if entry.src == "volumes":
+    if src == "volumes":
         return any(is_finite_number(fields.get(k)) for k in _VOLUME_FIELDS)
 
-    if entry.src == "dirs":
+    if src == "dirs":
         return any(is_finite_number(fields.get(k)) for k in ("size_bytes", "size", "count", "logical_bytes"))
 
-    if entry.src == "process":
+    if src == "process":
         return any(is_finite_number(val) for key, val in fields.items() if key != "record_class")
 
-    if entry.src == "jobs":
+    if src == "jobs":
         if isinstance(fields.get("jobs"), list):
             return True
         if is_finite_number(fields.get("jobs_count")) and float(fields["jobs_count"]) >= 0:
@@ -877,7 +882,7 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
                 return False
         return False
 
-    if entry.src == "backup_files":
+    if src == "backup_files":
         # H-P4-T04: readable empty dir emits status="ok" & file_count=0; unreadable dir emits no valid snapshot.
         if fields.get("status") != "ok":
             return False
@@ -890,31 +895,37 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
                 return False
         return False
 
-    if entry.src == "web_probe":
+    if src == "web_probe":
         return any(
             k in fields and (is_finite_number(fields[k]) or is_non_empty_str(fields[k]))
             for k in _WEB_PROBE_FIELDS
         )
 
-    if entry.src == "container_resources":
+    if src == "container_resources":
         # Empty Docker Engine requires fresh `docker` metric with `n_containers >= 0` (NOT just n_containers_running=0).
-        if obs.name == "docker":
+        if name == "docker":
             n_containers = fields.get("n_containers")
             return is_finite_number(n_containers) and float(n_containers) >= 0
-        if obs.name == "docker_container_status":
+        if name == "docker_container_status":
             return any(
                 is_finite_number(val) or isinstance(val, bool) or is_non_empty_str(val)
                 for val in fields.values()
             )
         if (
-            obs.name in _DOCKER_CONTAINER_MEASUREMENTS
-            or is_non_empty_str(obs.tags.get("container_name"))
-            or is_non_empty_str(obs.tags.get("container_id"))
+            name in _DOCKER_CONTAINER_MEASUREMENTS
+            or is_non_empty_str(tags.get("container_name"))
+            or is_non_empty_str(tags.get("container_id"))
         ):
             return any(is_finite_number(val) for val in fields.values())
         return False
 
     return any(is_finite_number(v) or is_non_empty_str(v) for v in fields.values())
+
+
+def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceManifestEntry) -> bool:
+    if obs.is_coverage:
+        return False
+    return validate_periodic_fields(entry.src, obs.name, obs.tags, obs.fields)
 
 
 def _lookup_boundary(
@@ -1242,5 +1253,6 @@ __all__ = [
     "parse_observation_line",
     "parse_observation_stream",
     "project_monthly_volume",
+    "validate_periodic_fields",
     "verify_manifest_readiness",
 ]

@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from stackhand.sandbox.__main__ import parse_launch_config
@@ -206,3 +207,55 @@ def test_openapi_json_and_typescript_export_idempotent_and_valid(tmp_path: Path)
     assert DEFAULT_TYPES_OUTPUT.is_file()
     assert openapi_tmp.read_text(encoding="utf-8") == DEFAULT_OPENAPI_OUTPUT.read_text(encoding="utf-8")
     assert types_tmp.read_text(encoding="utf-8") == DEFAULT_TYPES_OUTPUT.read_text(encoding="utf-8")
+
+
+def test_sandbox_package_lazy_import_hygiene() -> None:
+    """SB-06: PEP 562 lazy `stackhand.sandbox` does not eagerly pull `asyncssh`/`fastapi`/`handles`."""
+    script = textwrap.dedent(
+        """
+        import sys
+        import stackhand.sandbox as sb
+
+        submods = [m for m in sys.modules if m.startswith("stackhand.sandbox.")]
+        assert not submods, f"Unexpected eager sandbox submodules: {submods}"
+        for forbidden in ("asyncssh", "fastapi", "stackhand.handles", "stackhand.eval"):
+            assert forbidden not in sys.modules, f"Unexpected eager import: {forbidden}"
+        assert set(sb.__all__).issubset(set(dir(sb)))
+        assert set(sb.__all__).issubset(set(sb._EXPORT_TO_MODULE))
+        try:
+            getattr(sb, "_nonexistent_sandbox_symbol")
+        except AttributeError:
+            pass
+        else:
+            raise AssertionError("Expected AttributeError for unknown attribute")
+
+        from stackhand.sandbox import CertBundle, build_self_signed_cert
+
+        assert CertBundle is not None and callable(build_self_signed_cert)
+        for forbidden in ("asyncssh", "fastapi", "stackhand.handles", "stackhand.eval"):
+            assert forbidden not in sys.modules, f"Light lazy attr pulled {forbidden}"
+        """
+    )
+    proc = subprocess.run(
+        [sys.executable, "-W", "error", "-c", script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    openapi_proc = subprocess.run(
+        [
+            sys.executable,
+            "-W",
+            "error::DeprecationWarning",
+            "-c",
+            "import stackhand.sandbox.openapi_export",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert openapi_proc.returncode == 0, openapi_proc.stderr

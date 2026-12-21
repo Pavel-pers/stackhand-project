@@ -151,7 +151,8 @@ def compute_attempt_gpu_cost_usd(
     return (active_gpu_time_ns * rate) / 3_600_000_000_000
 
 
-def _callable_accepts_kwarg(fn: Any, kwarg: str) -> bool:
+def _accepts_attempt_id(fn: Any) -> bool:
+    """Return True when an `AttemptClient` method accepts an `attempt_id` keyword argument."""
     try:
         sig = inspect.signature(fn)
     except (TypeError, ValueError):
@@ -159,7 +160,7 @@ def _callable_accepts_kwarg(fn: Any, kwarg: str) -> bool:
     for param in sig.parameters.values():
         if param.kind == inspect.Parameter.VAR_KEYWORD:
             return True
-        if param.name == kwarg and param.kind in (
+        if param.name == "attempt_id" and param.kind in (
             inspect.Parameter.POSITIONAL_OR_KEYWORD,
             inspect.Parameter.KEYWORD_ONLY,
         ):
@@ -708,6 +709,7 @@ class JournalStoreProtocol(Protocol):
         attempts_sent: int = 0,
         reserve: int | None = None,
         context_limit: int | None = None,
+        request_body_sha256: str | None = None,
         role: str | None = None,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -736,6 +738,8 @@ class JournalStoreProtocol(Protocol):
         prompt_hash: str | None = None,
         input_tokens: int | None = None,
         input_length: int | None = None,
+        attempt_id: str | None = None,
+        request_body_sha256: str | None = None,
         run_id: str | None = None,
         parent_call_id: str | None = None,
         server_id: str | None = None,
@@ -779,8 +783,26 @@ class JournalStoreProtocol(Protocol):
         prompt_eval_duration: int | None = None,
         eval_duration: int | None = None,
         gpu_ns: int | None = None,
+        gpu_time_source: str | None = None,
+        gpu_source: str | None = None,
+        gpu_sample_count: int | None = None,
+        gpu_complete: bool | None = None,
+        gpu_missing_reason: str | None = None,
+        active_gpu_time_ns: int | None = None,
+        util_weighted_gpu_time_ns: int | None = None,
+        gpu_rate_usd_per_hour: float | None = None,
+        gpu_rate_source: str | None = None,
+        gpu_cost_usd: float | None = None,
         http_status: int | None = None,
         error_detail: str | None = None,
+        ttft_start_monotonic_ns: int | None = None,
+        ttft_first_token_monotonic_ns: int | None = None,
+        ttft_ns: int | None = None,
+        ttft_clock: str | None = None,
+        ttft_measurer: str | None = None,
+        ttft_missing_reason: str | None = None,
+        attempt_id: str | None = None,
+        request_body_sha256: str | None = None,
         run_id: str | None = None,
         parent_call_id: str | None = None,
         server_id: str | None = None,
@@ -801,7 +823,7 @@ def _resolve_proxy_trace_ids(
     span_id: str | None,
     is_finished: bool,
 ) -> tuple[str | None, str | None]:
-    """Preserve `_TracingJournalProxy` span propagation when appending via `JournalEventInput`."""
+    """Preserve `_TracingJournalProxy` span propagation when forwarding model events."""
     if trace_id is not None or span_id is not None:
         return (trace_id, span_id)
     if not hasattr(store, "last_model_span"):
@@ -833,7 +855,7 @@ class JournalStoreTurnObserver:
     Preserves exact parameter names, timezone-aware UTC timestamps, NULL unmeasured metrics,
     extended O-02/O-04 observability fields (`request_body_sha256`, `attempt_id`, TTFT marks,
     GPU provenance/cost, wire-order `raw_ollama_tool_calls_json`), and Group U's
-    `SecretLeakageError` defense without introducing circular imports.
+    `SecretLeakageError` defense without importing `stackhand.app`.
     """
 
     def __init__(
@@ -860,126 +882,14 @@ class JournalStoreTurnObserver:
     def gpu_rate_source(self) -> str | None:
         return self._gpu_rate_source
 
-    def _try_append_event(
-        self,
-        *,
-        scope_kind: ScopeKind,
-        scope_id: str,
-        kind: str,
-        payload: Mapping[str, Any],
-        role: str | None,
-        turn_id: str | None,
-        run_id: str | None,
-        parent_call_id: str | None,
-        server_id: str | None,
-        model_call_id: str,
-        attempt_no: int | None,
-        is_fixture: bool,
-        fixture_ref: str | None,
-        trace_id: str | None,
-        span_id: str | None,
-        ts: str,
-        env: str,
-    ) -> tuple[bool, Any]:
-        append_fn = getattr(self._store, "append", None)
-        if not callable(append_fn):
-            return (False, None)
-        try:
-            from stackhand.app.journal import JournalEventInput
-        except ImportError:
-            return (False, None)
-
-        event = JournalEventInput(
-            event_id=f"evt-{uuid4().hex}",
-            scope_kind=scope_kind,
-            scope_id=scope_id,
-            kind=kind,
-            payload=dict(payload),
-            role=role,
-            turn_id=turn_id,
-            run_id=run_id,
-            parent_call_id=parent_call_id,
-            server_id=server_id,
-            model_call_id=model_call_id,
-            attempt_no=attempt_no,
-            is_fixture=is_fixture,
-            fixture_ref=fixture_ref,
-            trace_id=trace_id,
-            span_id=span_id,
-            ts=ts,
-            env=env,
-        )
-        return (True, append_fn(event))
-
     def on_preflight(self, record: ModelPreflightRecord) -> None:
         journal_role = normalize_journal_role(record.role)
-        preflight_fn = getattr(self._store, "record_model_preflight", None)
-        if callable(preflight_fn) and _callable_accepts_kwarg(preflight_fn, "request_body_sha256"):
-            pos = preflight_fn(
-                record.session_id,
-                model_call_id=record.model_call_id,
-                sent=record.sent,
-                reason=record.reason,
-                input_tokens=record.input_tokens,
-                attempts_sent=record.attempts_sent,
-                reserve=record.reserve,
-                context_limit=record.context_limit,
-                request_body_sha256=record.request_body_sha256,
-                role=journal_role,
-                turn_id=record.turn_id,
-                run_id=record.run_id,
-                parent_call_id=record.parent_call_id,
-                is_fixture=record.is_fixture,
-                fixture_ref=record.fixture_ref,
-                trace_id=record.trace_id,
-                span_id=record.span_id,
-                ts=record.ts,
-                env=record.env,
-            )
-            self.positions.append(pos)
-            return
-
-        payload: dict[str, Any] = {
-            "sent": record.sent,
-            "reason": record.reason,
-            "input_tokens": record.input_tokens,
-            "attempts_sent": record.attempts_sent,
-            "request_body_sha256": record.request_body_sha256,
-        }
-        if record.reserve is not None:
-            payload["reserve"] = record.reserve
-        if record.context_limit is not None:
-            payload["context_limit"] = record.context_limit
-
         trace_id, span_id = _resolve_proxy_trace_ids(
             self._store,
             trace_id=record.trace_id,
             span_id=record.span_id,
             is_finished=False,
         )
-        used_append, pos = self._try_append_event(
-            scope_kind=record.scope_kind,
-            scope_id=record.scope_id,
-            kind="model.preflight",
-            payload=payload,
-            role=journal_role,
-            turn_id=record.turn_id,
-            run_id=record.run_id,
-            parent_call_id=record.parent_call_id,
-            server_id=None,
-            model_call_id=record.model_call_id,
-            attempt_no=None,
-            is_fixture=record.is_fixture,
-            fixture_ref=record.fixture_ref,
-            trace_id=trace_id,
-            span_id=span_id,
-            ts=record.ts,
-            env=record.env,
-        )
-        if used_append:
-            self.positions.append(pos)
-            return
-
         pos = self._store.record_model_preflight(
             record.session_id,
             model_call_id=record.model_call_id,
@@ -989,87 +899,11 @@ class JournalStoreTurnObserver:
             attempts_sent=record.attempts_sent,
             reserve=record.reserve,
             context_limit=record.context_limit,
+            request_body_sha256=record.request_body_sha256,
             role=journal_role,
             turn_id=record.turn_id,
             run_id=record.run_id,
             parent_call_id=record.parent_call_id,
-            is_fixture=record.is_fixture,
-            fixture_ref=record.fixture_ref,
-            trace_id=record.trace_id,
-            span_id=record.span_id,
-            ts=record.ts,
-            env=record.env,
-        )
-        self.positions.append(pos)
-
-    def on_started(self, record: ModelStartedRecord) -> None:
-        journal_role = normalize_journal_role(record.role)
-        started_fn = getattr(self._store, "record_model_started", None)
-        if (
-            callable(started_fn)
-            and _callable_accepts_kwarg(started_fn, "request_body_sha256")
-            and _callable_accepts_kwarg(started_fn, "attempt_id")
-        ):
-            pos = started_fn(
-                record.session_id,
-                role=journal_role,
-                turn_id=record.turn_id,
-                model_call_id=record.model_call_id,
-                attempt_no=record.attempt_no,
-                attempt_id=record.attempt_id,
-                model_input=record.model_input,
-                sent_http_json=record.sent_http_json,
-                request_body_sha256=record.request_body_sha256,
-                model=record.model,
-                model_hash=record.model_hash,
-                prompt_hash=record.prompt_hash,
-                input_tokens=record.input_tokens,
-                input_length=record.input_length,
-                run_id=record.run_id,
-                parent_call_id=record.parent_call_id,
-                server_id=record.server_id,
-                is_fixture=record.is_fixture,
-                fixture_ref=record.fixture_ref,
-                trace_id=record.trace_id,
-                span_id=record.span_id,
-                ts=record.ts,
-                env=record.env,
-            )
-            self.positions.append(pos)
-            return
-
-        payload: dict[str, Any] = {
-            "attempt_no": record.attempt_no,
-            "attempt_id": record.attempt_id,
-            "input": dict(record.model_input),
-            "sent_http_json": dict(record.sent_http_json),
-            "request_body_sha256": record.request_body_sha256,
-            "model": record.model,
-            "model_hash": record.model_hash,
-            "prompt_hash": record.prompt_hash,
-            "input_tokens": record.input_tokens,
-            "input_length": record.input_length,
-            "is_fixture": record.is_fixture,
-            "fixture_ref": record.fixture_ref,
-        }
-        trace_id, span_id = _resolve_proxy_trace_ids(
-            self._store,
-            trace_id=record.trace_id,
-            span_id=record.span_id,
-            is_finished=False,
-        )
-        used_append, pos = self._try_append_event(
-            scope_kind=record.scope_kind,
-            scope_id=record.scope_id,
-            kind="model.started",
-            payload=payload,
-            role=journal_role,
-            turn_id=record.turn_id,
-            run_id=record.run_id,
-            parent_call_id=record.parent_call_id,
-            server_id=record.server_id,
-            model_call_id=record.model_call_id,
-            attempt_no=record.attempt_no,
             is_fixture=record.is_fixture,
             fixture_ref=record.fixture_ref,
             trace_id=trace_id,
@@ -1077,18 +911,26 @@ class JournalStoreTurnObserver:
             ts=record.ts,
             env=record.env,
         )
-        if used_append:
-            self.positions.append(pos)
-            return
+        self.positions.append(pos)
 
+    def on_started(self, record: ModelStartedRecord) -> None:
+        journal_role = normalize_journal_role(record.role)
+        trace_id, span_id = _resolve_proxy_trace_ids(
+            self._store,
+            trace_id=record.trace_id,
+            span_id=record.span_id,
+            is_finished=False,
+        )
         pos = self._store.record_model_started(
             record.session_id,
             role=journal_role,
             turn_id=record.turn_id,
             model_call_id=record.model_call_id,
             attempt_no=record.attempt_no,
+            attempt_id=record.attempt_id,
             model_input=record.model_input,
             sent_http_json=record.sent_http_json,
+            request_body_sha256=record.request_body_sha256,
             model=record.model,
             model_hash=record.model_hash,
             prompt_hash=record.prompt_hash,
@@ -1099,8 +941,8 @@ class JournalStoreTurnObserver:
             server_id=record.server_id,
             is_fixture=record.is_fixture,
             fixture_ref=record.fixture_ref,
-            trace_id=record.trace_id,
-            span_id=record.span_id,
+            trace_id=trace_id,
+            span_id=span_id,
             ts=record.ts,
             env=record.env,
         )
@@ -1139,157 +981,20 @@ class JournalStoreTurnObserver:
                 gpu_rate_usd_per_hour=eff_rate,
             )
 
-        finished_fn = getattr(self._store, "record_model_finished", None)
-        if (
-            callable(finished_fn)
-            and _callable_accepts_kwarg(finished_fn, "request_body_sha256")
-            and _callable_accepts_kwarg(finished_fn, "ttft_ns")
-            and _callable_accepts_kwarg(finished_fn, "gpu_cost_usd")
-        ):
-            pos = finished_fn(
-                record.session_id,
-                role=journal_role,
-                turn_id=record.turn_id,
-                model_call_id=record.model_call_id,
-                attempt_no=record.attempt_no,
-                attempt_id=record.attempt_id,
-                request_body_sha256=record.request_body_sha256,
-                status=record.status,
-                elapsed_ns=record.elapsed_ns,
-                expected_tool=record.expected_tool,
-                format_valid=record.format_valid,
-                fmt_json=record.fmt_json,
-                fmt_schema=record.fmt_schema,
-                executed=record.executed,
-                output=record.output,
-                thinking=record.thinking,
-                model=record.model,
-                model_hash=record.model_hash,
-                prompt_hash=record.prompt_hash,
-                input_tokens=record.input_tokens,
-                input_length=record.input_length,
-                prompt_eval_count=record.prompt_eval_count,
-                eval_count=record.eval_count,
-                total_duration=record.total_duration,
-                load_duration=record.load_duration,
-                prompt_eval_duration=record.prompt_eval_duration,
-                eval_duration=record.eval_duration,
-                gpu_ns=record.gpu_ns,
-                gpu_time_source=record.gpu_time_source,
-                gpu_source=record.gpu_source,
-                gpu_sample_count=record.gpu_sample_count,
-                gpu_complete=eff_gpu_complete,
-                gpu_missing_reason=record.gpu_missing_reason,
-                active_gpu_time_ns=eff_active_gpu_ns,
-                util_weighted_gpu_time_ns=record.util_weighted_gpu_time_ns,
-                gpu_rate_usd_per_hour=eff_rate,
-                gpu_rate_source=eff_rate_source,
-                gpu_cost_usd=eff_cost_usd,
-                http_status=record.http_status,
-                error_detail=record.error_detail,
-                ttft_start_monotonic_ns=record.ttft_start_monotonic_ns,
-                ttft_first_token_monotonic_ns=record.ttft_first_token_monotonic_ns,
-                ttft_ns=record.ttft_ns,
-                ttft_clock=record.ttft_clock,
-                ttft_measurer=record.ttft_measurer,
-                ttft_missing_reason=record.ttft_missing_reason,
-                run_id=record.run_id,
-                parent_call_id=record.parent_call_id,
-                server_id=record.server_id,
-                is_fixture=record.is_fixture,
-                fixture_ref=record.fixture_ref,
-                trace_id=record.trace_id,
-                span_id=record.span_id,
-                ts=record.ts,
-                env=record.env,
-            )
-            self.positions.append(pos)
-            return
-
-        payload: dict[str, Any] = {
-            "attempt_no": record.attempt_no,
-            "attempt_id": record.attempt_id,
-            "request_body_sha256": record.request_body_sha256,
-            "status": record.status,
-            "elapsed_ns": record.elapsed_ns,
-            "expected_tool": record.expected_tool,
-            "format_valid": record.format_valid,
-            "fmt_json": record.fmt_json,
-            "fmt_schema": record.fmt_schema,
-            "executed": record.executed,
-            "input": None,
-            "sent_http_json": None,
-            "output": dict(record.output) if record.output is not None else None,
-            "thinking": record.thinking,
-            "model": record.model,
-            "model_hash": record.model_hash,
-            "prompt_hash": record.prompt_hash,
-            "input_tokens": record.input_tokens,
-            "input_length": record.input_length,
-            "prompt_eval_count": record.prompt_eval_count,
-            "eval_count": record.eval_count,
-            "total_duration": record.total_duration,
-            "load_duration": record.load_duration,
-            "prompt_eval_duration": record.prompt_eval_duration,
-            "eval_duration": record.eval_duration,
-            "gpu_ns": record.gpu_ns,
-            "gpu_time_ns": record.gpu_ns,
-            "gpu_time_source": record.gpu_time_source,
-            "gpu_source": record.gpu_source,
-            "gpu_sample_count": record.gpu_sample_count,
-            "gpu_complete": eff_gpu_complete,
-            "gpu_missing_reason": record.gpu_missing_reason,
-            "active_gpu_time_ns": eff_active_gpu_ns,
-            "util_weighted_gpu_time_ns": record.util_weighted_gpu_time_ns,
-            "gpu_rate_usd_per_hour": eff_rate,
-            "gpu_rate_source": eff_rate_source,
-            "gpu_cost_usd": eff_cost_usd,
-            "http_status": record.http_status,
-            "error_detail": record.error_detail,
-            "ttft_start_monotonic_ns": record.ttft_start_monotonic_ns,
-            "ttft_first_token_monotonic_ns": record.ttft_first_token_monotonic_ns,
-            "ttft_ns": record.ttft_ns,
-            "ttft_clock": record.ttft_clock,
-            "ttft_measurer": record.ttft_measurer,
-            "ttft_missing_reason": record.ttft_missing_reason,
-            "is_fixture": record.is_fixture,
-            "fixture_ref": record.fixture_ref,
-        }
         trace_id, span_id = _resolve_proxy_trace_ids(
             self._store,
             trace_id=record.trace_id,
             span_id=record.span_id,
             is_finished=True,
         )
-        used_append, pos = self._try_append_event(
-            scope_kind=record.scope_kind,
-            scope_id=record.scope_id,
-            kind="model.finished",
-            payload=payload,
-            role=journal_role,
-            turn_id=record.turn_id,
-            run_id=record.run_id,
-            parent_call_id=record.parent_call_id,
-            server_id=record.server_id,
-            model_call_id=record.model_call_id,
-            attempt_no=record.attempt_no,
-            is_fixture=record.is_fixture,
-            fixture_ref=record.fixture_ref,
-            trace_id=trace_id,
-            span_id=span_id,
-            ts=record.ts,
-            env=record.env,
-        )
-        if used_append:
-            self.positions.append(pos)
-            return
-
         pos = self._store.record_model_finished(
             record.session_id,
             role=journal_role,
             turn_id=record.turn_id,
             model_call_id=record.model_call_id,
             attempt_no=record.attempt_no,
+            attempt_id=record.attempt_id,
+            request_body_sha256=record.request_body_sha256,
             status=record.status,
             elapsed_ns=record.elapsed_ns,
             expected_tool=record.expected_tool,
@@ -1311,15 +1016,31 @@ class JournalStoreTurnObserver:
             prompt_eval_duration=record.prompt_eval_duration,
             eval_duration=record.eval_duration,
             gpu_ns=record.gpu_ns,
+            gpu_time_source=record.gpu_time_source,
+            gpu_source=record.gpu_source,
+            gpu_sample_count=record.gpu_sample_count,
+            gpu_complete=eff_gpu_complete,
+            gpu_missing_reason=record.gpu_missing_reason,
+            active_gpu_time_ns=eff_active_gpu_ns,
+            util_weighted_gpu_time_ns=record.util_weighted_gpu_time_ns,
+            gpu_rate_usd_per_hour=eff_rate,
+            gpu_rate_source=eff_rate_source,
+            gpu_cost_usd=eff_cost_usd,
             http_status=record.http_status,
             error_detail=record.error_detail,
+            ttft_start_monotonic_ns=record.ttft_start_monotonic_ns,
+            ttft_first_token_monotonic_ns=record.ttft_first_token_monotonic_ns,
+            ttft_ns=record.ttft_ns,
+            ttft_clock=record.ttft_clock,
+            ttft_measurer=record.ttft_measurer,
+            ttft_missing_reason=record.ttft_missing_reason,
             run_id=record.run_id,
             parent_call_id=record.parent_call_id,
             server_id=record.server_id,
             is_fixture=record.is_fixture,
             fixture_ref=record.fixture_ref,
-            trace_id=record.trace_id,
-            span_id=record.span_id,
+            trace_id=trace_id,
+            span_id=span_id,
             ts=record.ts,
             env=record.env,
         )
@@ -1604,10 +1325,10 @@ class TurnRunner:
         try:
             async with asyncio.timeout(self._timeout_s):
                 if callable(unlocked) and self._slot is client_slot:
-                    if _callable_accepts_kwarg(unlocked, "attempt_id"):
+                    if _accepts_attempt_id(unlocked):
                         return await unlocked(prepared, attempt_id=attempt_id)
                     return await unlocked(prepared)
-                if _callable_accepts_kwarg(self._attempt_client.attempt_prepared, "attempt_id"):
+                if _accepts_attempt_id(self._attempt_client.attempt_prepared):
                     return await self._attempt_client.attempt_prepared(  # type: ignore[call-arg]
                         prepared,
                         attempt_id=attempt_id,

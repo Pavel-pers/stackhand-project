@@ -1,10 +1,12 @@
-"""Unit tests for Wave 0B Group H refactors (HN-09, HN-01, HN-03/ARCH-06, HN-07, HN-08)."""
+"""Unit tests for Group H structural refactors (HN-09, HN-01, HN-03/ARCH-06, HN-06, HN-07, HN-08, HN-11)."""
 
 from __future__ import annotations
 
 import ast
 import dataclasses
 import math
+import subprocess
+import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,14 +33,15 @@ from stackhand.app.install import (
 from stackhand.app.production import (
     extract_backup_dirs_from_passport as app_extract_backup_dirs_from_passport,
 )
+from stackhand.eval import acceptance_h15, h05_probe
+from stackhand.eval.fixtures import H07_LIVE_SAMPLES_PATH
 from stackhand.handles import (
     _common,
-    acceptance,
     boundaries,
     inspection,
     installer_script,
     lifecycle_contracts,
-    probe,
+    observations,
     profiles,
     ssh,
     telemetry,
@@ -77,6 +80,31 @@ def test_lifecycle_contracts_has_zero_stackhand_imports() -> None:
             )
 
 
+def test_handles_package_has_zero_upper_layer_imports() -> None:
+    """Every module under stackhand/handles/ must have ZERO imports from app/eval/agents/inference/sandbox."""
+    forbidden = (
+        "stackhand.app",
+        "stackhand.eval",
+        "stackhand.agents",
+        "stackhand.inference",
+        "stackhand.sandbox",
+    )
+    for py_path in sorted(HANDLES_DIR.rglob("*.py")):
+        tree = ast.parse(py_path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    for bad in forbidden:
+                        assert not (alias.name == bad or alias.name.startswith(bad + ".")), (
+                            f"{py_path.name}:{node.lineno} imports forbidden module {alias.name}"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                for bad in forbidden:
+                    assert not (node.module == bad or node.module.startswith(bad + ".")), (
+                        f"{py_path.name}:{node.lineno} imports forbidden module {node.module}"
+                    )
+
+
 @pytest.mark.parametrize(
     ("leaf_cls", "app_cls"),
     [
@@ -88,7 +116,8 @@ def test_lifecycle_contracts_has_zero_stackhand_imports() -> None:
     ],
 )
 def test_lifecycle_contracts_dataclass_parity_with_app(leaf_cls: type, app_cls: type) -> None:
-    """Leaf contract dataclasses must match stackhand.app fields and defaults 1-to-1."""
+    """Leaf contract dataclasses must be identical class objects re-exported by stackhand.app."""
+    assert leaf_cls is app_cls
     leaf_fields = [(f.name, f.default, f.default_factory) for f in dataclasses.fields(leaf_cls)]
     app_fields = [(f.name, f.default, f.default_factory) for f in dataclasses.fields(app_cls)]
     assert leaf_fields == app_fields
@@ -272,21 +301,25 @@ def test_receipt_and_removal_dataclasses() -> None:
     assert set(lifecycle_contracts.__all__) == {
         "CompensationOutcome",
         "CompensationReceipt",
+        "InstallIntentLike",
         "InstallManifestSpec",
         "InstallReceipt",
         "ReceiptOutcome",
         "RequiredSourceSpec",
+        "RightsRecheckResultLike",
+        "RightsRecheckerLike",
         "ServerCleanupOutcome",
         "ServerRemovalResult",
+        "TransportCredentialsLike",
     }
 
 
 # ---------------------------------------------------------------------------
-# HN-01: Boundaries leaf extraction & direct INFLUXDATA_* export
+# HN-01: Boundaries leaf extraction, H05 relocation & direct INFLUXDATA_* export
 # ---------------------------------------------------------------------------
 
 
-def test_boundaries_leaf_identity_and_zero_probe_imports_in_runtime_modules() -> None:
+def test_boundaries_leaf_identity_and_h05_relocated_to_eval() -> None:
     # Pure stdlib leaf check
     b_tree = ast.parse((HANDLES_DIR / "boundaries.py").read_text(encoding="utf-8"))
     for node in ast.walk(b_tree):
@@ -294,14 +327,11 @@ def test_boundaries_leaf_identity_and_zero_probe_imports_in_runtime_modules() ->
             assert node.level == 0
             assert not (node.module and node.module.startswith("stackhand"))
 
-    # Live runtime modules do not import .probe
-    for fname in ("_context.py", "history.py", "lifecycle.py", "observations.py"):
-        tree = ast.parse((HANDLES_DIR / fname).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level >= 1:
-                assert node.module != "probe", f"{fname} still imports from .probe"
+    # Relocated H05 harness files removed from runtime stackhand/handles/
+    assert not (HANDLES_DIR / "probe.py").exists()
+    assert not (HANDLES_DIR / "h05_probe_script.py").exists()
 
-    # Full identity across boundaries, probe (re-export), and handles.__init__
+    # Full identity across boundaries, eval.h05_probe, and handles.__init__
     for sym in (
         "EvidenceRecordKind",
         "FileBoundary",
@@ -311,36 +341,35 @@ def test_boundaries_leaf_identity_and_zero_probe_imports_in_runtime_modules() ->
         "extract_new_bytes_beyond_boundary",
     ):
         assert getattr(handles, sym) is getattr(boundaries, sym)
-        assert getattr(probe, sym) is getattr(boundaries, sym)
+        assert getattr(h05_probe, sym) is getattr(boundaries, sym)
 
-    # INFLUXDATA_* imported directly from installer_script in handles/__init__.py
-    init_tree = ast.parse((HANDLES_DIR / "__init__.py").read_text(encoding="utf-8"))
-    influx_sources: dict[str, str] = {}
-    for node in ast.walk(init_tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 1:
-            for alias in node.names:
-                if alias.name.startswith("INFLUXDATA_"):
-                    influx_sources[alias.name] = node.module or ""
-    assert influx_sources == {
-        "INFLUXDATA_APT_LIST_PATH": "installer_script",
-        "INFLUXDATA_APT_REPO_LINE": "installer_script",
-        "INFLUXDATA_GPG_FINGERPRINT": "installer_script",
-        "INFLUXDATA_GPG_KEY_URL": "installer_script",
-        "INFLUXDATA_KEYRING_PATH": "installer_script",
-    }
-    for name in influx_sources:
+    # Deduplicated periodic field validator reused from observations
+    assert h05_probe.validate_periodic_fields is observations.validate_periodic_fields
+    assert not hasattr(h05_probe, "_CPU_PERCENT_FIELDS")
+
+    # INFLUXDATA_* mapped directly to installer_script in handles/__init__.py
+    influx_names = (
+        "INFLUXDATA_APT_LIST_PATH",
+        "INFLUXDATA_APT_REPO_LINE",
+        "INFLUXDATA_GPG_FINGERPRINT",
+        "INFLUXDATA_GPG_KEY_URL",
+        "INFLUXDATA_KEYRING_PATH",
+    )
+    for name in influx_names:
+        assert handles._LAZY_EXPORTS[name] == "installer_script"
         assert getattr(handles, name) == getattr(installer_script, name)
 
 
 # ---------------------------------------------------------------------------
-# HN-03 + ARCH-06: profiles.py canonical helpers
+# HN-03 + ARCH-06: profiles.py canonical helpers & H15 relocation to eval
 # ---------------------------------------------------------------------------
 
 
 def test_toolkit_owned_file_inventory_canonical_in_profiles_and_reexported() -> None:
-    assert acceptance.toolkit_owned_file_inventory is profiles.toolkit_owned_file_inventory
+    assert not (HANDLES_DIR / "acceptance.py").exists()
+    assert acceptance_h15.toolkit_owned_file_inventory is profiles.toolkit_owned_file_inventory
     assert handles.toolkit_owned_file_inventory is profiles.toolkit_owned_file_inventory
-    assert not hasattr(acceptance, "_COLLECTOR_FILENAMES")
+    assert not hasattr(acceptance_h15, "_COLLECTOR_FILENAMES")
 
     inv = profiles.toolkit_owned_file_inventory()
     assert len(inv) == 11 + len(profiles._COLLECTOR_SCRIPT_NAMES) + len(profiles.ALL_17_SOURCES)
@@ -354,6 +383,66 @@ def test_toolkit_owned_file_inventory_canonical_in_profiles_and_reexported() -> 
     custom_inv = profiles.toolkit_owned_file_inventory(manifest)
     assert f"{manifest.log_dir}/cpu.jsonl" in custom_inv
     assert f"{manifest.log_dir}/web_errors.jsonl" not in custom_inv
+
+
+# ---------------------------------------------------------------------------
+# HN-06 & HN-11: PEP 562 lazy handles/__init__.py & canonical eval fixture
+# ---------------------------------------------------------------------------
+
+
+def test_handles_init_pep562_lazy_no_asyncssh_or_cryptography_on_lightweight_import() -> None:
+    """Importing parse_iso_datetime/get_handle must NOT import asyncssh/cryptography or emit warnings."""
+    code = (
+        "import sys; "
+        "from stackhand.handles import parse_iso_datetime, get_handle; "
+        "assert 'asyncssh' not in sys.modules, 'asyncssh eagerly imported'; "
+        "assert 'cryptography' not in sys.modules, 'cryptography eagerly imported'; "
+        "assert get_handle('host.load_profile').name == 'host.load_profile'; "
+        "assert parse_iso_datetime('2026-12-21T21:30:00Z').year == 2026"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-W", "error", "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+
+
+def test_handles_init_lazy_exports_consistency_and_harness_removed() -> None:
+    """Verify __all__, _LAZY_EXPORTS, and TYPE_CHECKING imports match 1-to-1 with H05/H15 excluded."""
+    assert set(handles.__all__) == set(handles._LAZY_EXPORTS)
+    assert len(handles.__all__) == len(set(handles.__all__))
+
+    # Verify TYPE_CHECKING imports match _LAZY_EXPORTS 1-to-1
+    init_tree = ast.parse((HANDLES_DIR / "__init__.py").read_text(encoding="utf-8"))
+    tc_map: dict[str, str] = {}
+    for node in ast.walk(init_tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                tc_map[alias.name] = node.module
+    assert tc_map == dict(handles._LAZY_EXPORTS)
+
+    # H05/H15 harness symbols must NOT be re-exported from runtime stackhand.handles
+    for removed in (
+        "H05_PROFILES",
+        "render_h05_probe_script",
+        "run_h05_trial",
+        "H15AcceptanceLedger",
+        "H12PromotionRecord",
+        "HandleVerificationEntry",
+        "assert_no_ledger_secrets",
+    ):
+        assert removed not in handles.__all__
+        assert not hasattr(handles, removed)
+
+    # Unknown attribute raises standard AttributeError
+    with pytest.raises(AttributeError):
+        _ = handles.__getattr__("definitely_not_a_handle_export")
+
+    # Canonical H07 live samples fixture packaged under stackhand/eval/fixtures/
+    assert H07_LIVE_SAMPLES_PATH.is_file()
+    assert H07_LIVE_SAMPLES_PATH.name == "h07_live_samples.json"
 
 
 @pytest.mark.parametrize(
@@ -399,9 +488,9 @@ def test_dead_code_functions_removed() -> None:
     assert "tool_class_for_handle_class" not in telemetry.__all__
     assert "tool_class_for_handle_class" not in handles.__all__
 
-    assert not hasattr(probe, "read_observed_source_files")
+    assert not hasattr(h05_probe, "read_observed_source_files")
     assert not hasattr(handles, "read_observed_source_files")
-    assert "read_observed_source_files" not in probe.__all__
+    assert "read_observed_source_files" not in h05_probe.__all__
     assert "read_observed_source_files" not in handles.__all__
 
 

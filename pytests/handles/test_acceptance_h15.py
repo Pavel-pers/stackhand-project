@@ -31,13 +31,13 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from langchain_core.messages import SystemMessage, ToolMessage
 
-from pytests.handles._ssh_fixture import FixtureHost
-from pytests.handles.test_lifecycle import (
+from pytests.handles._lifecycle_fixture import (
     TEST_INSTALL_POLICIES,
     TEST_INSTALLER_PATH,
     LifecycleFixtureHost,
     _build_ready_records_for_manifest,
 )
+from pytests.handles._ssh_fixture import FixtureHost
 from stackhand.agents import (
     ActionExecutionRequest,
     AddGraphDeps,
@@ -72,28 +72,30 @@ from stackhand.app.schemas import (
 )
 from stackhand.app.servers import ServerFormInput, ServerRepository
 from stackhand.app.sessions import SessionManager
-from stackhand.eval.history_gen import (
-    ScenarioSpec,
-    ScheduledJobSpec,
-    generate_synthetic_history,
-)
-from stackhand.handles import (
+from stackhand.eval.acceptance_h15 import (
     EXPECTED_LIVE_NON_GPU_SOURCES,
     H12_PROMOTED_HANDLES,
     H15_LEDGER_SCHEMA_VERSION,
     H_P7_ALL_CHECK_IDS,
     H_P7_JOINT_CHECK_IDS,
     H_P7_OWN_CHECK_IDS,
+    H12PromotionRecord,
+    H15AcceptanceLedger,
+    HandleVerificationEntry,
+)
+from stackhand.eval.history_gen import (
+    ScenarioSpec,
+    ScheduledJobSpec,
+    generate_synthetic_history,
+)
+from stackhand.handles import (
     HANDLES_BY_NAME,
     PINNED_TELEGRAF_VERSION,
     PROTECTED_PATHS,
     TOOLKIT_VERSION,
     Connection,
-    H12PromotionRecord,
-    H15AcceptanceLedger,
     HandleError,
     HandleExecutor,
-    HandleVerificationEntry,
     HostObservationProfile,
     HostReader,
     HostRuntimeContext,

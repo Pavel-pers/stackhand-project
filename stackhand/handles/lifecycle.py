@@ -29,7 +29,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from ._context import HostRuntimeContext
 from .boundaries import FileBoundary, ObservedSourceFile, SourceFileBoundaries
@@ -42,6 +42,19 @@ from .installer_script import (
     TOOLKIT_TELEGRAF_DROPIN_PATH,
     TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
     render_inline_installer_invocation,
+)
+from .lifecycle_contracts import (
+    CompensationOutcome,
+    CompensationReceipt,
+    InstallIntentLike,
+    InstallManifestSpec,
+    InstallReceipt,
+    ReceiptOutcome,
+    RequiredSourceSpec,
+    RightsRecheckerLike,
+    ServerCleanupOutcome,
+    ServerRemovalResult,
+    TransportCredentialsLike,
 )
 from .observations import verify_manifest_readiness
 from .profiles import (
@@ -67,19 +80,8 @@ from .ssh import (
 )
 from .telemetry import reject_replay_sentinel
 
-if TYPE_CHECKING:
-    from stackhand.app.graph_adapter import InstallReceipt, ServerRemovalResult
-    from stackhand.app.install import (
-        CompensationOutcome,
-        CompensationReceipt,
-        InstallManifestSpec,
-        RightsRechecker,
-    )
-    from stackhand.app.schemas import ServerCleanupOutcome
-    from stackhand.app.servers import InstallIntent, TransportCredentials
-
 # ---------------------------------------------------------------------------
-# Lazy runtime constructors for stackhand.app types (100% circular-import free)
+# Lifecycle contract constructors (pure leaf .lifecycle_contracts, zero app imports)
 # ---------------------------------------------------------------------------
 
 
@@ -87,16 +89,14 @@ def _make_install_receipt(
     *,
     operation_id: str,
     server_id: str,
-    outcome: Literal["ready", "failed_clean", "failed_residual", "unknown"],
+    outcome: ReceiptOutcome,
     records: tuple[dict[str, Any], ...] = (),
     applied: tuple[str, ...] = (),
     residual: tuple[str, ...] = (),
     failure_step: str | None = None,
     warning: str | None = None,
 ) -> InstallReceipt:
-    from stackhand.app.graph_adapter import InstallReceipt as RuntimeInstallReceipt
-
-    return RuntimeInstallReceipt(
+    return InstallReceipt(
         operation_id=operation_id,
         server_id=server_id,
         outcome=outcome,
@@ -114,9 +114,7 @@ def _make_compensation_receipt(
     residual: tuple[str, ...] = (),
     detail: str = "",
 ) -> CompensationReceipt:
-    from stackhand.app.install import CompensationReceipt as RuntimeCompensationReceipt
-
-    return RuntimeCompensationReceipt(
+    return CompensationReceipt(
         outcome=outcome,
         residual=residual,
         detail=detail,
@@ -130,9 +128,7 @@ def _make_server_removal_result(
     residual: tuple[str, ...] = (),
     warning: str | None = None,
 ) -> ServerRemovalResult:
-    from stackhand.app.graph_adapter import ServerRemovalResult as RuntimeServerRemovalResult
-
-    return RuntimeServerRemovalResult(
+    return ServerRemovalResult(
         host_reachable=host_reachable,
         cleanup_outcome=cleanup_outcome,
         residual=residual,
@@ -142,15 +138,8 @@ def _make_server_removal_result(
 
 def manifest_to_install_spec(manifest: ToolkitManifest) -> InstallManifestSpec:
     """Convert an H07 ``ToolkitManifest`` into an exact U09 ``InstallManifestSpec``."""
-    from stackhand.app.install import (
-        InstallManifestSpec as RuntimeInstallManifestSpec,
-    )
-    from stackhand.app.install import (
-        RequiredSourceSpec as RuntimeRequiredSourceSpec,
-    )
-
     required = tuple(
-        RuntimeRequiredSourceSpec(
+        RequiredSourceSpec(
             profile=entry.profile,
             src=entry.src,
             kind=entry.kind,
@@ -161,7 +150,7 @@ def manifest_to_install_spec(manifest: ToolkitManifest) -> InstallManifestSpec:
         )
         for entry in manifest.entries
     )
-    return RuntimeInstallManifestSpec(
+    return InstallManifestSpec(
         manifest_version=manifest.manifest_version,
         supported_tags=tuple(manifest.tags),
         required_sources=required,
@@ -720,9 +709,9 @@ async def _read_manifest_source_files(
 # ---------------------------------------------------------------------------
 
 
-ManifestBuilder = Callable[["InstallIntent", ToolkitCatalogRegistry], ToolkitManifest]
-ObservationProfileResolver = Callable[["InstallIntent"], HostObservationProfile]
-ConnectionResolver = Callable[["TransportCredentials"], Connection]
+ManifestBuilder = Callable[[Any, ToolkitCatalogRegistry], ToolkitManifest]
+ObservationProfileResolver = Callable[[Any], HostObservationProfile]
+ConnectionResolver = Callable[[Any], Connection]
 ReaderFactory = Callable[[Connection, float], HostReader]
 
 
@@ -743,7 +732,7 @@ class SystemToolkitInstaller:
         manifest_builder: ManifestBuilder | None = None,
         observation_profile_resolver: ObservationProfileResolver | None = None,
         install_policies: ProfileInstallPolicies | Mapping[str, InstallPolicy] | None = None,
-        rights_rechecker: RightsRechecker | None = None,
+        rights_rechecker: RightsRecheckerLike | None = None,
         connection_resolver: ConnectionResolver | None = None,
         privileged_connection_resolver: ConnectionResolver | None = None,
         sftp_connection_resolver: ConnectionResolver | None = None,
@@ -845,11 +834,11 @@ class SystemToolkitInstaller:
             self._op_locks[key] = lock
         return lock
 
-    def build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest:
+    def build_manifest_for_intent(self, intent: InstallIntentLike) -> ToolkitManifest:
         """Build the canonical ``ToolkitManifest`` for ``intent``."""
         return self._build_manifest_for_intent(intent)
 
-    def _build_manifest_for_intent(self, intent: InstallIntent) -> ToolkitManifest:
+    def _build_manifest_for_intent(self, intent: InstallIntentLike) -> ToolkitManifest:
         if self._manifest_builder is not None:
             return self._manifest_builder(intent, self.catalog)
         if self._observation_profile_resolver is not None:
@@ -861,7 +850,7 @@ class SystemToolkitInstaller:
     @contextmanager
     def _resolve_connections(
         self,
-        credentials: TransportCredentials,
+        credentials: TransportCredentialsLike,
     ) -> Iterator[tuple[Connection, Connection]]:
         raw_key = credentials.get_ssh_key()
         with _materialize_known_hosts(self.known_hosts) as kh_path:
@@ -897,8 +886,8 @@ class SystemToolkitInstaller:
     async def _recheck_rights_before_mutation(
         self,
         *,
-        intent: InstallIntent,
-        credentials: TransportCredentials,
+        intent: InstallIntentLike,
+        credentials: TransportCredentialsLike,
         manifest: ToolkitManifest,
         priv_conn: Connection,
     ) -> InstallReceipt | None:
@@ -973,7 +962,7 @@ class SystemToolkitInstaller:
     def _record_metadata(
         self,
         *,
-        intent: InstallIntent,
+        intent: InstallIntentLike,
         manifest: ToolkitManifest,
         telegraf_version: str,
         boundaries: Mapping[str, SourceFileBoundaries],
@@ -998,8 +987,8 @@ class SystemToolkitInstaller:
     async def install(
         self,
         *,
-        intent: InstallIntent,
-        credentials: TransportCredentials,
+        intent: InstallIntentLike,
+        credentials: TransportCredentialsLike,
     ) -> InstallReceipt:
         """Install toolkit at most once for ``(operation_id, server_id)`` with strict readiness checks."""
         reject_replay_sentinel(credentials)
@@ -1411,8 +1400,8 @@ class SystemToolkitInstaller:
     async def reconcile_install(
         self,
         *,
-        intent: InstallIntent,
-        credentials: TransportCredentials,
+        intent: InstallIntentLike,
+        credentials: TransportCredentialsLike,
     ) -> InstallReceipt:
         """Read-only reconciliation for ``(operation_id, server_id)`` (NEVER runs ``install``)."""
         reject_replay_sentinel(credentials)
@@ -1609,8 +1598,8 @@ class SystemToolkitInstaller:
     async def compensate_install(
         self,
         *,
-        intent: InstallIntent,
-        credentials: TransportCredentials,
+        intent: InstallIntentLike,
+        credentials: TransportCredentialsLike,
     ) -> CompensationReceipt:
         """Roll back ONLY the host changes owned by ``(intent.operation_id, intent.server_id)``."""
         reject_replay_sentinel(credentials)
@@ -1687,8 +1676,8 @@ class SystemToolkitInstaller:
     async def compensate(
         self,
         *,
-        intent: InstallIntent,
-        credentials: TransportCredentials,
+        intent: InstallIntentLike,
+        credentials: TransportCredentialsLike,
     ) -> tuple[str, tuple[str, ...]]:
         """Base ``ToolkitInstaller.compensate`` delegating to ``compensate_install``."""
         receipt = await self.compensate_install(intent=intent, credentials=credentials)
@@ -1743,7 +1732,7 @@ class SystemServerRemover:
     @contextmanager
     def _resolve_privileged_connection(
         self,
-        credentials: TransportCredentials,
+        credentials: TransportCredentialsLike,
     ) -> Iterator[Connection]:
         raw_key = credentials.get_ssh_key()
         with _materialize_known_hosts(self.known_hosts) as kh_path:
@@ -1773,7 +1762,7 @@ class SystemServerRemover:
         server_id: str,
         operation_id: str,
         manifest_version: str,
-        credentials: TransportCredentials,
+        credentials: TransportCredentialsLike,
         tags: tuple[str, ...] = ("host",),
     ) -> ServerRemovalResult:
         """Remove toolkit resources owned by ``server_id`` using ``manifest_version`` instructions."""

@@ -31,10 +31,9 @@ from stackhand.inference import (
     PreparedRequest,
     RunBuildIdentity,
     default_repo_root,
-    format_tool_call_argument,
-    get_renderer,
     render_prepared_request,
 )
+from stackhand.inference.renderer import format_tool_call_argument, get_renderer
 from stackhand.inference.stand.stand_check import (
     CANON_PROMPT_RELPATHS,
     DEFAULT_STAND_REPORTS_DIR,

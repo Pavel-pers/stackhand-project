@@ -124,19 +124,6 @@ def as_text(stream: str | bytes | None) -> str:
     return stream
 
 
-def validate_ed25519_pubkey(pubkey: str, *, label: str) -> str:
-    """Validate a single-line ``ssh-ed25519`` public key and verify it contains no secret material."""
-    from stackhand.eval.probe_provisioning import assert_no_secrets as _assert_no_secrets
-
-    cleaned = pubkey.strip()
-    _assert_no_secrets(cleaned, context=label)
-    if not cleaned.startswith("ssh-ed25519 "):
-        raise ValueError(f"{label} must be an ssh-ed25519 public key line")
-    if "\n" in cleaned or "\r" in cleaned:
-        raise ValueError(f"{label} must be a single line")
-    return cleaned
-
-
 def metric_category(
     metric: str,
     *,
@@ -184,5 +171,4 @@ __all__ = [
     "is_strict_int",
     "is_strict_number",
     "metric_category",
-    "validate_ed25519_pubkey",
 ]

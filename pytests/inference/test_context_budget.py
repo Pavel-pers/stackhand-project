@@ -37,7 +37,6 @@ from stackhand.inference import (
     QWEN36_35B_A3B_PROFILE,
     QWEN36_35B_A3B_R38_PROFILE,
     QWEN38_27B_PROFILE,
-    QWEN38_LOW_REASONING_INSTRUCTIONS,
     RAW_TOOL_CALLS_KEY,
     REASONING_CONTENT_KEY,
     BuildProfile,
@@ -50,20 +49,19 @@ from stackhand.inference import (
     RequestPreparationError,
     RequestRenderError,
     TokenizationError,
-    build_calibration_cases,
     build_exact_token_control_input,
-    build_short_control_input,
     check_context_budget,
-    clear_tokenizer_cache,
     default_repo_root,
     get_build_profile,
     load_text_token_counter,
     load_tokenizer,
-    parse_modelfile,
     prepare_request,
     sha256_bytes,
-    sha256_file,
 )
+from stackhand.inference.calibration import build_calibration_cases, build_short_control_input
+from stackhand.inference.profiles import parse_modelfile, sha256_file
+from stackhand.inference.renderer import QWEN38_LOW_REASONING_INSTRUCTIONS
+from stackhand.inference.tokenizer import clear_tokenizer_cache
 
 CANDIDATE_IDS = ("qwen38-27b", "qwen36-35b-a3b", "qwen36-35b-a3b-r38")
 

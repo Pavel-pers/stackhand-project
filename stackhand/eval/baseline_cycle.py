@@ -36,7 +36,6 @@ import math
 import os
 import re
 import socket
-import stat
 import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
@@ -45,7 +44,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic_ns
-from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
+from typing import Any, Literal, NamedTuple
 
 from stackhand.app.journal import assert_no_secrets
 from stackhand.eval._common import (
@@ -58,6 +57,20 @@ from stackhand.eval._common import (
 from stackhand.eval._common import (
     is_non_neg_number as _is_non_neg_number,
 )
+from stackhand.eval._cycle_shared import (
+    _FORBIDDEN_PUBLIC_IP_MAP_CACHE,  # noqa: F401
+    DEFAULT_TOPOLOGY_JSON_PATH,  # noqa: F401
+    BaselineExecutionItem,
+    ExecutionStage,
+    GpuSamplerProtocol,
+    ItemExecutorFn,
+    assert_no_public_ips_or_secrets,
+    create_turn_runner_with_optional_gpu_sampler,
+    discover_hardware_gpu_sampler,
+    is_readonly_concurrent_item,
+    load_forbidden_public_ip_map,
+    scrub_public_ips,
+)
 from stackhand.eval.baseline_executors import (
     AttemptClientFactory,
     ContextGateMode,
@@ -69,6 +82,7 @@ from stackhand.eval.baseline_executors import (
     build_default_attempt_client_factory,
     build_live_manifest_spec_factory,
     build_live_stand_reset_hook,
+    build_node_isolate_executor,
     build_working_e2e_executor,
     cleanup_live_stand_hosts_to_i,
     create_optional_telemetry_recorder,
@@ -129,14 +143,11 @@ from stackhand.eval.results import (
 from stackhand.eval.runner import (
     DEFAULT_ROLE_PROMPTS_DIR,
     SEED_SCHEME,
-    PermissiveContextGate,
     compute_dataset_hash,
     compute_seed,
     load_role_prompts,
-    merge_node_isolate_tool_calls,
     resolve_handle_variant,
     resolve_prompt_candidate,
-    run_node_isolate_variant,
     scoped_eval_variant_env,
 )
 from stackhand.eval.sandbox import StandName
@@ -162,7 +173,6 @@ from stackhand.inference.baseline import (
 )
 
 DEFAULT_STAND_REPORTS_DIR = Path("models/inference/stand_reports")
-DEFAULT_TOPOLOGY_JSON_PATH = Path("infra/topology.json")
 CANONICAL_BASELINE_CANDIDATES: tuple[str, str] = ("qwen38-27b", "qwen36-35b-a3b-r38")
 O06_LEADER_CANDIDATE_ID: str = "qwen38-27b"
 O06_LEADER_MODEL_TAG: str = "stackhand-qwen38-27b:q8"
@@ -181,7 +191,6 @@ I10_BOUNDARY_OK_TOKENS: int = 57344
 I10_BOUNDARY_OVERFLOW_TOKENS: int = 57345
 DEFAULT_JUDGE_WORKERS: int = 4
 
-ExecutionStage = Literal["add_server_e2e", "working_e2e", "node_isolate", "chains"]
 CyclePhaseMode = Literal["infer", "judge", "all"]
 CoverageStatus = Literal["complete", "full", "partial"]
 GpuTimeStatus = Literal["measured", "unknown"]
@@ -990,101 +999,6 @@ def _atomic_write_text(path: Path, text: str) -> None:
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, path)
-
-
-_FORBIDDEN_PUBLIC_IP_MAP_CACHE: dict[tuple[str, int, int], dict[str, str]] = {}
-
-
-def _evict_forbidden_ip_cache_for_path(resolved_str: str) -> None:
-    for stale_key in [k for k in _FORBIDDEN_PUBLIC_IP_MAP_CACHE if k[0] == resolved_str]:
-        _FORBIDDEN_PUBLIC_IP_MAP_CACHE.pop(stale_key, None)
-
-
-def load_forbidden_public_ip_map(
-    topology_path: Path | str = DEFAULT_TOPOLOGY_JSON_PATH,
-) -> dict[str, str]:
-    """Load mapping ``{real_public_ip: safe_stand_overlay_or_label}`` from ``infra/topology.json`` (Seam B)."""
-    p = Path(topology_path)
-    try:
-        resolved = p.resolve()
-        resolved_str = str(resolved)
-        st = resolved.stat()
-    except OSError:
-        try:
-            _evict_forbidden_ip_cache_for_path(str(p.resolve()))
-        except OSError:
-            pass
-        return {}
-    if not stat.S_ISREG(st.st_mode):
-        _evict_forbidden_ip_cache_for_path(resolved_str)
-        return {}
-    cache_key = (resolved_str, st.st_mtime_ns, st.st_size)
-    cached = _FORBIDDEN_PUBLIC_IP_MAP_CACHE.get(cache_key)
-    if cached is not None:
-        return dict(cached)
-    try:
-        doc = json.loads(resolved.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        _evict_forbidden_ip_cache_for_path(resolved_str)
-        return {}
-    mapping: dict[str, str] = {}
-    gpu = doc.get("gpu_host")
-    if isinstance(gpu, Mapping) and isinstance(gpu.get("public_ip"), str) and gpu["public_ip"].strip():
-        mapping[gpu["public_ip"].strip()] = str(gpu.get("name") or "gpu-l40")
-    vps = doc.get("vps_hosts")
-    if isinstance(vps, Mapping):
-        for name, entry in vps.items():
-            if not isinstance(entry, Mapping):
-                continue
-            pub = entry.get("public_ip")
-            if isinstance(pub, str) and pub.strip():
-                mapping[pub.strip()] = str(entry.get("stand_ip") or name)
-    _evict_forbidden_ip_cache_for_path(resolved_str)
-    _FORBIDDEN_PUBLIC_IP_MAP_CACHE[cache_key] = mapping
-    return dict(mapping)
-
-
-def scrub_public_ips(obj: Any, ip_map: Mapping[str, str]) -> Any:
-    """Replace any accidental real DigitalOcean/GPU public IP occurrences with stand overlay IPs."""
-    if not ip_map:
-        return obj
-    if isinstance(obj, str):
-        out = obj
-        for pub, repl in ip_map.items():
-            if pub in out:
-                out = out.replace(pub, repl)
-        return out
-    if isinstance(obj, list):
-        return [scrub_public_ips(x, ip_map) for x in obj]
-    if isinstance(obj, tuple):
-        return [scrub_public_ips(x, ip_map) for x in obj]
-    if isinstance(obj, Mapping):
-        return {str(k): scrub_public_ips(v, ip_map) for k, v in obj.items()}
-    return obj
-
-
-def assert_no_public_ips_or_secrets(
-    payload: Any,
-    *,
-    forbidden_public_ips: Iterable[str] | None = None,
-    topology_path: Path | str = DEFAULT_TOPOLOGY_JSON_PATH,
-    path: str = "$",
-) -> None:
-    """Enforce Seam B: ZERO secrets AND ZERO real DigitalOcean/GPU public IPs in persisted E17 artifacts."""
-    assert_no_secrets(payload, path=path)
-    forbidden = (
-        tuple(str(ip).strip() for ip in forbidden_public_ips if str(ip).strip())
-        if forbidden_public_ips is not None
-        else tuple(load_forbidden_public_ip_map(topology_path).keys())
-    )
-    if not forbidden:
-        return
-    serialized = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
-    for pub_ip in forbidden:
-        if pub_ip in serialized:
-            raise ValueError(
-                f"Forbidden real public IP {pub_ip!r} leaked into persisted E17 artifact ({path})!"
-            )
 
 
 def _atomic_write_json(path: Path, payload: Any) -> Path:
@@ -2037,13 +1951,6 @@ class GpuIntervalSample:
         }
 
 
-@runtime_checkable
-class GpuSamplerProtocol(Protocol):
-    """Structural protocol identical to Group I's ``stackhand.inference.GpuSamplerProtocol``."""
-
-    def measure_interval(self, start_monotonic_ns: int, end_monotonic_ns: int) -> Any: ...
-
-
 class StaticFakeGpuSampler:
     """Deterministic offline GPU sampler implementing ``GpuSamplerProtocol`` for Stage 1 tests."""
 
@@ -2125,33 +2032,6 @@ class GpuCallMeasurement:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def discover_hardware_gpu_sampler() -> tuple[type[Any] | None, str | None]:
-    """Return Group I's ``HardwareGpuSampler`` & ``GPU_MEASUREMENT_SOURCE``."""
-    import stackhand.inference as inf_pkg
-
-    return inf_pkg.HardwareGpuSampler, inf_pkg.GPU_MEASUREMENT_SOURCE
-
-
-def create_turn_runner_with_optional_gpu_sampler(
-    attempt_client: Any,
-    context_gate: Any,
-    *,
-    gpu_sampler: GpuSamplerProtocol | None = None,
-    gpu_rate_usd_per_hour: float | None = None,
-    gpu_rate_source: str | None = None,
-    **kwargs: Any,
-) -> TurnRunner:
-    """Instantiate ``TurnRunner`` forwarding ``gpu_sampler`` & GPU rate provenance directly."""
-    return TurnRunner(
-        attempt_client,
-        context_gate,
-        gpu_sampler=gpu_sampler,
-        gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
-        gpu_rate_source=gpu_rate_source,
-        **kwargs,
-    )
 
 
 def _normalize_interval_result(
@@ -2482,35 +2362,6 @@ class GpuSamplerHook:
 # ---------------------------------------------------------------------------
 # 5. Admitted Program-Minimum Scope & Execution Order (Invariants #1-#3)
 # ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class BaselineExecutionItem:
-    """Single scheduled ``(test_id, variant, repeat)`` unit in an E17 baseline cycle."""
-
-    stage: ExecutionStage
-    order_index: int
-    test_id: str
-    test_hash: str
-    variant: str
-    repeat: int
-    seed: int
-    kind: Literal["e2e", "node-isolate", "chain"]
-    stand: StandName | None
-    role: str | None
-    metrics: tuple[str, ...]
-    diagnostic_metrics: tuple[str, ...]
-
-    @property
-    def unit_key(self) -> tuple[str, str, int]:
-        return (self.test_id, self.variant, self.repeat)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            **asdict(self),
-            "metrics": list(self.metrics),
-            "diagnostic_metrics": list(self.diagnostic_metrics),
-        }
 
 
 @dataclass(frozen=True)
@@ -3561,16 +3412,6 @@ class BaselineCycleConfig:
         return self.runs_dir / self.run_id
 
 
-# Executor callback protocol for running one (test_id, variant, repeat) during --phase infer.
-# Returns a dict containing at minimum:
-#   session_id, new_events, completeness, metric_observations, pending_judge_tasks,
-#   e2e_broken_before_final (bool), chain_report (optional), system_outcome (optional),
-#   available_servers (optional list of server dicts for judge-orch-report passport).
-ItemExecutorFn = Callable[
-    [BaselineExecutionItem, RunBuildIdentity, Mapping[str, str], Mapping[str, str]],
-    Awaitable[dict[str, Any]] | dict[str, Any],
-]
-
 StandResetHookFn = Callable[[ExecutionStage, int, Path], Awaitable[dict[str, Any]] | dict[str, Any]]
 
 
@@ -4149,248 +3990,6 @@ def _evaluate_pending_judge_record(
     return updated
 
 
-def build_node_isolate_executor(
-    *,
-    tests_dir: Path | str = Path("tests"),
-    attempt_client_factory: Callable[[BaselineExecutionItem, RunBuildIdentity], Any],
-    context_gate: Any | None = None,
-    gpu_sampler: GpuSamplerProtocol | None = None,
-    max_steps: int = 8,
-    is_scripted_model: bool = False,
-    telemetry_recorder: Any | None = None,
-    run_id: str = "baseline",
-    bundle_export_root: Path | None = None,
-    export_bundles: bool = True,
-    gpu_rate_usd_per_hour: float | None = None,
-    gpu_rate_source: str | None = None,
-    journal_store_factory: Callable[[BaselineExecutionItem], Any] | None = None,
-) -> ItemExecutorFn:
-    """Build a production ``node-isolate`` ``ItemExecutorFn`` ready for both offline & Stage 2 L40 runs.
-
-    - Injects a configured ``JournalStore(env="eval", series_id=run_id, telemetry=telemetry_recorder)``
-      (01.3 / ``O-01-T09``) instead of letting ``run_node_isolate_variant`` create an unconfigured store.
-    - Exports a strict v2 ``O-04`` bundle BEFORE disposing SQLite when ``bundle_export_root`` is set.
-    - Runs inference + RB + format checks via ``run_node_isolate_variant`` with ``judge_client=None``
-      and emits sanitized ``pending_judge_tasks`` (with compact non-secret ``available_servers``
-      passport for ``judge-orch-report``) so ``--phase judge`` can run in parallel off-GPU!
-    """
-    from stackhand.app.db import create_schema, create_sqlite_engine
-    from stackhand.app.journal import JournalStore
-
-    root = Path(tests_dir).resolve()
-    inv_hashes = load_inventory_hashes(root)
-    gate = context_gate if context_gate is not None else PermissiveContextGate()
-
-    async def _exec(
-        item: BaselineExecutionItem,
-        build_id: RunBuildIdentity,
-        role_prompts: Mapping[str, str],
-        role_prompt_hashes: Mapping[str, str],
-    ) -> dict[str, Any]:
-        pkg = load_test_package(root, item.test_id, inventory_hashes=inv_hashes)
-        lv = pkg.variants[item.variant]
-        client = attempt_client_factory(item, build_id)
-
-        slug_raw = f"{item.stage}__{item.test_id}__{item.variant}__r{item.repeat}"
-        slug = re.sub(r"[^A-Za-z0-9._-]+", "_", slug_raw).strip("._-")[:128] or "node_isolate_unit"
-        bundle_dir = (
-            (bundle_export_root / slug)
-            if (export_bundles and bundle_export_root is not None)
-            else None
-        )
-        rel_bundle_path = f"bundles/{slug}" if bundle_dir is not None else None
-
-        owned_engine: Any | None = None
-        if journal_store_factory is not None:
-            j_store = journal_store_factory(item)
-        else:
-            owned_engine = create_sqlite_engine("sqlite:///:memory:")
-            create_schema(owned_engine)
-            j_store = JournalStore(
-                owned_engine,
-                env="eval",
-                series_id=run_id,
-                telemetry=telemetry_recorder,
-            )
-
-        try:
-            res = await run_node_isolate_variant(
-                pkg=pkg,
-                variant=lv,
-                repeat=item.repeat,
-                attempt_client=client,
-                context_gate=gate,
-                role_prompts=role_prompts,
-                role_prompt_hashes=role_prompt_hashes,
-                build_identity=build_id,
-                judge_client=None,
-                is_scripted_model=is_scripted_model,
-                max_steps=max_steps,
-                journal_store=j_store,
-                gpu_sampler=gpu_sampler,
-                gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
-                gpu_rate_source=gpu_rate_source,
-                bundle_export_dir=bundle_dir,
-                bundle_manifest_extra={
-                    "run_id": run_id,
-                    "test_id": item.test_id,
-                    "test_hash": item.test_hash,
-                    "variant": item.variant,
-                    "repeat": item.repeat,
-                    "seed": item.seed,
-                    "stage": item.stage,
-                },
-            )
-        finally:
-            if owned_engine is not None:
-                owned_engine.dispose()
-
-        # Convert RB metric observations (drop judge_not_configured placeholders -> move into pending_judge_tasks)
-        metric_obs: list[dict[str, Any]] = []
-        pending_tasks: list[dict[str, Any]] = []
-        input_data = dict(lv.input_data or {})
-        raw_servers = (
-            input_data.get("available_servers")
-            or input_data.get("servers")
-            or input_data.get("records")
-            or ([input_data["server"]] if isinstance(input_data.get("server"), Mapping) and input_data["server"] else None)
-        )
-        passport = build_server_passport(raw_servers) if raw_servers is not None else None
-
-        # Merge pre-seeded tool_calls with newly executed tool.finished observations (E-BUG-5)
-        merged_tool_calls = merge_node_isolate_tool_calls(
-            input_data.get("tool_calls"),
-            res.new_events,
-            include_delegate=True,
-        )
-        candidate_text: str | None = None
-        candidate_event_id: str | None = None
-        executed_delegate: dict[str, Any] | None = None
-        for tc_item in merged_tool_calls:
-            if tc_item.get("tool") == "delegate":
-                tc_args = as_mapping(tc_item.get("arguments"))
-                executed_delegate = {
-                    "tool": "delegate",
-                    "server-name": tc_args.get("server-name"),
-                    "prompt": tc_args.get("prompt"),
-                }
-        for ev in reversed(res.new_events):
-            if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
-                args = as_mapping(ev.payload.get("args"))
-                for field_k in ("text", "question", "prompt", "reason", "short-desc"):
-                    val = args.get(field_k)
-                    if isinstance(val, str) and val.strip():
-                        candidate_text = val.strip()
-                        candidate_event_id = ev.event_id
-                        break
-                if candidate_text is not None:
-                    break
-
-        for mo in res.observations:
-            if mo.metric.startswith("judge-") and mo.reason == "judge_not_configured":
-                if candidate_text is None:
-                    metric_obs.append(
-                        {
-                            "test_id": item.test_id,
-                            "test_hash": item.test_hash,
-                            "variant": item.variant,
-                            "repeat": item.repeat,
-                            "seed": item.seed,
-                            "metric": mo.metric,
-                            "status": "fail",
-                            "reason": "missing_candidate_reply_for_judge",
-                            "kind": "node-isolate",
-                            "session_id": res.session_id,
-                        }
-                    )
-                    continue
-                mdata = lv.metric_data.get(mo.metric) or {}
-                criteria = mdata.get("criteria") or ALL_RUBRICS.get(mo.metric, {})
-                selected_server_rec: dict[str, Any] = dict(input_data.get("server") or {})
-                if mo.metric == "judge-orch-task" and executed_delegate is not None:
-                    chosen_srv = str(executed_delegate.get("server-name") or "")
-                    if not selected_server_rec and chosen_srv:
-                        for srec in input_data.get("records") or ():
-                            if isinstance(srec, Mapping) and str(srec.get("server-name") or srec.get("server_name") or "") == chosen_srv:
-                                selected_server_rec = {
-                                    "server-name": srec.get("server-name") or srec.get("server_name"),
-                                    "ip": srec.get("ip"),
-                                    "tags": list(srec.get("tags") or ()),
-                                    "short-desc": srec.get("short-desc") or srec.get("short_desc"),
-                                    "tags-short-desc": dict(srec.get("tags-short-desc") or srec.get("tags_short_desc") or {}),
-                                }
-                                break
-                material: dict[str, Any] = {
-                    "tool_calls": list(merged_tool_calls),
-                    "records": input_data.get("records") or [],
-                    "server": selected_server_rec,
-                    "facts": mdata,
-                }
-                if executed_delegate is not None and mo.metric == "judge-orch-task":
-                    material["executed_delegate"] = executed_delegate
-                if input_data.get("history"):
-                    material["history"] = list(input_data.get("history") or ())
-                if mo.metric in ("judge-orch-report", "judge-orch-question", "judge-orch-task") and passport is not None:
-                    material = attach_server_passport_to_material(material, passport)
-                pending_tasks.append(
-                    {
-                        "metric": mo.metric,
-                        "rubric": mo.metric,
-                        "criteria": dict(criteria),
-                        "state_and_input": str(
-                            mdata.get("state_and_input")
-                            or input_data.get("task")
-                            or input_data.get("question")
-                            or ""
-                        ),
-                        "goal": str(mdata.get("goal") or f"Реплика роли {pkg.role}"),
-                        "assignment": str(mdata.get("assignment") or ""),
-                        "request": input_data.get("task") or input_data.get("question") or input_data.get("form") or "",
-                        "material": material,
-                        "candidate": candidate_text,
-                        "event_id": candidate_event_id,
-                        "available_servers": passport,
-                    }
-                )
-            else:
-                d = asdict(mo)
-                d["seed"] = item.seed
-                d["session_id"] = res.session_id
-                metric_obs.append(d)
-
-        trace_ids_out: list[str] = []
-        if res.trace_id:
-            trace_ids_out.append(res.trace_id)
-        for ev in res.new_events:
-            if ev.trace_id and ev.trace_id not in trace_ids_out:
-                trace_ids_out.append(ev.trace_id)
-
-        return {
-            "session_id": res.session_id,
-            "request_id": res.request_id,
-            "trace_ids": trace_ids_out,
-            "new_events": [asdict(e) for e in res.new_events],
-            "completeness": {
-                "complete": res.completeness.complete,
-                "scope_kind": res.completeness.scope_kind,
-                "scope_id": res.completeness.scope_id,
-                "start_seq": res.completeness.start_seq,
-                "end_seq": res.completeness.end_seq,
-                "baseline_seq": res.baseline_seq,
-                "terminal_event_kind": res.completeness.terminal_event_kind,
-            },
-            "metric_observations": metric_obs,
-            "rb_results": {k: asdict(v) for k, v in res.rb_results.items()},
-            "pending_judge_tasks": pending_tasks,
-            "available_servers": passport,
-            "model_dispatch_validations": list(res.model_dispatch_validations),
-            "replay_bundle_path": rel_bundle_path if res.replay_bundle_path is not None else None,
-            "replay_bundle_inventory_sha256": res.replay_bundle_inventory_sha256,
-        }
-
-    return _exec
-
-
 class BaselineCycleOrchestrator:
     """Staged, crash-safe E17 baseline cycle orchestrator with decoupled infer & judge phases."""
 
@@ -4799,7 +4398,6 @@ class BaselineCycleOrchestrator:
                         run_id=self.config.run_id,
                     )
                 )
-                from stackhand.eval.baseline_executors import is_readonly_concurrent_item
 
                 try:
                     last_stand_stage: tuple[ExecutionStage, int] | None = None
@@ -5420,6 +5018,7 @@ __all__ = [
     "deterministic_seed",
     "discover_hardware_gpu_sampler",
     "export_first_pass_manual_verification_ledger",
+    "is_readonly_concurrent_item",
     "load_forbidden_public_ip_map",
     "open_optional_hardware_gpu_sampler",
     "prepare_live_stand_m_history",

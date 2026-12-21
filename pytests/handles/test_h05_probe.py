@@ -15,9 +15,7 @@ from typing import Any
 
 import pytest
 
-from stackhand.eval.probe_host import capture_local_inventory
-from stackhand.eval.probe_provisioning import assert_no_secrets, load_h05_probe_argv
-from stackhand.handles import (
+from stackhand.eval.h05_probe import (
     DEFAULT_H05_INSTALL_TIMEOUT_S,
     H05_ACTIONS,
     H05_ALL_ALLOWED_ARGV,
@@ -35,17 +33,11 @@ from stackhand.handles import (
     H05_STATE_PATH,
     H05_TELEGRAF_DROPIN_PATH,
     H05_TELEGRAF_MAIN_CONF_PATH,
-    INFLUXDATA_APT_LIST_PATH,
-    INFLUXDATA_GPG_FINGERPRINT,
-    INFLUXDATA_KEYRING_PATH,
     REGULAR_HANDLE_TIMEOUT_S,
-    FileBoundary,
     FirstRecordRequirement,
     H05ProfileName,
     H05ProfileSpec,
-    ObservedSourceFile,
     ProbeEnvironmentMeta,
-    SourceFileBoundaries,
     build_h05_probe_report,
     capture_file_boundaries,
     describe_h05_probe_mutations,
@@ -56,6 +48,18 @@ from stackhand.handles import (
     run_h05_probe_step,
     run_h05_trial,
     verify_first_records_from_files,
+)
+from stackhand.eval.probe_host import capture_local_inventory
+from stackhand.eval.probe_provisioning import assert_no_secrets, load_h05_probe_argv
+from stackhand.handles.boundaries import (
+    FileBoundary,
+    ObservedSourceFile,
+    SourceFileBoundaries,
+)
+from stackhand.handles.installer_script import (
+    INFLUXDATA_APT_LIST_PATH,
+    INFLUXDATA_GPG_FINGERPRINT,
+    INFLUXDATA_KEYRING_PATH,
 )
 
 from ._ssh_fixture import FixtureHost

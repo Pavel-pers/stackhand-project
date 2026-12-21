@@ -75,7 +75,7 @@ from stackhand.eval.stand_provision import (
     load_stand_topology,
     render_host_provision_script,
 )
-from stackhand.handles.acceptance import toolkit_owned_file_inventory
+from stackhand.handles.profiles import toolkit_owned_file_inventory
 from stackhand.inference.baseline import compute_baseline_latency
 from stackhand.inference.profiles import (
     QWEN36_35B_A3B_PROFILE,

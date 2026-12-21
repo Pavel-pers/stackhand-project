@@ -103,13 +103,6 @@ from stackhand.inference import (
     make_scripted_tool_reply,
 )
 
-__all__ = [
-    "TEST_INSTALLER_PATH",
-    "TEST_INSTALL_POLICIES",
-    "LifecycleFixtureHost",
-    "_build_ready_records_for_manifest",
-]
-
 
 def _make_intent(
     *,

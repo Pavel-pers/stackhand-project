@@ -38,8 +38,6 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from stackhand.agents import (
     AddGraphState,
@@ -87,8 +85,12 @@ from stackhand.agents.prompts import (
     PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.app.journal import JournalStore, ModelDispatchValidationRow, assert_no_secrets
+from stackhand.app.journal import JournalStore, assert_no_secrets
 from stackhand.app.servers import TransportCredentials
+from stackhand.eval._bundle_export import (
+    export_strict_v2_replay_bundle_from_journal,
+    read_dispatch_validations_from_journal,
+)
 from stackhand.eval._common import as_mapping
 from stackhand.eval.inventory import (
     load_inventory,
@@ -911,66 +913,6 @@ class PermissiveContextGate:
 # ---------------------------------------------------------------------------
 # Production Node-Isolate Harness (F03-T03)
 # ---------------------------------------------------------------------------
-
-
-def read_dispatch_validations_from_journal(
-    journal: JournalStore,
-    *,
-    scope_keys: Sequence[tuple[str, str]] | None = None,
-) -> list[dict[str, Any]]:
-    """Read exact ``model_dispatch_validations`` rows from SQLite preserving ``None`` values (04.2).
-
-    Maps ``linked_event_id`` to the corresponding received ``model.finished(status='ok')`` event ID
-    (matching the ``O-04`` / ``scoring.py`` contract) while preserving any distinct tool/rejection
-    event ID from SQLite under ``dispatch_event_id``.
-    """
-    from stackhand.app.journal import JournalEventRow
-
-    scope_set = set(scope_keys) if scope_keys is not None else None
-    rows_out: list[dict[str, Any]] = []
-    with Session(journal.engine) as db_session:
-        # Index received model.finished(status='ok') event_ids by (scope_kind, scope_id, model_call_id)
-        reply_event_by_key: dict[tuple[str, str, str], str] = {}
-        ev_stmt = select(JournalEventRow).where(JournalEventRow.kind == "model.finished").order_by(
-            JournalEventRow.seq.asc()
-        )
-        for ev_row in db_session.scalars(ev_stmt).all():
-            if scope_set is not None and (ev_row.scope_kind, ev_row.scope_id) not in scope_set:
-                continue
-            if not ev_row.model_call_id:
-                continue
-            raw_p = ev_row.payload
-            p_dict = json.loads(raw_p) if isinstance(raw_p, str) and raw_p else (dict(raw_p) if isinstance(raw_p, Mapping) else {})
-            if p_dict.get("status") == "ok":
-                reply_event_by_key[(ev_row.scope_kind, ev_row.scope_id, ev_row.model_call_id)] = ev_row.event_id
-
-        stmt = select(ModelDispatchValidationRow).order_by(
-            ModelDispatchValidationRow.scope_kind.asc(),
-            ModelDispatchValidationRow.scope_id.asc(),
-            ModelDispatchValidationRow.ts.asc(),
-            ModelDispatchValidationRow.model_call_id.asc(),
-        )
-        for row in db_session.scalars(stmt).all():
-            if scope_set is not None and (row.scope_kind, row.scope_id) not in scope_set:
-                continue
-            rkey = (row.scope_kind, row.scope_id, row.model_call_id)
-            reply_ev_id = reply_event_by_key.get(rkey)
-            entry: dict[str, Any] = {
-                "scope_kind": row.scope_kind,
-                "scope_id": row.scope_id,
-                "model_call_id": row.model_call_id,
-                "format_valid": row.format_valid,
-                "fmt_json": row.fmt_json,
-                "fmt_schema": row.fmt_schema,
-                "executed": row.executed,
-                "first_problem": row.first_problem,
-                "linked_event_id": reply_ev_id if reply_ev_id is not None else row.linked_event_id,
-                "ts": row.ts,
-            }
-            if row.linked_event_id is not None and reply_ev_id is not None and row.linked_event_id != reply_ev_id:
-                entry["dispatch_event_id"] = row.linked_event_id
-            rows_out.append(entry)
-    return rows_out
 
 
 def _snapshot_direct_quotas(
@@ -2330,8 +2272,6 @@ async def run_node_isolate_variant(
     bundle_path_str: str | None = None
     bundle_inv_sha256: str | None = None
     if bundle_export_dir is not None:
-        from stackhand.eval.replay import export_strict_v2_replay_bundle_from_journal
-
         extra_manifest = dict(bundle_manifest_extra or {})
         extra_manifest.setdefault("role_prompt_hashes", dict(role_prompt_hashes))
         client_cfg = getattr(attempt_client, "config", None)
@@ -2763,8 +2703,6 @@ async def run_system_i06_scenario(
     bundle_path_str: str | None = None
     bundle_inv_sha256: str | None = None
     if bundle_export_dir is not None:
-        from stackhand.eval.replay import export_strict_v2_replay_bundle_from_journal
-
         extra_manifest = dict(bundle_manifest_extra or {})
         client_cfg = getattr(scripted_client, "config", None)
         if isinstance(client_cfg, ModelConfig):

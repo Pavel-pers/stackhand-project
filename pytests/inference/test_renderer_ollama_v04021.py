@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 
-from stackhand.inference import (
+from stackhand.inference import RequestRenderError
+from stackhand.inference.renderer import (
     QWEN38_LOW_REASONING_INSTRUCTIONS,
     QWEN38_XHIGH_REASONING_INSTRUCTIONS,
-    RequestRenderError,
     get_renderer,
     new_qwen35_renderer,
     new_qwen38_renderer,

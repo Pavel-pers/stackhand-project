@@ -33,11 +33,9 @@ from pytests.inference.fixtures import (
     two_rejected_delegates_input,
 )
 from stackhand.inference import (
-    ENGINE_DURATION_KEYS,
     LOCAL_TOOL_CALL_IDS_KEY,
     RAW_TOOL_CALLS_KEY,
     REASONING_CONTENT_KEY,
-    USAGE_COUNT_KEYS,
     EngineMetrics,
     Failure,
     ModelConfig,
@@ -46,8 +44,12 @@ from stackhand.inference import (
     Reply,
     RequestPreparationError,
     extract_engine_metrics,
-    is_local_tool_call_id,
     local_tool_call_ids,
+)
+from stackhand.inference.types import (
+    ENGINE_DURATION_KEYS,
+    USAGE_COUNT_KEYS,
+    is_local_tool_call_id,
 )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import subprocess
@@ -587,15 +588,31 @@ def test_build_calibration_cases_think_override_sentinel() -> None:
 
 
 def test_package_lazy_getattr_caches_in_module_dict() -> None:
-    """Lazy baseline exports accessed on stackhand.inference are cached directly in __dict__."""
-    attr = "compute_percentile"
-    inference_pkg.__dict__.pop(attr, None)
-    assert attr not in inference_pkg.__dict__
+    """IN-03: PEP 562 lazy facade resolves curated exports, caches in __dict__, and prunes stand/baseline."""
+    for attr in ("TurnRunner", "HardwareGpuSampler", "GPU_MEASUREMENT_SOURCE"):
+        inference_pkg.__dict__.pop(attr, None)
+        assert attr not in inference_pkg.__dict__
 
-    first = getattr(inference_pkg, attr)
-    assert attr in inference_pkg.__dict__
-    assert inference_pkg.__dict__[attr] is first
-    assert getattr(inference_pkg, attr) is first
+        first = getattr(inference_pkg, attr)
+        assert attr in inference_pkg.__dict__
+        assert inference_pkg.__dict__[attr] is first
+        assert getattr(inference_pkg, attr) is first
+
+    assert set(inference_pkg.__all__) == set(inference_pkg._LAZY_EXPORTS)
+    assert set(inference_pkg.__all__).issubset(set(dir(inference_pkg)))
+    assert "HardwareGpuSampler" in inference_pkg.__all__
+    assert "GPU_MEASUREMENT_SOURCE" in inference_pkg.__all__
+
+    # Pruned baseline / stand-only / unreferenced symbols are no longer exposed at package root.
+    for removed in (
+        "compute_percentile",
+        "run_o02_t09_live_verification",
+        "build_o06_reconciliation",
+        "serialize_model_input",
+    ):
+        assert removed not in inference_pkg.__all__
+        with pytest.raises(AttributeError):
+            getattr(inference_pkg, removed)
 
 
 def test_default_repo_root_env_override_and_remediation_hint(
@@ -742,3 +759,168 @@ def test_stand_artifacts_common_baseline_and_o06_decoupled_from_app_agents_handl
         timeout=30.0,
     )
     assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+
+
+def test_cold_import_inference_types_has_no_heavy_deps() -> None:
+    """IN-03: cold `import stackhand.inference.types` never pulls httpx/sqlalchemy/langgraph/asyncssh/app."""
+    script = (
+        "import sys\n"
+        "import stackhand.inference.types\n"
+        "forbidden = [\n"
+        "    m for m in sys.modules\n"
+        "    if m.startswith(('httpx', 'sqlalchemy', 'langgraph', 'asyncssh', 'stackhand.app'))\n"
+        "]\n"
+        "assert not forbidden, f'Unexpected heavy imports: {forbidden}'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30.0,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+
+
+def test_in04_core_modules_zero_app_imports_and_direct_turn_observer(
+    inference_repo_root: Path,
+    qwen38_gate: Any,
+    sqlite_journal_store: Any,
+) -> None:
+    """IN-04 & conftest: core inference modules have zero stackhand.app imports and direct TurnObserver."""
+    from stackhand.inference.turn import (
+        JournalStoreTurnObserver,
+        ModelFinishedRecord,
+        ModelPreflightRecord,
+        ModelStartedRecord,
+    )
+
+    core_files = (
+        "client.py",
+        "codec.py",
+        "context.py",
+        "profiles.py",
+        "renderer.py",
+        "tokenizer.py",
+        "turn.py",
+        "types.py",
+        "gpu_sampler.py",
+        "scripted.py",
+        "calibration.py",
+    )
+    for fname in core_files:
+        path = inference_repo_root / "stackhand" / "inference" / fname
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith("stackhand.app"), (
+                        f"Forbidden stackhand.app import in {fname}: {alias.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                assert not mod.startswith("stackhand.app"), (
+                    f"Forbidden stackhand.app import in {fname}: from {mod}"
+                )
+
+    assert not hasattr(JournalStoreTurnObserver, "_try_append_event")
+    assert qwen38_gate.profile.candidate_id == "qwen38-27b"
+
+    # Verify direct JournalStoreTurnObserver calls + _TracingJournalProxy-style last_model_span propagation.
+    sqlite_journal_store.open_session("sess-in04", mode="work", ts="2026-12-21T00:00:00Z")
+
+    class _ProxyStore:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+            self.last_model_span: tuple[str, str] | None = (
+                "0123456789abcdef0123456789abcdef",
+                "0123456789abcdef",
+            )
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+    proxy = _ProxyStore(sqlite_journal_store)
+    obs = JournalStoreTurnObserver(proxy)
+    obs.on_preflight(
+        ModelPreflightRecord(
+            ts="2026-12-21T00:00:01.000000Z",
+            scope_kind="session",
+            scope_id="sess-in04",
+            session_id="sess-in04",
+            env="eval",
+            role="orchestrator",
+            turn_id="t-1",
+            model_call_id="mc-pf-1",
+            sent=False,
+            reason="context_overflow",
+            input_tokens=57345,
+            attempts_sent=0,
+            reserve=8192,
+            context_limit=65536,
+            request_body_sha256="a" * 64,
+        )
+    )
+    obs.on_started(
+        ModelStartedRecord(
+            ts="2026-12-21T00:00:02.000000Z",
+            scope_kind="session",
+            scope_id="sess-in04",
+            session_id="sess-in04",
+            env="eval",
+            role="local_agent",
+            turn_id="t-2",
+            model_call_id="mc-run-1",
+            attempt_no=1,
+            model_input={"messages": [], "tools": []},
+            sent_http_json={"model": "stackhand-qwen38-27b:q8"},
+            request_body_sha256="b" * 64,
+            model="stackhand-qwen38-27b:q8",
+            model_hash="h" * 64,
+            prompt_hash="p" * 64,
+            input_tokens=120,
+            input_length=120,
+            attempt_id="att-in04-1",
+        )
+    )
+    obs.on_finished(
+        ModelFinishedRecord(
+            ts="2026-12-21T00:00:03.000000Z",
+            scope_kind="session",
+            scope_id="sess-in04",
+            session_id="sess-in04",
+            env="eval",
+            role="local_agent",
+            turn_id="t-2",
+            model_call_id="mc-run-1",
+            attempt_no=1,
+            status="ok",
+            elapsed_ns=500_000_000,
+            expected_tool=True,
+            request_body_sha256="b" * 64,
+            attempt_id="att-in04-1",
+            ttft_ns=42_000_000,
+            ttft_clock="linux_clock_monotonic",
+            ttft_measurer="ollama_http_first_chunk",
+            gpu_ns=1_800_000_000,
+            active_gpu_time_ns=1_800_000_000,
+            gpu_complete=True,
+            gpu_rate_usd_per_hour=0.5,
+            gpu_rate_source="RD-003",
+        )
+    )
+
+    pf = sqlite_journal_store.list_events(scope_kind="session", scope_id="sess-in04", kind="model.preflight")
+    st = sqlite_journal_store.list_events(scope_kind="session", scope_id="sess-in04", kind="model.started")
+    fn = sqlite_journal_store.list_events(scope_kind="session", scope_id="sess-in04", kind="model.finished")
+    assert len(pf) == 1 and pf[0].payload["request_body_sha256"] == "a" * 64
+    assert len(st) == 1 and st[0].payload["attempt_id"] == "att-in04-1"
+    assert st[0].payload["request_body_sha256"] == "b" * 64
+    assert len(fn) == 1
+    assert fn[0].trace_id == "0123456789abcdef0123456789abcdef"
+    assert fn[0].span_id == "0123456789abcdef"
+    assert fn[0].payload["attempt_id"] == "att-in04-1"
+    assert fn[0].payload["request_body_sha256"] == "b" * 64
+    assert fn[0].payload["ttft_ns"] == 42_000_000
+    assert fn[0].payload["gpu_cost_usd"] == pytest.approx(0.00025)

@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from stackhand.eval.fixtures import H07_LIVE_SAMPLES_PATH
 from stackhand.eval.history_gen import (
     AuthEventSpec,
     DatedFileSpec,
@@ -41,9 +42,6 @@ from stackhand.handles.ssh import DirEntry, HostSession, TransportFailure
 from stackhand.inference import load_text_token_counter
 
 from ._ssh_fixture import FixtureHost, generate_test_cert_pem
-
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
-H07_LIVE_SAMPLES_PATH = FIXTURES_DIR / "h07_live_samples.json"
 
 
 def _jsonl(*records: dict[str, Any]) -> str:

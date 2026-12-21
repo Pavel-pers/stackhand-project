@@ -2,7 +2,7 @@
 
 Tests the ACTUAL rendered collector scripts:
 - ``stackhand-docker-events-execd.py`` from ``stackhand/handles/collectors.py``
-- ``h05-docker-events.py`` and ``h05-dirs.py`` from ``stackhand/handles/h05_probe_script.py``
+- ``h05-docker-events.py`` and ``h05-dirs.py`` from ``stackhand/eval/h05_probe.py``
 
 All tests execute 100% locally on CPU using real ``AF_UNIX`` sockets and subprocesses.
 Covers invariants ``H-P12-I01`` .. ``H-P12-I05``.
@@ -14,9 +14,6 @@ import asyncio
 import importlib.machinery
 import importlib.util
 import json
-import os
-import select
-import signal
 import socket
 import stat
 import subprocess
@@ -31,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from stackhand.eval.h05_probe import render_h05_probe_script
 from stackhand.handles import (
     HandleExecutor,
     HostRuntimeContext,
@@ -38,67 +36,19 @@ from stackhand.handles import (
     evaluate_event_coverage,
     parse_observation_stream,
     render_docker_events_execd_collector,
-    render_h05_probe_script,
 )
 
+from ._collector_fixture import (
+    _terminate_and_collect,
+    _wait_for_lines,
+    _write_exec,
+    influx_line_to_telegraf_json,
+)
 from ._ssh_fixture import FixtureHost
-from .test_collectors import influx_line_to_telegraf_json
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def _write_exec(path: Path, content: str) -> Path:
-    path.write_text(content, encoding="utf-8")
-    path.chmod(0o755)
-    return path
-
-
-def _terminate_and_collect(proc: subprocess.Popen[bytes], timeout: float = 5.0) -> tuple[str, str]:
-    if proc.poll() is None:
-        proc.send_signal(signal.SIGTERM)
-    try:
-        out_b, err_b = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        out_b, err_b = proc.communicate(timeout=2.0)
-    return out_b.decode("utf-8", errors="replace"), err_b.decode("utf-8", errors="replace")
-
-
-def _wait_for_lines(
-    proc: subprocess.Popen[bytes],
-    collected: list[str],
-    predicate: Callable[[list[str]], bool],
-    timeout_s: float = 8.0,
-) -> bool:
-    deadline = time.monotonic() + timeout_s
-    assert proc.stdout is not None
-    fd = proc.stdout.fileno()
-    buf = bytearray()
-    while time.monotonic() < deadline:
-        if predicate(collected):
-            return True
-        ready, _, _ = select.select([fd], [], [], 0.05)
-        if ready:
-            chunk = os.read(fd, 4096)
-            if chunk:
-                buf.extend(chunk)
-                while b"\n" in buf:
-                    raw_line, _, rest = buf.partition(b"\n")
-                    buf = bytearray(rest)
-                    text = raw_line.decode("utf-8", errors="replace").strip()
-                    if text:
-                        collected.append(text)
-            elif proc.poll() is not None:
-                if buf:
-                    text = buf.decode("utf-8", errors="replace").strip()
-                    if text:
-                        collected.append(text)
-                return bool(predicate(collected))
-        elif proc.poll() is not None:
-            return bool(predicate(collected))
-    return bool(predicate(collected))
 
 
 @contextmanager

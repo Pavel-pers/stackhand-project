@@ -17,8 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from .catalog import HANDLES_BY_NAME, HandleKind, TagFamily
-from .installer_script import (
+from stackhand.handles.catalog import HANDLES_BY_NAME, HandleKind, TagFamily
+from stackhand.handles.installer_script import (
     PROTECTED_PATHS,
     TOOLKIT_COLLECTORS_DIR,
     TOOLKIT_INSTANCE_STATE_PATH,
@@ -26,9 +26,9 @@ from .installer_script import (
     TOOLKIT_MANIFEST_PATH,
     TOOLKIT_TELEGRAF_DROPIN_PATH,
 )
-from .observations import parse_observation_line
-from .profiles import ALL_17_SOURCES, toolkit_owned_file_inventory
-from .results import HandleError, Observation
+from stackhand.handles.observations import parse_observation_line
+from stackhand.handles.profiles import ALL_17_SOURCES, toolkit_owned_file_inventory
+from stackhand.handles.results import HandleError, Observation
 
 H15_LEDGER_SCHEMA_VERSION = "h15-acceptance-ledger-v1"
 

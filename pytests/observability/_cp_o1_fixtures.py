@@ -30,7 +30,7 @@ from stackhand.app.graph_adapter import (
 from stackhand.app.install import InstallManifestSpec, build_default_manifest_spec
 from stackhand.app.journal import JournalStore
 from stackhand.app.servers import InstallIntent, TransportCredentials
-from stackhand.handles.acceptance import (
+from stackhand.eval.acceptance_h15 import (
     EXPECTED_LIVE_NON_GPU_SOURCES,
     H12_PROMOTED_HANDLES,
     H15_LEDGER_SCHEMA_VERSION,

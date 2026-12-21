@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import inspect
 import logging
 import subprocess
@@ -11,10 +12,20 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy import Engine
 
+import stackhand.app as app_pkg
+from pytests.app._test_helpers import (
+    create_test_engine,
+    make_async_client,
+    make_test_manifest,
+    seed_test_server,
+    wait_for_session_state,
+)
 from stackhand.app import __main__ as app_cli
 from stackhand.app import (
     _scripted_graphs,
@@ -37,6 +48,8 @@ from stackhand.app.journal import (
     build_verified_request_record,
 )
 from stackhand.app.production import create_production_app
+from stackhand.app.replay import ManifestIdentity
+from stackhand.app.servers import ServerRepository
 from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles import lifecycle_contracts, profiles
 from stackhand.observability import redaction
@@ -452,3 +465,191 @@ async def test_hn09_arch06_bk10_bk13_bk15_reexports_and_shared_h04_helper() -> N
         await checker.check(sentinel, description="test")  # type: ignore[arg-type]
     with pytest.raises(TypeError):
         await rechecker.recheck(sentinel, ["host"])  # type: ignore[arg-type]
+
+
+def test_bk13_pep562_lazy_app_package_exports_and_import_isolation() -> None:
+    """BK-13: PEP 562 lazy stackhand.app exports, __dir__, and fresh-interpreter import isolation."""
+    # 1. Fresh interpreter: `import stackhand.app` loads ZERO app submodules and ZERO heavy deps.
+    pkg_probe = (
+        "import sys; "
+        "import stackhand.app; "
+        "submods = [m for m in sorted(sys.modules) if m.startswith('stackhand.app.')]; "
+        "heavy = [m for m in sorted(sys.modules) if m in ("
+        "'fastapi', 'sqlalchemy', 'langgraph', 'asyncssh', 'opentelemetry', 'pydantic'"
+        ")]; "
+        "assert submods == [], f'Eager app submodules loaded: {submods}'; "
+        "assert heavy == [], f'Eager heavy deps loaded: {heavy}'"
+    )
+    proc_pkg = subprocess.run(
+        [sys.executable, "-c", pkg_probe],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_pkg.returncode == 0, proc_pkg.stderr
+
+    # 2. Fresh interpreter: `import stackhand.app.config` does NOT eagerly load fastapi/langgraph/
+    #    asyncssh/opentelemetry/stackhand.app.api or unrelated app submodules.
+    config_probe = (
+        "import sys; "
+        "import stackhand.app.config; "
+        "forbidden = [m for m in sorted(sys.modules) if m in ("
+        "'fastapi', 'langgraph', 'asyncssh', 'opentelemetry', "
+        "'stackhand.app.api', 'stackhand.app.graph_adapter', 'stackhand.app.install', "
+        "'stackhand.app.metrics', 'stackhand.app.openapi_export', 'stackhand.app.operator_api', "
+        "'stackhand.app.preflight', 'stackhand.app.production', 'stackhand.app.removal', "
+        "'stackhand.app.replay', 'stackhand.app.schemas', 'stackhand.app.sessions', "
+        "'stackhand.app.telemetry'"
+        ")]; "
+        "assert forbidden == [], f'Forbidden modules loaded on config import: {forbidden}'"
+    )
+    proc_cfg = subprocess.run(
+        [sys.executable, "-c", config_probe],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_cfg.returncode == 0, proc_cfg.stderr
+
+    # 3. Fresh interpreter: `import stackhand.app.schemas` does NOT eagerly load fastapi/langgraph/
+    #    asyncssh or stackhand.app.api/production/telemetry/sessions.
+    schemas_probe = (
+        "import sys; "
+        "import stackhand.app.schemas; "
+        "forbidden = [m for m in sorted(sys.modules) if m in ("
+        "'fastapi', 'langgraph', 'asyncssh', "
+        "'stackhand.app.api', 'stackhand.app.graph_adapter', 'stackhand.app.production', "
+        "'stackhand.app.operator_api', 'stackhand.app.sessions', 'stackhand.app.telemetry'"
+        ")]; "
+        "assert forbidden == [], f'Forbidden modules loaded on schemas import: {forbidden}'"
+    )
+    proc_schemas = subprocess.run(
+        [sys.executable, "-c", schemas_probe],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_schemas.returncode == 0, proc_schemas.stderr
+
+    # 4. OPERATIONS.md snippet works identically without pulling FastAPI/LangGraph/AsyncSSH/OTel.
+    ops_probe = (
+        "import sys; "
+        "from stackhand.app import ("
+        "create_sqlite_engine, create_schema, compute_sli_report, "
+        "compute_latency_stats, compute_resource_stats"
+        "); "
+        "eng = create_sqlite_engine('sqlite://'); "
+        "create_schema(eng); "
+        "compute_sli_report(eng, env='client', from_utc='2026-12-01T00:00:00Z', to_utc='2026-12-08T00:00:00Z'); "
+        "compute_latency_stats(eng, env='client', from_utc='2026-12-01T00:00:00Z', to_utc='2026-12-08T00:00:00Z'); "
+        "compute_resource_stats(eng, env='client', from_utc='2026-12-01T00:00:00Z', to_utc='2026-12-08T00:00:00Z'); "
+        "eng.dispose(); "
+        "forbidden = [m for m in sorted(sys.modules) if m in ("
+        "'fastapi', 'langgraph', 'asyncssh', 'opentelemetry', "
+        "'stackhand.app.api', 'stackhand.app.production'"
+        ")]; "
+        "assert forbidden == [], f'OPERATIONS.md snippet eagerly loaded: {forbidden}'"
+    )
+    proc_ops = subprocess.run(
+        [sys.executable, "-c", ops_probe],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert proc_ops.returncode == 0, proc_ops.stderr
+
+    # 5. Every __all__ export and every lazy submodule resolves identically to its source module.
+    exported = app_pkg.__all__
+    assert len(exported) == len(set(exported))
+    assert set(exported) == set(app_pkg._EXPORT_TO_MODULE)
+    for name in exported:
+        source_mod = importlib.import_module(app_pkg._EXPORT_TO_MODULE[name])
+        assert getattr(app_pkg, name) is getattr(source_mod, name)
+
+    for submod_name in app_pkg._LAZY_SUBMODULES:
+        submod = getattr(app_pkg, submod_name)
+        assert submod.__name__ == f"stackhand.app.{submod_name}"
+
+    dir_names = set(dir(app_pkg))
+    assert set(exported).issubset(dir_names)
+    assert app_pkg._LAZY_SUBMODULES.issubset(dir_names)
+
+    with pytest.raises(AttributeError):
+        _ = app_pkg._definitely_missing_export_bk13
+
+
+@pytest.mark.asyncio
+async def test_bk11_shared_app_helpers_and_conftest_fixtures(
+    test_engine: Engine,
+    memory_engine: Engine,
+    server_repo: ServerRepository,
+    journal_store: JournalStore,
+    eval_journal_store: JournalStore,
+    app_instance: FastAPI,
+    async_client: httpx.AsyncClient,
+    test_manifest: ManifestIdentity,
+    tmp_path: Path,
+) -> None:
+    """BK-11: Verify centralized _test_helpers.py primitives and pytests/app/conftest.py fixtures."""
+    assert test_engine is not memory_engine
+    assert journal_store.env == "client"
+    assert eval_journal_store.env == "eval"
+
+    # 1. seed_test_server + async_client + app_instance
+    seeded_id = seed_test_server(
+        server_repo,
+        server_id="srv-bk11-1",
+        ip="192.0.2.55",
+        server_name="BK11 Node",
+    )
+    assert seeded_id == "srv-bk11-1"
+    servers_resp = await async_client.get("/servers")
+    assert servers_resp.status_code == 200
+    assert [row["server_id"] for row in servers_resp.json()] == ["srv-bk11-1"]
+
+    # 2. wait_for_session_state via async_client & explicit make_async_client
+    created = await async_client.post(
+        "/sessions",
+        json={"mode": "work", "command_id": "cmd-bk11-create"},
+    )
+    assert created.status_code == 200
+    sid = created.json()["session_id"]
+
+    snap = await wait_for_session_state(
+        async_client,
+        sid,
+        lambda s: isinstance(s.get("pending"), dict) and s["pending"].get("kind") == "prompt",
+        journal=journal_store,
+        fail_on_internal_error=True,
+    )
+    assert snap["pending"]["kind"] == "prompt"
+
+    async with make_async_client(app_instance) as direct_client:
+        check_resp = await direct_client.get(f"/sessions/{sid}")
+        assert check_resp.status_code == 200
+
+    # 3. create_test_engine (file-backed & in-memory) and make_test_manifest
+    file_eng = create_test_engine(tmp_path / "bk11_custom.sqlite")
+    try:
+        custom_repo = ServerRepository(file_eng)
+        assert seed_test_server(custom_repo, server_id="srv-bk11-2", conn_ip="192.0.2.56") == "srv-bk11-2"
+    finally:
+        file_eng.dispose()
+
+    assert test_manifest.run_id == "eval-test-001"
+    custom_manifest = make_test_manifest(
+        run_id="run-bk11",
+        scenario_code="MR-1e",
+        local_prompt_hash="9" * 64,
+    )
+    assert custom_manifest.run_id == "run-bk11"
+    assert custom_manifest.scenario_code == "MR-1e"
+    assert custom_manifest.build.prompt_hashes["local"] == "9" * 64

@@ -27,7 +27,7 @@ import httpx
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from pytests.handles.test_lifecycle import (
+from pytests.handles._lifecycle_fixture import (
     TEST_INSTALL_POLICIES,
     TEST_INSTALLER_PATH,
     LifecycleFixtureHost,

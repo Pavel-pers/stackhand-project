@@ -99,7 +99,6 @@ from stackhand.inference import (
     TurnContext,
     TurnRunner,
     build_exact_token_control_input,
-    build_short_control_input,
     check_eval_variant_ready,
     check_scripted_fixtures,
     default_repo_root,
@@ -112,6 +111,7 @@ from stackhand.inference import (
     require_scripted_fixture,
     run_turn,
 )
+from stackhand.inference.calibration import build_short_control_input
 
 TEST_CONFIG = QWEN38_27B_PROFILE.to_model_config(seed=42)
 ORCH_INST = "Инструкция оркестратора Stackhand v0.5."

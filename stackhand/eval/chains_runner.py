@@ -43,6 +43,7 @@ from stackhand.app.schemas import (
     SessionInputRequest,
 )
 from stackhand.app.sessions import SessionManager
+from stackhand.eval.fixtures import H07_LIVE_SAMPLES_PATH
 from stackhand.eval.inventory import load_inventory
 from stackhand.eval.judge import (
     ALL_RUBRICS,
@@ -2764,7 +2765,7 @@ async def run_new_handles_verification(
     *,
     prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
     prompt_candidate: str | None = None,
-    h07_samples_path: Path | str = Path("pytests/handles/fixtures/h07_live_samples.json"),
+    h07_samples_path: Path | str = H07_LIVE_SAMPLES_PATH,
     work_dir: Path | None = None,
     judge_client: JudgeClientProtocol | None = None,
     live_ollama_url: str | None = None,

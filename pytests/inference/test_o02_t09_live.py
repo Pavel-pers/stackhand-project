@@ -10,32 +10,32 @@ import httpx
 import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-import stackhand.inference as inference_pkg
+import stackhand.inference.stand.o02_t09_live as o02_t09_mod
 from stackhand.inference import (
+    OLLAMA_TARGET_VERSION,
+    QWEN38_27B_PROFILE,
+    ContextBudgetGate,
+    default_repo_root,
+)
+from stackhand.inference.baseline import I12_E19_A10_README_MARKER, I12_README_MARKER
+from stackhand.inference.stand._artifacts import assert_artifact_clean
+from stackhand.inference.stand._common import DEFAULT_STAND_REPORTS_DIR
+from stackhand.inference.stand.i11_runner import I11_README_MARKER
+from stackhand.inference.stand.o02_t09_live import (
     DEFAULT_O02_T09_JSON_FILENAME,
     DEFAULT_O02_T09_MD_FILENAME,
-    DEFAULT_TTFT_MEASURER,
     EXPECTED_QWEN38_TAG_DIGEST,
-    EXPECTED_TTFT_CLOCK,
     FAULT_INCOMPATIBLE_CLOCK,
     FAULT_INJECTION_SPECS,
     FAULT_MISMATCHED_ATTEMPT_ID,
     FOUR_ROLE_KEYS,
     O02_T09_README_END_MARKER,
     O02_T09_README_MARKER,
-    OLLAMA_TARGET_VERSION,
-    QWEN38_27B_PROFILE,
-    STACKHAND_ATTEMPT_ID_HEADER,
-    STACKHAND_TTFT_CLOCK_HEADER,
-    STACKHAND_TTFT_FIRST_TOKEN_HEADER,
-    STACKHAND_TTFT_MEASURER_HEADER,
-    STACKHAND_TTFT_START_HEADER,
-    ContextBudgetGate,
     O02T09LiveConfig,
     TtftFaultInjectingTransport,
     WireCaptureTransport,
+    _build_arg_parser,
     collect_forbidden_public_ips,
-    default_repo_root,
     extract_tool_call_arg_type_map,
     render_o02_t09_markdown_report,
     render_o02_t09_readme_section,
@@ -44,13 +44,17 @@ from stackhand.inference import (
     verify_stand_identity_and_vram,
     write_o02_t09_artifacts,
 )
-from stackhand.inference.baseline import I12_E19_A10_README_MARKER, I12_README_MARKER
-from stackhand.inference.stand._artifacts import assert_artifact_clean
-from stackhand.inference.stand._common import DEFAULT_STAND_REPORTS_DIR
-from stackhand.inference.stand.i11_runner import I11_README_MARKER
-from stackhand.inference.stand.o02_t09_live import _build_arg_parser
 from stackhand.inference.stand.o02_t09_live import main as o02_t09_main
 from stackhand.inference.stand.stand_check import I5_STAND_CHECK_README_MARKER
+from stackhand.inference.types import (
+    DEFAULT_TTFT_MEASURER,
+    EXPECTED_TTFT_CLOCK,
+    STACKHAND_ATTEMPT_ID_HEADER,
+    STACKHAND_TTFT_CLOCK_HEADER,
+    STACKHAND_TTFT_FIRST_TOKEN_HEADER,
+    STACKHAND_TTFT_MEASURER_HEADER,
+    STACKHAND_TTFT_START_HEADER,
+)
 from stackhand.observability.redaction import SecretLeakageError
 
 REPO_ROOT = default_repo_root()
@@ -569,11 +573,11 @@ def test_o02_t09_exports_and_cli_offline(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Lazy package exports work cleanly, CLI --help is leak-free, and main() runs offline via patch."""
-    assert inference_pkg.O02_T09_README_MARKER == O02_T09_README_MARKER
-    assert inference_pkg.FAULT_MISMATCHED_ATTEMPT_ID == FAULT_MISMATCHED_ATTEMPT_ID
-    assert inference_pkg.FAULT_INCOMPATIBLE_CLOCK == FAULT_INCOMPATIBLE_CLOCK
-    assert callable(inference_pkg.run_o02_t09_live_verification)
+    """Stand module exports work cleanly, CLI --help is leak-free, and main() runs offline via patch."""
+    assert o02_t09_mod.O02_T09_README_MARKER == O02_T09_README_MARKER
+    assert o02_t09_mod.FAULT_MISMATCHED_ATTEMPT_ID == FAULT_MISMATCHED_ATTEMPT_ID
+    assert o02_t09_mod.FAULT_INCOMPATIBLE_CLOCK == FAULT_INCOMPATIBLE_CLOCK
+    assert callable(o02_t09_mod.run_o02_t09_live_verification)
     assert issubclass(WireCaptureTransport, httpx.AsyncBaseTransport)
 
     help_text = _build_arg_parser().format_help()

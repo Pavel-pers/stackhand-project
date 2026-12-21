@@ -69,7 +69,7 @@ from stackhand.eval.scoring import (
 )
 from stackhand.eval.system_suite import list_system_variants
 from stackhand.handles import IMPLEMENTED_HANDLES
-from stackhand.handles.acceptance import toolkit_owned_file_inventory
+from stackhand.handles.profiles import toolkit_owned_file_inventory
 from stackhand.inference.baseline import (
     DEFAULT_GPU_RATE_CURRENCY,
     DEFAULT_GPU_RATE_SOURCE,

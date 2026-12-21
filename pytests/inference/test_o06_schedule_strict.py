@@ -27,7 +27,6 @@ from typing import Any
 
 import pytest
 
-import stackhand.inference as inference_pkg
 import stackhand.inference.baseline as baseline_mod
 from stackhand.eval.judge import JudgeManifestConfig
 from stackhand.eval.repeat_schedule import (
@@ -43,18 +42,20 @@ from stackhand.eval.results import (
     validate_reproducible_manifest,
 )
 from stackhand.inference import (
-    DEFAULT_GPU_HOURLY_RATE_USD,
     GPU_MEASUREMENT_SOURCE,
+    RunBuildIdentity,
+    get_build_profile,
+)
+from stackhand.inference.baseline import (
+    DEFAULT_GPU_HOURLY_RATE_USD,
     STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS,
     GpuMeasurementObservation,
     RepeatScheduleSpec,
-    RunBuildIdentity,
     assert_adr008_artifact_clean,
     build_gpu_observations_from_model_events,
     compute_gpu_cost,
     compute_repeat_schedule_hash,
     extract_manifest_repeat_schedule,
-    get_build_profile,
     summarize_cycle_gpu_costs,
     validate_strict_manifest_schedule_and_params,
 )
@@ -319,12 +320,16 @@ def _make_model_finished(
 # ---------------------------------------------------------------------------
 
 
-def test_public_exports_identical_between_package_and_baseline() -> None:
-    """All Wave I-13 exports are exposed identically via stackhand.inference and baseline."""
-    assert inference_pkg.STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS is baseline_mod.STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS
-    assert inference_pkg.validate_strict_manifest_schedule_and_params is baseline_mod.validate_strict_manifest_schedule_and_params
-    assert inference_pkg.build_gpu_observations_from_model_events is baseline_mod.build_gpu_observations_from_model_events
-    assert inference_pkg.summarize_cycle_gpu_costs is baseline_mod.summarize_cycle_gpu_costs
+def test_public_exports_present_on_baseline_module() -> None:
+    """All Wave I-13 strict-schedule & GPU reconciliation symbols are exported from baseline."""
+    for name in (
+        "STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS",
+        "validate_strict_manifest_schedule_and_params",
+        "build_gpu_observations_from_model_events",
+        "summarize_cycle_gpu_costs",
+    ):
+        assert name in baseline_mod.__all__
+        assert hasattr(baseline_mod, name)
     assert len(STRICT_REPEAT_SCHEDULE_REQUIRED_KEYS) == 7
 
 

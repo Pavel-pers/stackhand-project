@@ -37,12 +37,10 @@ from stackhand.inference import (
     TurnContext,
     TurnRunner,
     compute_gpu_cost,
-    integrate_gpu_samples,
     load_journal_events,
     make_scripted_tool_reply,
-    normalize_baseline_event,
-    parse_nvidia_smi_line,
 )
+from stackhand.inference.baseline import normalize_baseline_event
 from stackhand.inference.gpu_sampler import (
     GPU_MEASUREMENT_SOURCE as MODULE_GPU_MEASUREMENT_SOURCE,
 )
@@ -59,10 +57,8 @@ from stackhand.inference.gpu_sampler import (
     HardwareGpuSampler as ModuleHardwareGpuSampler,
 )
 from stackhand.inference.gpu_sampler import (
-    integrate_gpu_samples as module_integrate_gpu_samples,
-)
-from stackhand.inference.gpu_sampler import (
-    parse_nvidia_smi_line as module_parse_nvidia_smi_line,
+    integrate_gpu_samples,
+    parse_nvidia_smi_line,
 )
 
 
@@ -88,8 +84,8 @@ def test_public_api_exports_and_protocol_conformance() -> None:
     assert GpuIntervalMeasurement is ModuleGpuIntervalMeasurement
     assert GpuSamplerProtocol is ModuleGpuSamplerProtocol
     assert HardwareGpuSampler is ModuleHardwareGpuSampler
-    assert parse_nvidia_smi_line is module_parse_nvidia_smi_line
-    assert integrate_gpu_samples is module_integrate_gpu_samples
+    assert callable(parse_nvidia_smi_line)
+    assert callable(integrate_gpu_samples)
 
     async def _empty_stream() -> AsyncIterator[str]:
         if False:

@@ -34,12 +34,7 @@ import asyncssh
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
-from stackhand.eval._common import (
-    as_text as _as_text,
-)
-from stackhand.eval._common import (
-    validate_ed25519_pubkey as _validate_ed25519_pubkey,
-)
+from stackhand.eval._common import as_text as _as_text
 from stackhand.eval.probe_host import (
     DEFAULT_PROBE_SCOPE,
     RESTORE_MECHANISM_RD002,
@@ -53,6 +48,9 @@ from stackhand.eval.probe_provisioning import (
     load_h05_probe_argv,
     render_h05_probe_stub,
     render_sudoers_file,
+)
+from stackhand.eval.probe_provisioning import (
+    validate_ed25519_pubkey as _validate_ed25519_pubkey,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

@@ -5,7 +5,7 @@ Verifies:
    and public export of ``SNAPSHOT_SOURCES`` from both ``stackhand.eval.history_gen`` and ``stackhand.eval``.
 2. 100% pass (168/168, 0 rejected) across ALL 12 real Telegraf 1.40 sample files in
    ``runs/h05-clean-probe/**/repeat-*-samples.json`` plus ALL 33 records in
-   ``pytests/handles/fixtures/h07_live_samples.json``.
+   ``stackhand/eval/fixtures/h07_live_samples.json`` (``H07_LIVE_SAMPLES_PATH``).
 3. Representative real ``collectors.py`` records and real Telegraf 1.40 measurements
    (``procstat``, failed ``web_probe`` without ``response_time``, ``docker``,
    ``docker_container_{cpu,mem,status,blkio,net}``).
@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 import stackhand.eval as eval_pkg
+from stackhand.eval.fixtures import H07_LIVE_SAMPLES_PATH
 from stackhand.eval.history_gen import (
     EVENT_SOURCES,
     METRIC_SOURCES,
@@ -48,11 +49,11 @@ from stackhand.handles import (
     HostRuntimeContext,
     Observation,
 )
+from stackhand.handles.boundaries import FileBoundary, ObservedSourceFile
 from stackhand.handles.observations import (
     parse_observation_line,
     verify_manifest_readiness,
 )
-from stackhand.handles.probe import FileBoundary, ObservedSourceFile
 from stackhand.handles.profiles import (
     SOURCES_BY_NAME,
     HostObservationProfile,
@@ -109,8 +110,8 @@ def test_all_168_h05_clean_probe_real_telegraf_records_pass() -> None:
 
 
 def test_h07_live_samples_all_pass() -> None:
-    """ALL real live Telegraf + collector records in pytests/handles/fixtures/h07_live_samples.json pass."""
-    fixture_path = Path("pytests/handles/fixtures/h07_live_samples.json")
+    """ALL real live Telegraf + collector records in ``H07_LIVE_SAMPLES_PATH`` pass."""
+    fixture_path = H07_LIVE_SAMPLES_PATH
     assert fixture_path.is_file()
     data = json.loads(fixture_path.read_text(encoding="utf-8"))
     sources = data["sources"]

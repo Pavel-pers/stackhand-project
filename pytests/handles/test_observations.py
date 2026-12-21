@@ -9,11 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
 
+from stackhand.eval.fixtures import H07_LIVE_SAMPLES_PATH
 from stackhand.handles import (
     ALL_17_SOURCES,
     FileBoundary,
@@ -31,7 +31,7 @@ from stackhand.handles import (
     verify_manifest_readiness,
 )
 
-LIVE_SAMPLES_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "h07_live_samples.json"
+LIVE_SAMPLES_FIXTURE = H07_LIVE_SAMPLES_PATH
 
 
 def _jline(

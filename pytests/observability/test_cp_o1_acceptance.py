@@ -180,6 +180,7 @@ from stackhand.app.servers import (
 )
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder, lookup_trace
+from stackhand.eval.acceptance_h15 import HandleVerificationEntry
 from stackhand.handles import (
     CATALOG,
     Arguments,
@@ -191,7 +192,6 @@ from stackhand.handles import (
     Window,
     available,
 )
-from stackhand.handles.acceptance import HandleVerificationEntry
 from stackhand.handles.ssh import Connection
 from stackhand.handles.telemetry import (
     HandleExecutionOutcome,

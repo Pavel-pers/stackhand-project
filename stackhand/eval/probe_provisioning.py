@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from stackhand.eval._common import validate_ed25519_pubkey as _validate_ed25519_pubkey
 from stackhand.observability.redaction import (
     FORBIDDEN_SECRET_KEYS as _CANONICAL_FORBIDDEN_SECRET_KEYS,
 )
@@ -100,6 +99,20 @@ def assert_no_secrets(payload: Any, *, context: str = "payload") -> None:
             assert_no_secrets(item, context=f"{context}[{idx}]")
         return
     _delegate_redaction_check(payload, context=context)
+
+
+def validate_ed25519_pubkey(pubkey: str, *, label: str) -> str:
+    """Validate a single-line ``ssh-ed25519`` public key and verify it contains no secret material."""
+    cleaned = pubkey.strip()
+    assert_no_secrets(cleaned, context=label)
+    if not cleaned.startswith("ssh-ed25519 "):
+        raise ValueError(f"{label} must be an ssh-ed25519 public key line")
+    if "\n" in cleaned or "\r" in cleaned:
+        raise ValueError(f"{label} must be a single line")
+    return cleaned
+
+
+_validate_ed25519_pubkey = validate_ed25519_pubkey
 
 
 def load_h05_probe_argv(path: Path | str | None = None) -> dict[str, Any]:
