@@ -26,6 +26,16 @@ from pathlib import Path
 from typing import Any, Literal
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.eval._common import (
+    as_list,
+    as_mapping,
+)
+from stackhand.eval._common import (
+    is_pos_int as _is_pos_int,
+)
+from stackhand.eval._common import (
+    is_strict_int as _is_strict_int,
+)
 from stackhand.eval.package import compute_test_hash, load_inventory_hashes, load_yaml_strict
 
 RepeatScheduleMode = Literal["5x", "3-2-1"]
@@ -246,14 +256,6 @@ _CANONICAL_TID_BY_SHA256: dict[str, str] = {
     hashlib.sha256(tid.encode("utf-8")).hexdigest(): tid
     for tid in CANONICAL_321_REPEATS_BY_TEST_ID
 }
-
-
-def _is_strict_int(value: Any) -> bool:
-    return type(value) is int
-
-
-def _is_pos_int(value: Any) -> bool:
-    return type(value) is int and value >= 1
 
 
 def load_custom_repeat_registry(
@@ -767,8 +769,8 @@ def decode_manifest_repeats_by_test_id(manifest: Mapping[str, Any]) -> dict[str,
     via ``selection.selected_leaves`` (``planned_repeats``, ``test_hash``, ``sha256(test_id)``)
     and the canonical v0.5 registry reverse lookup.
     """
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    sel = as_mapping(manifest.get("selection"))
+    raw_leaves = as_list(sel.get("selected_leaves"))
 
     hash_to_tid: dict[str, str] = {}
     leaf_planned: dict[str, int] = {}
@@ -805,8 +807,8 @@ def decode_manifest_repeats_by_test_id(manifest: Mapping[str, Any]) -> dict[str,
 
 def infer_schedule_from_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     """Extract normalized repeat-schedule metadata from either E-F12 or legacy pre-E-F12 manifests."""
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    sel = as_mapping(manifest.get("selection"))
+    raw_leaves = as_list(sel.get("selected_leaves"))
 
     variant_counts: dict[str, int] = {}
     for leaf in raw_leaves:
@@ -883,17 +885,18 @@ def infer_schedule_from_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
         }
 
     # Legacy pre-E-F12 manifest: infer uniform "5x" using planned_repeats / selection.repeats / 5
-    cov_detail = manifest.get("coverage_detail") if isinstance(manifest.get("coverage_detail"), Mapping) else {}
-    raw_planned_reps = (
-        manifest.get("planned_repeats")
-        if _is_pos_int(manifest.get("planned_repeats"))
-        else (
-            cov_detail.get("planned_repeats")
-            if _is_pos_int(cov_detail.get("planned_repeats"))
-            else (sel.get("repeats") if _is_pos_int(sel.get("repeats")) else 5)
-        )
-    )
-    planned_reps = int(raw_planned_reps)
+    cov_detail = as_mapping(manifest.get("coverage_detail"))
+    manifest_planned_reps = manifest.get("planned_repeats")
+    cov_planned_reps = cov_detail.get("planned_repeats")
+    sel_reps = sel.get("repeats")
+    if _is_pos_int(manifest_planned_reps):
+        planned_reps = manifest_planned_reps
+    elif _is_pos_int(cov_planned_reps):
+        planned_reps = cov_planned_reps
+    elif _is_pos_int(sel_reps):
+        planned_reps = sel_reps
+    else:
+        planned_reps = 5
     repeats_by_tid = {tid: planned_reps for tid in sorted(variant_counts.keys())}
     per_rep_variants = sum(variant_counts.values())
     planned_runs_by_repeat = (

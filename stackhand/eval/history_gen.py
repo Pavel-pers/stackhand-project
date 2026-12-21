@@ -33,6 +33,15 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from stackhand.eval._common import (
+    is_non_empty_str as _is_non_empty_str,
+)
+from stackhand.eval._common import (
+    is_strict_int as _is_strict_int,
+)
+from stackhand.eval._common import (
+    is_strict_number as _is_strict_number,
+)
 from stackhand.eval.probe_provisioning import assert_no_secrets
 from stackhand.eval.stand_provision import assert_not_clean_probe, check_tcp_port_refused
 from stackhand.handles.profiles import SOURCES_BY_NAME
@@ -92,18 +101,6 @@ class RetentionLimitError(ValueError):
 # ---------------------------------------------------------------------------
 # Strict Shared Observation Validator (observation-source.md & H07)
 # ---------------------------------------------------------------------------
-
-
-def _is_strict_int(val: Any) -> bool:
-    return isinstance(val, int) and not isinstance(val, bool)
-
-
-def _is_strict_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
-
-
-def _is_non_empty_str(val: Any) -> bool:
-    return isinstance(val, str) and bool(val.strip())
 
 
 @dataclass(frozen=True)

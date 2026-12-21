@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -185,20 +186,27 @@ class _StaticPassJudgeClient:
         rubric: str,
         system_prompt: str,
         user_json: str,
-        expected_criteria: dict[int, str],
+        expected_criteria: Mapping[str, str] | Sequence[int],
     ) -> JudgeVerdict:
         from stackhand.eval.judge import CriterionVerdict, hash_rubric
 
+        _ = (system_prompt, user_json)
+        if isinstance(expected_criteria, Mapping):
+            nums = sorted(int(str(num)) for num in expected_criteria)
+            r_hash = hash_rubric(expected_criteria) if expected_criteria else None
+        else:
+            nums = sorted(int(num) for num in expected_criteria)
+            r_hash = hash_rubric(rubric) if rubric else None
         crits = tuple(
             CriterionVerdict(number=num, met=True, basis="Confirmed offline.")
-            for num in sorted(expected_criteria.keys())
+            for num in nums
         )
         return JudgeVerdict(
             rubric=rubric,
             status="pass",
-            verdict="pass",
             criteria=crits,
-            rubric_hash=hash_rubric(expected_criteria) if expected_criteria else None,
+            summary_passed=True,
+            rubric_hash=r_hash,
         )
 
 
@@ -1180,23 +1188,156 @@ def test_cross_cycle_compare_321_vs_5x_and_archived_runs_readonly() -> None:
         ("e17-qwen38-27b", None),
     ):
         arc_dir = RUNS_DIR / archive_name
-        if not (arc_dir / "manifest.json").is_file():
+        man_path = arc_dir / "manifest.json"
+        if not man_path.is_file():
             continue
         sum_path = arc_dir / "summary.json"
-        man_path = arc_dir / "manifest.json"
         before_sum_sha = hashlib.sha256(sum_path.read_bytes()).hexdigest() if sum_path.is_file() else None
         before_man_sha = hashlib.sha256(man_path.read_bytes()).hexdigest()
 
-        recomp = recompute_reproducible_summary(arc_dir, write=False)
-        assert_no_secrets(recomp, path=f"$.{archive_name}")
-        assert "equal_weight_metrics" in recomp and len(recomp["equal_weight_metrics"]) > 0
-        assert "r1_only_slice" in recomp and recomp["r1_only_slice"]["repeat"] == 1
-        assert recomp["extra_observations"]["count"] == 0  # legacy 5x manifest
-        if exp_r1_completed is not None:
-            assert recomp["r1_only_slice"]["planned_units"] == 215
-            assert recomp["r1_only_slice"]["completed_units"] == exp_r1_completed
+        # Always verify legacy-5x schedule inference against committed manifest.json
+        arc_manifest = json.loads(man_path.read_text(encoding="utf-8"))
+        inferred = infer_schedule_from_manifest(arc_manifest)
+        assert inferred["repeat_schedule"] == "5x"
+        assert inferred["is_legacy_inferred"] is True
+        assert len(inferred["repeats_by_test_id"]) == 154
+        assert inferred["planned_units_total"] == 1075
+        assert inferred["planned_runs_by_repeat"] == {"1": 215, "2": 215, "3": 215, "4": 215, "5": 215}
+
+        # Guard raw recomputation on optional untracked observations.jsonl (absent on fresh git clones)
+        if (arc_dir / "observations.jsonl").is_file():
+            recomp = recompute_reproducible_summary(arc_dir, write=False)
+            assert_no_secrets(recomp, path=f"$.{archive_name}")
+            assert "equal_weight_metrics" in recomp and len(recomp["equal_weight_metrics"]) > 0
+            assert "r1_only_slice" in recomp and recomp["r1_only_slice"]["repeat"] == 1
+            assert recomp["extra_observations"]["count"] == 0  # legacy 5x manifest
+            if exp_r1_completed is not None:
+                assert recomp["r1_only_slice"]["planned_units"] == 215
+                assert recomp["r1_only_slice"]["completed_units"] == exp_r1_completed
 
         # Strict read-only invariant: zero mutation on frozen archive files!
         if before_sum_sha is not None:
             assert hashlib.sha256(sum_path.read_bytes()).hexdigest() == before_sum_sha
         assert hashlib.sha256(man_path.read_bytes()).hexdigest() == before_man_sha
+
+
+def test_recompute_legacy_5x_manifest_backward_compatibility_synthetic_fixture(tmp_path: Path) -> None:
+    """Unconditional CI coverage: legacy pre-E-F12 5x manifest.json + observations.jsonl recompute cleanly."""
+    legacy_dir = tmp_path / "legacy-5x-run"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    tid_a = "main/e2e/info/01-cpu-history-day-hour"
+    tid_b = "main/node-isolate/orchestrator/delegated/01-disk-usage-1c"
+    legacy_manifest: dict[str, Any] = {
+        "run_id": "legacy-5x-synthetic",
+        "created_at": "2026-04-01T00:00:00+00:00",
+        "label": "baseline",
+        "methodology_version": "0.5",
+        "dataset_version": "0.5",
+        "dataset_hash": "a" * 64,
+        "selection": {
+            "portion": "minimum",
+            "modes": ["e2e", "node-isolate"],
+            "mode": "all",
+            "variants": ["default"],
+            "repeats": 5,
+            "selected_leaves": [
+                {
+                    "test_id": tid_a,
+                    "kind": "e2e",
+                    "test_hash": "1" * 64,
+                    "applicable_variants": ["default"],
+                },
+                {
+                    "test_id": tid_b,
+                    "kind": "node-isolate",
+                    "test_hash": "2" * 64,
+                    "applicable_variants": ["default"],
+                },
+            ],
+            "exclusions": [],
+        },
+        "seed_scheme": "sha256_u31(test_id\\x00repeat)",
+        "seeds": {
+            tid_a: {str(r): deterministic_seed(tid_a, r) for r in range(1, 6)},
+            tid_b: {str(r): deterministic_seed(tid_b, r) for r in range(1, 6)},
+        },
+        "role_prompt_hashes": {"orchestrator": "f" * 64},
+        "model": {"model_tag": "qwen38-27b", "runtime_tag_digest": "sha256:" + "9" * 64},
+        "judge": JudgeManifestConfig(codex_cli_version="0.172.0").to_dict(),
+    }
+    obs_rows: list[dict[str, Any]] = []
+    for rep in range(1, 6):
+        obs_rows.append(
+            {
+                "test_id": tid_a,
+                "test_hash": "1" * 64,
+                "variant": "default",
+                "repeat": rep,
+                "seed": deterministic_seed(tid_a, rep),
+                "kind": "e2e",
+                "session_id": f"sess-a-r{rep}",
+                "metric_observations": [
+                    {
+                        "test_id": tid_a,
+                        "test_hash": "1" * 64,
+                        "variant": "default",
+                        "repeat": rep,
+                        "seed": deterministic_seed(tid_a, rep),
+                        "metric": "e2e",
+                        "status": "pass" if rep <= 4 else "fail",
+                        "kind": "e2e",
+                        "session_id": f"sess-a-r{rep}",
+                    }
+                ],
+            }
+        )
+        obs_rows.append(
+            {
+                "test_id": tid_b,
+                "test_hash": "2" * 64,
+                "variant": "default",
+                "repeat": rep,
+                "seed": deterministic_seed(tid_b, rep),
+                "kind": "node-isolate",
+                "session_id": f"sess-b-r{rep}",
+                "metric_observations": [
+                    {
+                        "test_id": tid_b,
+                        "test_hash": "2" * 64,
+                        "variant": "default",
+                        "repeat": rep,
+                        "seed": deterministic_seed(tid_b, rep),
+                        "metric": "orch-agent-choice",
+                        "status": "pass",
+                        "kind": "node-isolate",
+                        "session_id": f"sess-b-r{rep}",
+                    }
+                ],
+            }
+        )
+
+    man_path = legacy_dir / "manifest.json"
+    obs_path = legacy_dir / "observations.jsonl"
+    man_path.write_text(json.dumps(legacy_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    obs_path.write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in obs_rows) + "\n",
+        encoding="utf-8",
+    )
+    before_man_sha = hashlib.sha256(man_path.read_bytes()).hexdigest()
+
+    inferred = infer_schedule_from_manifest(legacy_manifest)
+    assert inferred["repeat_schedule"] == "5x"
+    assert inferred["is_legacy_inferred"] is True
+    assert inferred["planned_units_total"] == 10
+    assert inferred["planned_runs_by_repeat"] == {"1": 2, "2": 2, "3": 2, "4": 2, "5": 2}
+
+    recomp = recompute_reproducible_summary(legacy_dir, write=False)
+    assert_no_secrets(recomp, path="$.legacy_5x_synthetic")
+    assert recomp["equal_weight_metrics"]["e2e"]["value"] == pytest.approx(0.8)
+    assert recomp["equal_weight_metrics"]["orch-agent-choice"]["value"] == pytest.approx(1.0)
+    assert recomp["r1_only_slice"]["repeat"] == 1
+    assert recomp["r1_only_slice"]["planned_units"] == 2
+    assert recomp["r1_only_slice"]["completed_units"] == 2
+    assert recomp["extra_observations"]["count"] == 0
+    assert not (legacy_dir / "summary.json").exists()
+    assert hashlib.sha256(man_path.read_bytes()).hexdigest() == before_man_sha

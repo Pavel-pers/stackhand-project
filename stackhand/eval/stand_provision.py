@@ -34,6 +34,12 @@ import asyncssh
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
+from stackhand.eval._common import (
+    as_text as _as_text,
+)
+from stackhand.eval._common import (
+    validate_ed25519_pubkey as _validate_ed25519_pubkey,
+)
 from stackhand.eval.probe_host import (
     DEFAULT_PROBE_SCOPE,
     RESTORE_MECHANISM_RD002,
@@ -538,16 +544,6 @@ def render_wireguard_config(
 # ---------------------------------------------------------------------------
 # Auditable Idempotent Provisioning Scripts per Stand Host (Stand I Baseline)
 # ---------------------------------------------------------------------------
-
-
-def _validate_ed25519_pubkey(pubkey: str, *, label: str) -> str:
-    cleaned = pubkey.strip()
-    assert_no_secrets(cleaned, context=label)
-    if not cleaned.startswith("ssh-ed25519 "):
-        raise ValueError(f"{label} must be an ssh-ed25519 public key line")
-    if "\n" in cleaned or "\r" in cleaned:
-        raise ValueError(f"{label} must be a single line")
-    return cleaned
 
 
 def _render_common_stand_preamble(
@@ -1529,15 +1525,6 @@ def _evaluate_host_checks(host: StandHostSpec, raw_checks: Mapping[str, Any]) ->
         if isinstance(val, bool) and not val:
             failed.append(f"{host.name}:{key}=False")
     return len(failed) == 0, failed
-
-
-def _as_text(stream: str | bytes | None) -> str:
-    """Narrow ``asyncssh`` stdout/stderr (``str | bytes | None``) safely to ``str``."""
-    if stream is None:
-        return ""
-    if isinstance(stream, bytes):
-        return stream.decode("utf-8", errors="replace")
-    return stream
 
 
 async def verify_stand_host(

@@ -11,12 +11,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from stackhand.app.production import extract_backup_dirs_from_passport
 from stackhand.eval.history_gen import (
-    EVENT_SOURCES,
-    METRIC_SOURCES,
     MOSCOW_TZ,
-    SNAPSHOT_SOURCES,
     make_auth_event_record,
     make_coverage_record,
     moscow_scheduled_times,
@@ -34,6 +30,7 @@ from stackhand.handles.profiles import (
     WebProbeTargetSpec,
     WebSiteLogSpec,
     build_toolkit_manifest,
+    extract_backup_dirs_from_passport,
 )
 from stackhand.sandbox.models import (
     BackupFileHistoryEntry,
@@ -1691,9 +1688,6 @@ def build_host_history_bundle(
 
 
 __all__ = [
-    "EVENT_SOURCES",
-    "METRIC_SOURCES",
-    "SNAPSHOT_SOURCES",
     "HistoryBundle",
     "TelegrafAction",
     "build_host_history_bundle",

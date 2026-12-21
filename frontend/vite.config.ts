@@ -9,12 +9,13 @@ export default defineConfig({
       "/servers": "http://127.0.0.1:8000",
       "/sessions": "http://127.0.0.1:8000",
       "/openapi.json": "http://127.0.0.1:8000",
+      "/api/operator": "http://127.0.0.1:8000",
     },
   },
   test: {
     environment: "jsdom",
     globals: false,
     setupFiles: ["./src/__tests__/setup.ts"],
-    css: false,
+    css: { include: /\?raw$/ },
   },
 });

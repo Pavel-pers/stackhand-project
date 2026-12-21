@@ -11,7 +11,7 @@ Provides:
 - I10 long-context measurement on compatible builds using real `stackhand.agents` context assembly,
   real `stackhand.handles` schemas and `Observation.bounded`, canon Russian prompts, SQLite
   `JournalStore`, and U12 `build_stand_config` + `TelemetryRecorder` OTel trace linkage.
-- CLI entrypoint (`python -m stackhand.inference.stand_check`) writing secret-scrubbed JSON and
+- CLI entrypoint (`python -m stackhand.inference.stand.stand_check`) writing secret-scrubbed JSON and
   Markdown protocols to `models/inference/stand_reports/`.
 """
 
@@ -72,19 +72,13 @@ from stackhand.handles import (
     available,
     excerpt_entry,
 )
-from stackhand.inference._artifacts import (
-    _SECTION_MARKER_LINE_RE,
-    assert_artifact_clean,
-    parse_ollama_ps_entry,
-    upsert_markdown_section,
-)
-from stackhand.inference.client import OllamaAttempt
-from stackhand.inference.codec import prepare_request
-from stackhand.inference.context import (
-    ContextBudgetGate,
+from stackhand.inference.calibration import (
     build_calibration_cases,
     build_short_control_input,
 )
+from stackhand.inference.client import OllamaAttempt
+from stackhand.inference.codec import prepare_request
+from stackhand.inference.context import ContextBudgetGate
 from stackhand.inference.profiles import (
     BUILD_PROFILES,
     BuildProfile,
@@ -99,6 +93,16 @@ from stackhand.inference.profiles import (
 from stackhand.inference.renderer import (
     QWEN38_LOW_REASONING_INSTRUCTIONS,
     render_prepared_request,
+)
+from stackhand.inference.stand._artifacts import (
+    assert_artifact_clean,
+    find_first_section_marker_offset,
+    upsert_markdown_section,
+)
+from stackhand.inference.stand._common import (
+    DEFAULT_STAND_REPORTS_DIR,
+    fetch_ollama_ps_for_tag,
+    fetch_ollama_version_tags_ps,
 )
 from stackhand.inference.turn import (
     JournalStoreTurnObserver,
@@ -124,7 +128,6 @@ from stackhand.inference.types import (
     extract_engine_metrics,
 )
 
-DEFAULT_STAND_REPORTS_DIR = "models/inference/stand_reports"
 I5_STAND_CHECK_README_MARKER = "<!-- I5_STAND_CHECK_SECTION -->"
 I5_STAND_CHECK_README_END_MARKER = "<!-- I5_STAND_CHECK_SECTION_END -->"
 LOCAL_AGENT_FIRST_TURN_ORIENTATION: tuple[int, int] = (6_000, 20_000)
@@ -466,19 +469,9 @@ async def _fetch_ollama_ps(
     model_tag: str,
 ) -> dict[str, Any]:
     """Fetch `/api/ps` and extract loaded-model memory, VRAM offload, and context_length."""
-    resp = await http_client.get("/api/ps")
-    resp.raise_for_status()
-    data = resp.json()
-    models = data.get("models") if isinstance(data, dict) else None
-    loaded_models = [m.get("name") for m in (models or []) if isinstance(m, dict)]
-    parsed_match: dict[str, Any] | None = None
-    if isinstance(models, list):
-        for entry in models:
-            if isinstance(entry, Mapping):
-                parsed = parse_ollama_ps_entry(entry, expected_tag=model_tag)
-                if parsed.get("matches_tag"):
-                    parsed_match = parsed
-                    break
+    ps_snap = await fetch_ollama_ps_for_tag(http_client, model_tag)
+    loaded_models = list(ps_snap.loaded_models)
+    parsed_match = ps_snap.entry
     if parsed_match is None:
         return {
             "loaded": False,
@@ -585,20 +578,13 @@ async def probe_ollama_stand_identity(
     """Inspect Ollama version, tag digest, `/api/show`, Modelfile, and GGUF SHA-256/size."""
     root = repo_root if repo_root is not None else default_repo_root()
 
-    ver_resp = await http_client.get("/api/version")
-    ver_resp.raise_for_status()
-    ollama_version = str(ver_resp.json().get("version", ""))
-
-    tags_resp = await http_client.get("/api/tags")
-    tags_resp.raise_for_status()
-    tags_data = tags_resp.json()
-    tag_entry: dict[str, Any] | None = None
-    for item in tags_data.get("models", []):
-        if isinstance(item, dict) and (
-            item.get("name") == profile.model_tag or item.get("model") == profile.model_tag
-        ):
-            tag_entry = item
-            break
+    probe = await fetch_ollama_version_tags_ps(
+        http_client,
+        profile.model_tag,
+        include_ps=False,
+    )
+    ollama_version = probe.ollama_version
+    tag_entry = probe.tag_entry
 
     if tag_entry is None:
         return (
@@ -616,7 +602,7 @@ async def probe_ollama_stand_identity(
             None,
         )
 
-    runtime_tag_digest = str(tag_entry.get("digest", "")).strip()
+    runtime_tag_digest = probe.runtime_tag_digest or ""
     show_resp = await http_client.post("/api/show", json={"model": profile.model_tag})
     show_resp.raise_for_status()
     show_data: dict[str, Any] = show_resp.json()
@@ -4250,8 +4236,8 @@ def write_stand_reports(
         and I5_STAND_CHECK_README_MARKER not in existing_readme
         and existing_readme.lstrip().startswith("# Phase I-5")
     ):
-        downstream = _SECTION_MARKER_LINE_RE.search(existing_readme)
-        existing_readme = existing_readme[downstream.start() :] if downstream is not None else ""
+        marker_offset = find_first_section_marker_offset(existing_readme)
+        existing_readme = existing_readme[marker_offset:] if marker_offset is not None else ""
     updated_readme = upsert_markdown_section(
         existing_readme,
         I5_STAND_CHECK_README_MARKER,
@@ -4266,7 +4252,7 @@ def write_stand_reports(
 
 
 # ---------------------------------------------------------------------------
-# CLI Entrypoint (`python -m stackhand.inference.stand_check`)
+# CLI Entrypoint (`python -m stackhand.inference.stand.stand_check`)
 # ---------------------------------------------------------------------------
 
 

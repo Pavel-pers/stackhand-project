@@ -76,7 +76,8 @@ from stackhand.app.replay import (
     load_observations_bundle,
 )
 from stackhand.app.servers import ServerRepository
-from stackhand.app.telemetry import TelemetryRecorder, _query_phoenix_for_trace
+from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.eval._common import as_int, as_mapping, is_strict_number
 from stackhand.eval.inventory import load_registry
 from stackhand.eval.judge import (
     ALL_RUBRICS,
@@ -143,6 +144,22 @@ from stackhand.inference import (
     get_build_profile,
     make_scripted_tool_reply,
 )
+from stackhand.observability.phoenix import fetch_phoenix_trace_spans
+
+
+def _phoenix_trace_indexed(base_url: str, trace_id: str, *, timeout_s: float = 5.0) -> bool:
+    """Verify via public ``stackhand.observability.phoenix`` that ``trace_id`` was indexed."""
+    res = fetch_phoenix_trace_spans(
+        base_url,
+        trace_id=trace_id,
+        limit=1000,
+        timeout_s=timeout_s,
+        mode="auto",
+    )
+    if not res.ok:
+        return False
+    norm = trace_id.strip().lower()
+    return any(sp.trace_id == norm for sp in res.spans)
 
 # ---------------------------------------------------------------------------
 # 1. Manifest Compatibility Check (E-F05 Inv 7)
@@ -213,8 +230,8 @@ def check_replay_manifest_compatibility(
             if orig_d.get(key) != rep_d.get(key):
                 diffs.append({"field": key, "expected": orig_d.get(key), "actual": rep_d.get(key)})
 
-        o_model = orig_d.get("model") if isinstance(orig_d.get("model"), Mapping) else {}
-        r_model = rep_d.get("model") if isinstance(rep_d.get("model"), Mapping) else {}
+        o_model = as_mapping(orig_d.get("model"))
+        r_model = as_mapping(rep_d.get("model"))
         for mkey in (
             "name",
             "version",
@@ -236,12 +253,12 @@ def check_replay_manifest_compatibility(
                         "actual": r_model.get(mkey),
                     }
                 )
-        raw_t = (r_model.get("sampling_params") or r_model.get("parameters") or {}).get("temperature")
+        raw_t = as_mapping(r_model.get("sampling_params") or r_model.get("parameters")).get("temperature")
         if isinstance(raw_t, (int, float)) and not isinstance(raw_t, bool):
             temp_val = float(raw_t)
 
-        o_prompts = orig_d.get("role_prompt_hashes") if isinstance(orig_d.get("role_prompt_hashes"), Mapping) else {}
-        r_prompts = rep_d.get("role_prompt_hashes") if isinstance(rep_d.get("role_prompt_hashes"), Mapping) else {}
+        o_prompts = as_mapping(orig_d.get("role_prompt_hashes"))
+        r_prompts = as_mapping(rep_d.get("role_prompt_hashes"))
         for role in sorted(set(o_prompts.keys()) | set(r_prompts.keys())):
             if o_prompts.get(role) != r_prompts.get(role):
                 diffs.append(
@@ -252,8 +269,8 @@ def check_replay_manifest_compatibility(
                     }
                 )
 
-        o_imgs = orig_d.get("sandbox_images") if isinstance(orig_d.get("sandbox_images"), Mapping) else {}
-        r_imgs = rep_d.get("sandbox_images") if isinstance(rep_d.get("sandbox_images"), Mapping) else {}
+        o_imgs = as_mapping(orig_d.get("sandbox_images"))
+        r_imgs = as_mapping(rep_d.get("sandbox_images"))
         for host in sorted(set(o_imgs.keys()) | set(r_imgs.keys())):
             if o_imgs.get(host) != r_imgs.get(host):
                 diffs.append(
@@ -406,6 +423,8 @@ class FailureLocalizationReport:
         "tool_handoff",
         "model_output",
         "pre_agent_delegate_error",
+        "tool_rejected",
+        "model_transport_failure",
         "incomplete_observation",
     ]
     explanation: str
@@ -587,7 +606,7 @@ def localize_first_divergence(
         if (step := _classify_handoff_step(ev)) is not None
     )
 
-    phoenix_traces = tuple(
+    phoenix_traces: tuple[dict[str, Any], ...] = tuple(
         {
             "seq": ev.seq,
             "event_id": ev.event_id,
@@ -601,6 +620,16 @@ def localize_first_divergence(
         }
         for ev in session_events
         if ev.trace_id is not None or ev.span_id is not None
+    )
+    fallback_trace_id: str | None = (
+        str(phoenix_traces[-1]["trace_id"])
+        if phoenix_traces and isinstance(phoenix_traces[-1].get("trace_id"), str)
+        else None
+    )
+    fallback_span_id: str | None = (
+        str(phoenix_traces[-1]["span_id"])
+        if phoenix_traces and isinstance(phoenix_traces[-1].get("span_id"), str)
+        else None
     )
 
     scope_comp = bundle.get_scope_completeness("session", session_id)
@@ -633,8 +662,8 @@ def localize_first_divergence(
             handoff_chain=handoffs,
             divergence_detail={"incomplete_reason": reason, "missing_seqs": list(scope_comp.missing_seqs) if scope_comp else []},
             phoenix_traces=phoenix_traces,
-            primary_trace_id=phoenix_traces[-1]["trace_id"] if phoenix_traces else None,
-            primary_span_id=phoenix_traces[-1]["span_id"] if phoenix_traces else None,
+            primary_trace_id=fallback_trace_id,
+            primary_span_id=fallback_span_id,
             tool_trace_id=None,
             tool_span_id=None,
             recommended_node_isolate_test_id=_select_recommended_leaf(
@@ -689,7 +718,7 @@ def localize_first_divergence(
             child_starts = [
                 e for e in session_events if e.kind == "agent.started" and e.parent_call_id == eff_call_id
             ]
-            err_payload = ev.payload.get("error") if isinstance(ev.payload.get("error"), Mapping) else {}
+            err_payload = as_mapping(ev.payload.get("error"))
             return FailureLocalizationReport(
                 session_id=session_id,
                 scenario_code=eff_code,
@@ -712,8 +741,8 @@ def localize_first_divergence(
                     "child_agent_started_count": len(child_starts),
                 },
                 phoenix_traces=phoenix_traces,
-                primary_trace_id=ev.trace_id or (phoenix_traces[-1]["trace_id"] if phoenix_traces else None),
-                primary_span_id=ev.span_id or (phoenix_traces[-1]["span_id"] if phoenix_traces else None),
+                primary_trace_id=ev.trace_id or fallback_trace_id,
+                primary_span_id=ev.span_id or fallback_span_id,
                 tool_trace_id=ev.trace_id,
                 tool_span_id=ev.span_id,
                 recommended_node_isolate_test_id=_select_recommended_leaf(
@@ -755,10 +784,8 @@ def localize_first_divergence(
                     "total_rejections": len(all_rejected),
                 },
                 phoenix_traces=phoenix_traces,
-                primary_trace_id=rejected_tool_ev.trace_id
-                or (phoenix_traces[-1]["trace_id"] if phoenix_traces else None),
-                primary_span_id=rejected_tool_ev.span_id
-                or (phoenix_traces[-1]["span_id"] if phoenix_traces else None),
+                primary_trace_id=rejected_tool_ev.trace_id or fallback_trace_id,
+                primary_span_id=rejected_tool_ev.span_id or fallback_span_id,
                 tool_trace_id=rejected_tool_ev.trace_id,
                 tool_span_id=rejected_tool_ev.span_id,
                 recommended_node_isolate_test_id=_select_recommended_leaf(
@@ -798,10 +825,8 @@ def localize_first_divergence(
                     "error_detail": failed_model_ev.payload.get("error_detail"),
                 },
                 phoenix_traces=phoenix_traces,
-                primary_trace_id=failed_model_ev.trace_id
-                or (phoenix_traces[-1]["trace_id"] if phoenix_traces else None),
-                primary_span_id=failed_model_ev.span_id
-                or (phoenix_traces[-1]["span_id"] if phoenix_traces else None),
+                primary_trace_id=failed_model_ev.trace_id or fallback_trace_id,
+                primary_span_id=failed_model_ev.span_id or fallback_span_id,
                 tool_trace_id=None,
                 tool_span_id=None,
                 recommended_node_isolate_test_id=_select_recommended_leaf(
@@ -819,8 +844,8 @@ def localize_first_divergence(
             handoff_chain=handoffs,
             divergence_detail=None,
             phoenix_traces=phoenix_traces,
-            primary_trace_id=phoenix_traces[-1]["trace_id"] if phoenix_traces else None,
-            primary_span_id=phoenix_traces[-1]["span_id"] if phoenix_traces else None,
+            primary_trace_id=fallback_trace_id,
+            primary_span_id=fallback_span_id,
             tool_trace_id=None,
             tool_span_id=None,
             recommended_node_isolate_test_id=_select_recommended_leaf(matching_leaves, divergence_stage="none"),
@@ -878,8 +903,8 @@ def localize_first_divergence(
             "replayed_wire": diag.replayed_observation.wire_content() if diag.replayed_observation else None,
         },
         phoenix_traces=phoenix_traces,
-        primary_trace_id=diag.trace_id or diag.tool_trace_id or (phoenix_traces[-1]["trace_id"] if phoenix_traces else None),
-        primary_span_id=diag.span_id or diag.tool_span_id or (phoenix_traces[-1]["span_id"] if phoenix_traces else None),
+        primary_trace_id=diag.trace_id or diag.tool_trace_id or fallback_trace_id,
+        primary_span_id=diag.span_id or diag.tool_span_id or fallback_span_id,
         tool_trace_id=diag.tool_trace_id,
         tool_span_id=diag.tool_span_id,
         recommended_node_isolate_test_id=rec_leaf,
@@ -1688,15 +1713,17 @@ def _make_live_ssh_volumes_usage_bridge(
                 return insp_res
             rows: list[dict[str, Any]] = []
             for row in insp_res.data:
-                total_b = int(row.get("total_bytes") or 0)
-                used_b = int(row.get("used_bytes") or 0)
-                avail_b = int(row.get("available_bytes") or 0)
-                used_pct = float(row.get("used_pct") or 0.0)
+                row_map = as_mapping(row)
+                total_b = as_int(row_map.get("total_bytes"), 0)
+                used_b = as_int(row_map.get("used_bytes"), 0)
+                avail_b = as_int(row_map.get("available_bytes"), 0)
+                raw_used_pct = row_map.get("used_pct")
+                used_pct = float(raw_used_pct) if is_strict_number(raw_used_pct) else 0.0
                 rows.append(
                     {
-                        "mount": str(row.get("mountpoint") or "/"),
-                        "device": str(row.get("device") or ""),
-                        "fstype": str(row.get("fstype") or ""),
+                        "mount": str(row_map.get("mountpoint") or "/"),
+                        "device": str(row_map.get("device") or ""),
+                        "fstype": str(row_map.get("fstype") or ""),
                         "total_bytes": total_b,
                         "used_bytes": used_b,
                         "available_bytes": avail_b,
@@ -1913,7 +1940,8 @@ async def run_live_e2e_disk_usage_and_replay(
 
             live_session_id = f"ef05-live-e2e-{uuid4().hex[:8]}"
             raw_journal.open_session(live_session_id, mode="work", env="eval")
-            user_prompt = str(e2e_pkg.variants["default"].input_data["user_prompt"])
+            e2e_input = as_mapping(e2e_pkg.variants["default"].input_data)
+            user_prompt = str(e2e_input.get("user_prompt") or "")
             raw_journal.record_message(
                 live_session_id,
                 speaker="user",
@@ -2040,7 +2068,7 @@ async def run_live_e2e_disk_usage_and_replay(
             if root_trace_id is not None:
                 for delay_s in (0.5, 1.0, 2.0):
                     await asyncio.sleep(delay_s)
-                    if _query_phoenix_for_trace(phoenix_base, root_trace_id, timeout_s=5.0):
+                    if _phoenix_trace_indexed(phoenix_base, root_trace_id, timeout_s=5.0):
                         phoenix_verified = True
                         break
 

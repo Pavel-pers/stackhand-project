@@ -10,10 +10,11 @@
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true,
-    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.tsbuildinfo"
+    "noEmit": true
   },
   "include": ["src"]
 }

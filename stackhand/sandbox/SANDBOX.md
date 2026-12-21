@@ -25,8 +25,10 @@ npm run build
 stackhand-server --env eval --host 127.0.0.1 --port 8000
 ```
 
-**Терминал 2 — Sandbox Control Plane (`127.0.0.1:8090`):**
+**Терминал 2 — Sandbox Control Plane (`127.0.0.1:8090`, через CLI-скрипт `stackhand-sandbox` или модуль `python -m stackhand.sandbox`):**
 ```bash
+stackhand-sandbox --host 127.0.0.1 --port 8090 --stackhand-url http://127.0.0.1:8000
+# или эквивалентно:
 python -m stackhand.sandbox --host 127.0.0.1 --port 8090 --stackhand-url http://127.0.0.1:8000
 ```
 
@@ -35,13 +37,24 @@ python -m stackhand.sandbox --host 127.0.0.1 --port 8090 --stackhand-url http://
 python -m stackhand.sandbox --dry-run --port 8090
 ```
 
-Основные флаги CLI (`python -m stackhand.sandbox --help`):
+Основные флаги CLI (`stackhand-sandbox --help` / `python -m stackhand.sandbox --help`):
 - `--host` / `--port` — адрес привязки (по умолчанию `127.0.0.1:8090`);
 - `--stackhand-url` — URL запущенного Stackhand (по умолчанию `http://127.0.0.1:8000`);
 - `--stackhand-db` — путь к SQLite БД Stackhand (используется **только** при офлайн-синхронизации, когда `:8000` остановлен);
 - `--ollama-url` — URL локальной Ollama для read-only индикатора в шапке (по умолчанию `http://127.0.0.1:11434`);
 - `--topology` — путь к файлу топологии стенда (по умолчанию `infra/topology.json`);
-- `--dry-run` — режим симуляции без SSH и без изменения БД.
+- `--static-dir` — каталог собранного React SPA (по умолчанию `frontend-sandbox/dist`, если присутствует);
+- `--dry-run` — режим симуляции без SSH и без изменения БД;
+- `--log-level` — уровень логирования Uvicorn (`critical`, `error`, `warning`, `info`, `debug`; по умолчанию `info`).
+
+Переменные окружения (задают значения по умолчанию для соответствующих флагов CLI):
+- `STACKHAND_SANDBOX_HOST` — значение по умолчанию для `--host` (`127.0.0.1`);
+- `STACKHAND_SANDBOX_PORT` — значение по умолчанию для `--port` (`8090`);
+- `STACKHAND_URL` — значение по умолчанию для `--stackhand-url` (`http://127.0.0.1:8000`);
+- `STACKHAND_DB` — значение по умолчанию для `--stackhand-db`;
+- `STACKHAND_OLLAMA_URL` — значение по умолчанию для `--ollama-url` (`http://127.0.0.1:11434`);
+- `STACKHAND_TOPOLOGY` — значение по умолчанию для `--topology` (`infra/topology.json`);
+- `STACKHAND_SANDBOX_STATIC_DIR` — значение по умолчанию для `--static-dir` (`frontend-sandbox/dist`).
 
 В верхней шапке пульта отображаются read-only индикаторы окружения:
 - **Stackhand** (`eval готов`, `идёт установка`, `client — сброс недоступен`, `offline — SQLite fallback`);

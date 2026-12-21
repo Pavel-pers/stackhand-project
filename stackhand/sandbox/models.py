@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -10,15 +9,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from stackhand.app.servers import ServerValidationError, normalize_ip, validate_tags
-from stackhand.eval.stand_provision import (
-    DEFAULT_TOPOLOGY_PATH,
-    FORBIDDEN_STAND_HOSTS,
-    FORBIDDEN_STAND_IPS,
-    ForbiddenStandHostError,
-    StandTopology,
-    assert_not_clean_probe,
-)
+from stackhand.eval.stand_provision import StandTopology
 from stackhand.handles.profiles import SOURCES_BY_NAME
+from stackhand.sandbox.guardrails import (
+    ALLOWED_LIVE_VPS_HOSTS,
+    DEFAULT_BASTION_IPS,
+    FORBIDDEN_MUTABLE_HOSTS,
+    PROTECTED_SSH_ACCOUNTS,
+    ForbiddenHostError,
+    SandboxError,
+    assert_allowed_live_target,
+    collect_forbidden_ips,
+)
 
 StandId = Literal["M", "I", "K", "K-20"]
 ConnectionMode = Literal["public", "stand_wg"]
@@ -42,29 +44,11 @@ HandleRole = Literal["local", "inspector"]
 PresetCategory = Literal["host", "web", "docker", "1c", "reset"]
 
 VALID_CAFE_COUNTS: tuple[int, ...] = (4, 15, 16, 20)
-ALLOWED_LIVE_VPS_HOSTS: frozenset[str] = frozenset({"web-01", "srv-1c", "acc-01", "gw-01", "cafe-05"})
-FORBIDDEN_MUTABLE_HOSTS: frozenset[str] = frozenset({"clean-probe", "bastion-svc"})
-PROTECTED_SSH_USERS: frozenset[str] = frozenset({"root", "eval-seed", "evalbot"})
+PROTECTED_SSH_USERS: frozenset[str] = frozenset(PROTECTED_SSH_ACCOUNTS)
 
 MAX_RAM_PCT: float = 65.0
 MIN_CERT_REMAINING_DAYS: int = -365
 MAX_PROCESS_NAME_BYTES: int = 15
-
-# Static RFC1918 bastion-svc VPC/stand IPs (extended dynamically with public_ip from infra/topology.json).
-DEFAULT_BASTION_IPS: frozenset[str] = frozenset({"10.124.0.7", "10.0.1.40"})
-
-
-class SandboxError(Exception):
-    """Base exception for Stackhand Sandbox Control Plane."""
-
-
-class ForbiddenHostError(SandboxError, PermissionError):
-    """Raised when a forbidden host (clean-probe, bastion-svc, or unlisted live VPS) is targeted."""
-
-    def __init__(self, message: str, *, host: str | None = None, ip: str | None = None) -> None:
-        self.host = host
-        self.ip = ip
-        super().__init__(message)
 
 
 class SandboxModel(BaseModel):
@@ -831,34 +815,7 @@ def _collect_forbidden_ips(
     topology_path: Path | str | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Return ``(clean_probe_ips, bastion_ips)`` combining static guardrails and topology.json."""
-    clean_probe_ips: set[str] = set(FORBIDDEN_STAND_IPS)
-    bastion_ips: set[str] = set(DEFAULT_BASTION_IPS)
-
-    if topology is not None and "bastion-svc" in topology.hosts:
-        bastion = topology.get_host("bastion-svc")
-        bastion_ips.update({bastion.public_ip, bastion.vpc_ip, bastion.stand_ip})
-
-    raw_path = (
-        Path(topology_path)
-        if topology_path is not None
-        else (topology.source_path if topology is not None else DEFAULT_TOPOLOGY_PATH)
-    )
-    if raw_path.is_file():
-        try:
-            raw = json.loads(raw_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
-        if isinstance(raw, dict) and isinstance(raw.get("vps_hosts"), dict):
-            vps_hosts = raw["vps_hosts"]
-            for key, target_set in (("clean-probe", clean_probe_ips), ("bastion-svc", bastion_ips)):
-                entry = vps_hosts.get(key)
-                if isinstance(entry, dict):
-                    for ip_field in ("public_ip", "vpc_ip", "stand_ip"):
-                        val = entry.get(ip_field)
-                        if isinstance(val, str) and val.strip():
-                            target_set.add(val.strip())
-
-    return frozenset(clean_probe_ips), frozenset(bastion_ips)
+    return collect_forbidden_ips(topology=topology, topology_path=topology_path)
 
 
 def _check_server_forbidden(
@@ -868,72 +825,15 @@ def _check_server_forbidden(
     bastion_ips: frozenset[str],
 ) -> None:
     """Enforce hard protection of clean-probe, bastion-svc, and the 5-VPS live allowlist."""
-    candidate_names = [server.host_name.strip().lower(), server.passport.server_name.strip().lower()]
-    candidate_ips: list[str] = []
-    for raw_ip in (server.ip, server.public_ip, server.stand_ip):
-        if raw_ip is None:
-            continue
-        cleaned = raw_ip.strip()
-        if not cleaned:
-            continue
-        candidate_ips.append(cleaned)
-        try:
-            canonical = normalize_ip(cleaned)
-            if canonical != cleaned:
-                candidate_ips.append(canonical)
-        except ServerValidationError:
-            pass
-
-    # 1. clean-probe guardrail via Group E assert_not_clean_probe + topology clean-probe IPs
-    for name in candidate_names:
-        try:
-            assert_not_clean_probe(name, *candidate_ips)
-        except ForbiddenStandHostError as exc:
-            raise ForbiddenHostError(
-                "Хост clean-probe строго защищён от любых операций песочницы "
-                "(эталонная ВМ зарезервирована за группой H).",
-                host=server.host_name,
-                ip=server.ip,
-            ) from exc
-        if name in FORBIDDEN_STAND_HOSTS:
-            raise ForbiddenHostError(
-                "Хост clean-probe строго защищён от любых операций песочницы.",
-                host=server.host_name,
-                ip=server.ip,
-            )
-
-    for ip_val in candidate_ips:
-        if ip_val in clean_probe_ips:
-            raise ForbiddenHostError(
-                f"Адрес {ip_val} принадлежит эталонной ВМ clean-probe и строго запрещён в песочнице.",
-                host=server.host_name,
-                ip=ip_val,
-            )
-
-    # 2. bastion-svc guardrail (WireGuard hub / NFS / bad-ssh utility VM is never a mutable target)
-    if "bastion-svc" in candidate_names:
-        raise ForbiddenHostError(
-            "Хост bastion-svc (WireGuard-хаб и NFS-узел стенда) запрещён как мутируемая цель песочницы.",
-            host=server.host_name,
-            ip=server.ip,
-        )
-    for ip_val in candidate_ips:
-        if ip_val in bastion_ips:
-            raise ForbiddenHostError(
-                f"Адрес {ip_val} принадлежит служебному узлу bastion-svc и запрещён как цель песочницы.",
-                host=server.host_name,
-                ip=ip_val,
-            )
-
-    # 3. Explicit 5-host live VPS whitelist
-    if server.host_kind == "live_vps" and server.host_name not in ALLOWED_LIVE_VPS_HOSTS:
-        allowed_str = ", ".join(sorted(ALLOWED_LIVE_VPS_HOSTS))
-        raise ForbiddenHostError(
-            f"Живой VPS {server.host_name!r} не входит в разрешённый список целевых хостов песочницы "
-            f"({allowed_str}).",
-            host=server.host_name,
-            ip=server.ip,
-        )
+    assert_allowed_live_target(
+        server.host_name,
+        server.ip,
+        server.public_ip,
+        server.stand_ip,
+        extra_names=(server.passport.server_name,),
+        require_live_allowlist=(server.host_kind == "live_vps"),
+        forbidden_ips=(clean_probe_ips, bastion_ips),
+    )
 
 
 def _validate_u01_passport(
@@ -1177,6 +1077,7 @@ __all__ = [
     "MAX_PROCESS_NAME_BYTES",
     "MAX_RAM_PCT",
     "MIN_CERT_REMAINING_DAYS",
+    "PROTECTED_SSH_ACCOUNTS",
     "PROTECTED_SSH_USERS",
     "VALID_CAFE_COUNTS",
     "AppliedStateSnapshot",

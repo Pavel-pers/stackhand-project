@@ -3,13 +3,41 @@
 from __future__ import annotations
 
 import hashlib
-import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from langchain_core.messages import AIMessage, BaseMessage
+
+from stackhand.observability.contracts import (
+    TTFT_CANONICAL_CLOCK as EXPECTED_TTFT_CLOCK,
+)
+from stackhand.observability.contracts import (
+    TTFT_CANONICAL_MEASURER as DEFAULT_TTFT_MEASURER,
+)
+from stackhand.observability.contracts import (
+    TTFT_HEADER_ATTEMPT_ID as STACKHAND_ATTEMPT_ID_HEADER,
+)
+from stackhand.observability.contracts import (
+    TTFT_HEADER_CLOCK as STACKHAND_TTFT_CLOCK_HEADER,
+)
+from stackhand.observability.contracts import (
+    TTFT_HEADER_FIRST_TOKEN_MONOTONIC_NS as STACKHAND_TTFT_FIRST_TOKEN_HEADER,
+)
+from stackhand.observability.contracts import (
+    TTFT_HEADER_MEASURER as STACKHAND_TTFT_MEASURER_HEADER,
+)
+from stackhand.observability.contracts import (
+    TTFT_HEADER_START_MONOTONIC_NS as STACKHAND_TTFT_START_HEADER,
+)
+from stackhand.observability.ttft import (
+    EXPECTED_TTFT_MEASURER_PREFIX,
+    TtftMeasurement,
+)
+from stackhand.observability.ttft import (
+    parse_ttft_response_headers as _obs_parse_ttft_response_headers,
+)
 
 RAW_TOOL_CALLS_KEY = "ollama_tool_calls"
 REASONING_CONTENT_KEY = "reasoning_content"
@@ -33,17 +61,6 @@ DEFAULT_TOP_K = 20
 DEFAULT_THINK: Literal["low"] = "low"
 DEFAULT_ATTEMPT_TIMEOUT_S = 120.0
 OLLAMA_TARGET_VERSION = "0.40.21"
-
-STACKHAND_ATTEMPT_ID_HEADER = "X-Stackhand-Attempt-Id"
-STACKHAND_TTFT_START_HEADER = "X-Stackhand-Ttft-Start-Monotonic-Ns"
-STACKHAND_TTFT_FIRST_TOKEN_HEADER = "X-Stackhand-Ttft-First-Token-Monotonic-Ns"
-STACKHAND_TTFT_CLOCK_HEADER = "X-Stackhand-Ttft-Clock"
-STACKHAND_TTFT_MEASURER_HEADER = "X-Stackhand-Ttft-Measurer"
-EXPECTED_TTFT_CLOCK = "linux_clock_monotonic"
-EXPECTED_TTFT_MEASURER_PREFIX = "ollama_"
-DEFAULT_TTFT_MEASURER = "ollama_0.40.21_llamacpp_b12973_v1"
-
-_STRICT_UINT_RE = re.compile(r"[0-9]+")
 
 FailureKind = Literal["network", "timeout", "http", "protocol"]
 NotSentReason = Literal["context_overflow", "model_call_limit"]
@@ -174,216 +191,31 @@ class PreparedRequest:
         return hashlib.sha256(self.body).hexdigest()
 
 
-@dataclass(frozen=True)
-class TtftMeasurement:
-    """Server-measured Time-To-First-Token (TTFT) metadata from stand Ollama HTTP headers (O-02).
-
-    `ttft_ns` is populated ONLY when both monotonic marks, echoed `attempt_id`, clock source,
-    measurer identifier, and non-decreasing order are strictly verified. Never substitutes
-    `prompt_eval_duration`, `total_duration`, or HTTP first-byte latency.
-    """
-
-    attempt_id: str | None = None
-    start_monotonic_ns: int | None = None
-    first_token_monotonic_ns: int | None = None
-    ttft_ns: int | None = None
-    clock: str | None = None
-    measurer: str | None = None
-    missing_reason: str | None = None
-
-
-def _lookup_header_ci(headers: Mapping[str, str], header_name: str) -> tuple[bool, str | None, bool]:
-    """Case-insensitive header lookup returning `(present, stripped_value, duplicated)`."""
-    get_list = getattr(headers, "get_list", None)
-    if callable(get_list):
-        values = [str(v).strip() for v in get_list(header_name)]
-        if not values:
-            return (False, None, False)
-        if len(values) > 1:
-            return (True, None, True)
-        return (True, values[0], False)
-
-    target = header_name.lower()
-    matched: list[str] = []
-    for k, v in headers.items():
-        if str(k).lower() == target:
-            matched.append(str(v).strip())
-    if not matched:
-        return (False, None, False)
-    if len(matched) > 1:
-        return (True, None, True)
-    return (True, matched[0], False)
-
-
-def _parse_positive_monotonic_ns(
-    present: bool,
-    raw: str | None,
-    duplicated: bool,
-) -> tuple[int | None, Literal["ok", "missing", "malformed"]]:
-    if not present:
-        return (None, "missing")
-    if duplicated:
-        return (None, "malformed")
-    if raw is None or raw == "":
-        return (None, "missing")
-    if _STRICT_UINT_RE.fullmatch(raw) is None:
-        return (None, "malformed")
-    value = int(raw)
-    if value <= 0:
-        return (None, "malformed")
-    return (value, "ok")
-
-
 def parse_ttft_response_headers(
-    headers: Mapping[str, str],
+    response_headers: Mapping[str, str],
     *,
     expected_attempt_id: str,
+    expected_clock: str = EXPECTED_TTFT_CLOCK,
+    allowed_measurers: Collection[str] | None = None,
+    required_measurer_prefix: str | None = None,
 ) -> TtftMeasurement:
     """Strictly parse and validate the 5 stand Ollama TTFT HTTP response headers.
 
-    Returns `TtftMeasurement` with `ttft_ns = first_token_monotonic_ns - start_monotonic_ns`
-    and `missing_reason = None` ONLY when every check passes. Otherwise `ttft_ns` is strictly
-    `None` with an explicit diagnostic `missing_reason`.
+    Delegates to ``stackhand.observability.ttft.parse_ttft_response_headers`` with
+    ``reason_style="inference"`` so observability and inference share one canonical
+    duplicate-header-aware parser.
+
+    Returns ``TtftMeasurement`` with ``ttft_ns = first_token_monotonic_ns - start_monotonic_ns``
+    and ``missing_reason = None`` ONLY when every check passes. Otherwise ``ttft_ns`` is strictly
+    ``None`` with an explicit diagnostic ``missing_reason``.
     """
-    att_present, att_val, att_dup = _lookup_header_ci(headers, STACKHAND_ATTEMPT_ID_HEADER)
-    start_present, start_val, start_dup = _lookup_header_ci(headers, STACKHAND_TTFT_START_HEADER)
-    first_present, first_val, first_dup = _lookup_header_ci(
-        headers, STACKHAND_TTFT_FIRST_TOKEN_HEADER
-    )
-    clock_present, clock_val, clock_dup = _lookup_header_ci(headers, STACKHAND_TTFT_CLOCK_HEADER)
-    meas_present, meas_val, meas_dup = _lookup_header_ci(headers, STACKHAND_TTFT_MEASURER_HEADER)
-
-    if not any((att_present, start_present, first_present, clock_present, meas_present)):
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            missing_reason="missing_headers",
-        )
-
-    start_ns, start_state = _parse_positive_monotonic_ns(start_present, start_val, start_dup)
-    first_ns, first_state = _parse_positive_monotonic_ns(first_present, first_val, first_dup)
-    clock = clock_val if (clock_present and not clock_dup and clock_val) else None
-    measurer = meas_val if (meas_present and not meas_dup and meas_val) else None
-
-    if not att_present or att_dup or not att_val:
-        reason: str = "attempt_id_mismatch" if att_dup else "missing_attempt_id"
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason=reason,
-        )
-
-    if att_val != expected_attempt_id:
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="attempt_id_mismatch",
-        )
-
-    if not clock_present or clock_dup or not clock:
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="incompatible_clock" if clock_dup else "missing_clock",
-        )
-
-    if clock != EXPECTED_TTFT_CLOCK:
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="incompatible_clock",
-        )
-
-    if not meas_present or meas_dup or not measurer:
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="missing_measurer",
-        )
-
-    if start_state == "missing":
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=None,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="missing_start_mark",
-        )
-
-    if start_state == "malformed":
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=None,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="malformed_start_mark",
-        )
-
-    if first_state == "missing":
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=None,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="missing_first_token_mark",
-        )
-
-    if first_state == "malformed":
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=None,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="malformed_first_token_mark",
-        )
-
-    assert start_ns is not None and first_ns is not None
-    if first_ns < start_ns:
-        return TtftMeasurement(
-            attempt_id=expected_attempt_id,
-            start_monotonic_ns=start_ns,
-            first_token_monotonic_ns=first_ns,
-            ttft_ns=None,
-            clock=clock,
-            measurer=measurer,
-            missing_reason="non_monotonic_order",
-        )
-
-    return TtftMeasurement(
-        attempt_id=expected_attempt_id,
-        start_monotonic_ns=start_ns,
-        first_token_monotonic_ns=first_ns,
-        ttft_ns=first_ns - start_ns,
-        clock=clock,
-        measurer=measurer,
-        missing_reason=None,
+    return _obs_parse_ttft_response_headers(
+        response_headers,
+        expected_attempt_id=expected_attempt_id,
+        expected_clock=expected_clock,
+        allowed_measurers=allowed_measurers,
+        required_measurer_prefix=required_measurer_prefix,
+        reason_style="inference",
     )
 
 
@@ -581,3 +413,53 @@ class AttemptClient(Protocol):
     async def attempt(self, request: ModelInput) -> AttemptOutcome: ...
 
     async def attempt_prepared(self, prepared: PreparedRequest) -> AttemptOutcome: ...
+
+
+__all__ = [
+    "DEFAULT_ATTEMPT_TIMEOUT_S",
+    "DEFAULT_BASE_URL",
+    "DEFAULT_MAX_INPUT_TOKENS",
+    "DEFAULT_NUM_CTX",
+    "DEFAULT_NUM_PREDICT",
+    "DEFAULT_TEMPERATURE",
+    "DEFAULT_THINK",
+    "DEFAULT_TOP_K",
+    "DEFAULT_TOP_P",
+    "DEFAULT_TTFT_MEASURER",
+    "ENGINE_DURATION_KEYS",
+    "EXPECTED_TTFT_CLOCK",
+    "EXPECTED_TTFT_MEASURER_PREFIX",
+    "LOCAL_TOOL_CALL_IDS_KEY",
+    "OLLAMA_TARGET_VERSION",
+    "RAW_TOOL_CALLS_KEY",
+    "REASONING_CONTENT_KEY",
+    "STACKHAND_ATTEMPT_ID_HEADER",
+    "STACKHAND_TTFT_CLOCK_HEADER",
+    "STACKHAND_TTFT_FIRST_TOKEN_HEADER",
+    "STACKHAND_TTFT_MEASURER_HEADER",
+    "STACKHAND_TTFT_START_HEADER",
+    "USAGE_COUNT_KEYS",
+    "AttemptClient",
+    "AttemptOutcome",
+    "EngineMetrics",
+    "Failure",
+    "FailureKind",
+    "InferencePreflightError",
+    "ModelConfig",
+    "ModelInput",
+    "NotSent",
+    "NotSentReason",
+    "PreflightStep",
+    "PreparedRequest",
+    "Reply",
+    "RequestPreparationError",
+    "RequestRenderError",
+    "ScriptedProvenance",
+    "TokenizationError",
+    "TtftMeasurement",
+    "TurnOutcome",
+    "extract_engine_metrics",
+    "is_local_tool_call_id",
+    "local_tool_call_ids",
+    "parse_ttft_response_headers",
+]

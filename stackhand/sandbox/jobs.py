@@ -10,15 +10,14 @@ from typing import Protocol, runtime_checkable
 from uuid import uuid4
 
 from stackhand.app.journal import scrub_secret_text
+from stackhand.sandbox.guardrails import ALLOWED_LIVE_VPS_HOSTS, SandboxError
 from stackhand.sandbox.models import (
-    ALLOWED_LIVE_VPS_HOSTS,
     AppliedStateSnapshot,
     ApplyJobState,
     ApplyStepEvent,
     ApplyStepStatus,
     ConnectionMode,
     SandboxDesiredState,
-    SandboxError,
     StandId,
 )
 
@@ -68,6 +67,16 @@ class ApplyBackend(Protocol):
         emit: StepCallback,
     ) -> ApplyResult:
         """Execute desired stand state application, emitting step progress events via ``emit``."""
+        ...
+
+    async def restore_stand_i(
+        self,
+        connection_mode: ConnectionMode,
+        *,
+        job_id: str,
+        emit: StepCallback,
+    ) -> ApplyResult:
+        """Restore all allowed live VPSes to clean Stand I and wipe Stackhand DB."""
         ...
 
 
@@ -422,9 +431,8 @@ class JobManager:
     ) -> None:
         job = self._jobs[job_id]
         try:
-            restore_fn = getattr(self._backend, "restore_stand_i", None)
-            if is_restore and callable(restore_fn):
-                result: ApplyResult = await restore_fn(
+            if is_restore:
+                result: ApplyResult = await self._backend.restore_stand_i(
                     state.connection_mode,
                     job_id=job_id,
                     emit=lambda ev: self._publish_event(job_id, ev),

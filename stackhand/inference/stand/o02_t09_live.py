@@ -24,7 +24,7 @@ Provides:
 - Secret-scrubbed, zero-leak JSON/Markdown report generation and idempotent
   ``models/inference/stand_reports/README.md`` section upsert via ``upsert_markdown_section``
   and ``assert_artifact_clean``.
-- CLI entrypoint: ``python -m stackhand.inference.o02_t09_live``.
+- CLI entrypoint: ``python -m stackhand.inference.stand.o02_t09_live``.
 """
 
 from __future__ import annotations
@@ -57,11 +57,6 @@ from stackhand.app.config import (
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.journal import JournalStore
 from stackhand.app.telemetry import TelemetryRecorder
-from stackhand.inference._artifacts import (
-    assert_artifact_clean,
-    parse_ollama_ps_entry,
-    upsert_markdown_section,
-)
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.codec import (
     decode_ollama_reply,
@@ -69,11 +64,6 @@ from stackhand.inference.codec import (
     prepare_request,
 )
 from stackhand.inference.context import ContextBudgetGate
-from stackhand.inference.i11_runner import (
-    _resolve_main_repo_root,
-    load_topology_coordinates,
-    query_phoenix_indexed_spans,
-)
 from stackhand.inference.profiles import (
     BuildProfile,
     CandidateId,
@@ -82,8 +72,23 @@ from stackhand.inference.profiles import (
     get_build_profile,
     sha256_bytes,
 )
-from stackhand.inference.stand_check import (
+from stackhand.inference.stand._artifacts import (
+    assert_artifact_clean,
+    upsert_markdown_section,
+)
+from stackhand.inference.stand._common import (
+    DEFAULT_O02_T09_JSON_FILENAME,
     DEFAULT_STAND_REPORTS_DIR,
+    EXPECTED_QWEN38_TAG_DIGEST,
+    collect_forbidden_public_ips,
+    fetch_ollama_ps_for_tag,
+    fetch_ollama_version_tags_ps,
+    iso_utc,
+)
+from stackhand.inference.stand.i11_runner import (
+    query_phoenix_indexed_spans,
+)
+from stackhand.inference.stand.stand_check import (
     collect_client_library_versions,
 )
 from stackhand.inference.turn import (
@@ -110,13 +115,9 @@ from stackhand.inference.types import (
     parse_ttft_response_headers,
 )
 
-DEFAULT_O02_T09_JSON_FILENAME: str = "o02_t09_live_ttft_report.json"
 DEFAULT_O02_T09_MD_FILENAME: str = "o02_t09_live_ttft_report.md"
 O02_T09_README_MARKER: str = "<!-- O02_T09_LIVE_TTFT_SECTION -->"
 O02_T09_README_END_MARKER: str = "<!-- O02_T09_LIVE_TTFT_SECTION_END -->"
-EXPECTED_QWEN38_TAG_DIGEST: str = (
-    "fc2c2411d9ff75b1c256321f77b6bbfd0a6048cb44fe19b2fba4d959d94d486b"
-)
 FOUR_ROLE_KEYS: tuple[str, ...] = ("orchestrator", "local_agent", "inspector", "curator")
 FAULT_MISMATCHED_ATTEMPT_ID: str = "att-00000000000000000000000000000000"
 FAULT_INCOMPATIBLE_CLOCK: str = "wall_clock_utc"
@@ -364,10 +365,6 @@ class TtftFaultInjectingTransport(httpx.AsyncBaseTransport):
             await self._inner.aclose()
 
 
-def _iso_utc(dt: datetime) -> str:
-    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def _ns_to_ms(value: int | None) -> float | None:
     if type(value) is not int:
         return None
@@ -433,37 +430,6 @@ def extract_tool_call_arg_type_map(raw_calls: Sequence[Any]) -> list[dict[str, A
     return result
 
 
-def collect_forbidden_public_ips(repo_root: Path | None = None) -> tuple[str, ...]:
-    """Gather all stand public IPs from tracked ``infra/topology.json`` and optional local live overlay."""
-    root = repo_root if repo_root is not None else default_repo_root()
-    ips: set[str] = set()
-    try:
-        topo = load_topology_coordinates(root)
-        ips.update(str(ip) for ip in topo.get("forbidden_public_ips", ()) if ip)
-    except (OSError, ValueError, KeyError):
-        pass
-
-    for base in (root, _resolve_main_repo_root(root)):
-        live_topo = base / "infra" / "keys" / "topology-live.json"
-        if not live_topo.is_file():
-            continue
-        try:
-            raw = json.loads(live_topo.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(raw, Mapping):
-            continue
-        gpu_host = raw.get("gpu_host")
-        if isinstance(gpu_host, Mapping) and isinstance(gpu_host.get("public_ip"), str):
-            ips.add(gpu_host["public_ip"])
-        vps_hosts = raw.get("vps_hosts")
-        if isinstance(vps_hosts, Mapping):
-            for entry in vps_hosts.values():
-                if isinstance(entry, Mapping) and isinstance(entry.get("public_ip"), str):
-                    ips.add(entry["public_ip"])
-    return tuple(sorted(ips))
-
-
 def _make_async_transport(
     transport_factory: Callable[[], httpx.AsyncBaseTransport] | None,
 ) -> tuple[httpx.AsyncBaseTransport, bool]:
@@ -472,33 +438,29 @@ def _make_async_transport(
     return httpx.AsyncHTTPTransport(retries=0, trust_env=False), True
 
 
+def _format_ps_entry(parsed: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if parsed is None:
+        return None
+    return {
+        "name": parsed["name"],
+        "digest": parsed["digest"],
+        "size_bytes": parsed["size_bytes"],
+        "size_vram_bytes": parsed["size_vram_bytes"],
+        "size_gib": parsed["size_gib"],
+        "size_vram_gib": parsed["size_vram_gib"],
+        "cpu_offload_bytes": parsed["cpu_offload_bytes"],
+        "full_vram_fit": parsed["full_vram_fit"],
+        "context_length": parsed["context_length"],
+        "expires_at": parsed["expires_at"],
+    }
+
+
 async def _query_ollama_ps_for_tag(
     client: httpx.AsyncClient,
     model_tag: str,
 ) -> dict[str, Any] | None:
-    resp = await client.get("/api/ps")
-    resp.raise_for_status()
-    data = resp.json()
-    models = data.get("models", []) if isinstance(data, Mapping) else []
-    if not isinstance(models, list):
-        return None
-    for entry in models:
-        if isinstance(entry, Mapping):
-            parsed = parse_ollama_ps_entry(entry, expected_tag=model_tag)
-            if parsed.get("matches_tag"):
-                return {
-                    "name": parsed["name"],
-                    "digest": parsed["digest"],
-                    "size_bytes": parsed["size_bytes"],
-                    "size_vram_bytes": parsed["size_vram_bytes"],
-                    "size_gib": parsed["size_gib"],
-                    "size_vram_gib": parsed["size_vram_gib"],
-                    "cpu_offload_bytes": parsed["cpu_offload_bytes"],
-                    "full_vram_fit": parsed["full_vram_fit"],
-                    "context_length": parsed["context_length"],
-                    "expires_at": parsed["expires_at"],
-                }
-    return None
+    ps_snap = await fetch_ollama_ps_for_tag(client, model_tag)
+    return _format_ps_entry(ps_snap.entry)
 
 
 async def verify_stand_identity_and_vram(
@@ -519,24 +481,14 @@ async def verify_stand_identity_and_vram(
             follow_redirects=False,
             transport=ollama_transport,
         ) as client:
-            ver_resp = await client.get("/api/version")
-            ver_resp.raise_for_status()
-            ollama_version = str(ver_resp.json().get("version") or "").strip()
-
-            tags_resp = await client.get("/api/tags")
-            tags_resp.raise_for_status()
-            models_raw = tags_resp.json().get("models", [])
-            tag_entry: Mapping[str, Any] | None = None
-            if isinstance(models_raw, list):
-                for entry in models_raw:
-                    if isinstance(entry, Mapping) and entry.get("name") == profile.model_tag:
-                        tag_entry = entry
-                        break
-            tag_digest = (
-                str(tag_entry.get("digest")).strip()
-                if tag_entry is not None and isinstance(tag_entry.get("digest"), str)
-                else None
+            probe = await fetch_ollama_version_tags_ps(
+                client,
+                profile.model_tag,
+                include_ps=True,
             )
+            ollama_version = probe.ollama_version
+            tag_entry = probe.tag_entry
+            tag_digest = probe.runtime_tag_digest
             tag_size_bytes = (
                 tag_entry.get("size")
                 if tag_entry is not None and type(tag_entry.get("size")) is int
@@ -547,7 +499,7 @@ async def verify_stand_identity_and_vram(
             runner_val = tag_details.get("runner")
             runner_name = str(runner_val) if isinstance(runner_val, str) else None
 
-            ps_entry = await _query_ollama_ps_for_tag(client, profile.model_tag)
+            ps_entry = _format_ps_entry(probe.ps.entry if probe.ps is not None else None)
     finally:
         if close_ollama:
             await ollama_transport.aclose()
@@ -1673,8 +1625,8 @@ async def run_o02_t09_live_verification(
         "series_id": series_id,
         "overall_passed": overall_passed,
         "executed_utc": {
-            "started_at": _iso_utc(started_at),
-            "finished_at": _iso_utc(finished_at),
+            "started_at": iso_utc(started_at),
+            "finished_at": iso_utc(finished_at),
             "duration_s": round((finished_at - started_at).total_seconds(), 3),
         },
         "stand_config": {

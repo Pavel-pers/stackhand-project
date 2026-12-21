@@ -584,3 +584,89 @@ def test_summary_separates_diagnostics_system_chains_and_null_reasons() -> None:
     assert summary["system"]["release_blocked"] is True
     assert summary["system"]["release_incomplete"] is True
     assert summary["chains"]["passed"] == 1
+
+
+# ---------------------------------------------------------------------------
+# EV-01 Bug 1 regression tests: evaluate_rb_metric("insp-checklist", ...)
+# ---------------------------------------------------------------------------
+
+
+def test_insp_checklist_passes_with_tags_and_declared_paths() -> None:
+    """``insp-checklist`` delegates cleanly to ``evaluate_trajectory(..., declared_paths=...)`` and ``.complete``."""
+    base_handles = [
+        "insp.hardware",
+        "insp.os_packages",
+        "insp.services_processes",
+        "insp.ports",
+        "insp.volumes",
+        "insp.scheduler",
+        "insp.backup_jobs",
+        "insp.account_rights",
+        "insp.web_sites",
+        "insp.web_logs",
+    ]
+    events = [
+        _tool_fin(idx, h, {}, role="inspector")
+        for idx, h in enumerate(base_handles, start=1)
+    ] + [
+        _tool_fin(11, "insp.path_check", {"path": "/backup/pg"}, role="inspector"),
+        _tool_fin(12, "insp.path_check", {"path": "/var/log/app"}, role="inspector"),
+        _tool_fin(13, "insp.path_check", {"path": "/srv/data"}, role="inspector"),
+    ]
+    res = evaluate_rb_metric(
+        metric="insp-checklist",
+        events=events,
+        spec={
+            "tags": ["host", "web"],
+            "declared_paths": ["/srv/data"],
+            "form_backup_paths": ["/backup/pg"],
+            "form_log_paths": ["/var/log/app"],
+        },
+    )
+    assert res.status == "pass", res.reason
+
+
+def test_insp_checklist_fails_on_missing_handle_or_declared_path_or_invalid_handle() -> None:
+    """Missing tag-family handle, missing declared_path, or invalid inspector handle fails ``insp-checklist``."""
+    # Missing insp.docker_containers and /backup/pg path_check
+    partial_events = [
+        _tool_fin(1, "insp.hardware", {}, role="inspector"),
+        _tool_fin(2, "insp.os_packages", {}, role="inspector"),
+        _tool_fin(3, "insp.services_processes", {}, role="inspector"),
+        _tool_fin(4, "insp.ports", {}, role="inspector"),
+        _tool_fin(5, "insp.volumes", {}, role="inspector"),
+        _tool_fin(6, "insp.scheduler", {}, role="inspector"),
+        _tool_fin(7, "insp.backup_jobs", {}, role="inspector"),
+        _tool_fin(8, "insp.account_rights", {}, role="inspector"),
+    ]
+    res_missing = evaluate_rb_metric(
+        metric="insp-checklist",
+        events=partial_events,
+        spec={
+            "tags": ["host", "docker"],
+            "declared_paths": ["/backup/pg"],
+        },
+    )
+    assert res_missing.status == "fail"
+    assert res_missing.model_error is True
+    missing_pairs = {(m["handle"], m["path"]) for m in res_missing.details["missing"]}
+    assert ("insp.docker_containers", None) in missing_pairs
+    assert ("insp.path_check", "/backup/pg") in missing_pairs
+
+    # Complete required calls + one invalid inspector handle -> traj.complete is False -> fail!
+    with_invalid = partial_events + [
+        _tool_fin(9, "insp.docker_containers", {}, role="inspector"),
+        _tool_fin(10, "insp.path_check", {"path": "/backup/pg"}, role="inspector"),
+        _tool_fin(11, "insp.nonexistent_handle", {}, role="inspector"),
+    ]
+    res_invalid = evaluate_rb_metric(
+        metric="insp-checklist",
+        events=with_invalid,
+        spec={
+            "tags": ["host", "docker"],
+            "declared_paths": ["/backup/pg"],
+        },
+    )
+    assert res_invalid.status == "fail"
+    assert res_invalid.model_error is True
+    assert res_invalid.details.get("invalid_handles") == ["insp.nonexistent_handle"]

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { App } from "../App";
-import type { CardEventData, SessionSnapshotResponse } from "../api/types";
+import type { CardEventData } from "../api/types";
 import { LAST_CARD_WARNING_TEXT } from "../components/CardReviewPanel";
 import {
   MockEventSource,

@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "gen:api": "python3 -m stackhand.sandbox.openapi_export"
   },
   "dependencies": {
     "react": "^19.0.0",

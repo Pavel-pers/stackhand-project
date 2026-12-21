@@ -6,12 +6,12 @@ import asyncio
 import logging
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
 from sqlalchemy import text
 
+from pytests.sandbox._fakes import RecordingSSHRunner
 from stackhand.app.api import create_app
 from stackhand.app.db import create_schema, create_sqlite_engine, open_independent_session
 from stackhand.app.graph_adapter import (
@@ -28,7 +28,6 @@ from stackhand.sandbox.engine import LiveApplyBackend
 from stackhand.sandbox.jobs import ApplyConflictError
 from stackhand.sandbox.models import ApplyStepEvent
 from stackhand.sandbox.presets import build_stand_defaults
-from stackhand.sandbox.remote_mutator import RemoteExecResult
 from stackhand.sandbox.stackhand_sync import (
     StackhandClientModeError,
     StackhandSyncClient,
@@ -51,28 +50,6 @@ _SIX_TABLES: tuple[str, ...] = (
 )
 
 
-class _TrackingSSHRunner:
-    """In-memory RemoteCommandRunner double recording exact order & count of SSH executions."""
-
-    def __init__(self, *, event_log: list[str] | None = None) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self._event_log = event_log
-
-    async def run_root_python(
-        self,
-        *,
-        host_name: str,
-        ip: str,
-        script_source: str,
-        timeout_s: float = 60.0,
-    ) -> RemoteExecResult:
-        del script_source, timeout_s
-        self.calls.append({"host_name": host_name, "ip": ip})
-        if self._event_log is not None:
-            self._event_log.append(f"ssh:{host_name}")
-        return RemoteExecResult(exit_status=0, stdout='{"ok": true}', stderr="")
-
-
 class _GatedInstaller:
     """ToolkitInstaller double that pauses inside protected install phase until released."""
 
@@ -82,16 +59,27 @@ class _GatedInstaller:
 
     async def install(
         self,
-        credentials: TransportCredentials,
+        *,
         intent: InstallIntent,
+        credentials: TransportCredentials,
     ) -> InstallReceipt:
-        del credentials, intent
+        del credentials
         self.entered.set()
         await self.release.wait()
-        return InstallReceipt(ok=True, ready=True, detail="installed")
+        return InstallReceipt(
+            operation_id=intent.operation_id,
+            server_id=intent.server_id,
+            outcome="ready",
+        )
 
-    def clear_runtime_state(self) -> None:
-        pass
+    async def compensate(
+        self,
+        *,
+        intent: InstallIntent,
+        credentials: TransportCredentials,
+    ) -> tuple[str, tuple[str, ...]]:
+        del intent, credentials
+        return ("cleaned", ())
 
 
 def _write_canary_key(tmp_path: Path) -> Path:
@@ -231,7 +219,7 @@ async def test_step0_protected_install_aborts_409_zero_ssh(tmp_path: Path) -> No
         assert st["protected_install"] is True
 
         # Now run Sandbox POST /api/apply against this live protected Stackhand app!
-        ssh_runner = _TrackingSSHRunner()
+        ssh_runner = RecordingSSHRunner()
         backend = LiveApplyBackend(
             stackhand_url="http://127.0.0.1:8000",
             evalbot_key_path=_write_canary_key(tmp_path),
@@ -283,7 +271,7 @@ async def test_step0_stops_active_session_before_ssh(tmp_path: Path) -> None:
         assert st_before["active_session_id"] == sid
         assert st_before["protected_install"] is False
 
-        ssh_runner = _TrackingSSHRunner(event_log=event_order)
+        ssh_runner = RecordingSSHRunner(event_log=event_order)
         backend = LiveApplyBackend(
             stackhand_url="http://127.0.0.1:8000",
             evalbot_key_path=_write_canary_key(tmp_path),
@@ -324,7 +312,7 @@ async def test_step0_stop_race_protected_phase_vs_session_closed(tmp_path: Path)
             )
         return httpx.Response(404)
 
-    ssh_a = _TrackingSSHRunner()
+    ssh_a = RecordingSSHRunner()
     backend_a = LiveApplyBackend(
         stackhand_url="http://127.0.0.1:8000",
         evalbot_key_path=key_path,
@@ -354,7 +342,7 @@ async def test_step0_stop_race_protected_phase_vs_session_closed(tmp_path: Path)
             )
         return httpx.Response(404)
 
-    ssh_b = _TrackingSSHRunner()
+    ssh_b = RecordingSSHRunner()
     backend_b = LiveApplyBackend(
         stackhand_url="http://127.0.0.1:8000",
         evalbot_key_path=key_path,
@@ -390,7 +378,7 @@ async def test_step2_eval_reset_real_app_and_zero_secret_leaks(
             if srv.host_name == "gw-01":
                 srv.authorized_in_stackhand = False
 
-        ssh_runner = _TrackingSSHRunner()
+        ssh_runner = RecordingSSHRunner()
         async with httpx.AsyncClient(transport=sh_transport, base_url="http://127.0.0.1:8000") as sh_client:
             backend = LiveApplyBackend(
                 stackhand_url="http://127.0.0.1:8000",
@@ -470,7 +458,7 @@ async def test_step2_client_mode_explicit_error_no_sqlite_fallback(tmp_path: Pat
             await sync.sync_stackhand_servers(desired.servers, apply_started_at=datetime.now(UTC))
 
         # Verify POST /api/apply returns 409 stackhand_client_mode with 0 SSH calls!
-        ssh_runner = _TrackingSSHRunner()
+        ssh_runner = RecordingSSHRunner()
         backend = LiveApplyBackend(
             stackhand_url="http://127.0.0.1:8000",
             stackhand_db=db_path,

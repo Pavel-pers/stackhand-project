@@ -9,21 +9,20 @@ from typing import Any
 import pytest
 
 import stackhand.inference as inf
-from stackhand.app.journal import SecretLeakageError
-from stackhand.inference._artifacts import assert_artifact_clean
 from stackhand.inference.baseline import (
     I12_E19_A10_README_MARKER,
     I12_README_MARKER,
     BaselineEvent,
     compute_repeat_schedule_hash,
 )
-from stackhand.inference.i11_runner import I11_README_MARKER
-from stackhand.inference.o02_t09_live import (
+from stackhand.inference.stand._artifacts import assert_artifact_clean
+from stackhand.inference.stand._common import (
     DEFAULT_O02_T09_JSON_FILENAME,
-    O02_T09_README_MARKER,
     collect_forbidden_public_ips,
 )
-from stackhand.inference.o06_reconciliation import (
+from stackhand.inference.stand.i11_runner import I11_README_MARKER
+from stackhand.inference.stand.o02_t09_live import O02_T09_README_MARKER
+from stackhand.inference.stand.o06_reconciliation import (
     CANONICAL_ROLE_KEYS,
     DEFAULT_O06_HOLDOUT_PLANNED_UNITS,
     DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME,
@@ -50,12 +49,13 @@ from stackhand.inference.o06_reconciliation import (
     verify_o06_manifest_and_params,
     write_o06_reconciliation_artifacts,
 )
-from stackhand.inference.stand_check import I5_STAND_CHECK_README_MARKER
+from stackhand.inference.stand.stand_check import I5_STAND_CHECK_README_MARKER
 from stackhand.inference.types import (
     DEFAULT_TTFT_MEASURER,
     EXPECTED_TTFT_CLOCK,
     OLLAMA_TARGET_VERSION,
 )
+from stackhand.observability.redaction import SecretLeakageError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STAND_REPORTS_DIR = REPO_ROOT / "models" / "inference" / "stand_reports"

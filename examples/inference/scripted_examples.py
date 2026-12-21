@@ -1,7 +1,7 @@
 """Executable scripted-model examples and reusable queue builders for Group A & Group E (I06).
 
 Run directly with:
-    LANGSMITH_TRACING=false python -m stackhand.inference.scripted_examples
+    LANGSMITH_TRACING=false python -m examples.inference.scripted_examples
 
 Demonstrates:
 1. Wiring `ScriptedAttemptClient` into `TurnRunner` + `ContextBudgetGate` + `SessionCallBudget`
@@ -21,7 +21,8 @@ import asyncio
 import copy
 from typing import Any, Literal
 
-from stackhand.inference.context import ContextBudgetGate, build_short_control_input
+from stackhand.inference.calibration import build_short_control_input
+from stackhand.inference.context import ContextBudgetGate
 from stackhand.inference.profiles import QWEN38_27B_PROFILE
 from stackhand.inference.scripted import (
     ScriptedAttemptClient,
@@ -478,7 +479,7 @@ async def run_all_examples() -> dict[str, Any]:
 
 
 def main() -> None:
-    """CLI entrypoint for `python -m stackhand.inference.scripted_examples`."""
+    """CLI entrypoint for `python -m examples.inference.scripted_examples`."""
     summary = asyncio.run(run_all_examples())
     print("Stackhand I06 scripted model examples completed cleanly (0 HTTP calls):")
     basic = summary["basic_journal_demo"]

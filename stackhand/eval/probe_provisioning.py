@@ -11,8 +11,21 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from stackhand.eval._common import validate_ed25519_pubkey as _validate_ed25519_pubkey
+from stackhand.observability.redaction import (
+    FORBIDDEN_SECRET_KEYS as _CANONICAL_FORBIDDEN_SECRET_KEYS,
+)
+from stackhand.observability.redaction import (
+    SecretLeakageError,
+    is_forbidden_secret_key,
+)
+from stackhand.observability.redaction import (
+    assert_no_secrets as _canonical_assert_no_secrets,
+)
 
 DEFAULT_H05_ARGV_SPEC_PATH = (
     Path(__file__).resolve().parents[2]
@@ -32,26 +45,52 @@ SECRET_PATTERNS = (
 FORBIDDEN_SECRET_KEYS = frozenset(
     {"private_key", "ssh_private_key", "password_hash", "shadow_hash", "shadow_entry", "secret_key"}
 )
+_ALL_FORBIDDEN_SECRET_KEYS = FORBIDDEN_SECRET_KEYS | _CANONICAL_FORBIDDEN_SECRET_KEYS
+# Non-secret stand inventory/check keys referencing the synthetic bad-ssh-key fault daemon.
+_NON_SECRET_BOOL_CHECK_KEYS = frozenset(
+    {"bad_ssh_key_service_active", "bad_ssh_key_port_listening"}
+)
+
+
+def _is_non_secret_inventory_key(key_str: str, value: Any) -> bool:
+    if key_str in _NON_SECRET_BOOL_CHECK_KEYS and isinstance(value, bool):
+        return True
+    return key_str.startswith("/") or key_str.endswith(".service")
 
 
 class SecretLeakError(ValueError):
     """Raised when a secret (private key or shadow hash) is detected in an output artifact."""
 
 
+def _delegate_redaction_check(payload: Any, *, context: str) -> None:
+    """Delegate Tier-1 secret checking to ``stackhand.observability.redaction.assert_no_secrets``."""
+    try:
+        _canonical_assert_no_secrets(payload, path=context)
+    except SecretLeakageError as exc:
+        raise SecretLeakError(str(exc)) from exc
+
+
 def assert_no_secrets(payload: Any, *, context: str = "payload") -> None:
-    """Recursively ensure no SSH private keys or shadow password hashes appear in ``payload``."""
+    """Recursively ensure no SSH private keys, secret wrappers, or shadow hashes appear in ``payload``."""
     if isinstance(payload, str):
+        _delegate_redaction_check(payload, context=context)
         for pat in SECRET_PATTERNS:
             if pat.search(payload):
                 raise SecretLeakError(f"Secret pattern detected in {context}; refusing to serialize")
         return
-    if isinstance(payload, bytes):
-        assert_no_secrets(payload.decode("utf-8", errors="ignore"), context=context)
+    if isinstance(payload, (bytes, bytearray)):
+        _delegate_redaction_check(payload, context=context)
+        decoded = bytes(payload).decode("utf-8", errors="ignore")
+        for pat in SECRET_PATTERNS:
+            if pat.search(decoded):
+                raise SecretLeakError(f"Secret pattern detected in {context}; refusing to serialize")
         return
-    if isinstance(payload, dict):
+    if isinstance(payload, Mapping):
         for k, v in payload.items():
-            key_str = str(k).lower()
-            if key_str in FORBIDDEN_SECRET_KEYS:
+            key_str = str(k).strip().lower()
+            if key_str in _ALL_FORBIDDEN_SECRET_KEYS or (
+                not _is_non_secret_inventory_key(key_str, v) and is_forbidden_secret_key(k)
+            ):
                 raise SecretLeakError(f"Forbidden secret field {k!r} detected in {context}")
             assert_no_secrets(k, context=f"{context}.<key>")
             assert_no_secrets(v, context=f"{context}.{k}")
@@ -59,6 +98,8 @@ def assert_no_secrets(payload: Any, *, context: str = "payload") -> None:
     if isinstance(payload, (list, tuple, set)):
         for idx, item in enumerate(payload):
             assert_no_secrets(item, context=f"{context}[{idx}]")
+        return
+    _delegate_redaction_check(payload, context=context)
 
 
 def load_h05_probe_argv(path: Path | str | None = None) -> dict[str, Any]:
@@ -197,16 +238,6 @@ def main() -> int:
 if __name__ == "__main__":
     raise SystemExit(main())
 """
-
-
-def _validate_ed25519_pubkey(pubkey: str, *, label: str) -> str:
-    cleaned = pubkey.strip()
-    assert_no_secrets(cleaned, context=label)
-    if not cleaned.startswith("ssh-ed25519 "):
-        raise ValueError(f"{label} must be an ssh-ed25519 public key line")
-    if "\n" in cleaned or "\r" in cleaned:
-        raise ValueError(f"{label} must be a single line")
-    return cleaned
 
 
 def render_provision_script(

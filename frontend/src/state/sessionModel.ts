@@ -5,7 +5,6 @@
 import type {
   CardEventData,
   CloseReason,
-  ClosedEventData,
   PublicEventEnvelope,
   SessionSnapshotResponse,
 } from "../api/types";
@@ -217,13 +216,11 @@ export interface WorkTurnView {
 export interface WorkTimeline {
   turns: WorkTurnView[];
   systemMessages: SystemMessageView[];
-  closedEvent: ClosedEventData | null;
 }
 
 export function buildWorkTimeline(events: readonly PublicEventEnvelope[]): WorkTimeline {
   const turns: WorkTurnView[] = [];
   const systemMessages: SystemMessageView[] = [];
-  let closedEvent: ClosedEventData | null = null;
   let expectingReplyFor: QuestionItemView | null = null;
 
   for (const env of events) {
@@ -232,7 +229,6 @@ export function buildWorkTimeline(events: readonly PublicEventEnvelope[]): WorkT
       continue;
     }
     if (data.kind === "closed") {
-      closedEvent = data;
       expectingReplyFor = null;
       continue;
     }
@@ -294,7 +290,7 @@ export function buildWorkTimeline(events: readonly PublicEventEnvelope[]): WorkT
     }
   }
 
-  return { turns, systemMessages, closedEvent };
+  return { turns, systemMessages };
 }
 
 export interface AddCardItemView {
@@ -313,19 +309,13 @@ export interface AddNonUserMessageView {
 export interface AddTimeline {
   questions: QuestionItemView[];
   cards: AddCardItemView[];
-  assistantMessages: AssistantMessageView[];
-  systemMessages: SystemMessageView[];
   nonUserMessages: AddNonUserMessageView[];
-  closedEvent: ClosedEventData | null;
 }
 
 export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTimeline {
   const questions: QuestionItemView[] = [];
   const cards: AddCardItemView[] = [];
-  const assistantMessages: AssistantMessageView[] = [];
-  const systemMessages: SystemMessageView[] = [];
   const nonUserMessages: AddNonUserMessageView[] = [];
-  let closedEvent: ClosedEventData | null = null;
   let lastWaitTarget: { kind: "question"; item: QuestionItemView } | { kind: "card"; item: AddCardItemView } | null =
     null;
 
@@ -335,7 +325,6 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
       continue;
     }
     if (data.kind === "closed") {
-      closedEvent = data;
       lastWaitTarget = null;
       continue;
     }
@@ -373,11 +362,6 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
         continue;
       }
       if (data.speaker === "assistant") {
-        assistantMessages.push({
-          seq: env.seq,
-          messageId: data.message_id,
-          text: data.text,
-        });
         nonUserMessages.push({
           seq: env.seq,
           messageId: data.message_id,
@@ -387,11 +371,6 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
         continue;
       }
       if (data.speaker === "system") {
-        systemMessages.push({
-          seq: env.seq,
-          messageId: data.message_id,
-          text: data.text,
-        });
         nonUserMessages.push({
           seq: env.seq,
           messageId: data.message_id,
@@ -402,7 +381,7 @@ export function buildAddTimeline(events: readonly PublicEventEnvelope[]): AddTim
     }
   }
 
-  return { questions, cards, assistantMessages, systemMessages, nonUserMessages, closedEvent };
+  return { questions, cards, nonUserMessages };
 }
 
 /** Fallback text ONLY when a closed session has no preceding terminal system message. */

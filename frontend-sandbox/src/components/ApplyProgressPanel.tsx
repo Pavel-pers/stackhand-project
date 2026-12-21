@@ -14,7 +14,7 @@ export interface ApplyProgressPanelProps {
   steps: ApplyStepEvent[];
   error: ApplyPanelError | null;
   usingPollingFallback: boolean;
-  stackhandUrl?: string;
+  stackhandUrl?: string | undefined;
   onDismiss: () => void;
 }
 

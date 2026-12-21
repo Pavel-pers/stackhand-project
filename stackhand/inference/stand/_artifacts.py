@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from stackhand.app.journal import assert_no_secrets
+from stackhand.observability.redaction import SecretLeakageError, assert_no_secrets
 
 _IPV4_RE = re.compile(r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b")
 _PERSONAL_PATH_RE = re.compile(r"(?:/Users/|/home/|[A-Za-z]:\\{1,2}Users\\{1,2}|[A-Za-z]:/Users/)")
@@ -20,6 +20,12 @@ _PEM_KEY_MARKERS: tuple[str, ...] = (
 )
 _HTML_COMMENT_MARKER_RE = re.compile(r"^\s*<!--\s*(.+?)\s*-->\s*$")
 _SECTION_MARKER_LINE_RE = re.compile(r"(?m)^[ \t]*<!--\s*/?[A-Z][A-Z0-9_/-]*\s*-->[ \t]*$")
+
+
+def find_first_section_marker_offset(text: str, *, start: int = 0) -> int | None:
+    """Return the character offset of the first standalone HTML section-marker line at or after ``start``."""
+    match = _SECTION_MARKER_LINE_RE.search(text, pos=start)
+    return match.start() if match is not None else None
 
 
 def _derive_end_marker(marker: str) -> str:
@@ -88,9 +94,9 @@ def upsert_markdown_section(
             return _join_markdown_blocks((prefix, wrapped, suffix))
 
         # Legacy single-marker block: terminate immediately before the next section marker (if any).
-        next_marker = _SECTION_MARKER_LINE_RE.search(existing_text, pos=after_start)
+        next_offset = find_first_section_marker_offset(existing_text, start=after_start)
         prefix = existing_text[:start_idx]
-        suffix = existing_text[next_marker.start() :] if next_marker is not None else ""
+        suffix = existing_text[next_offset:] if next_offset is not None else ""
         return _join_markdown_blocks((prefix, wrapped, suffix))
 
     if prepend_if_missing:
@@ -207,7 +213,9 @@ def parse_ollama_ps_entry(
 
 
 __all__ = [
+    "SecretLeakageError",
     "assert_artifact_clean",
+    "find_first_section_marker_offset",
     "parse_ollama_ps_entry",
     "upsert_markdown_section",
 ]

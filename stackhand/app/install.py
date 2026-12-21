@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from stackhand.app.db import normalize_utc_timestamp
-from stackhand.app.graph_adapter import InstallReceipt, ToolkitInstaller
+from stackhand.app.graph_adapter import ToolkitInstaller
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
     JournalStorageError,
@@ -27,7 +27,10 @@ from stackhand.app.journal import (
 from stackhand.app.preflight import (
     DEFAULT_MIN_INSTALL_POLICIES,
     ReaderFactory,
-    materialize_known_hosts,
+    _H04ConnectionConfigError,
+    _MissingKnownHostsError,
+    _open_h04_reader,
+    _validate_h04_ssh_params,
 )
 from stackhand.app.servers import (
     CommittedServerReceipt,
@@ -40,6 +43,14 @@ from stackhand.app.servers import (
     TransportCredentials,
     validate_tags,
 )
+from stackhand.handles.lifecycle_contracts import (
+    CompensationOutcome,
+    CompensationReceipt,
+    InstallManifestSpec,
+    InstallReceipt,
+    ReceiptOutcome,
+    RequiredSourceSpec,
+)
 from stackhand.handles.ssh import (
     Connection,
     HostReader,
@@ -49,9 +60,7 @@ from stackhand.handles.ssh import (
 )
 from stackhand.observability.contracts import is_replay_sentinel_credentials
 
-ReceiptOutcome = Literal["ready", "failed_clean", "failed_residual", "unknown"]
 InstallCloseReason = Literal["added", "install_failed", "internal_error"]
-CompensationOutcome = Literal["cleaned", "partial", "unknown"]
 
 # Authoritative §11 toolkit lifecycle timeouts (RD-005), strictly decoupled from the 30 s read timeout.
 DEFAULT_INSTALL_TIMEOUT_S: float = 120.0
@@ -94,158 +103,6 @@ def _optional_non_empty_str(value: Any, label: str) -> str | None:
     if value is None:
         return None
     return _require_non_empty_str(value, label)
-
-
-@dataclass(frozen=True)
-class RequiredSourceSpec:
-    """Mandatory observation source required for a verified ``ready`` install receipt."""
-
-    profile: str
-    src: str
-    kind: str
-    v: str
-    site: str | None = None
-    target: str | None = None
-    input: str | None = None
-
-    def __post_init__(self) -> None:
-        _require_non_empty_str(self.profile, "profile")
-        if self.profile.startswith("unsupported:"):
-            raise ValueError(f"Mandatory install source cannot reference unsupported tag {self.profile!r}.")
-        _require_non_empty_str(self.src, "src")
-        _require_non_empty_str(self.kind, "kind")
-        _require_non_empty_str(self.v, "v")
-        _optional_non_empty_str(self.site, "site")
-        _optional_non_empty_str(self.target, "target")
-        _optional_non_empty_str(self.input, "input")
-
-    def describe(self) -> str:
-        base = f"{self.profile}/{self.src}/{self.kind}/{self.v}"
-        qualifiers: list[str] = []
-        if self.site is not None:
-            qualifiers.append(f"site={self.site}")
-        if self.target is not None:
-            qualifiers.append(f"target={self.target}")
-        if self.input is not None:
-            qualifiers.append(f"input={self.input}")
-        if qualifiers:
-            return f"{base}[{','.join(qualifiers)}]"
-        return base
-
-    def to_dict(self) -> dict[str, Any]:
-        data: dict[str, Any] = {
-            "profile": self.profile,
-            "src": self.src,
-            "kind": self.kind,
-            "v": self.v,
-        }
-        if self.site is not None:
-            data["site"] = self.site
-        if self.target is not None:
-            data["target"] = self.target
-        if self.input is not None:
-            data["input"] = self.input
-        return data
-
-    @classmethod
-    def from_dict(cls, raw: Mapping[str, Any]) -> RequiredSourceSpec:
-        if not isinstance(raw, Mapping):
-            raise TypeError("RequiredSourceSpec entry must be a mapping.")
-        return cls(
-            profile=_require_non_empty_str(raw.get("profile"), "profile"),
-            src=_require_non_empty_str(raw.get("src"), "src"),
-            kind=_require_non_empty_str(raw.get("kind"), "kind"),
-            v=_require_non_empty_str(raw.get("v"), "v"),
-            site=_optional_non_empty_str(raw.get("site"), "site"),
-            target=_optional_non_empty_str(raw.get("target"), "target"),
-            input=_optional_non_empty_str(raw.get("input"), "input"),
-        )
-
-
-@dataclass(frozen=True)
-class InstallManifestSpec:
-    """Exact persisted manifest composition bound to an ``InstallIntent`` before host mutation.
-
-    ``supported_tags`` MUST contain ``"host"`` and MUST NOT contain any ``unsupported:*`` tag.
-    """
-
-    manifest_version: str
-    supported_tags: tuple[str, ...]
-    required_sources: tuple[RequiredSourceSpec, ...]
-
-    def __post_init__(self) -> None:
-        _require_non_empty_str(self.manifest_version, "manifest_version")
-        if not isinstance(self.supported_tags, tuple) or not self.supported_tags:
-            raise ValueError("supported_tags must be a non-empty tuple of supported tags.")
-        seen_tags: set[str] = set()
-        for tag in self.supported_tags:
-            _require_non_empty_str(tag, "supported_tags entry")
-            if tag.startswith("unsupported:"):
-                raise ValueError(f"supported_tags must not include unsupported tag {tag!r}.")
-            if tag in seen_tags:
-                raise ValueError(f"Duplicate tag {tag!r} in supported_tags.")
-            seen_tags.add(tag)
-        if "host" not in seen_tags:
-            raise ValueError("supported_tags must always include 'host'.")
-
-        if not isinstance(self.required_sources, tuple) or not self.required_sources:
-            raise ValueError("required_sources must contain at least one mandatory observation source.")
-
-        full_keys: set[tuple[str, str, str, str, str | None, str | None, str | None]] = set()
-        group_counts: dict[tuple[str, str, str, str, str | None, str | None], list[RequiredSourceSpec]] = {}
-        for spec in self.required_sources:
-            if not isinstance(spec, RequiredSourceSpec):
-                raise TypeError("Every required_sources entry must be a RequiredSourceSpec.")
-            if spec.profile not in seen_tags:
-                raise ValueError(
-                    f"RequiredSourceSpec profile {spec.profile!r} is not in supported_tags {self.supported_tags!r}."
-                )
-            full_key = (spec.profile, spec.src, spec.kind, spec.v, spec.site, spec.target, spec.input)
-            if full_key in full_keys:
-                raise ValueError(f"Duplicate RequiredSourceSpec entry: {spec.describe()}.")
-            full_keys.add(full_key)
-
-            group_key = (spec.profile, spec.src, spec.kind, spec.v, spec.site, spec.target)
-            group_counts.setdefault(group_key, []).append(spec)
-
-        # Per toolkit-lifecycle.md: multiple sources sharing profile/src/kind/v + site/target MUST specify input.
-        for specs in group_counts.values():
-            if len(specs) > 1 and any(s.input is None for s in specs):
-                raise ValueError(
-                    "Multiple mandatory sources sharing profile/src/kind/v and site/target "
-                    "must each specify a distinct non-empty 'input'."
-                )
-
-    def to_install_spec_dict(self) -> dict[str, Any]:
-        """Serialize into the JSON payload stored in ``InstallIntent.install_spec``."""
-        return {
-            "manifest_version": self.manifest_version,
-            "supported_tags": list(self.supported_tags),
-            "required_sources": [spec.to_dict() for spec in self.required_sources],
-        }
-
-    @classmethod
-    def from_install_spec_dict(
-        cls,
-        raw: Mapping[str, Any],
-        *,
-        fallback_manifest_version: str | None = None,
-    ) -> InstallManifestSpec:
-        if not isinstance(raw, Mapping):
-            raise TypeError("install_spec must be a mapping.")
-        version = raw.get("manifest_version", fallback_manifest_version)
-        manifest_version = _require_non_empty_str(version, "manifest_version")
-        raw_tags = raw.get("supported_tags")
-        if not isinstance(raw_tags, Sequence) or isinstance(raw_tags, (str, bytes)):
-            raise TypeError("install_spec.supported_tags must be a sequence of strings.")
-        raw_sources = raw.get("required_sources")
-        if not isinstance(raw_sources, Sequence) or isinstance(raw_sources, (str, bytes)):
-            raise TypeError("install_spec.required_sources must be a sequence of source objects.")
-        return cls(
-            manifest_version=manifest_version,
-            supported_tags=tuple(str(t) for t in raw_tags),
-            required_sources=tuple(RequiredSourceSpec.from_dict(item) for item in raw_sources),
-        )
 
 
 def build_default_manifest_spec(
@@ -609,12 +466,7 @@ class H04RightsRechecker:
         reader_factory: ReaderFactory | None = None,
         connection_resolver: Callable[[TransportCredentials], Connection] | None = None,
     ) -> None:
-        if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
-            raise ValueError("port must be an integer between 1 and 65535.")
-        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
-            raise ValueError("timeout_s must be a positive number.")
-        if isinstance(retry_delay_s, bool) or not isinstance(retry_delay_s, (int, float)) or retry_delay_s < 0:
-            raise ValueError("retry_delay_s must be a non-negative number.")
+        _validate_h04_ssh_params(port=port, timeout_s=timeout_s, retry_delay_s=retry_delay_s)
 
         self.known_hosts = known_hosts
         self.policies: ProfileInstallPolicies | Mapping[str, InstallPolicy] = (
@@ -634,67 +486,51 @@ class H04RightsRechecker:
         supported_tags: Sequence[str],
     ) -> RightsRecheckResult:
         """Re-check exact passwordless install rights for ``supported_tags`` before host mutation."""
+        if is_replay_sentinel_credentials(credentials):
+            raise TypeError(
+                "ReplaySentinelCredentials cannot be used for live SSH preflight checks."
+            )
         raw_key = credentials.get_ssh_key()
-        with materialize_known_hosts(self.known_hosts) as known_hosts_path:
-            if known_hosts_path is None:
-                return RightsRecheckResult(
-                    ok=False,
-                    code="untrusted_host_key",
-                    detail="Проверка ключа хоста не настроена: отсутствует known_hosts.",
-                )
-            try:
-                connection = (
-                    self._connection_resolver(credentials)
-                    if self._connection_resolver is not None
-                    else Connection(
-                        host=credentials.ip,
-                        user=credentials.user,
-                        private_key=raw_key,
-                        known_hosts=known_hosts_path,
-                        port=self.port,
-                    )
-                )
-            except (ValueError, TypeError) as exc:
-                return RightsRecheckResult(
-                    ok=False,
-                    code="invalid_connection",
-                    detail=scrub_secret_text(str(exc), raw_secret=raw_key),
-                )
-
-            reader = self._reader_factory(connection, self.retry_delay_s)
-            try:
+        try:
+            with _open_h04_reader(
+                credentials,
+                known_hosts=self.known_hosts,
+                port=self.port,
+                retry_delay_s=self.retry_delay_s,
+                reader_factory=self._reader_factory,
+                connection_resolver=self._connection_resolver,
+            ) as reader:
                 await reader.recheck_install_rights(
                     supported_tags,
                     self.policies,
                     timeout_s=self.timeout_s,
                 )
-            except TransportFailure as exc:
-                return RightsRecheckResult(
-                    ok=False,
-                    code=exc.error.subcode,
-                    detail=scrub_secret_text(exc.error.comment, raw_secret=raw_key),
-                )
-            except (ValueError, TypeError) as exc:
-                return RightsRecheckResult(
-                    ok=False,
-                    code="recheck_failed",
-                    detail=scrub_secret_text(str(exc), raw_secret=raw_key),
-                )
+        except _MissingKnownHostsError:
+            return RightsRecheckResult(
+                ok=False,
+                code="untrusted_host_key",
+                detail="Проверка ключа хоста не настроена: отсутствует known_hosts.",
+            )
+        except _H04ConnectionConfigError as exc:
+            return RightsRecheckResult(
+                ok=False,
+                code="invalid_connection",
+                detail=scrub_secret_text(str(exc), raw_secret=raw_key),
+            )
+        except TransportFailure as exc:
+            return RightsRecheckResult(
+                ok=False,
+                code=exc.error.subcode,
+                detail=scrub_secret_text(exc.error.comment, raw_secret=raw_key),
+            )
+        except (ValueError, TypeError) as exc:
+            return RightsRecheckResult(
+                ok=False,
+                code="recheck_failed",
+                detail=scrub_secret_text(str(exc), raw_secret=raw_key),
+            )
 
         return RightsRecheckResult(ok=True, detail="", code=None)
-
-
-@dataclass(frozen=True)
-class CompensationReceipt:
-    """Result of compensating/rolling back ONLY the resources owned by one failed commit operation."""
-
-    outcome: CompensationOutcome
-    residual: tuple[str, ...] = ()
-    detail: str = ""
-
-    def __post_init__(self) -> None:
-        if self.outcome not in _VALID_COMPENSATION_OUTCOMES:
-            raise ValueError(f"Invalid compensation outcome: {self.outcome!r}.")
 
 
 @runtime_checkable

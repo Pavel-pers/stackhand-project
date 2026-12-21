@@ -11,30 +11,12 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 import requests
-from opentelemetry.context import Context
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import (
-    BatchSpanProcessor,
-    SimpleSpanProcessor,
-    SpanExporter,
-    SpanExportResult,
-)
-from opentelemetry.trace import (
-    Span,
-    SpanKind,
-    Status,
-    StatusCode,
-    Tracer,
-    set_span_in_context,
-)
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
@@ -42,6 +24,7 @@ from sqlalchemy.orm import Session
 from stackhand.app.config import DEFAULT_PHOENIX_OTLP_ENDPOINT, AppRuntimeConfig
 from stackhand.app.journal import assert_no_secrets
 from stackhand.observability.contracts import (
+    DEFAULT_PHOENIX_PROJECT,
     CorrelationStatus,
     SpanTreeVerificationResult,
     SpanTriple,
@@ -59,6 +42,24 @@ from stackhand.observability.safe_log import (
     validate_span_event_attributes,
     validate_span_name,
 )
+
+if TYPE_CHECKING:
+    from opentelemetry.context import Context
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SpanExporter
+    from opentelemetry.trace import Span, SpanKind, Tracer
+
+_SpanKindName = Literal["client", "internal", "server"]
+
+
+def _resolve_span_kind(kind_name: _SpanKindName) -> SpanKind:
+    from opentelemetry.trace import SpanKind
+
+    if kind_name == "client":
+        return SpanKind.CLIENT
+    if kind_name == "server":
+        return SpanKind.SERVER
+    return SpanKind.INTERNAL
 
 SpanAttributePrimitive = str | bool | int | float
 SpanAttributeValue = SpanAttributePrimitive | list[str] | list[bool] | list[int] | list[float]
@@ -171,6 +172,9 @@ def _resolve_parent_otel_context(
     parent_context: Any | None = None,
 ) -> Context:
     """Resolve an explicit OTel ``Context`` without ever inheriting ambient global spans."""
+    from opentelemetry.context import Context
+    from opentelemetry.trace import Span, set_span_in_context
+
     if parent_span is not None:
         return parent_span.as_parent_context()
     if isinstance(parent_context, Context):
@@ -247,6 +251,9 @@ class ActiveTelemetrySpan:
 
     def as_parent_context(self) -> Context:
         """Build an explicit OTel Context referencing this span as parent (isolated from ambient context)."""
+        from opentelemetry.context import Context
+        from opentelemetry.trace import set_span_in_context
+
         return set_span_in_context(self._span, Context())
 
     def add_event(
@@ -282,6 +289,8 @@ class ActiveTelemetrySpan:
                 self._span.set_attribute(attr_key, attr_val)
         err_token = error_code if error_code is not None else error_message
         if err_token is not None:
+            from opentelemetry.trace import Status, StatusCode
+
             safe_code = _sanitize_error_code(err_token, fallback="error")
             self._span.set_status(Status(StatusCode.ERROR, safe_code))
         self._span.end()
@@ -470,6 +479,11 @@ class TelemetryRecorder:
             self._tracer = None
             return
 
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.sdk.resources import Resource
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
+
         effective_endpoint = phoenix_otlp_endpoint or DEFAULT_PHOENIX_OTLP_ENDPOINT
         # Use direct Resource(...) instead of Resource.create(...) so OTEL_RESOURCE_ATTRIBUTES,
         # OTEL_SERVICE_NAME, and default env/host resource detectors can NEVER leak into exports.
@@ -586,13 +600,15 @@ class TelemetryRecorder:
         self,
         span_name: str,
         *,
-        kind: SpanKind,
+        kind: _SpanKindName,
         base_attributes: Mapping[str, Any],
         extra_attributes: Mapping[str, Any] | None,
     ) -> Iterator[TraceSpanContext]:
         if not self._enabled or self._tracer is None:
             yield TraceSpanContext(trace_id=None, span_id=None)
             return
+
+        from opentelemetry.trace import Status, StatusCode
 
         merged: dict[str, Any] = dict(base_attributes)
         if extra_attributes:
@@ -603,7 +619,7 @@ class TelemetryRecorder:
         # Disable OTel's raw exception recording so exception messages/secrets never bypass minimization.
         with self._tracer.start_as_current_span(
             safe_name,
-            kind=kind,
+            kind=_resolve_span_kind(kind),
             record_exception=False,
             set_status_on_exception=False,
         ) as span:
@@ -670,7 +686,7 @@ class TelemetryRecorder:
 
         with self._open_span(
             f"stackhand.model.{role}",
-            kind=SpanKind.CLIENT,
+            kind="client",
             base_attributes=base,
             extra_attributes=attributes,
         ) as span_ctx:
@@ -709,7 +725,7 @@ class TelemetryRecorder:
 
         with self._open_span(
             f"stackhand.tool.{tool_name}",
-            kind=SpanKind.INTERNAL,
+            kind="internal",
             base_attributes=base,
             extra_attributes=attributes,
         ) as span_ctx:
@@ -719,7 +735,7 @@ class TelemetryRecorder:
         self,
         span_name: str,
         *,
-        kind: SpanKind,
+        kind: _SpanKindName,
         base_attributes: Mapping[str, Any],
         extra_attributes: Mapping[str, Any] | None,
         parent_span: ActiveTelemetrySpan | None = None,
@@ -739,7 +755,7 @@ class TelemetryRecorder:
         span = self._tracer.start_span(
             safe_name,
             context=resolved_ctx,
-            kind=kind,
+            kind=_resolve_span_kind(kind),
         )
         for attr_key, attr_val in safe_attrs.items():
             span.set_attribute(attr_key, attr_val)
@@ -793,10 +809,10 @@ class TelemetryRecorder:
             base["stackhand.repeat_no"] = repeat_no
         return self._start_managed_span(
             f"stackhand.request.{request_kind}",
-            kind=SpanKind.SERVER,
+            kind="server",
             base_attributes=base,
             extra_attributes=attributes,
-            parent_context=Context(),
+            parent_context=None,
         )
 
     def start_turn_span(
@@ -850,7 +866,7 @@ class TelemetryRecorder:
             base["stackhand.node_name"] = node_name
         return self._start_managed_span(
             f"stackhand.turn.{norm_role}",
-            kind=SpanKind.INTERNAL,
+            kind="internal",
             base_attributes=base,
             extra_attributes=attributes,
             parent_span=parent_span,
@@ -897,7 +913,7 @@ class TelemetryRecorder:
             base["stackhand.server_id"] = server_id
         return self._start_managed_span(
             f"stackhand.agent.{norm_role}",
-            kind=SpanKind.INTERNAL,
+            kind="internal",
             base_attributes=base,
             extra_attributes=attributes,
             parent_span=parent_span,
@@ -957,7 +973,7 @@ class TelemetryRecorder:
             base["stackhand.server_id"] = server_id
         return self._start_managed_span(
             f"stackhand.model.{norm_role}",
-            kind=SpanKind.CLIENT,
+            kind="client",
             base_attributes=base,
             extra_attributes=attributes,
             parent_span=parent_span,
@@ -1020,7 +1036,7 @@ class TelemetryRecorder:
             base["stackhand.server_id"] = server_id
         return self._start_managed_span(
             f"stackhand.tool.{tool_name}",
-            kind=SpanKind.INTERNAL,
+            kind="internal",
             base_attributes=base,
             extra_attributes=attributes,
             parent_span=parent_span,
@@ -1046,31 +1062,12 @@ class TelemetryRecorder:
             self._owned_session = None
 
 
-class _RecordingExporterWrapper(SpanExporter):
-    """Thin wrapper capturing exact ``SpanExportResult`` codes from an underlying exporter."""
-
-    def __init__(self, inner: SpanExporter) -> None:
-        self._inner = inner
-        self.results: list[SpanExportResult] = []
-
-    def export(self, spans: Sequence[Any]) -> SpanExportResult:
-        res = self._inner.export(spans)
-        self.results.append(res)
-        return res
-
-    def shutdown(self) -> None:
-        self._inner.shutdown()
-
-    def force_flush(self, timeout_millis: int = 30000) -> bool:
-        return bool(self._inner.force_flush(timeout_millis))
-
-
 def _query_phoenix_for_trace(
     base_url: str,
     trace_id: str,
     timeout_s: float,
     *,
-    project_identifier: str = "default",
+    project_identifier: str = DEFAULT_PHOENIX_PROJECT,
     headers: Mapping[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> bool:
@@ -1099,7 +1096,7 @@ def lookup_trace(
     engine: Engine,
     log_files: Sequence[str | Path] = (),
     phoenix_base_url: str | None = None,
-    project_identifier: str = "default",
+    project_identifier: str = DEFAULT_PHOENIX_PROJECT,
     phoenix_mode: Literal["auto", "phoenix_client", "httpx", "httpx_otlpv1"] = "auto",
     timeout_s: float = 5.0,
     headers: Mapping[str, str] | None = None,
@@ -1109,7 +1106,7 @@ def lookup_trace(
     from stackhand.app.journal import (
         JournalEventRow,
         RequestRecordRow,
-        _build_verified_request_record,
+        build_verified_request_record,
     )
 
     if not isinstance(trace_id, str) or not trace_id.strip():
@@ -1153,7 +1150,7 @@ def lookup_trace(
             _add_gap("duplicate_request_record")
         primary_req = req_rows[0] if req_rows else None
         if primary_req is not None:
-            verified_req = _build_verified_request_record(db_session, primary_req)
+            verified_req = build_verified_request_record(db_session, primary_req)
             ev_rows = list(
                 db_session.scalars(
                     select(JournalEventRow)
@@ -1454,6 +1451,28 @@ def check_phoenix_otlp_smoke(
         http_statuses.append(int(resp.status_code))
 
     req_session.hooks["response"].append(_capture_status)
+
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.trace.export import SpanExporter as _OtelSpanExporter
+    from opentelemetry.sdk.trace.export import SpanExportResult
+
+    class _RecordingExporterWrapper(_OtelSpanExporter):
+        """Thin wrapper capturing exact ``SpanExportResult`` codes from an underlying exporter."""
+
+        def __init__(self, inner: _OtelSpanExporter) -> None:
+            self._inner = inner
+            self.results: list[SpanExportResult] = []
+
+        def export(self, spans: Sequence[Any]) -> SpanExportResult:
+            res = self._inner.export(spans)
+            self.results.append(res)
+            return res
+
+        def shutdown(self) -> None:
+            self._inner.shutdown()
+
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            return bool(self._inner.force_flush(timeout_millis))
 
     inner_exporter = OTLPSpanExporter(
         endpoint=endpoint,

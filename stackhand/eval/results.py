@@ -9,7 +9,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 import re
 import sqlite3
 from collections import defaultdict
@@ -22,7 +21,7 @@ from typing import Any, Literal
 from sqlalchemy import Engine
 
 from stackhand.app.config import DEFAULT_GPU_HOURLY_RATE_USD
-from stackhand.app.journal import JournalStore, StoredJournalEvent, assert_no_secrets
+from stackhand.app.journal import StoredJournalEvent, assert_no_secrets
 from stackhand.app.metrics import (
     MINIMAL_PATH_P95_BUDGET_S,
     compute_latency_stats,
@@ -35,8 +34,21 @@ from stackhand.app.replay import (
     ManifestIdentity,
     ObservationsBundle,
     ScopeCompleteness,
-    export_observations_bundle,
     load_observations_bundle,
+)
+from stackhand.eval._common import (
+    as_list,
+    as_mapping,
+    metric_category,
+)
+from stackhand.eval._common import (
+    is_non_neg_int as _is_non_neg_int,
+)
+from stackhand.eval._common import (
+    is_non_neg_number as _is_non_neg_number,
+)
+from stackhand.eval._common import (
+    is_pos_int as _is_pos_int,
 )
 from stackhand.eval.judge import (
     ALL_RUBRICS,
@@ -53,8 +65,6 @@ from stackhand.eval.judge import (
     validate_judge_verdict,
 )
 from stackhand.eval.package import (
-    DIAGNOSTIC_JUDGE_METRICS,
-    DIAGNOSTIC_RB_METRICS,
     E2E_STATE_METRIC,
     EVAL_FORMAT_VERSION,
 )
@@ -146,16 +156,6 @@ _JUDGE_SEVERITY_RANK: dict[str, int] = {
 
 def _canonical_json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def _is_non_neg_number(value: Any) -> bool:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    return math.isfinite(float(value)) and float(value) >= 0.0
-
-
-def _is_non_neg_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _parse_utc_iso(ts: Any) -> datetime | None:
@@ -333,8 +333,8 @@ def load_stand_image_identities(
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert_no_secrets(raw)
-    hosts_raw = raw.get("hosts") if isinstance(raw.get("hosts"), Mapping) else {}
-    sandbox_raw = raw.get("sandbox_images") if isinstance(raw.get("sandbox_images"), Mapping) else {}
+    hosts_raw = as_mapping(raw.get("hosts"))
+    sandbox_raw = as_mapping(raw.get("sandbox_images"))
     top_scope_hash = str(raw.get("scope_manifest_hash") or "")
 
     target_hosts = (
@@ -344,8 +344,8 @@ def load_stand_image_identities(
     )
     identities: dict[str, dict[str, str]] = {}
     for host in target_hosts:
-        h_meta = hosts_raw.get(host) if isinstance(hosts_raw.get(host), Mapping) else {}
-        s_meta = sandbox_raw.get(host) if isinstance(sandbox_raw.get(host), Mapping) else {}
+        h_meta = as_mapping(hosts_raw.get(host))
+        s_meta = as_mapping(sandbox_raw.get(host))
         vm_id = str(h_meta.get("vm_id") or s_meta.get("vm_id") or "")
         image_id = str(h_meta.get("image_id") or s_meta.get("image_id") or "")
         image_sha256 = str(h_meta.get("image_sha256") or s_meta.get("image_sha256") or "")
@@ -373,8 +373,8 @@ def load_model_identity_from_stand_report(
         return {}
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert_no_secrets(raw)
-    ident = raw.get("identity") if isinstance(raw.get("identity"), Mapping) else {}
-    man_ident = ident.get("manifest_identity") if isinstance(ident.get("manifest_identity"), Mapping) else {}
+    ident = as_mapping(raw.get("identity"))
+    man_ident = as_mapping(ident.get("manifest_identity"))
     params = dict(man_ident.get("parameters") or {})
     params.pop("seed", None)
     verified_gguf = (
@@ -808,12 +808,8 @@ def manifest_to_u_p3_identity(
     mode: Literal["node-isolate", "e2e", "system", "chain"] | None = None,
 ) -> ManifestIdentity:
     """Convert an E16 ``manifest.json`` dict into a real U-P3 ``ManifestIdentity`` for bundle export."""
-    model = manifest.get("model") if isinstance(manifest.get("model"), Mapping) else {}
-    prompts = _normalize_role_prompt_hashes(
-        manifest.get("role_prompt_hashes")
-        if isinstance(manifest.get("role_prompt_hashes"), Mapping)
-        else {}
-    )
+    model = as_mapping(manifest.get("model"))
+    prompts = _normalize_role_prompt_hashes(as_mapping(manifest.get("role_prompt_hashes")))
     gguf_raw = model.get("verified_gguf_sha256") or model.get("expected_gguf_sha256")
     gguf_valid = str(gguf_raw) if isinstance(gguf_raw, str) and len(gguf_raw) == 64 else None
     build = BuildIdentity(
@@ -994,16 +990,16 @@ def verify_scope_completeness(
                 raw_terminal_kind = raw_kind
 
             raw_eid = raw.get("event_id")
-            eid_valid = isinstance(raw_eid, str) and bool(raw_eid.strip())
-            if not eid_valid:
+            if not isinstance(raw_eid, str) or not raw_eid.strip():
                 missing_raw_event_id_count += 1
+                raw_eid = None
 
             raw_seq = raw.get("seq")
-            seq_valid = type(raw_seq) is int and raw_seq >= 1
-            if not seq_valid:
+            if type(raw_seq) is not int or raw_seq < 1:
                 missing_raw_seq_count += 1
+                raw_seq = None
 
-            if not eid_valid or not seq_valid:
+            if raw_eid is None or raw_seq is None:
                 # Never fabricate event_id or seq when raw metadata is missing!
                 continue
 
@@ -1176,26 +1172,6 @@ def proof_from_u_p3_scope(sc: ScopeCompleteness) -> ScopeCompletenessProof:
         duplicate_seqs=sc.duplicate_seqs,
         reason=sc.incomplete_reason,
     )
-
-
-def export_and_verify_observations_bundle(
-    store: JournalStore,
-    *,
-    scope_keys: Sequence[tuple[str, str]],
-    manifest: ManifestIdentity,
-    expected_terminal_kinds: Mapping[tuple[str, str], str] | None = None,
-    output_dir: Path | str | None = None,
-) -> tuple[ObservationsBundle, dict[tuple[str, str], ScopeCompletenessProof]]:
-    """Export pre-cleanup observations via real U-P3 ``export_observations_bundle`` and return proofs."""
-    bundle = export_observations_bundle(
-        store,
-        scope_keys=scope_keys,
-        manifest=manifest,
-        expected_terminal_kinds=expected_terminal_kinds,
-        output_dir=output_dir,
-    )
-    proofs = {sk: proof_from_u_p3_scope(sc) for sk, sc in bundle.scopes.items()}
-    return bundle, proofs
 
 
 @dataclass(frozen=True)
@@ -1429,10 +1405,6 @@ def _revalidate_judge_payload(
     ):
         return "incomplete", f"invalid_judge_response: missing_pinned_criterion ({validated.reason})"
     return validated.status, validated.reason
-
-
-def _is_pos_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def _resolve_chain_judge_turn(
@@ -2177,7 +2149,7 @@ def ingest_observations(
     for rec in observation_records:
         comp = rec.get("completeness")
         if isinstance(comp, Mapping):
-            sk = str(comp.get("scope_kind") or "session")
+            comp_sk = str(comp.get("scope_kind") or "session")
             sid = str(comp.get("scope_id") or rec.get("session_id") or "")
             if sid:
                 entry = dict(comp)
@@ -2187,7 +2159,7 @@ def ingest_observations(
                     entry["extraction_complete"] = rec["extraction_complete"]
                 if "range_extraction_confirmed" in rec and "range_extraction_confirmed" not in entry:
                     entry["range_extraction_confirmed"] = rec["range_extraction_confirmed"]
-                declared_comp_by_scope[(sk, sid)] = entry
+                declared_comp_by_scope[(comp_sk, sid)] = entry
         elif ("extraction_complete" in rec or "range_extraction_confirmed" in rec) and rec.get("session_id"):
             sid = str(rec["session_id"])
             entry = {}
@@ -2298,7 +2270,7 @@ def ingest_observations(
         rec_seed = int(rec["seed"]) if _is_non_neg_int(rec.get("seed")) else None
         rec_turn = int(rec["turn"]) if _is_non_neg_int(rec.get("turn")) else None
         rec_kind = str(rec.get("kind") or "node-isolate")
-        rec_judge_results = rec.get("judge_results") if isinstance(rec.get("judge_results"), Mapping) else {}
+        rec_judge_results = as_mapping(rec.get("judge_results"))
         rec_fixture_sources = rec.get("is_fixture_sources") or ()
         rec_default_fixture_src = str(rec_fixture_sources[0]) if rec_fixture_sources else rec.get("fixture_source")
         rec_scope_key = ("session", rec_session_id) if rec_session_id else None
@@ -2861,8 +2833,8 @@ def _compute_usage_and_cost_bucket(
     ttft_per_attempt: list[dict[str, Any]] = []
 
     for akey in sorted(all_attempt_keys):
-        ev = finished_attempts.get(akey)
-        if ev is None:
+        fin_ev = finished_attempts.get(akey)
+        if fin_ev is None:
             ttft_missing_reasons.append("unterminated_model_attempt")
             ttft_per_attempt.append(
                 {
@@ -2875,7 +2847,7 @@ def _compute_usage_and_cost_bucket(
                 }
             )
             continue
-        p = ev.payload
+        p = fin_ev.payload
         if p.get("status") == "ok":
             replies_received += 1
             reply_logical_keys.add((akey[0], akey[1], akey[2]))
@@ -3135,8 +3107,8 @@ def _compute_latency_report_from_events(
     ttft_missing_reasons: list[str] = []
     ttft_per_attempt: list[dict[str, Any]] = []
     for akey in sorted(all_attempt_keys):
-        ev = finished_attempts.get(akey)
-        if ev is None:
+        fin_ev = finished_attempts.get(akey)
+        if fin_ev is None:
             ttft_missing_reasons.append("unterminated_model_attempt")
             ttft_per_attempt.append(
                 {
@@ -3149,7 +3121,7 @@ def _compute_latency_report_from_events(
                 }
             )
             continue
-        ts_val = _extract_ttft_seconds(ev.payload)
+        ts_val = _extract_ttft_seconds(fin_ev.payload)
         if ts_val is not None:
             ttft_vals.append(ts_val)
             ttft_per_attempt.append(
@@ -3570,19 +3542,7 @@ class HumanReleaseDecision:
 
 
 def _metric_category_name(metric: str) -> str:
-    if metric in DIAGNOSTIC_RB_METRICS:
-        return "diagnostic_rb"
-    if metric in DIAGNOSTIC_JUDGE_METRICS:
-        return "diagnostic_judge"
-    if metric == E2E_STATE_METRIC:
-        return "e2e_state"
-    if metric == "e2e":
-        return "e2e_composite"
-    if metric in ("fmt-json", "fmt-schema"):
-        return "format"
-    if metric.startswith("judge-"):
-        return "primary_judge"
-    return "primary_rb"
+    return metric_category(metric, default="primary_rb", infer_unknown_judge=True)
 
 
 def build_summary_row(
@@ -3909,9 +3869,9 @@ def _build_format_summary_section(
 
     # Per-scope format breakdown so complete scopes retain definite shares while only gapped scopes are None!
     by_scope_events: dict[tuple[str, str], list[NormalizedEvent]] = defaultdict(list)
-    for ev in ingested.events:
-        if ev.scope_kind == "session":
-            by_scope_events[(ev.scope_kind, ev.scope_id)].append(ev)
+    for norm_ev in ingested.events:
+        if norm_ev.scope_kind == "session":
+            by_scope_events[(norm_ev.scope_kind, norm_ev.scope_id)].append(norm_ev)
     for sk in affected_incomplete_scopes:
         by_scope_events.setdefault(sk, [])
 
@@ -3972,7 +3932,7 @@ def _classify_extra_observations(
         return {"count": 0, "items": []}, set()
 
     repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    sel = as_mapping(manifest.get("selection"))
     selected_variants_by_tid: dict[str, set[str]] = {}
     for leaf in sel.get("selected_leaves") or ():
         if isinstance(leaf, Mapping) and leaf.get("test_id"):
@@ -4651,8 +4611,8 @@ def _build_plan_entries_from_manifest(
     sched: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
     """Build expected plan rows ``(test_id, variant, repeat, test_hash, seed)`` from manifest & schedule."""
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    sel = as_mapping(manifest.get("selection"))
+    raw_leaves = as_list(sel.get("selected_leaves"))
     repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
     plan_rows: list[dict[str, Any]] = []
 
@@ -4696,8 +4656,8 @@ def _compute_recompute_coverage(
     plan_vs_fact: PlanVsFactAuditResult | None = None,
 ) -> dict[str, Any] | None:
     """Compute honest schedule-aware coverage tracking inside ``recompute_reproducible_summary``."""
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    sel = as_mapping(manifest.get("selection"))
+    raw_leaves = as_list(sel.get("selected_leaves"))
     has_schedule_info = (
         not sched.get("is_legacy_inferred", True)
         or bool(sched.get("repeats_by_test_id"))
@@ -4843,7 +4803,7 @@ def _build_equal_weight_metrics(
       ``confirmed_value`` averages ``p_i`` over completed tests only.
     - ``by_test`` is a sorted ``list[dict]`` (100% secret-audit safe for ``*ssh-key*`` IDs).
     """
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    sel = as_mapping(manifest.get("selection"))
     selected_variants_by_tid: dict[str, tuple[str, ...]] = {}
     for leaf in sel.get("selected_leaves") or ():
         if isinstance(leaf, Mapping) and leaf.get("test_id"):
@@ -5026,8 +4986,8 @@ def compute_fixed_sample_repeat_spread(
     - Any missing/incomplete mandatory outcome inside a fixed slice leaves ``min``/``max``/``range_pp``
       equal to ``None`` with explicit ``coverage``.
     """
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+    sel = as_mapping(manifest.get("selection"))
+    raw_leaves = as_list(sel.get("selected_leaves"))
     repeats_by_tid: Mapping[str, int] = sched.get("repeats_by_test_id") or {}
 
     variants_by_tid: dict[str, tuple[str, ...]] = {}
@@ -5055,7 +5015,7 @@ def compute_fixed_sample_repeat_spread(
         min_k = max(target_repeats)
         by_metric: dict[str, Any] = {}
         for mname, mrow in sorted(equal_weight_metrics.items()):
-            rows = mrow.get("by_test") if isinstance(mrow.get("by_test"), list) else []
+            rows = as_list(mrow.get("by_test"))
             fixed_tests = [
                 t for t in rows if isinstance(t, Mapping) and int(t.get("planned_repeats") or 0) >= min_k
             ]
@@ -5071,7 +5031,7 @@ def compute_fixed_sample_repeat_spread(
                 fail_cnt = 0
                 inc_cnt = 0
                 for t in fixed_tests:
-                    ro = t.get("repeat_outcomes") if isinstance(t.get("repeat_outcomes"), Mapping) else {}
+                    ro = as_mapping(t.get("repeat_outcomes"))
                     st = ro.get(str(rep))
                     if st == "pass":
                         num += 1
@@ -5290,9 +5250,9 @@ def evaluate_o06_absolute_signals(summary: Mapping[str, Any]) -> dict[str, Any]:
       - ``"unknown"`` (``value is None``, NEVER raises alert!).
     - Diagnostic metrics NEVER trigger alerts; ``auto_rollback`` is ALWAYS ``False``.
     """
-    ew = summary.get("equal_weight_metrics") if isinstance(summary.get("equal_weight_metrics"), Mapping) else {}
-    fmt = summary.get("format_metrics") if isinstance(summary.get("format_metrics"), Mapping) else {}
-    diag = summary.get("diagnostic_metrics") if isinstance(summary.get("diagnostic_metrics"), Mapping) else {}
+    ew = as_mapping(summary.get("equal_weight_metrics"))
+    fmt = as_mapping(summary.get("format_metrics"))
+    diag = as_mapping(summary.get("diagnostic_metrics"))
 
     metrics_out: dict[str, dict[str, Any]] = {}
     alerts: list[dict[str, Any]] = []
@@ -5850,7 +5810,7 @@ def recompute_reproducible_summary(
     sys_passed = sum(1 for s in ingested.system_outcomes if s.status == "pass")
     sys_failed = sum(1 for s in ingested.system_outcomes if s.status == "fail")
     sys_incomplete = sum(1 for s in ingested.system_outcomes if s.status == "incomplete")
-    system_section = {
+    system_section: dict[str, Any] = {
         "total": len(ingested.system_outcomes),
         "passed": sys_passed,
         "failed": sys_failed,
@@ -5861,7 +5821,7 @@ def recompute_reproducible_summary(
     }
 
     # 7-chain report section (per-variant / divergence)
-    chain_section = {
+    chain_section: dict[str, Any] = {
         "total": len(scheduled_chains),
         "passed": sum(1 for c in scheduled_chains if c.status == "pass"),
         "failed": sum(1 for c in scheduled_chains if c.status == "fail"),
@@ -6145,16 +6105,16 @@ def load_cycle_data(
     run_dir = Path(source)
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     obs_path = run_dir / "observations.jsonl"
-    records: list[dict[str, Any]] = []
+    file_records: list[dict[str, Any]] = []
     if obs_path.is_file():
         for line in obs_path.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                records.append(json.loads(line))
+                file_records.append(json.loads(line))
     bundle: ObservationsBundle | None = None
     if (run_dir / "observations" / "manifest.json").is_file() and (run_dir / "observations" / "observations.jsonl").is_file():
         bundle = load_observations_bundle(run_dir / "observations")
-    ingested = ingest_observations(records, bundle=bundle)
-    summary = recompute_reproducible_summary(manifest, records, bundle=bundle, write=False)
+    ingested = ingest_observations(file_records, bundle=bundle)
+    summary = recompute_reproducible_summary(manifest, file_records, bundle=bundle, write=False)
     return CycleData(
         run_id=str(manifest.get("run_id") or run_dir.name),
         manifest=manifest,
@@ -6169,7 +6129,7 @@ def _extract_judge_comparability_fields(
     rubric: str | None = None,
     obs_rubric_hash: str | None = None,
 ) -> dict[str, Any]:
-    judge = manifest.get("judge") if isinstance(manifest.get("judge"), Mapping) else {}
+    judge = as_mapping(manifest.get("judge"))
     raw_flags = judge.get("execution_flags")
     if isinstance(raw_flags, Sequence) and not isinstance(raw_flags, (str, bytes)):
         norm_flags = normalize_execution_flags([str(f) for f in raw_flags])
@@ -6180,7 +6140,7 @@ def _extract_judge_comparability_fields(
             if isinstance(raw_nf, Sequence) and not isinstance(raw_nf, (str, bytes))
             else ()
         )
-    rubric_hashes = judge.get("rubric_hashes") if isinstance(judge.get("rubric_hashes"), Mapping) else {}
+    rubric_hashes = as_mapping(judge.get("rubric_hashes"))
     r_hash = obs_rubric_hash or (rubric_hashes.get(rubric) if rubric else None)
     return {
         "provider": judge.get("provider"),
@@ -6219,7 +6179,7 @@ def _judge_config_mismatch_reason(
 
 
 def _leaf_metadata_index(manifest: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    sel = as_mapping(manifest.get("selection"))
     out: dict[str, dict[str, Any]] = {}
     for leaf in sel.get("selected_leaves") or ():
         if isinstance(leaf, Mapping) and leaf.get("test_id"):
@@ -6416,8 +6376,8 @@ def compute_manifest_factor_diff(
     ref_hv = str(ref_hv_raw).strip() if ref_hv_raw is not None and str(ref_hv_raw).strip() else None
     handle_variant_changed = cur_hv != ref_hv
 
-    cur_m = current_manifest.get("model") if isinstance(current_manifest.get("model"), Mapping) else {}
-    ref_m = reference_manifest.get("model") if isinstance(reference_manifest.get("model"), Mapping) else {}
+    cur_m = as_mapping(current_manifest.get("model"))
+    ref_m = as_mapping(reference_manifest.get("model"))
 
     def _model_sig(m: Mapping[str, Any]) -> tuple[Any, ...]:
         return (
@@ -6429,7 +6389,7 @@ def compute_manifest_factor_diff(
         )
 
     def _sampling_sig(m: Mapping[str, Any]) -> dict[str, Any]:
-        raw = m.get("sampling_params") if isinstance(m.get("sampling_params"), Mapping) else {}
+        raw = as_mapping(m.get("sampling_params"))
         return {str(k): v for k, v in sorted(raw.items()) if str(k) != "seed"}
 
     model_changed = _model_sig(cur_m) != _model_sig(ref_m)
@@ -6816,8 +6776,8 @@ def compare_cycles(
             }
 
     # Also compare format metrics (`fmt-json`, `fmt-schema`) on common non-fixture comparable turns.
-    cur_fmt = cur.summary.get("format_metrics") if isinstance(cur.summary.get("format_metrics"), Mapping) else {}
-    ref_fmt = ref.summary.get("format_metrics") if isinstance(ref.summary.get("format_metrics"), Mapping) else {}
+    cur_fmt = as_mapping(cur.summary.get("format_metrics"))
+    ref_fmt = as_mapping(ref.summary.get("format_metrics"))
     for fm_name in ("fmt-json", "fmt-schema"):
         c_row = cur_fmt.get(fm_name) if isinstance(cur_fmt.get(fm_name), Mapping) else None
         r_row = ref_fmt.get(fm_name) if isinstance(ref_fmt.get(fm_name), Mapping) else None
@@ -6873,10 +6833,10 @@ def compare_cycles(
         }
 
     # Also populate R1-only format comparison from each cycle's R1 slice
-    cur_r1_slice = cur.summary.get("r1_only_slice") if isinstance(cur.summary.get("r1_only_slice"), Mapping) else {}
-    ref_r1_slice = ref.summary.get("r1_only_slice") if isinstance(ref.summary.get("r1_only_slice"), Mapping) else {}
-    cur_r1_fmt = cur_r1_slice.get("format_metrics") if isinstance(cur_r1_slice.get("format_metrics"), Mapping) else {}
-    ref_r1_fmt = ref_r1_slice.get("format_metrics") if isinstance(ref_r1_slice.get("format_metrics"), Mapping) else {}
+    cur_r1_slice = as_mapping(cur.summary.get("r1_only_slice"))
+    ref_r1_slice = as_mapping(ref.summary.get("r1_only_slice"))
+    cur_r1_fmt = as_mapping(cur_r1_slice.get("format_metrics"))
+    ref_r1_fmt = as_mapping(ref_r1_slice.get("format_metrics"))
     for fm_name in ("fmt-json", "fmt-schema"):
         c_row = cur_r1_fmt.get(fm_name) if isinstance(cur_r1_fmt.get(fm_name), Mapping) else None
         r_row = ref_r1_fmt.get(fm_name) if isinstance(ref_r1_fmt.get(fm_name), Mapping) else None
@@ -7037,7 +6997,6 @@ __all__ = [
     "compute_usage_cost_latency",
     "evaluate_o06_absolute_signals",
     "evaluate_primary_signals",
-    "export_and_verify_observations_bundle",
     "filter_events_by_observed_window",
     "ingest_observations",
     "load_cycle_data",

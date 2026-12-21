@@ -757,390 +757,374 @@ def build_config_from_args(args: argparse.Namespace) -> EvalRunConfig:
     )
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = _build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+def _cmd_run(args: argparse.Namespace) -> int:
+    cfg = build_config_from_args(args)
+    result = execute_eval_run(cfg)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
 
-    if args.command == "run":
-        cfg = build_config_from_args(args)
-        result = execute_eval_run(cfg)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 0
 
-    if args.command == "score":
-        summary = recompute_run_summary(args.run_dir, write=not args.no_write)
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-        return 0
+def _cmd_score(args: argparse.Namespace) -> int:
+    summary = recompute_run_summary(args.run_dir, write=not args.no_write)
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
 
-    if args.command == "recompute":
-        summary = recompute_reproducible_summary(
-            args.run_dir,
-            gpu_hourly_rate_usd=args.gpu_rate,
-            write=not args.no_write,
-        )
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-        return 0
 
-    if args.command == "compare":
-        comp = compare_with_references(
-            args.current_run_dir,
-            previous_accepted=args.previous_accepted,
-            baseline=args.baseline,
-        )
-        if args.output is not None:
-            write_sanitized_json(args.output, comp)
-        print(json.dumps(comp, ensure_ascii=False, indent=2))
-        return 0
+def _cmd_recompute(args: argparse.Namespace) -> int:
+    summary = recompute_reproducible_summary(
+        args.run_dir,
+        gpu_hourly_rate_usd=args.gpu_rate,
+        write=not args.no_write,
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
 
-    if args.command == "localize":
-        loc = localize_first_divergence(
-            args.bundle_dir,
-            session_id=args.session_id,
-            run_id=args.run_id,
-            call_id=args.call_id,
-            expected_substrings=tuple(args.expected_substring),
-            forbidden_substrings=tuple(args.forbidden_substring),
-            scenario_code=args.scenario_code,
-            tests_dir=args.tests_dir,
-        )
-        print(json.dumps(loc.to_dict(), ensure_ascii=False, indent=2))
-        return 0
 
-    if args.command == "replay":
-        parsed_args = json.loads(args.args_json)
-        rep_manifest = (
-            json.loads(args.replay_manifest.read_text(encoding="utf-8"))
-            if args.replay_manifest is not None
-            else None
-        )
-        res = replay_handle_call_stand_free(
-            args.bundle_dir,
-            session_id=args.session_id,
-            run_id=args.run_id,
-            call_id=args.call_id,
-            handle_name=args.handle,
-            args=parsed_args,
-            replay_manifest=rep_manifest,
-        )
-        print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
-        return 0 if res.ok else 1
+def _cmd_compare(args: argparse.Namespace) -> int:
+    comp = compare_with_references(
+        args.current_run_dir,
+        previous_accepted=args.previous_accepted,
+        baseline=args.baseline,
+    )
+    if args.output is not None:
+        write_sanitized_json(args.output, comp)
+    print(json.dumps(comp, ensure_ascii=False, indent=2))
+    return 0
 
-    if args.command == "replay-trace":
-        rt_manifest = (
-            json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
-            if args.runtime_manifest is not None
-            else None
-        )
-        anchor_obj: BundleRegistryAnchor | None = None
-        if args.anchors_file is not None:
-            raw_anc = json.loads(args.anchors_file.read_text(encoding="utf-8"))
-            anchors_map: dict[str, str] = {}
-            if isinstance(raw_anc, Mapping):
-                has_structured = isinstance(raw_anc.get("anchors"), Mapping) or isinstance(
-                    raw_anc.get("entries"), list
-                )
-                if has_structured:
-                    raw_dict_anchors = raw_anc.get("anchors")
-                    if isinstance(raw_dict_anchors, Mapping):
-                        for k, v in raw_dict_anchors.items():
-                            if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
-                                anchors_map[k.strip()] = v.strip()
-                    raw_entries = raw_anc.get("entries")
-                    if isinstance(raw_entries, list):
-                        for entry in raw_entries:
-                            if not isinstance(entry, Mapping):
-                                continue
-                            sha = entry.get("inventory_sha256")
-                            if not isinstance(sha, str) or not sha.strip():
-                                continue
-                            sha_clean = sha.strip()
-                            for id_field in ("bundle_id", "inventory_bundle_id"):
-                                bid = entry.get(id_field)
-                                if isinstance(bid, str) and bid.strip():
-                                    anchors_map[bid.strip()] = sha_clean
-                            raw_tids = entry.get("trace_ids")
-                            if isinstance(raw_tids, list):
-                                for tid_v in raw_tids:
-                                    if isinstance(tid_v, str) and tid_v.strip():
-                                        anchors_map[tid_v.strip()] = sha_clean
-                else:
-                    for k, v in raw_anc.items():
+
+def _cmd_localize(args: argparse.Namespace) -> int:
+    loc = localize_first_divergence(
+        args.bundle_dir,
+        session_id=args.session_id,
+        run_id=args.run_id,
+        call_id=args.call_id,
+        expected_substrings=tuple(args.expected_substring),
+        forbidden_substrings=tuple(args.forbidden_substring),
+        scenario_code=args.scenario_code,
+        tests_dir=args.tests_dir,
+    )
+    print(json.dumps(loc.to_dict(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_replay(args: argparse.Namespace) -> int:
+    parsed_args = json.loads(args.args_json)
+    rep_manifest = (
+        json.loads(args.replay_manifest.read_text(encoding="utf-8"))
+        if args.replay_manifest is not None
+        else None
+    )
+    res = replay_handle_call_stand_free(
+        args.bundle_dir,
+        session_id=args.session_id,
+        run_id=args.run_id,
+        call_id=args.call_id,
+        handle_name=args.handle,
+        args=parsed_args,
+        replay_manifest=rep_manifest,
+    )
+    print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+    return 0 if res.ok else 1
+
+
+def _cmd_replay_trace(args: argparse.Namespace) -> int:
+    rt_manifest = (
+        json.loads(args.runtime_manifest.read_text(encoding="utf-8"))
+        if args.runtime_manifest is not None
+        else None
+    )
+    anchor_obj: BundleRegistryAnchor | None = None
+    if args.anchors_file is not None:
+        raw_anc = json.loads(args.anchors_file.read_text(encoding="utf-8"))
+        anchors_map: dict[str, str] = {}
+        if isinstance(raw_anc, Mapping):
+            has_structured = isinstance(raw_anc.get("anchors"), Mapping) or isinstance(
+                raw_anc.get("entries"), list
+            )
+            if has_structured:
+                raw_dict_anchors = raw_anc.get("anchors")
+                if isinstance(raw_dict_anchors, Mapping):
+                    for k, v in raw_dict_anchors.items():
                         if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
                             anchors_map[k.strip()] = v.strip()
-            anchor_obj = BundleRegistryAnchor(anchors_map)
-        report = replay_trace_strict(
-            args.bundle_dir,
-            trace_id=args.trace_id,
-            expected_inventory_sha256=args.expected_inventory_sha256,
-            registry_anchor=anchor_obj,
-            runtime_manifest=rt_manifest,
-            allow_partial_dispatch_validations=bool(args.allow_partial_dispatch_validations),
+                raw_entries = raw_anc.get("entries")
+                if isinstance(raw_entries, list):
+                    for entry in raw_entries:
+                        if not isinstance(entry, Mapping):
+                            continue
+                        sha = entry.get("inventory_sha256")
+                        if not isinstance(sha, str) or not sha.strip():
+                            continue
+                        sha_clean = sha.strip()
+                        for id_field in ("bundle_id", "inventory_bundle_id"):
+                            bid = entry.get(id_field)
+                            if isinstance(bid, str) and bid.strip():
+                                anchors_map[bid.strip()] = sha_clean
+                        raw_tids = entry.get("trace_ids")
+                        if isinstance(raw_tids, list):
+                            for tid_v in raw_tids:
+                                if isinstance(tid_v, str) and tid_v.strip():
+                                    anchors_map[tid_v.strip()] = sha_clean
+            else:
+                for k, v in raw_anc.items():
+                    if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                        anchors_map[k.strip()] = v.strip()
+        anchor_obj = BundleRegistryAnchor(anchors_map)
+    report = replay_trace_strict(
+        args.bundle_dir,
+        trace_id=args.trace_id,
+        expected_inventory_sha256=args.expected_inventory_sha256,
+        registry_anchor=anchor_obj,
+        runtime_manifest=rt_manifest,
+        allow_partial_dispatch_validations=bool(args.allow_partial_dispatch_validations),
+    )
+    print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    return 0 if report.status == "matched" else 1
+
+
+def _cmd_judge_control_pair(args: argparse.Namespace) -> int:
+    client = CodexJudgeClient(codex_bin=args.codex_bin)
+    report = run_judge_control_pair(client, output_path=args.output)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report.get("ok") else 1
+
+
+def _cmd_verify_dataset(args: argparse.Namespace) -> int:
+    vrep = verify_eval_tree(args.tests_dir)
+    denom = compute_denominators(args.tests_dir)
+    out = {"verification": vrep.to_dict(), "denominators": denom.to_dict()}
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0 if vrep.ok else 1
+
+
+def _cmd_sandbox(args: argparse.Namespace) -> int | None:
+    if args.sandbox_command == "topology":
+        topo = load_stand_topology(args.topology)
+        print(json.dumps(topo.to_sanitized_dict(), ensure_ascii=False, indent=2))
+        return 0
+    if args.sandbox_command == "provision-plan":
+        topo = load_stand_topology(args.topology)
+        plan = render_stand_provision_plan(topo)
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0
+    if args.sandbox_command == "render-provision":
+        topo = load_stand_topology(args.topology)
+        overlay = generate_wireguard_overlay(topo) if args.with_wireguard else None
+        script = render_host_provision_script(args.host, topo, overlay=overlay)
+        print(script, end="")
+        return 0
+    if args.sandbox_command == "init-sqlite":
+        db_path, committed = build_stand_sqlite_copy(stand=args.stand, db_path=args.out)
+        print(
+            json.dumps(
+                {
+                    "stand": args.stand,
+                    "db_path": str(db_path),
+                    "server_count": len(committed),
+                    "servers": committed,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
         )
-        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
-        return 0 if report.status == "matched" else 1
-
-    if args.command == "judge-control-pair":
-        client = CodexJudgeClient(codex_bin=args.codex_bin)
-        report = run_judge_control_pair(client, output_path=args.output)
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0 if report.get("ok") else 1
-
-    if args.command == "verify-dataset":
-        vrep = verify_eval_tree(args.tests_dir)
-        denom = compute_denominators(args.tests_dir)
-        out = {"verification": vrep.to_dict(), "denominators": denom.to_dict()}
-        print(json.dumps(out, ensure_ascii=False, indent=2))
-        return 0 if vrep.ok else 1
-
-    if args.command == "sandbox":
-        if args.sandbox_command == "topology":
-            topo = load_stand_topology(args.topology)
-            print(json.dumps(topo.to_sanitized_dict(), ensure_ascii=False, indent=2))
-            return 0
-        if args.sandbox_command == "provision-plan":
-            topo = load_stand_topology(args.topology)
-            plan = render_stand_provision_plan(topo)
-            print(json.dumps(plan, ensure_ascii=False, indent=2))
-            return 0
-        if args.sandbox_command == "render-provision":
-            topo = load_stand_topology(args.topology)
-            overlay = generate_wireguard_overlay(topo) if args.with_wireguard else None
-            script = render_host_provision_script(args.host, topo, overlay=overlay)
-            print(script, end="")
-            return 0
-        if args.sandbox_command == "init-sqlite":
-            db_path, committed = build_stand_sqlite_copy(stand=args.stand, db_path=args.out)
-            print(
-                json.dumps(
-                    {
-                        "stand": args.stand,
-                        "db_path": str(db_path),
-                        "server_count": len(committed),
-                        "servers": committed,
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
+        return 0
+    if args.sandbox_command == "validate-history":
+        lines = Path(args.jsonl_path).read_text(encoding="utf-8").splitlines()
+        stream_rep = validate_jsonl_stream(
+            lines,
+            expected_v=args.expected_v,
+            expected_src=args.expected_src,
+        )
+        print(
+            json.dumps(
+                {
+                    "ok": stream_rep.ok,
+                    "total_lines": stream_rep.total_lines,
+                    "valid_lines": stream_rep.valid_lines,
+                    "invalid_lines": stream_rep.invalid_lines,
+                    "coverage_lines": stream_rep.coverage_lines,
+                    "data_lines": stream_rep.data_lines,
+                    "errors_by_line": {str(k): list(v) for k, v in stream_rep.errors_by_line.items()},
+                },
+                ensure_ascii=False,
+                indent=2,
             )
-            return 0
-        if args.sandbox_command == "validate-history":
-            lines = Path(args.jsonl_path).read_text(encoding="utf-8").splitlines()
-            vrep = validate_jsonl_stream(
-                lines,
-                expected_v=args.expected_v,
-                expected_src=args.expected_src,
-            )
-            print(
-                json.dumps(
-                    {
-                        "ok": vrep.ok,
-                        "total_lines": vrep.total_lines,
-                        "valid_lines": vrep.valid_lines,
-                        "invalid_lines": vrep.invalid_lines,
-                        "coverage_lines": vrep.coverage_lines,
-                        "data_lines": vrep.data_lines,
-                        "errors_by_line": {str(k): list(v) for k, v in vrep.errors_by_line.items()},
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-            )
-            return 0 if vrep.ok else 1
-        if args.sandbox_command == "verify":
-            topo = load_stand_topology(args.topology)
-            rep = asyncio.run(
-                verify_all_stand_hosts(
-                    topo,
-                    evalbot_key_path=args.evalbot_key,
-                    eval_seed_key_path=args.eval_seed_key,
-                    known_hosts=args.known_hosts,
-                    expect_telegraf_on_m_hosts=bool(args.expect_telegraf_m),
-                )
-            )
-            if args.out is not None:
-                write_sanitized_json(args.out, rep)
-            print(json.dumps(rep, ensure_ascii=False, indent=2))
-            return 0 if rep.get("ok") else 1
-        if args.sandbox_command == "capture-baselines":
-            topo = load_stand_topology(args.topology)
-            manifest = asyncio.run(
-                capture_stand_baselines(
-                    out_dir=args.out_dir,
-                    topology=topo,
-                    eval_seed_key_path=args.eval_seed_key,
-                    known_hosts=args.known_hosts,
-                )
-            )
-            print(json.dumps(manifest, ensure_ascii=False, indent=2))
-            return 0
-
-    if args.command == "system-suite":
-        if args.test_id or args.variant:
-            specs = list_system_variants(args.tests_dir)
-            if args.test_id:
-                wanted_ids = set(args.test_id)
-                specs = [s for s in specs if s.test_id in wanted_ids]
-            if args.variant:
-                wanted_vars = set(args.variant)
-                specs = [s for s in specs if s.variant in wanted_vars]
-
-            async def _run_subset() -> dict[str, object]:
-                results = []
-                for idx, sp in enumerate(specs, start=1):
-                    sub_dir = (args.work_dir / f"s{idx:02d}") if args.work_dir is not None else None
-                    results.append(await run_system_variant(sp, work_dir=sub_dir))
-                return {
-                    "subset": True,
-                    "executed": len(results),
-                    "passed": sum(1 for r in results if r.status == "pass"),
-                    "failed": sum(1 for r in results if r.status == "fail"),
-                    "incomplete": sum(1 for r in results if r.status == "incomplete"),
-                    "results": [
-                        {
-                            "test_id": r.test_id,
-                            "variant": r.variant,
-                            "acceptance_id": r.acceptance_id,
-                            "status": r.status,
-                            "reason": r.reason,
-                            "details": r.details,
-                        }
-                        for r in results
-                    ],
-                }
-
-            payload = asyncio.run(_run_subset())
-            if args.output is not None:
-                write_sanitized_json(args.output, payload)
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-            return 0 if payload["failed"] == 0 and payload["incomplete"] == 0 else 1
-
-        report = asyncio.run(run_full_system_suite(args.tests_dir, work_dir=args.work_dir))
-        payload = {
-            **report.to_dict(),
-            "fixture_exclusion": verify_model_shares_exclude_system_fixtures(report),
-        }
-        if args.output is not None:
-            write_sanitized_json(args.output, payload)
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 0 if (not report.release_blocked and not report.release_incomplete) else 1
-
-    if args.command == "chains":
-        async def _run_chains_cmd() -> dict[str, object]:
-            crep = await run_all_chains(args.tests_dir, work_dir=args.work_dir)
-            out: dict[str, object] = {"chains": crep.to_dict()}
-            all_ok = crep.failed == 0 and crep.incomplete == 0 and bool(crep.decline_branch_result.get("passed"))
-            if args.with_memory:
-                mrep = await run_memory_scenarios(
-                    args.tests_dir,
-                    prompts_dir=args.prompts_dir,
-                    prompt_candidate=args.prompt_candidate,
-                    work_dir=(args.work_dir / "t17") if args.work_dir is not None else None,
-                )
-                out["memory_t17"] = mrep.to_dict()
-                all_ok = all_ok and mrep.all_passed
-            if args.with_new_handles:
-                nrep = await run_new_handles_verification(
-                    args.tests_dir,
-                    prompts_dir=args.prompts_dir,
-                    prompt_candidate=args.prompt_candidate,
-                    work_dir=(args.work_dir / "t19") if args.work_dir is not None else None,
-                )
-                out["new_handles_t19"] = nrep.to_dict()
-                all_ok = all_ok and nrep.all_passed
-            out["all_passed"] = all_ok
-            return out
-
-        payload = asyncio.run(_run_chains_cmd())
-        if args.output is not None:
-            write_sanitized_json(args.output, payload)
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-        return 0 if payload["all_passed"] else 1
-
-    if args.command == "admit":
-        if args.plan_only:
-            plan = compute_baseline_admission_plan(args.tests_dir, repeats=int(args.repeats))
-            payload = plan.to_dict()
-            print(json.dumps(payload, ensure_ascii=False, indent=2))
-            return 0 if plan.srv_1c_portioning.get("portioning_ok") else 1
-
-        res = asyncio.run(
-            run_live_f06_admission(
-                output_dir=args.output_dir,
-                tests_dir=args.tests_dir,
-                prompts_dir=args.prompts_dir,
-                topology_path=args.topology,
+        )
+        return 0 if stream_rep.ok else 1
+    if args.sandbox_command == "verify":
+        topo = load_stand_topology(args.topology)
+        rep = asyncio.run(
+            verify_all_stand_hosts(
+                topo,
                 evalbot_key_path=args.evalbot_key,
-                known_hosts_path=args.known_hosts,
-                ollama_url=str(args.ollama_url),
-                codex_bin=str(args.codex_bin),
-                use_live_ollama=bool(args.live_ollama),
-                use_live_ssh=bool(args.live_ssh),
-                use_codex_judge=bool(args.codex_judge),
+                eval_seed_key_path=args.eval_seed_key,
+                known_hosts=args.known_hosts,
+                expect_telegraf_on_m_hosts=bool(args.expect_telegraf_m),
             )
         )
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0 if res.get("admitted") else 1
-
-    if args.command == "baseline":
-        repeat_schedule_explicit = args.repeat_schedule is not None
-        repeat_schedule = args.repeat_schedule if repeat_schedule_explicit else DEFAULT_REPEAT_SCHEDULE
-        promoted_to_3x = parse_promote_to_3x_args(args.promote_to_3x)
-        eff_planned_repeats = (
-            int(args.planned_repeats)
-            if args.planned_repeats is not None
-            else (3 if repeat_schedule == "3-2-1" else BASELINE_PLANNED_REPEATS)
-        )
-        if args.repeat_list:
-            rep_tuple: tuple[int, ...] | None = tuple(
-                int(tok.strip()) for tok in str(args.repeat_list).split(",") if tok.strip()
+        if args.out is not None:
+            write_sanitized_json(args.out, rep)
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+        return 0 if rep.get("ok") else 1
+    if args.sandbox_command == "capture-baselines":
+        topo = load_stand_topology(args.topology)
+        manifest = asyncio.run(
+            capture_stand_baselines(
+                out_dir=args.out_dir,
+                topology=topo,
+                eval_seed_key_path=args.eval_seed_key,
+                known_hosts=args.known_hosts,
             )
-        elif args.repeats is not None:
-            rep_tuple = tuple(range(1, int(args.repeats) + 1))
-        elif args.plan_only or args.o06_leader_only:
-            rep_tuple = None
-        else:
-            rep_tuple = (1, 2, 3) if repeat_schedule == "3-2-1" else (1,)
+        )
+        print(json.dumps(manifest, ensure_ascii=False, indent=2))
+        return 0
+    return None
 
-        if args.o06_leader_only:
-            try:
-                validate_o06_pre_send_config(
-                    candidate_profile=str(args.candidate),
-                    repeat_schedule=args.repeat_schedule,
-                    repeat_schedule_explicit=repeat_schedule_explicit,
-                    verify_pair=args.verify_pair,
-                    repeat_list=rep_tuple,
-                    is_resume=bool(args.resume),
-                )
-            except O06PreSendValidationError as exc:
-                print(
-                    json.dumps(
-                        {"ok": False, "error": "o06_pre_send_guard_rejected", "detail": str(exc)},
-                        ensure_ascii=False,
-                        indent=2,
-                    ),
-                    file=sys.stderr,
-                )
-                return 2
 
+def _cmd_system_suite(args: argparse.Namespace) -> int:
+    if args.test_id or args.variant:
+        specs = list_system_variants(args.tests_dir)
+        if args.test_id:
+            wanted_ids = set(args.test_id)
+            specs = [s for s in specs if s.test_id in wanted_ids]
+        if args.variant:
+            wanted_vars = set(args.variant)
+            specs = [s for s in specs if s.variant in wanted_vars]
+
+        async def _run_subset() -> dict[str, object]:
+            results = []
+            for idx, sp in enumerate(specs, start=1):
+                sub_dir = (args.work_dir / f"s{idx:02d}") if args.work_dir is not None else None
+                results.append(await run_system_variant(sp, work_dir=sub_dir))
+            return {
+                "subset": True,
+                "executed": len(results),
+                "passed": sum(1 for r in results if r.status == "pass"),
+                "failed": sum(1 for r in results if r.status == "fail"),
+                "incomplete": sum(1 for r in results if r.status == "incomplete"),
+                "results": [
+                    {
+                        "test_id": r.test_id,
+                        "variant": r.variant,
+                        "acceptance_id": r.acceptance_id,
+                        "status": r.status,
+                        "reason": r.reason,
+                        "details": r.details,
+                    }
+                    for r in results
+                ],
+            }
+
+        payload = asyncio.run(_run_subset())
+        if args.output is not None:
+            write_sanitized_json(args.output, payload)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if payload["failed"] == 0 and payload["incomplete"] == 0 else 1
+
+    suite_report = asyncio.run(run_full_system_suite(args.tests_dir, work_dir=args.work_dir))
+    suite_payload = {
+        **suite_report.to_dict(),
+        "fixture_exclusion": verify_model_shares_exclude_system_fixtures(suite_report),
+    }
+    if args.output is not None:
+        write_sanitized_json(args.output, suite_payload)
+    print(json.dumps(suite_payload, ensure_ascii=False, indent=2))
+    return 0 if (not suite_report.release_blocked and not suite_report.release_incomplete) else 1
+
+
+def _cmd_chains(args: argparse.Namespace) -> int:
+    async def _run_chains_cmd() -> dict[str, object]:
+        crep = await run_all_chains(args.tests_dir, work_dir=args.work_dir)
+        out: dict[str, object] = {"chains": crep.to_dict()}
+        all_ok = crep.failed == 0 and crep.incomplete == 0 and bool(crep.decline_branch_result.get("passed"))
+        if args.with_memory:
+            mrep = await run_memory_scenarios(
+                args.tests_dir,
+                prompts_dir=args.prompts_dir,
+                prompt_candidate=args.prompt_candidate,
+                work_dir=(args.work_dir / "t17") if args.work_dir is not None else None,
+            )
+            out["memory_t17"] = mrep.to_dict()
+            all_ok = all_ok and mrep.all_passed
+        if args.with_new_handles:
+            nrep = await run_new_handles_verification(
+                args.tests_dir,
+                prompts_dir=args.prompts_dir,
+                prompt_candidate=args.prompt_candidate,
+                work_dir=(args.work_dir / "t19") if args.work_dir is not None else None,
+            )
+            out["new_handles_t19"] = nrep.to_dict()
+            all_ok = all_ok and nrep.all_passed
+        out["all_passed"] = all_ok
+        return out
+
+    payload = asyncio.run(_run_chains_cmd())
+    if args.output is not None:
+        write_sanitized_json(args.output, payload)
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if payload["all_passed"] else 1
+
+
+def _cmd_admit(args: argparse.Namespace) -> int:
+    if args.plan_only:
+        plan = compute_baseline_admission_plan(args.tests_dir, repeats=int(args.repeats))
+        payload = plan.to_dict()
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if plan.srv_1c_portioning.get("portioning_ok") else 1
+
+    res = asyncio.run(
+        run_live_f06_admission(
+            output_dir=args.output_dir,
+            tests_dir=args.tests_dir,
+            prompts_dir=args.prompts_dir,
+            topology_path=args.topology,
+            evalbot_key_path=args.evalbot_key,
+            known_hosts_path=args.known_hosts,
+            ollama_url=str(args.ollama_url),
+            codex_bin=str(args.codex_bin),
+            use_live_ollama=bool(args.live_ollama),
+            use_live_ssh=bool(args.live_ssh),
+            use_codex_judge=bool(args.codex_judge),
+        )
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("admitted") else 1
+
+
+def _cmd_baseline(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    repeat_schedule_explicit = args.repeat_schedule is not None
+    repeat_schedule = args.repeat_schedule if repeat_schedule_explicit else DEFAULT_REPEAT_SCHEDULE
+    promoted_to_3x = parse_promote_to_3x_args(args.promote_to_3x)
+    eff_planned_repeats = (
+        int(args.planned_repeats)
+        if args.planned_repeats is not None
+        else (3 if repeat_schedule == "3-2-1" else BASELINE_PLANNED_REPEATS)
+    )
+    if args.repeat_list:
+        rep_tuple: tuple[int, ...] | None = tuple(
+            int(tok.strip()) for tok in str(args.repeat_list).split(",") if tok.strip()
+        )
+    elif args.repeats is not None:
+        rep_tuple = tuple(range(1, int(args.repeats) + 1))
+    elif args.plan_only or args.o06_leader_only:
+        rep_tuple = None
+    else:
+        rep_tuple = (1, 2, 3) if repeat_schedule == "3-2-1" else (1,)
+
+    if args.o06_leader_only:
         try:
-            (
-                resolved_split,
-                eff_tests_dir,
-                eff_custom_registry,
-                eff_registry_version,
-                holdout_contam_report,
-            ) = resolve_holdout_cycle_inputs(
-                split=args.split,
-                tests_dir=args.tests_dir,
-                holdout_tests_dir=args.holdout_tests_dir,
-                open_tests_dir=args.tests_dir if normalize_eval_split(args.split) == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
-                custom_repeats_by_test_id=args.custom_repeat_registry,
-                registry_version=args.registry_version,
+            validate_o06_pre_send_config(
+                candidate_profile=str(args.candidate),
+                repeat_schedule=args.repeat_schedule,
+                repeat_schedule_explicit=repeat_schedule_explicit,
+                verify_pair=args.verify_pair,
+                repeat_list=rep_tuple,
+                is_resume=bool(args.resume),
             )
         except O06PreSendValidationError as exc:
             print(
                 json.dumps(
-                    {"ok": False, "error": "holdout_decontamination_rejected", "detail": str(exc)},
+                    {"ok": False, "error": "o06_pre_send_guard_rejected", "detail": str(exc)},
                     ensure_ascii=False,
                     indent=2,
                 ),
@@ -1148,302 +1132,369 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 2
 
-        selected_stages: list[ExecutionStage] = []
-        if args.stages:
-            for tok in str(args.stages).split(","):
-                cleaned = tok.strip()
-                if not cleaned:
-                    continue
-                if cleaned not in STAGE_EXECUTION_ORDER:
-                    parser.error(
-                        f"Invalid stage {cleaned!r} in --stages; expected subset of {','.join(STAGE_EXECUTION_ORDER)}"
-                    )
-                if cleaned not in selected_stages:
-                    selected_stages.append(cleaned)  # type: ignore[arg-type]
-        for st in args.stage:
-            if st not in selected_stages:
-                selected_stages.append(st)
-        stages_tuple: tuple[ExecutionStage, ...] | None = (
-            tuple(s for s in STAGE_EXECUTION_ORDER if s in selected_stages)
-            if selected_stages
-            else None
-        )
-
-        if args.plan_only:
-            resolved_prompt_cand = resolve_prompt_candidate(args.prompt_candidate)
-            resolved_handle_var = resolve_handle_variant(args.handle_variant)
-            _, raw_prompt_hashes = load_role_prompts(
-                args.prompts_dir,
-                prompt_candidate=resolved_prompt_cand,
-            )
-            norm_prompt_hashes = dict(
-                sorted(
-                    (("local_agent" if k == "local" else str(k)), str(v))
-                    for k, v in raw_prompt_hashes.items()
-                )
-            )
-            sr_path = (
-                args.stand_report
-                if args.stand_report is not None
-                else resolve_default_stand_report_path(
-                    args.candidate, stand_reports_dir=args.stand_reports_dir
-                )
-            )
-            prov = verify_candidate_provenance(
-                args.candidate,
-                stand_report=sr_path,
-                stand_reports_dir=args.stand_reports_dir,
-            )
-            i10 = verify_i10_long_context(sr_path, candidate_id=prov.candidate_id)
-            plan = build_baseline_cycle_plan(
-                eff_tests_dir,
-                planned_repeats=eff_planned_repeats,
-                repeat_list=rep_tuple,
-                repeat_schedule=repeat_schedule,
-                promoted_to_3x=promoted_to_3x,
-                custom_repeats_by_test_id=eff_custom_registry,
-                registry_version=eff_registry_version,
-                stages=stages_tuple,
-                test_ids=tuple(args.test_id) if args.test_id else None,
-                screening_slice=args.screening_slice,
-                include_chains=(resolved_split != HOLDOUT_SPLIT_CANONICAL),
-            )
-            plan_dict = plan.to_dict()
-            out: dict[str, object] = {
-                "prompt_candidate": resolved_prompt_cand,
-                "role_prompt_hashes": norm_prompt_hashes,
-                "prompt_hashes": dict(norm_prompt_hashes),
-                "repeat_schedule": plan_dict["repeat_schedule"],
-                "repeat_schedule_version": plan_dict["repeat_schedule_version"],
-                "repeat_schedule_hash": plan_dict["repeat_schedule_hash"],
-                "promoted_to_3x": plan_dict["promoted_to_3x"],
-                "repeats_by_test_id": plan_dict["repeats_by_test_id"],
-                "planned_runs_by_repeat": plan_dict["planned_runs_by_repeat"],
-                "planned_units_total": plan_dict["planned_units_total"],
-                "provenance_gate": prov.to_dict(),
-                "i10_verification": i10.to_dict(),
-                "plan": plan_dict,
-            }
-            if resolved_split == HOLDOUT_SPLIT_CANONICAL:
-                out["split"] = HOLDOUT_SPLIT_CANONICAL
-                out["dataset_split"] = HOLDOUT_SPLIT_CANONICAL
-                out["holdout_registry_version"] = eff_registry_version or plan_dict["repeat_schedule_version"]
-                if holdout_contam_report is not None:
-                    out["holdout_contamination_report"] = holdout_contam_report.to_dict()
-                plan_run_id = str(args.run_id or f"holdout-plan-{args.candidate}")
-                plan_cfg = BaselineCycleConfig(
-                    run_id=plan_run_id,
-                    candidate_profile=str(args.candidate),
-                    runs_dir=args.runs_dir,
-                    tests_dir=args.tests_dir,
-                    split=resolved_split,
-                    holdout_tests_dir=eff_tests_dir,
-                    open_tests_dir=args.tests_dir,
-                    prompts_dir=args.prompts_dir,
-                    prompt_candidate=args.prompt_candidate,
-                    handle_variant=args.handle_variant,
-                    stand_reports_dir=args.stand_reports_dir,
-                    stand_report_path=sr_path,
-                    planned_repeats=eff_planned_repeats,
-                    repeat_list=rep_tuple,
-                    repeat_schedule=repeat_schedule,
-                    repeat_schedule_explicit=repeat_schedule_explicit,
-                    promoted_to_3x=promoted_to_3x,
-                    custom_repeats_by_test_id=eff_custom_registry,
-                    registry_version=eff_registry_version,
-                    o06_leader_only=bool(args.o06_leader_only),
-                    require_compatible_low_mode=False,
-                )
-                plan_orch = BaselineCycleOrchestrator(plan_cfg)
-                profile_obj, _, _, build_id_obj = plan_orch._build_identity_and_gates()
-                plan_manifest = plan_orch._build_manifest_payload(
-                    plan_full=plan,
-                    plan_stage=plan,
-                    profile=profile_obj,
-                    prov=prov,
-                    i10=i10,
-                    build_id=build_id_obj,
-                    prompt_hashes=norm_prompt_hashes,
-                    judge_cfg=JudgeManifestConfig(codex_cli_version=None),
-                    coverage={
-                        "executed_repeats": [],
-                        "coverage_status": "partial",
-                        "planned_units_total": plan_dict["planned_units_total"],
-                        "scheduled_completed_units": 0,
-                        "pending_judge_units": 0,
-                    },
-                    prompt_candidate=resolved_prompt_cand,
-                    handle_variant=resolved_handle_var,
-                    resolved_split=resolved_split,
-                    holdout_registry_version=eff_registry_version,
-                    holdout_contamination_report=holdout_contam_report,
-                )
-                out["manifest"] = plan_manifest
-                if args.run_id is not None:
-                    plan_run_dir = args.runs_dir / plan_run_id
-                    plan_run_dir.mkdir(parents=True, exist_ok=True)
-                    mpath = plan_run_dir / "manifest.json"
-                    write_sanitized_json(mpath, plan_manifest)
-                    out["manifest_path"] = str(mpath)
-            if resolved_handle_var is not None:
-                out["handle_variant"] = resolved_handle_var
-            if plan.slice_name is not None:
-                out["slice_name"] = plan.slice_name
-                out["coverage_status"] = "partial"
-            pair_ok = prov.compatible_for_low_mode
-            if args.verify_pair:
-                prov_b = verify_candidate_provenance(
-                    args.verify_pair,
-                    stand_reports_dir=args.stand_reports_dir,
-                )
-                pair_verdict = check_pair_compatibility_for_low_mode(prov, prov_b)
-                out["pair_compatibility"] = pair_verdict.to_dict()
-                pair_ok = pair_verdict.comparable_in_low_mode
-            print(json.dumps(out, ensure_ascii=False, indent=2))
-            return 0 if pair_ok else 1
-
-        run_id = str(args.run_id or f"baseline-{args.candidate}")
-        stand_cfg = StandExecutionConfig(
-            stand_mode=args.stand_mode,
-            ollama_url=str(args.ollama_url),
-            topology_path=args.topology,
-            evalbot_key_path=args.evalbot_key,
-            eval_seed_key_path=args.eval_seed_key,
-            known_hosts_path=args.known_hosts,
-            phoenix_url=args.phoenix_url,
-            context_gate_mode=args.context_gate,
-            gpu_ssh_target=args.gpu_ssh_target,
-            gpu_ssh_key=args.gpu_ssh_key,
-            gpu_interval_ms=int(args.gpu_interval_ms),
-            step_timeout_s=float(args.step_timeout),
-            infer_concurrency=max(1, int(args.infer_concurrency)),
-            work_root=args.runs_dir / run_id / "sandbox_work",
-            prompt_candidate=args.prompt_candidate,
-            handle_variant=args.handle_variant,
-        )
-        cfg = BaselineCycleConfig(
-            run_id=run_id,
-            candidate_profile=str(args.candidate),
-            runs_dir=args.runs_dir,
+    try:
+        (
+            resolved_split,
+            eff_tests_dir,
+            eff_custom_registry,
+            eff_registry_version,
+            holdout_contam_report,
+        ) = resolve_holdout_cycle_inputs(
+            split=args.split,
             tests_dir=args.tests_dir,
-            split=resolved_split,
             holdout_tests_dir=args.holdout_tests_dir,
-            open_tests_dir=args.tests_dir if resolved_split == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
-            prompts_dir=args.prompts_dir,
-            prompt_candidate=args.prompt_candidate,
-            handle_variant=args.handle_variant,
-            screening_slice=args.screening_slice,
+            open_tests_dir=args.tests_dir if normalize_eval_split(args.split) == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
+            custom_repeats_by_test_id=args.custom_repeat_registry,
+            registry_version=args.registry_version,
+        )
+    except O06PreSendValidationError as exc:
+        print(
+            json.dumps(
+                {"ok": False, "error": "holdout_decontamination_rejected", "detail": str(exc)},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
+    selected_stages: list[ExecutionStage] = []
+    if args.stages:
+        for tok in str(args.stages).split(","):
+            cleaned = tok.strip()
+            if not cleaned:
+                continue
+            if cleaned not in STAGE_EXECUTION_ORDER:
+                parser.error(
+                    f"Invalid stage {cleaned!r} in --stages; expected subset of {','.join(STAGE_EXECUTION_ORDER)}"
+                )
+            if cleaned not in selected_stages:
+                selected_stages.append(cleaned)  # type: ignore[arg-type]
+    for st in args.stage:
+        if st not in selected_stages:
+            selected_stages.append(st)
+    stages_tuple: tuple[ExecutionStage, ...] | None = (
+        tuple(s for s in STAGE_EXECUTION_ORDER if s in selected_stages)
+        if selected_stages
+        else None
+    )
+
+    if args.plan_only:
+        resolved_prompt_cand = resolve_prompt_candidate(args.prompt_candidate)
+        resolved_handle_var = resolve_handle_variant(args.handle_variant)
+        _, raw_prompt_hashes = load_role_prompts(
+            args.prompts_dir,
+            prompt_candidate=resolved_prompt_cand,
+        )
+        norm_prompt_hashes = dict(
+            sorted(
+                (("local_agent" if k == "local" else str(k)), str(v))
+                for k, v in raw_prompt_hashes.items()
+            )
+        )
+        sr_path = (
+            args.stand_report
+            if args.stand_report is not None
+            else resolve_default_stand_report_path(
+                args.candidate, stand_reports_dir=args.stand_reports_dir
+            )
+        )
+        prov = verify_candidate_provenance(
+            args.candidate,
+            stand_report=sr_path,
             stand_reports_dir=args.stand_reports_dir,
-            stand_report_path=args.stand_report,
+        )
+        i10 = verify_i10_long_context(sr_path, candidate_id=prov.candidate_id)
+        plan = build_baseline_cycle_plan(
+            eff_tests_dir,
             planned_repeats=eff_planned_repeats,
             repeat_list=rep_tuple,
             repeat_schedule=repeat_schedule,
-            repeat_schedule_explicit=repeat_schedule_explicit,
             promoted_to_3x=promoted_to_3x,
-            custom_repeats_by_test_id=args.custom_repeat_registry,
-            registry_version=args.registry_version,
-            o06_leader_only=bool(args.o06_leader_only),
-            verify_pair=args.verify_pair,
-            phase=args.phase,
-            resume=bool(args.resume),
-            judge_workers=int(args.judge_workers),
-            gpu_hourly_rate_usd=float(args.gpu_rate),
-            ollama_url=str(args.ollama_url),
-            codex_bin=str(args.codex_bin),
+            custom_repeats_by_test_id=eff_custom_registry,
+            registry_version=eff_registry_version,
             stages=stages_tuple,
-            test_ids=tuple(args.test_id),
-            is_canary=bool(args.canary),
-            stratified_order=bool(args.stratified_order),
-            option1_order=bool(args.option1_order),
-            p4_first_order=bool(args.p4_first),
-            priority_test_ids=tuple(
-                tok.strip() for tok in str(args.priority_test_ids).split(",") if tok.strip()
+            test_ids=tuple(args.test_id) if args.test_id else None,
+            screening_slice=args.screening_slice,
+            include_chains=(resolved_split != HOLDOUT_SPLIT_CANONICAL),
+        )
+        plan_dict = plan.to_dict()
+        out: dict[str, object] = {
+            "prompt_candidate": resolved_prompt_cand,
+            "role_prompt_hashes": norm_prompt_hashes,
+            "prompt_hashes": dict(norm_prompt_hashes),
+            "repeat_schedule": plan_dict["repeat_schedule"],
+            "repeat_schedule_version": plan_dict["repeat_schedule_version"],
+            "repeat_schedule_hash": plan_dict["repeat_schedule_hash"],
+            "promoted_to_3x": plan_dict["promoted_to_3x"],
+            "repeats_by_test_id": plan_dict["repeats_by_test_id"],
+            "planned_runs_by_repeat": plan_dict["planned_runs_by_repeat"],
+            "planned_units_total": plan_dict["planned_units_total"],
+            "provenance_gate": prov.to_dict(),
+            "i10_verification": i10.to_dict(),
+            "plan": plan_dict,
+        }
+        if resolved_split == HOLDOUT_SPLIT_CANONICAL:
+            out["split"] = HOLDOUT_SPLIT_CANONICAL
+            out["dataset_split"] = HOLDOUT_SPLIT_CANONICAL
+            out["holdout_registry_version"] = eff_registry_version or plan_dict["repeat_schedule_version"]
+            if holdout_contam_report is not None:
+                out["holdout_contamination_report"] = holdout_contam_report.to_dict()
+            plan_run_id = str(args.run_id or f"holdout-plan-{args.candidate}")
+            plan_cfg = BaselineCycleConfig(
+                run_id=plan_run_id,
+                candidate_profile=str(args.candidate),
+                runs_dir=args.runs_dir,
+                tests_dir=args.tests_dir,
+                split=resolved_split,
+                holdout_tests_dir=eff_tests_dir,
+                open_tests_dir=args.tests_dir,
+                prompts_dir=args.prompts_dir,
+                prompt_candidate=args.prompt_candidate,
+                handle_variant=args.handle_variant,
+                stand_reports_dir=args.stand_reports_dir,
+                stand_report_path=sr_path,
+                planned_repeats=eff_planned_repeats,
+                repeat_list=rep_tuple,
+                repeat_schedule=repeat_schedule,
+                repeat_schedule_explicit=repeat_schedule_explicit,
+                promoted_to_3x=promoted_to_3x,
+                custom_repeats_by_test_id=eff_custom_registry,
+                registry_version=eff_registry_version,
+                o06_leader_only=bool(args.o06_leader_only),
+                require_compatible_low_mode=False,
             )
-            if args.priority_test_ids
-            else (),
-            skip_stratified_p5=bool(args.skip_p5),
-            deadline_utc=args.deadline_utc,
-            stand_config=stand_cfg,
-        )
-        orch = BaselineCycleOrchestrator(
-            cfg,
-            stand_reset_hook=(
-                build_live_stand_reset_hook(stand_cfg)
-                if stand_cfg.stand_mode == "live" and args.phase in ("infer", "all")
-                else None
-            ),
-        )
-        res = orch.run()
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0
-
-    if args.command == "adr008":
-        pkg = build_adr008_evidence_package(
-            args.cycle_a,
-            args.cycle_b,
-            stand_report_a=args.stand_report_a,
-            stand_report_b=args.stand_report_b,
-            hourly_rate_usd=float(args.gpu_rate),
-            output_dir=args.output_dir,
-        )
-        if args.record_decision is not None:
-            pkg = record_author_decision(
-                pkg,
-                decision_status=args.record_decision,
-                chosen_model=args.chosen_model,
-                chosen_run_id=args.chosen_run_id,
-                rationale=str(args.rationale or ""),
-                decided_by=str(args.decided_by or ""),
-                write_path=(args.output_dir / "adr008-evidence.json") if args.output_dir else None,
+            plan_orch = BaselineCycleOrchestrator(plan_cfg)
+            profile_obj, _, _, build_id_obj = plan_orch._build_identity_and_gates()
+            plan_manifest = plan_orch._build_manifest_payload(
+                plan_full=plan,
+                plan_stage=plan,
+                profile=profile_obj,
+                prov=prov,
+                i10=i10,
+                build_id=build_id_obj,
+                prompt_hashes=norm_prompt_hashes,
+                judge_cfg=JudgeManifestConfig(codex_cli_version=None),
+                coverage={
+                    "executed_repeats": [],
+                    "coverage_status": "partial",
+                    "planned_units_total": plan_dict["planned_units_total"],
+                    "scheduled_completed_units": 0,
+                    "pending_judge_units": 0,
+                },
+                prompt_candidate=resolved_prompt_cand,
+                handle_variant=resolved_handle_var,
+                resolved_split=resolved_split,
+                holdout_registry_version=eff_registry_version,
+                holdout_contamination_report=holdout_contam_report,
             )
-        print(json.dumps(pkg, ensure_ascii=False, indent=2))
-        return 0
+            out["manifest"] = plan_manifest
+            if args.run_id is not None:
+                plan_run_dir = args.runs_dir / plan_run_id
+                plan_run_dir.mkdir(parents=True, exist_ok=True)
+                mpath = plan_run_dir / "manifest.json"
+                write_sanitized_json(mpath, plan_manifest)
+                out["manifest_path"] = str(mpath)
+        if resolved_handle_var is not None:
+            out["handle_variant"] = resolved_handle_var
+        if plan.slice_name is not None:
+            out["slice_name"] = plan.slice_name
+            out["coverage_status"] = "partial"
+        pair_ok = prov.compatible_for_low_mode
+        if args.verify_pair:
+            prov_b = verify_candidate_provenance(
+                args.verify_pair,
+                stand_reports_dir=args.stand_reports_dir,
+            )
+            pair_verdict = check_pair_compatibility_for_low_mode(prov, prov_b)
+            out["pair_compatibility"] = pair_verdict.to_dict()
+            pair_ok = pair_verdict.comparable_in_low_mode
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0 if pair_ok else 1
 
-    if args.command == "canary":
-        clean_audit = (
-            json.loads(args.clean_audit_json.read_text(encoding="utf-8"))
-            if args.clean_audit_json is not None
+    run_id = str(args.run_id or f"baseline-{args.candidate}")
+    stand_cfg = StandExecutionConfig(
+        stand_mode=args.stand_mode,
+        ollama_url=str(args.ollama_url),
+        topology_path=args.topology,
+        evalbot_key_path=args.evalbot_key,
+        eval_seed_key_path=args.eval_seed_key,
+        known_hosts_path=args.known_hosts,
+        phoenix_url=args.phoenix_url,
+        context_gate_mode=args.context_gate,
+        gpu_ssh_target=args.gpu_ssh_target,
+        gpu_ssh_key=args.gpu_ssh_key,
+        gpu_interval_ms=int(args.gpu_interval_ms),
+        step_timeout_s=float(args.step_timeout),
+        infer_concurrency=max(1, int(args.infer_concurrency)),
+        work_root=args.runs_dir / run_id / "sandbox_work",
+        prompt_candidate=args.prompt_candidate,
+        handle_variant=args.handle_variant,
+    )
+    cycle_cfg = BaselineCycleConfig(
+        run_id=run_id,
+        candidate_profile=str(args.candidate),
+        runs_dir=args.runs_dir,
+        tests_dir=args.tests_dir,
+        split=resolved_split,
+        holdout_tests_dir=args.holdout_tests_dir,
+        open_tests_dir=args.tests_dir if resolved_split == HOLDOUT_SPLIT_CANONICAL else Path("tests"),
+        prompts_dir=args.prompts_dir,
+        prompt_candidate=args.prompt_candidate,
+        handle_variant=args.handle_variant,
+        screening_slice=args.screening_slice,
+        stand_reports_dir=args.stand_reports_dir,
+        stand_report_path=args.stand_report,
+        planned_repeats=eff_planned_repeats,
+        repeat_list=rep_tuple,
+        repeat_schedule=repeat_schedule,
+        repeat_schedule_explicit=repeat_schedule_explicit,
+        promoted_to_3x=promoted_to_3x,
+        custom_repeats_by_test_id=args.custom_repeat_registry,
+        registry_version=args.registry_version,
+        o06_leader_only=bool(args.o06_leader_only),
+        verify_pair=args.verify_pair,
+        phase=args.phase,
+        resume=bool(args.resume),
+        judge_workers=int(args.judge_workers),
+        gpu_hourly_rate_usd=float(args.gpu_rate),
+        ollama_url=str(args.ollama_url),
+        codex_bin=str(args.codex_bin),
+        stages=stages_tuple,
+        test_ids=tuple(args.test_id),
+        is_canary=bool(args.canary),
+        stratified_order=bool(args.stratified_order),
+        option1_order=bool(args.option1_order),
+        p4_first_order=bool(args.p4_first),
+        priority_test_ids=tuple(
+            tok.strip() for tok in str(args.priority_test_ids).split(",") if tok.strip()
+        )
+        if args.priority_test_ids
+        else (),
+        skip_stratified_p5=bool(args.skip_p5),
+        deadline_utc=args.deadline_utc,
+        stand_config=stand_cfg,
+    )
+    orch = BaselineCycleOrchestrator(
+        cycle_cfg,
+        stand_reset_hook=(
+            build_live_stand_reset_hook(stand_cfg)
+            if stand_cfg.stand_mode == "live" and args.phase in ("infer", "all")
             else None
-        )
-        residual_audit = (
-            json.loads(args.residual_audit_json.read_text(encoding="utf-8"))
-            if args.residual_audit_json is not None
-            else None
-        )
-        res = evaluate_release_canary(
-            args.canary_run_dir,
-            tests_dir=args.tests_dir,
-            clean_install_audit=clean_audit,
-            residual_install_audit=residual_audit,
-            use_default_group_h_inventory=bool(args.use_group_h_inventory),
-            previous_accepted_dir=args.previous_accepted,
-            baseline_dir=args.baseline,
-            holdout_run_dir=args.holdout_run_dir,
-            write_summary=not args.no_write,
-        )
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0 if (not res.get("release_blocked") and not res.get("canary_incomplete")) else 1
+        ),
+    )
+    res = orch.run()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
 
-    if args.command == "kt4-budgets":
-        report = extract_kt4_role_budgets(args.sources, output_dir=args.output_dir)
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0
 
-    if args.command == "next-experiment":
-        src_doc = json.loads(args.source_json.read_text(encoding="utf-8"))
-        comp_doc = (
-            json.loads(args.companion_json.read_text(encoding="utf-8"))
-            if args.companion_json is not None
-            else None
+def _cmd_adr008(args: argparse.Namespace) -> int:
+    pkg = build_adr008_evidence_package(
+        args.cycle_a,
+        args.cycle_b,
+        stand_report_a=args.stand_report_a,
+        stand_report_b=args.stand_report_b,
+        hourly_rate_usd=float(args.gpu_rate),
+        output_dir=args.output_dir,
+    )
+    if args.record_decision is not None:
+        pkg = record_author_decision(
+            pkg,
+            decision_status=args.record_decision,
+            chosen_model=args.chosen_model,
+            chosen_run_id=args.chosen_run_id,
+            rationale=str(args.rationale or ""),
+            decided_by=str(args.decided_by or ""),
+            write_path=(args.output_dir / "adr008-evidence.json") if args.output_dir else None,
         )
-        report = propose_section_82_experiments(
-            src_doc,
-            companion_summary=comp_doc,
-            catalog_overflow_observed=bool(args.catalog_overflow),
-            output_dir=args.output_dir,
-        )
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        return 0
+    print(json.dumps(pkg, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_canary(args: argparse.Namespace) -> int:
+    clean_audit = (
+        json.loads(args.clean_audit_json.read_text(encoding="utf-8"))
+        if args.clean_audit_json is not None
+        else None
+    )
+    residual_audit = (
+        json.loads(args.residual_audit_json.read_text(encoding="utf-8"))
+        if args.residual_audit_json is not None
+        else None
+    )
+    res = evaluate_release_canary(
+        args.canary_run_dir,
+        tests_dir=args.tests_dir,
+        clean_install_audit=clean_audit,
+        residual_install_audit=residual_audit,
+        use_default_group_h_inventory=bool(args.use_group_h_inventory),
+        previous_accepted_dir=args.previous_accepted,
+        baseline_dir=args.baseline,
+        holdout_run_dir=args.holdout_run_dir,
+        write_summary=not args.no_write,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if (not res.get("release_blocked") and not res.get("canary_incomplete")) else 1
+
+
+def _cmd_kt4_budgets(args: argparse.Namespace) -> int:
+    report = extract_kt4_role_budgets(args.sources, output_dir=args.output_dir)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_next_experiment(args: argparse.Namespace) -> int:
+    src_doc = json.loads(args.source_json.read_text(encoding="utf-8"))
+    comp_doc = (
+        json.loads(args.companion_json.read_text(encoding="utf-8"))
+        if args.companion_json is not None
+        else None
+    )
+    report = propose_section_82_experiments(
+        src_doc,
+        companion_summary=comp_doc,
+        catalog_overflow_observed=bool(args.catalog_overflow),
+        output_dir=args.output_dir,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.command == "sandbox":
+        rc = _cmd_sandbox(args)
+        if rc is not None:
+            return rc
+        parser.print_help()
+        return 2
+
+    if args.command == "baseline":
+        return _cmd_baseline(args, parser)
+
+    handlers = {
+        "run": _cmd_run,
+        "score": _cmd_score,
+        "recompute": _cmd_recompute,
+        "compare": _cmd_compare,
+        "localize": _cmd_localize,
+        "replay": _cmd_replay,
+        "replay-trace": _cmd_replay_trace,
+        "judge-control-pair": _cmd_judge_control_pair,
+        "verify-dataset": _cmd_verify_dataset,
+        "system-suite": _cmd_system_suite,
+        "chains": _cmd_chains,
+        "admit": _cmd_admit,
+        "adr008": _cmd_adr008,
+        "canary": _cmd_canary,
+        "kt4-budgets": _cmd_kt4_budgets,
+        "next-experiment": _cmd_next_experiment,
+    }
+    handler = handlers.get(args.command)
+    if handler is not None:
+        return handler(args)
 
     parser.print_help()
     return 2

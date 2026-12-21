@@ -845,3 +845,139 @@ def test_server_id_validation_deferred_raiseload_and_commit_time_dup_ip(tmp_path
             repo.list_servers_public()
     finally:
         engine.dispose()
+
+
+def test_u01_sql_column_isolation_across_all_projections_and_transport() -> None:
+    """Verify strict SQL column isolation (ssh_key fetched ONLY in transport query) across same-name servers."""
+    engine = create_sqlite_engine("sqlite://")
+    try:
+        create_schema(engine)
+        repo = ServerRepository(engine)
+
+        canary_key_a = "SYNTHETIC-COL-ISOLATION-KEY-A-91f0"
+        canary_key_b = "SYNTHETIC-COL-ISOLATION-KEY-B-44c2"
+        canary_form_key = "SYNTHETIC-COL-ISOLATION-FORM-KEY-88d7"
+
+        intent_a = repo.create_install_intent(
+            operation_id="op-iso-a",
+            session_id="add-iso-a",
+            card_revision=1,
+            manifest_version="toolkit-1.0.0",
+            conn_ip="192.0.2.11",
+            conn_user="ops-cafe-a",
+            ssh_key=canary_key_a,
+            server_name="Сервер кафе",
+            short_desc="Сайт меню и заказов кафе",
+            full_desc="Nginx обслуживает публичный сайт меню и API заказов в /var/www/cafe.",
+            tags=["host", "web"],
+            tags_short_desc={"host": "Linux-сервер сайта кафе", "web": "Nginx сайт меню"},
+            tags_full_desc={
+                "host": "Ubuntu 24.04 LTS, 4 vCPU, 8 GiB RAM, диск / 80 GiB.",
+                "web": "Nginx 1.24, TLS-сертификат для cafe.example.",
+            },
+            inspected_on=date(2026, 12, 7),
+        )
+        intent_b = repo.create_install_intent(
+            operation_id="op-iso-b",
+            session_id="add-iso-b",
+            card_revision=2,
+            manifest_version="toolkit-1.0.0",
+            conn_ip="2001:0db8:0000:0000:0000:0000:0000:0012",
+            conn_user="ops-cafe-b",
+            ssh_key=canary_key_b,
+            server_name="Сервер кафе",
+            short_desc="Контейнеры обмена и база кафе",
+            full_desc="Docker-контейнеры синхронизации с кассой и локальная PostgreSQL 16.",
+            tags=["host", "docker", "unsupported:db"],
+            tags_short_desc={
+                "host": "Linux-сервер обмена кафе",
+                "docker": "Контейнеры синхронизации кассы",
+                "unsupported:db": "Локальная СУБД PostgreSQL вне тулкита",
+            },
+            tags_full_desc={
+                "host": "Debian 12, 8 vCPU, 16 GiB RAM.",
+                "docker": "Docker Engine 27, контейнеры sync-worker и queue-bridge.",
+                "unsupported:db": "PostgreSQL 16 на порту 5432.",
+            },
+            inspected_on=date(2026, 12, 7),
+        )
+
+        repo.commit_server_from_intent("op-iso-a", intent_a.server_id, ready_verified=True)
+        receipt_b = repo.commit_server_from_intent("op-iso-b", intent_b.server_id, ready_verified=True)
+        assert receipt_b.ip == "2001:db8::12"
+
+        sql_logger = logging.getLogger("sqlalchemy.engine")
+        prev_level = sql_logger.level
+        capture = _SqlCaptureHandler()
+        sql_logger.setLevel(logging.INFO)
+        sql_logger.addHandler(capture)
+        try:
+            orch = repo.list_orchestrator_projections()
+            target_b = repo.resolve_server_for_delegate("Сервер кафе", "2001:0db8::0012")
+            local_b = repo.get_local_agent_projection(target_b.server_id)
+            public_list = repo.list_servers_public()
+            public_detail_b = repo.get_server_public(target_b.server_id)
+            form = validate_server_form(
+                {
+                    "conn-ip": "192.0.2.99",
+                    "conn-user": "inspector-user",
+                    "conn-ssh-key": canary_form_key,
+                    "description": "Новый сервер отчётности",
+                }
+            )
+            inspector_input = build_inspector_projection(form)
+            curator_input = repo.build_curator_projection(
+                {
+                    "full-desc": "Новый сервер отчётности на Ubuntu 24.04.",
+                    "tags": ["host"],
+                    "tags-full-desc": {"host": "2 vCPU, 4 GiB RAM."},
+                }
+            )
+            card_draft = CardDraft.model_validate(
+                {
+                    "server-name": "Сервер отчётности",
+                    "short-desc": "Формирование еженедельных отчётов",
+                    "tags": ["host"],
+                    "tags-short-desc": {"host": "Linux-сервер отчётности"},
+                }
+            )
+            card_public = build_confirmation_card(card_draft)
+            card_graph = card_draft.to_graph_dict()
+
+            non_transport_sql = list(capture.statements)
+            capture.statements.clear()
+
+            creds_b = repo.get_transport_credentials(target_b.server_id)
+            transport_sql = list(capture.statements)
+        finally:
+            sql_logger.removeHandler(capture)
+            sql_logger.setLevel(prev_level)
+
+        non_transport_selects = [s for s in non_transport_sql if "SELECT" in s.upper()]
+        transport_selects = [s for s in transport_sql if "SELECT" in s.upper()]
+        assert non_transport_selects
+        assert all("ssh_key" not in stmt for stmt in non_transport_selects)
+        assert any("ssh_key" in stmt for stmt in transport_selects)
+        assert creds_b.get_ssh_key() == canary_key_b
+        assert canary_key_b not in repr(creds_b)
+        assert len(orch) == 2
+
+        inspected_surfaces = json.dumps(
+            {
+                "orch": orch,
+                "local": local_b.prompt_payload(),
+                "inspector": inspector_input,
+                "curator": curator_input,
+                "card_public": card_public,
+                "card_graph": card_graph,
+                "public_list": public_list,
+                "public_detail": public_detail_b,
+                "creds_repr": repr(creds_b),
+                "sql": non_transport_sql + transport_sql,
+            },
+            ensure_ascii=False,
+        )
+        for canary in (canary_key_a, canary_key_b, canary_form_key):
+            assert canary not in inspected_surfaces
+    finally:
+        engine.dispose()

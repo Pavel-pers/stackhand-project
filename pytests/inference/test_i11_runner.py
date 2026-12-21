@@ -14,12 +14,13 @@ import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from stackhand.agents.dispatch import ResolvedDelegateTarget
-from stackhand.app.journal import SecretLeakageError, assert_no_secrets
 from stackhand.app.servers import TransportCredentials
 from stackhand.handles.ssh import CommandResult
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.gpu_sampler import GPU_MEASUREMENT_SOURCE, GpuIntervalMeasurement
-from stackhand.inference.i11_runner import (
+from stackhand.inference.profiles import BuildProfile, default_repo_root
+from stackhand.inference.stand._common import DEFAULT_STAND_REPORTS_DIR
+from stackhand.inference.stand.i11_runner import (
     DEFAULT_I11_REPORT_FILENAME,
     I11_README_MARKER,
     I11RunConfig,
@@ -30,9 +31,8 @@ from stackhand.inference.i11_runner import (
     run_i11_live_paths,
     write_i11_report_artifacts,
 )
-from stackhand.inference.profiles import BuildProfile, default_repo_root
-from stackhand.inference.stand_check import DEFAULT_STAND_REPORTS_DIR
 from stackhand.inference.types import OLLAMA_TARGET_VERSION
+from stackhand.observability.redaction import SecretLeakageError, assert_no_secrets
 
 
 class _FakeReadOnlyHostSession:

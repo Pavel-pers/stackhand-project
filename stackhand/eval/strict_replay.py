@@ -75,6 +75,7 @@ from stackhand.app.journal import (
     redact_secrets,
 )
 from stackhand.app.servers import LocalAgentProjection, ServerRepository
+from stackhand.eval._common import as_mapping
 from stackhand.eval.package import LoadedPackage, LoadedVariant
 from stackhand.eval.runner import (
     read_dispatch_validations_from_journal,
@@ -910,7 +911,7 @@ def _reconstruct_attempt_outcome_from_finished(
             attempt_id=str(payload.get("attempt_id")) if payload.get("attempt_id") else None,
         )
 
-    out_obj = payload.get("output") if isinstance(payload.get("output"), Mapping) else {}
+    out_obj = as_mapping(payload.get("output"))
     content = out_obj.get("content", "")
     if not isinstance(content, str):
         content = str(content)
@@ -1039,8 +1040,20 @@ class StrictReplayContextGate:
                 rec_tokens = pf_payload.get("input_tokens")
                 rec_reserve = pf_payload.get("reserve")
                 rec_limit = pf_payload.get("context_limit")
-                ctx = int(rec_limit) if isinstance(rec_limit, int) else int(num_ctx or getattr(self._profile, "num_ctx", 65536))
-                pred = int(rec_reserve) if isinstance(rec_reserve, int) else int(num_predict or getattr(self._profile, "num_predict", 8192))
+                ctx = (
+                    int(rec_limit)
+                    if isinstance(rec_limit, int)
+                    else (num_ctx if num_ctx is not None else int(getattr(self._profile, "num_ctx", 65536)))
+                )
+                pred = (
+                    int(rec_reserve)
+                    if isinstance(rec_reserve, int)
+                    else (
+                        num_predict
+                        if num_predict is not None
+                        else int(getattr(self._profile, "num_predict", 8192))
+                    )
+                )
                 max_in = ctx - pred
 
                 # Verify prepared body SHA-256 / tool schemas BEFORE accepting the recorded preflight rejection!
@@ -2187,7 +2200,7 @@ def _extract_final_reply_and_close_from_events(
             close_reason = str(p["reason"])
         elif kind == "tool.finished" and p.get("outcome") == "ok":
             tname = str(p.get("name") or "")
-            args = p.get("args") if isinstance(p.get("args"), Mapping) else {}
+            args = as_mapping(p.get("args"))
             if tname in ("answer-user", "reject", "answer", "escalate") and isinstance(args.get("text"), str):
                 final_reply = str(args["text"])
             elif tname in ("ask-user", "QA") and isinstance(args.get("question"), str):
@@ -2227,7 +2240,7 @@ def _extract_step_expectations_from_events(
             idx += 1
         elif kind == "model.finished":
             mcid = str(ev.get("model_call_id") or "")
-            out_obj = p.get("output") if isinstance(p.get("output"), Mapping) else {}
+            out_obj = as_mapping(p.get("output"))
             raw_tc_json = out_obj.get("raw_ollama_tool_calls_json")
             dv_row = validations_by_mcid.get(mcid)
             dv_clean = (
@@ -2264,7 +2277,7 @@ def _extract_step_expectations_from_events(
                     raw_wire_cmp = wstr
                 except json.JSONDecodeError:
                     raw_wire_cmp = json.dumps({"plain_text": wstr}, ensure_ascii=False, separators=(",", ":"))
-            args = p.get("args") if isinstance(p.get("args"), Mapping) else {}
+            args = as_mapping(p.get("args"))
             f_reply: str | None = None
             if tname in ("answer-user", "reject", "answer", "escalate") and isinstance(args.get("text"), str):
                 f_reply = str(args["text"])
@@ -2282,7 +2295,7 @@ def _extract_step_expectations_from_events(
             idx += 1
         elif kind == "state.write":
             fname = str(p.get("field_name") or "state")
-            after_safe = p.get("after_safe") if isinstance(p.get("after_safe"), Mapping) else {}
+            after_safe = as_mapping(p.get("after_safe"))
             out.append(
                 cls(
                     step_index=idx,
@@ -2351,12 +2364,12 @@ def _derive_replay_host_runtime_context(
         p = ev.get("payload")
         if not isinstance(p, Mapping) or p.get("executed") is not True:
             continue
-        tmeta = p.get("telemetry_meta") if isinstance(p.get("telemetry_meta"), Mapping) else {}
+        tmeta = as_mapping(p.get("telemetry_meta"))
         if tmeta.get("pre_execution_invalid_param") is True:
             continue
         name = str(p.get("name") or "")
-        args = p.get("args") if isinstance(p.get("args"), Mapping) else {}
-        result = p.get("result") if isinstance(p.get("result"), Mapping) else {}
+        args = as_mapping(p.get("args"))
+        result = as_mapping(p.get("result"))
         if name == "web.cert_expiry":
             site_arg = args.get("site")
             if isinstance(site_arg, str) and site_arg.strip():
@@ -2416,8 +2429,8 @@ def _extract_trace_id_queues(
 
 
 def _make_model_config_from_manifest(manifest: Mapping[str, Any]) -> ModelConfig:
-    model_block = manifest.get("model") if isinstance(manifest.get("model"), Mapping) else {}
-    build_block = manifest.get("build") if isinstance(manifest.get("build"), Mapping) else {}
+    model_block = as_mapping(manifest.get("model"))
+    build_block = as_mapping(manifest.get("build"))
     sp_sources: tuple[Mapping[str, Any], ...] = tuple(
         src
         for src in (
@@ -2821,11 +2834,7 @@ async def areplay_trace_strict(
         if isinstance(clocks_raw.get("original_timing"), Mapping)
         else {}
     )
-    by_trace_timing = (
-        orig_timing_root.get("by_trace_id")
-        if isinstance(orig_timing_root.get("by_trace_id"), Mapping)
-        else {}
-    )
+    by_trace_timing = as_mapping(orig_timing_root.get("by_trace_id"))
     trace_original_timing = (
         dict(by_trace_timing[trace_id])
         if trace_id in by_trace_timing and isinstance(by_trace_timing[trace_id], Mapping)
@@ -3053,7 +3062,7 @@ async def areplay_trace_strict(
                     input_data=ni_input,
                     expected_raw=None,
                     expected_action=None,
-                    metrics=(),
+                    metrics={},
                 )
 
                 def _ni_handle_exec(req: Any) -> HandleExecutionOutput:
@@ -3710,8 +3719,9 @@ async def areplay_trace_strict(
     ]
     if state_write_mutator is not None:
         for ev in replayed_events_all:
-            if ev.get("kind") == "state.write" and isinstance(ev.get("payload"), dict):
-                ev["payload"] = state_write_mutator(dict(ev["payload"]))
+            raw_ev_payload = ev.get("payload")
+            if ev.get("kind") == "state.write" and isinstance(raw_ev_payload, dict):
+                ev["payload"] = state_write_mutator(dict(raw_ev_payload))
 
     control_validations = tuple(
         read_dispatch_validations_from_journal(

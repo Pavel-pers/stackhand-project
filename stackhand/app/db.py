@@ -12,7 +12,7 @@ from weakref import WeakKeyDictionary
 
 from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import URL, Connection, make_url
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session
 from sqlalchemy.pool import NullPool, StaticPool
 
 UTC_FIXED_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -55,7 +55,7 @@ def utc_now_iso() -> str:
     return normalize_utc_timestamp(datetime.now(UTC))
 
 
-def is_memory_sqlite_url(url: URL) -> bool:
+def _is_memory_sqlite_url(url: URL) -> bool:
     """Return True if the SQLAlchemy URL targets an in-memory SQLite database."""
     db_name = url.database
     return db_name is None or db_name == "" or db_name == ":memory:" or "mode=memory" in str(url)
@@ -112,7 +112,7 @@ def create_sqlite_engine(
     if url.get_backend_name() != "sqlite":
         raise ValueError(f"Expected a sqlite URL, got backend {url.get_backend_name()!r}.")
 
-    is_memory = is_memory_sqlite_url(url)
+    is_memory = _is_memory_sqlite_url(url)
     connect_args: dict[str, Any] = {
         "check_same_thread": False,
         "timeout": max(0.1, busy_timeout_ms / 1000.0),
@@ -201,11 +201,6 @@ def open_readonly_sqlite_engine(
     return engine
 
 
-def session_factory(engine: Engine) -> sessionmaker[Session]:
-    """Build a standard SQLAlchemy 2.x sessionmaker bound to ``engine``."""
-    return sessionmaker(bind=engine, expire_on_commit=False)
-
-
 @contextmanager
 def immediate_transaction(engine: Engine) -> Iterator[Session]:
     """Run an atomic write transaction under SQLite ``BEGIN IMMEDIATE``.
@@ -231,7 +226,7 @@ def open_independent_session(engine: Engine) -> Iterator[Session]:
     the same file (without toggling WAL) so post-commit reconciliation observes strictly
     committed durable state completely outside any prior connection or transaction.
     """
-    if is_memory_sqlite_url(engine.url):
+    if _is_memory_sqlite_url(engine.url):
         with Session(bind=engine, expire_on_commit=False) as session:
             yield session
         return

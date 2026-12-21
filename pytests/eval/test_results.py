@@ -1242,7 +1242,7 @@ def test_f05_t07_regression_signals_triad_and_diagnostic_separation() -> None:
         assert evaluate_primary_signals(metric=diag_m, current_value=0.20, delta_pp=-80.0) == []
 
     # 2. Full end-to-end cycle comparison verifying the exact F05-T07 triad!
-    leaves = [
+    leaves: list[dict[str, Any]] = [
         {"test_id": f"orch-{i}", "test_hash": HEX_A, "applicable_variants": ["default"]}
         for i in range(1, 21)
     ] + [
@@ -1252,7 +1252,7 @@ def test_f05_t07_regression_signals_triad_and_diagnostic_separation() -> None:
         {"test_id": f"diag-{i}", "test_hash": HEX_C, "applicable_variants": ["default"]}
         for i in range(1, 4)
     ]
-    seeds = {leaf["test_id"]: {"1": compute_seed(leaf["test_id"], 1)} for leaf in leaves}
+    seeds = {str(leaf["test_id"]): {"1": compute_seed(str(leaf["test_id"]), 1)} for leaf in leaves}
     ref_m = _make_base_manifest(run_id="t07-ref", leaves=leaves, seeds=seeds)
     cur_m = _make_base_manifest(run_id="t07-cur", leaves=leaves, seeds=seeds)
 

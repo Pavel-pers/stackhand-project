@@ -641,3 +641,31 @@ async def test_turn_runner_scrubs_gpu_ns_on_fixture_and_incomplete_sampler(tmp_p
     assert i11_gpu.total_gpu_seconds is None
     assert i11_gpu.total_cost_usd is None
     engine.dispose()
+
+
+async def test_hardware_gpu_sampler_is_running_lifecycle() -> None:
+    """HardwareGpuSampler.is_running accurately tracks reader task lifecycle (before/during/after)."""
+    gate_ev = asyncio.Event()
+
+    async def _gated_stream() -> AsyncIterator[str]:
+        yield "2026/12/10 08:33:14.832, 75, 30957\n"
+        await gate_ev.wait()
+        yield "2026/12/10 08:33:14.932, 0, 30957\n"
+
+    sampler = HardwareGpuSampler(
+        line_stream=_gated_stream(),
+        wait_for_first_sample=True,
+        startup_timeout_s=2.0,
+    )
+    assert sampler.is_running is False
+
+    async with sampler:
+        assert sampler.is_running is True
+        assert len(sampler.samples) == 1
+        gate_ev.set()
+        await sampler.wait_for_samples(2, timeout_s=2.0)
+        await asyncio.sleep(0.02)
+        assert sampler.is_running is False
+        assert len(sampler.samples) == 2
+
+    assert sampler.is_running is False

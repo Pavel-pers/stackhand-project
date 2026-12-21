@@ -24,10 +24,10 @@ from stackhand.app.journal import (
     RequestRecordRow,
     RequestWaitRow,
     StoredJournalEvent,
-    _strict_json_equal,
     assert_no_secrets,
 )
 from stackhand.handles.results import HandleError, HandleResult, Observation
+from stackhand.observability.pointer import strict_json_equal
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -1062,7 +1062,7 @@ def extract_replay_from_bundle(
     payload = ev.payload
     recorded_name = payload.get("name")
     recorded_args = payload.get("args")
-    if recorded_name != expected_name or not _strict_json_equal(recorded_args, dict(expected_args)):
+    if recorded_name != expected_name or not strict_json_equal(recorded_args, dict(expected_args)):
         raise ReplayMismatchError(
             f"Replay signature mismatch for call_id={call_id!r}: "
             f"expected ({expected_name!r}, {dict(expected_args)!r}), "

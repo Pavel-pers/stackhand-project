@@ -1228,12 +1228,6 @@
   border-color: #f0c2c0;
 }
 
-.op-step-pill-warn {
-  background: #fff5e6;
-  color: #9b5b00;
-  border-color: #f2d39c;
-}
-
 .op-step-pill-neutral {
   background: #f2f5f9;
   color: #47586e;
@@ -1286,16 +1280,6 @@
   background: #fff5e6;
   color: #9b5b00;
   border: 1px solid #f2d39c;
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-.op-live-tag {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--mint, #eaf7f3);
-  color: var(--teal, #0c786c);
   font-size: 10.5px;
   font-weight: 700;
 }

@@ -36,7 +36,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, NoReturn, TypeGuard
 
-from stackhand.inference._artifacts import assert_artifact_clean, upsert_markdown_section
+from stackhand.inference.stand._artifacts import assert_artifact_clean, upsert_markdown_section
+from stackhand.inference.types import DEFAULT_ATTEMPT_TIMEOUT_S as ATTEMPT_TIMEOUT_S
 
 # ---------------------------------------------------------------------------
 # Constants (RD-003, §3.1, §3.2, §7.2, §7.3, I-6 Invariants 1-6)
@@ -47,7 +48,6 @@ DEFAULT_GPU_RATE_CURRENCY: str = "USD"
 DEFAULT_GPU_RATE_SOURCE: str = "RD-003 (L40 48 GiB)"
 
 MINIMAL_PATH_P95_BUDGET_S: float = 120.0
-ATTEMPT_TIMEOUT_S: float = 120.0
 MINIMAL_PATH_LOGICAL_CALLS: int = 4
 TYPICAL_PATH_MIN_CALLS: int = 5
 TYPICAL_PATH_MAX_CALLS: int = 7

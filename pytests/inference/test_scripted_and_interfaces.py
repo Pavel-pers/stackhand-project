@@ -1,7 +1,7 @@
 """Phase I-4 acceptance & cross-group interface verification tests (I06 + I01/I03/I05/I07/I08).
 
 Verifies ALL 6 invariants and ALL 12 acceptance rows of `docs/plans/I/I-4-scripted.md` plus the
-executable `stackhand.inference.scripted_examples` deliverable against REAL merged sibling
+executable `examples.inference.scripted_examples` deliverable against REAL merged sibling
 packages (`stackhand.agents`, `stackhand.handles`, `stackhand.app`, `stackhand.eval`).
 """
 
@@ -28,6 +28,15 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from examples.inference.scripted_examples import (
+    CANONICAL_INVALID_LOAD_PROFILE_ARGS,
+    CANONICAL_VALID_LOAD_PROFILE_ARGS,
+    build_clarifying_questions_queue,
+    build_confirmation_cards_queue,
+    build_ten_over_quota_calls_queue,
+    build_three_invalid_calls_queue,
+    run_all_examples,
+)
 from pytests.inference.fixtures import WireRecorder, ollama_envelope
 from stackhand.agents import (
     REJECTED_ACTION_MARKER,
@@ -102,15 +111,6 @@ from stackhand.inference import (
     prepare_request,
     require_scripted_fixture,
     run_turn,
-)
-from stackhand.inference.scripted_examples import (
-    CANONICAL_INVALID_LOAD_PROFILE_ARGS,
-    CANONICAL_VALID_LOAD_PROFILE_ARGS,
-    build_clarifying_questions_queue,
-    build_confirmation_cards_queue,
-    build_ten_over_quota_calls_queue,
-    build_three_invalid_calls_queue,
-    run_all_examples,
 )
 
 TEST_CONFIG = QWEN38_27B_PROFILE.to_model_config(seed=42)
@@ -2387,13 +2387,13 @@ async def test_scripted_examples_module_and_all_queue_patterns(
         )
         assert isinstance(insp_out, Reply)
 
-    # 5. Subprocess CLI execution of `python -m stackhand.inference.scripted_examples` exits 0!
+    # 5. Subprocess CLI execution of `python -m examples.inference.scripted_examples` exits 0!
     env = dict(os.environ)
     env["LANGSMITH_TRACING"] = "false"
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
-        "stackhand.inference.scripted_examples",
+        "examples.inference.scripted_examples",
         cwd=str(default_repo_root()),
         env=env,
         stdout=asyncio.subprocess.PIPE,

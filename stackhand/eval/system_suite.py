@@ -64,7 +64,6 @@ from stackhand.app.graph_adapter import (
     AllowAllPreflightChecker,
     InstallReceipt,
     LangGraphSessionRunner,
-    ServerRemovalResult,
 )
 from stackhand.app.install import (
     CompensationReceipt,
@@ -132,6 +131,7 @@ from stackhand.handles import (
     HostRuntimeContext,
     InstallerRuntime,
     PathStat,
+    SshAttemptObserver,
     SystemServerRemover,
     SystemToolkitInstaller,
     ToolkitCatalogRegistry,
@@ -741,8 +741,13 @@ class VirtualHostReader(HostReader):
     def check_read_hook(self, op: str, target: str) -> None:
         self.read_ops.append((op, target))
 
-    async def before_delegate(self, timeout_s: float = 30.0) -> None:
-        _ = timeout_s
+    async def before_delegate(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> None:
+        _ = (timeout_s, attempt_observer)
         if self.fail_before_delegate is not None:
             for attempt in (1, 2):
                 self.connect_attempts.append(
@@ -761,8 +766,13 @@ class VirtualHostReader(HostReader):
         )
 
     @asynccontextmanager
-    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[Any]:
-        _ = timeout_s
+    async def open_session(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> AsyncIterator[Any]:
+        _ = (timeout_s, attempt_observer)
         self.open_session_calls += 1
         self._session_count_since_start += 1
         if self.on_open_session is not None:
@@ -1084,54 +1094,6 @@ class TrackingReconcilableInstaller:
         return comp.outcome, comp.residual
 
 
-class TrackingServerRemover:
-    """Pluggable ``ServerRemover`` (ready for ``H-P6`` ``H14``) supporting reachable & unreachable hosts."""
-
-    def __init__(
-        self,
-        *,
-        reachable: bool = True,
-        residual: tuple[str, ...] = (),
-        warning: str | None = None,
-    ) -> None:
-        self.reachable = reachable
-        self.residual = residual
-        self.warning = warning
-        self.calls: list[dict[str, Any]] = []
-
-    async def remove(
-        self,
-        *,
-        server_id: str,
-        operation_id: str,
-        manifest_version: str,
-        credentials: TransportCredentials,
-        tags: tuple[str, ...] = (),
-    ) -> ServerRemovalResult:
-        self.calls.append(
-            {
-                "server_id": server_id,
-                "operation_id": operation_id,
-                "manifest_version": manifest_version,
-                "ip": credentials.ip,
-                "tags": list(tags),
-            }
-        )
-        if not self.reachable:
-            return ServerRemovalResult(
-                host_reachable=False,
-                cleanup_outcome="host_unreachable",
-                residual=self.residual,
-                warning=self.warning,
-            )
-        return ServerRemovalResult(
-            host_reachable=True,
-            cleanup_outcome="partial" if self.residual else "cleaned",
-            residual=self.residual,
-            warning=self.warning,
-        )
-
-
 def host_only_manifest_spec(manifest_version: str = "v0.4-min") -> InstallManifestSpec:
     return InstallManifestSpec(
         manifest_version=manifest_version,
@@ -1418,7 +1380,9 @@ class _DiskHostSession:
         out: list[DirEntry] = []
         for child in sorted(target.iterdir(), key=lambda p: p.name):
             st = child.lstat()
-            kind = "symlink" if child.is_symlink() else ("dir" if child.is_dir() else "file")
+            kind: Literal["symlink", "dir", "file"] = (
+                "symlink" if child.is_symlink() else ("dir" if child.is_dir() else "file")
+            )
             child_path = f"/{child.name}" if norm == "/" else f"{norm.rstrip('/')}/{child.name}"
             out.append(
                 DirEntry(
@@ -3580,7 +3544,7 @@ async def _run_f06_t06_stop_button(spec: SystemVariantSpec, work_dir: Path) -> S
                 and before_servers == after_servers
                 and not any(e.data.kind == "message" and e.data.speaker == "assistant" for e in snap_end.events)
             )
-            details = {
+            details: dict[str, Any] = {
                 "closed_reason": snap_end.closed.reason if snap_end.closed else None,
                 "servers_preserved": before_servers == after_servers,
             }
@@ -4501,7 +4465,7 @@ async def _run_f06_t08_preflight_and_access_lost(
         # system/add/access-lost: 1st inspection handle succeeds, SSH revoked before 2nd -> inspection_access_lost!
         insp_reader = build_default_inspection_reader(host="10.0.1.70", fail_after_reads=1)
         h13_host = SandboxedH13H14Host(work_dir / "h13_t08_access_lost")
-        installer = h13_host.build_installer()
+        access_lost_installer = h13_host.build_installer()
         steps: list[ScriptedStepInput] = [
             make_scripted_tool_reply("insp.hardware", {}, call_id="c-insp-ok-1"),
             make_scripted_tool_reply("insp.os_packages", {}, call_id="c-insp-lost-2"),
@@ -4514,7 +4478,7 @@ async def _run_f06_t08_preflight_and_access_lost(
             handle_executor=HandleExecutor(),
             host_reader_factory=lambda form, creds: insp_reader,
             rights_rechecker=TrackingRightsRechecker(),
-            installer=installer,
+            installer=access_lost_installer,
             manifest_version="1",
             manifest_spec_factory=h13_host.make_manifest_spec_factory(),
             env="eval",
@@ -4526,7 +4490,7 @@ async def _run_f06_t08_preflight_and_access_lost(
             server_repo=repo,
             journal=journal,
             runner=LangGraphSessionRunner(add_graph=build_add_graph(add_deps)),
-            installer=installer,
+            installer=access_lost_installer,
         )
         with client:
             sid, _ = await _open_add_session_via_preflight(mgr, ip="10.0.1.70")
@@ -4543,7 +4507,7 @@ async def _run_f06_t08_preflight_and_access_lost(
             and snap_end.closed.reason == "inspection_access_lost"
             and len(cards) == 0
             and len(curator_evs) == 0
-            and installer.total_install_starts == 0
+            and access_lost_installer.total_install_starts == 0
             and len(repo.list_servers_public()) == 0
         )
         return SystemVariantResult(
@@ -4562,7 +4526,7 @@ async def _run_f06_t08_preflight_and_access_lost(
                 "closed_reason": snap_end.closed.reason if snap_end.closed else None,
                 "cards_shown": len(cards),
                 "curator_events": len(curator_evs),
-                "install_calls": installer.total_install_starts,
+                "install_calls": access_lost_installer.total_install_starts,
                 "records_after": len(repo.list_servers_public()),
             },
             events=tuple(events),
@@ -5519,7 +5483,6 @@ __all__ = [
     "SystemVariantSpec",
     "TrackingReconcilableInstaller",
     "TrackingRightsRechecker",
-    "TrackingServerRemover",
     "VirtualHostReader",
     "VirtualHostSession",
     "acceptance_id_for_system_variant",

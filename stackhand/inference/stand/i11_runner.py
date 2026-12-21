@@ -29,7 +29,6 @@ import argparse
 import asyncio
 import json
 import math
-import subprocess
 import sys
 import tempfile
 from collections import defaultdict
@@ -85,11 +84,6 @@ from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
 from stackhand.handles.executor import HandleExecutor, HostRuntimeContext
 from stackhand.handles.ssh import Connection, HostReader
-from stackhand.inference._artifacts import (
-    assert_artifact_clean,
-    parse_ollama_ps_entry,
-    upsert_markdown_section,
-)
 from stackhand.inference.baseline import (
     DEFAULT_GPU_RATE_CURRENCY,
     DEFAULT_GPU_RATE_SOURCE,
@@ -118,8 +112,20 @@ from stackhand.inference.profiles import (
     default_repo_root,
     get_build_profile,
 )
-from stackhand.inference.stand_check import (
+from stackhand.inference.stand._artifacts import (
+    assert_artifact_clean,
+    upsert_markdown_section,
+)
+from stackhand.inference.stand._common import (
     DEFAULT_STAND_REPORTS_DIR,
+    fetch_ollama_ps_for_tag,
+    fetch_ollama_version_tags_ps,
+    fmt_pct,
+    fmt_usd,
+    iso_utc,
+    resolve_main_repo_root,
+)
+from stackhand.inference.stand.stand_check import (
     collect_client_library_versions,
 )
 from stackhand.inference.turn import (
@@ -295,10 +301,6 @@ class _RecordingGpuSampler:
         return measurement
 
 
-def _iso_utc(dt: datetime) -> str:
-    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-
-
 def _parse_iso_utc(raw: str) -> datetime:
     text = raw.strip()
     if text.endswith(("Z", "z")):
@@ -306,32 +308,10 @@ def _parse_iso_utc(raw: str) -> datetime:
     return datetime.fromisoformat(text).astimezone(UTC)
 
 
-def _resolve_main_repo_root(repo_root: Path) -> Path:
-    """Resolve the main repository root when executing from inside a git worktree."""
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=5.0,
-        )
-        common_raw = proc.stdout.strip()
-        if common_raw:
-            common_path = Path(common_raw)
-            if not common_path.is_absolute():
-                common_path = (repo_root / common_path).resolve()
-            if common_path.name == ".git":
-                return common_path.parent
-    except (OSError, subprocess.SubprocessError):
-        return repo_root
-    return repo_root
-
-
 def resolve_stand_key_paths(repo_root: Path | None = None) -> tuple[Path, Path]:
     """Locate ``infra/keys/evalbot_ed25519`` and ``infra/keys/stand_known_hosts`` (worktree-safe)."""
     root = repo_root if repo_root is not None else default_repo_root()
-    candidates = [root, _resolve_main_repo_root(root)]
+    candidates = [root, resolve_main_repo_root(root)]
     for base in candidates:
         key_path = base / "infra" / "keys" / "evalbot_ed25519"
         kh_path = base / "infra" / "keys" / "stand_known_hosts"
@@ -444,20 +424,13 @@ async def query_ollama_identity_and_warmup(
     """Query live Ollama ``/api/version``, ``/api/tags``, perform one unrecorded warm-up load, and check ``/api/ps``."""
     base = ollama_base_url.rstrip("/")
     async with httpx.AsyncClient(base_url=base, timeout=httpx.Timeout(timeout_s)) as client:
-        ver_resp = await client.get("/api/version")
-        ver_resp.raise_for_status()
-        ollama_version = str(ver_resp.json().get("version") or "").strip()
-
-        tags_resp = await client.get("/api/tags")
-        tags_resp.raise_for_status()
-        models_raw = tags_resp.json().get("models", [])
-        tag_digest: str | None = None
-        for entry in models_raw:
-            if isinstance(entry, Mapping) and entry.get("name") == profile.model_tag:
-                raw_digest = entry.get("digest")
-                if isinstance(raw_digest, str) and raw_digest.strip():
-                    tag_digest = raw_digest.strip()
-                    break
+        probe = await fetch_ollama_version_tags_ps(
+            client,
+            profile.model_tag,
+            include_ps=False,
+        )
+        ollama_version = probe.ollama_version
+        tag_digest = probe.runtime_tag_digest
         if tag_digest is None:
             raise RuntimeError(
                 f"Expected pre-loaded Ollama tag {profile.model_tag!r} not found in /api/tags"
@@ -482,28 +455,21 @@ async def query_ollama_identity_and_warmup(
         warm_resp.raise_for_status()
         warm_data = warm_resp.json()
 
-        ps_resp = await client.get("/api/ps")
-        ps_resp.raise_for_status()
-        ps_data = ps_resp.json()
-        ps_models = ps_data.get("models", []) if isinstance(ps_data, Mapping) else []
+        ps_snap = await fetch_ollama_ps_for_tag(client, profile.model_tag)
         ps_entry: dict[str, Any] | None = None
-        if isinstance(ps_models, list):
-            for item in ps_models:
-                if isinstance(item, Mapping):
-                    parsed = parse_ollama_ps_entry(item, expected_tag=profile.model_tag)
-                    if parsed.get("matches_tag"):
-                        ps_entry = {
-                            "name": parsed["name"],
-                            "digest": parsed["digest"],
-                            "size_bytes": parsed["size_bytes"],
-                            "size_vram_bytes": parsed["size_vram_bytes"],
-                            "size_gib": parsed["size_gib"],
-                            "size_vram_gib": parsed["size_vram_gib"],
-                            "full_vram_fit": bool(parsed["full_vram_fit"]),
-                            "context_length": parsed["context_length"],
-                            "expires_at": parsed["expires_at"],
-                        }
-                        break
+        if ps_snap.entry is not None:
+            parsed = ps_snap.entry
+            ps_entry = {
+                "name": parsed["name"],
+                "digest": parsed["digest"],
+                "size_bytes": parsed["size_bytes"],
+                "size_vram_bytes": parsed["size_vram_bytes"],
+                "size_gib": parsed["size_gib"],
+                "size_vram_gib": parsed["size_vram_gib"],
+                "full_vram_fit": bool(parsed["full_vram_fit"]),
+                "context_length": parsed["context_length"],
+                "expires_at": parsed["expires_at"],
+            }
 
         load_ns = warm_data.get("load_duration")
         total_ns = warm_data.get("total_duration")
@@ -1837,8 +1803,8 @@ async def run_i11_live_paths(
         "phase": "I-6-part-2a",
         "task_id": "I11",
         "executed_utc": {
-            "started_at": _iso_utc(started_at),
-            "finished_at": _iso_utc(finished_at),
+            "started_at": iso_utc(started_at),
+            "finished_at": iso_utc(finished_at),
             "duration_s": round((finished_at - started_at).total_seconds(), 3),
         },
         "stand_config": {
@@ -1890,18 +1856,6 @@ def _fmt_num(val: float | None, digits: int = 2) -> str:
     if val is None:
         return "n/a"
     return f"{val:.{digits}f}"
-
-
-def _fmt_pct(val: float | None) -> str:
-    if val is None:
-        return "n/a"
-    return f"{val * 100.0:.2f}%"
-
-
-def _fmt_usd(val: float | None) -> str:
-    if val is None:
-        return "n/a"
-    return f"${val:.6f}"
 
 
 def render_i11_markdown_section(report: Mapping[str, Any]) -> str:
@@ -1985,8 +1939,8 @@ def render_i11_markdown_section(report: Mapping[str, Any]) -> str:
     )
     _row(
         "`fmt-json` / `fmt-schema` / Tool Validity",
-        f"{_fmt_pct(c_a.get('fmt_json_rate'))} / {_fmt_pct(c_a.get('fmt_schema_rate'))} / {_fmt_pct(c_a.get('tool_call_validity_rate'))}",
-        f"{_fmt_pct(c_b.get('fmt_json_rate'))} / {_fmt_pct(c_b.get('fmt_schema_rate'))} / {_fmt_pct(c_b.get('tool_call_validity_rate'))}",
+        f"{fmt_pct(c_a.get('fmt_json_rate'))} / {fmt_pct(c_a.get('fmt_schema_rate'))} / {fmt_pct(c_a.get('tool_call_validity_rate'))}",
+        f"{fmt_pct(c_b.get('fmt_json_rate'))} / {fmt_pct(c_b.get('fmt_schema_rate'))} / {fmt_pct(c_b.get('tool_call_validity_rate'))}",
     )
     _row(
         "Retry-Diagnostic Recovered Repeats",
@@ -2000,18 +1954,18 @@ def render_i11_markdown_section(report: Mapping[str, Any]) -> str:
     )
     _row(
         "Measured Hardware GPU Cost @ `$0.50/h` (RD-003)",
-        _fmt_usd(c_a.get("total_gpu_cost_usd")),
-        _fmt_usd(c_b.get("total_gpu_cost_usd")),
+        fmt_usd(c_a.get("total_gpu_cost_usd")),
+        fmt_usd(c_b.get("total_gpu_cost_usd")),
     )
     _row(
         "Mean GPU-s & Cost / Minimal Repeat",
-        f"{_fmt_num(c_a.get('minimal_mean_gpu_seconds'))} s ({_fmt_usd(c_a.get('minimal_mean_cost_usd'))})",
-        f"{_fmt_num(c_b.get('minimal_mean_gpu_seconds'))} s ({_fmt_usd(c_b.get('minimal_mean_cost_usd'))})",
+        f"{_fmt_num(c_a.get('minimal_mean_gpu_seconds'))} s ({fmt_usd(c_a.get('minimal_mean_cost_usd'))})",
+        f"{_fmt_num(c_b.get('minimal_mean_gpu_seconds'))} s ({fmt_usd(c_b.get('minimal_mean_cost_usd'))})",
     )
     _row(
         "Mean GPU-s & Cost / Typical Repeat",
-        f"{_fmt_num(c_a.get('typical_mean_gpu_seconds'))} s ({_fmt_usd(c_a.get('typical_mean_cost_usd'))})",
-        f"{_fmt_num(c_b.get('typical_mean_gpu_seconds'))} s ({_fmt_usd(c_b.get('typical_mean_cost_usd'))})",
+        f"{_fmt_num(c_a.get('typical_mean_gpu_seconds'))} s ({fmt_usd(c_a.get('typical_mean_cost_usd'))})",
+        f"{_fmt_num(c_b.get('typical_mean_gpu_seconds'))} s ({fmt_usd(c_b.get('typical_mean_cost_usd'))})",
     )
     _row(
         "Ollama Engine Compute-s (separate, non-substitute)",
@@ -2068,7 +2022,7 @@ def render_i11_markdown_section(report: Mapping[str, Any]) -> str:
                     f"{_fmt_num(rep.get('session_duration_s'))} | "
                     f"{_fmt_num(rep.get('gpu_seconds'))} | "
                     f"{_fmt_num(rep['engine_durations'].get('engine_compute_seconds'))} | "
-                    f"{_fmt_usd(rep.get('gpu_cost_usd'))} |"
+                    f"{fmt_usd(rep.get('gpu_cost_usd'))} |"
                 )
 
     lines.append("")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +53,7 @@ PROMPTS_DIR = REPO_ROOT / "docs" / "canon" / "prompts"
 class _CandidateStubClient:
     """Offline non-scripted AttemptClient double modeling a real candidate Ollama model (`is_fixture=False`)."""
 
-    def __init__(self, outcomes: list[AttemptOutcome]) -> None:
+    def __init__(self, outcomes: Sequence[AttemptOutcome]) -> None:
         self._outcomes = list(outcomes)
         self._config = ModelConfig(model="stackhand-qwen38-27b:q8", seed=1)
 
@@ -383,6 +384,7 @@ async def test_f03_t03_node_isolate_production_path_and_i06_queue(tmp_path: Path
     assert model_evs and all(e.is_fixture is True for e in model_evs)
     assert all(e.fixture_ref is not None for e in model_evs)
     parsed_prov = ScriptedProvenance.from_fixture_ref(str(model_evs[0].fixture_ref))
+    assert parsed_prov is not None
     assert parsed_prov.test_id == "sys/exhaust" and parsed_prov.leaf_version == "0.5"
     assert fmt_exh.candidate_denominator == 0
     assert len(fmt_exh.scripted_records) == 1

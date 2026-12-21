@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import copy
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from pytests.eval.conftest import resolve_maybe_awaitable
 from stackhand.eval.baseline_cycle import (
     STAGE_EXECUTION_ORDER,
     BaselineCycleConfig,
@@ -2161,7 +2163,7 @@ def test_build_node_isolate_executor_end_to_end_decoupled_phases(tmp_path: Path)
 
 
 def _make_mock_ollama_client(
-    tool_calls_sequence: list[tuple[str, dict[str, Any]] | str],
+    tool_calls_sequence: Sequence[tuple[str, Mapping[str, Any]] | str],
     *,
     profile_id: str = "qwen38-27b",
     seed: int = 1,
@@ -2808,7 +2810,6 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
        matching server record (never empty tool_calls: [] / server: {}).
     4. baseline_executors.py: judge-orch-question & multi-turn chain deny carry non-empty material.
     """
-    import asyncio
 
     from stackhand.app.db import create_schema, create_sqlite_engine
     from stackhand.app.journal import JournalStore
@@ -2839,6 +2840,7 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
     journal = JournalStore(engine, env="eval")
     journal.open_session("s-b", mode="work", env="eval")
     pkg_b = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/clarify/b-host")
+    assert pkg_b.variants["default"].input_data is not None
     state_b, base_seq_b = _build_orchestrator_state(
         pkg_b.variants["default"].input_data,
         session_id="s-b",
@@ -2846,7 +2848,7 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
         fixture_ref="test:b-host",
     )
     assert len(state_b.history) == 1
-    assert state_b.history[0].name == "delegate"
+    assert getattr(state_b.history[0], "name", None) == "delegate"
     assert base_seq_b >= 1
     prior_b = normalize_journal_events(journal.list_events(scope_kind="session", scope_id="s-b"))
     ask_ev = NormalizedEvent(
@@ -2865,6 +2867,7 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
     # 1b. delegate_result (infra) -> hydrates prior infra link for orch-clarify-C
     journal.open_session("s-c", mode="work", env="eval")
     pkg_c = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/report/10-template-error")
+    assert pkg_c.variants["default"].input_data is not None
     state_c, _base_seq_c = _build_orchestrator_state(
         pkg_c.variants["default"].input_data,
         session_id="s-c",
@@ -2879,12 +2882,14 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
     # 1c. wait_resolution in curator & inspector + user_context in orchestrator
     journal.open_session("s-cur", mode="add", env="eval")
     pkg_cur = load_test_package(TESTS_DIR, "init/node-isolate/curator/answer-processing/01-cafe-address-applied")
+    assert pkg_cur.variants["A"].input_data is not None
     st_cur, _ = _build_curator_state(pkg_cur.variants["A"].input_data, session_id="s-cur", journal=journal)
     assert len(st_cur.curator_history) == 1
-    assert st_cur.curator_history[0].text == "Сокола"
+    assert getattr(st_cur.curator_history[0], "text", None) == "Сокола"
 
     journal.open_session("s-insp", mode="add", env="eval")
     pkg_insp = load_test_package(TESTS_DIR, "init/node-isolate/inspector/answer-processing/01-answer-applied")
+    assert pkg_insp.variants["default"].input_data is not None
     st_insp, _ = _build_inspector_state(
         pkg_insp.variants["default"].input_data, session_id="s-insp", journal=journal, fixture_ref="test:insp"
     )
@@ -2892,11 +2897,12 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
 
     journal.open_session("s-ctx", mode="work", env="eval")
     pkg_ctx = load_test_package(TESTS_DIR, "main/node-isolate/orchestrator/not-in-scope/min-session-context")
+    assert pkg_ctx.variants["A"].input_data is not None
     st_ctx, _ = _build_orchestrator_state(
         pkg_ctx.variants["A"].input_data, session_id="s-ctx", journal=journal, fixture_ref="test:ctx"
     )
     assert len(st_ctx.history) == 1
-    assert "сеансах" in st_ctx.history[0].text
+    assert "сеансах" in str(getattr(st_ctx.history[0], "text", ""))
     engine.dispose()
 
     # 2. orch-agent-choice set notation ``server-name ∈ {srv-1c, web-01}``
@@ -2951,7 +2957,7 @@ def test_stage2_audit_regression_fixes_history_delegate_material_and_set_notatio
         attempt_client_factory=_client_factory,
         is_scripted_model=True,
     )
-    res_del = asyncio.run(exec_fn(item_del, bid, prompts, phashes))
+    res_del = resolve_maybe_awaitable(exec_fn(item_del, bid, prompts, phashes))
     jtasks = res_del["pending_judge_tasks"]
     assert len(jtasks) == 1
     mat = jtasks[0]["material"]
@@ -3119,6 +3125,7 @@ def test_ef11_chain_lifecycle_infer_judge_recompute_all_chains(tmp_path: Path) -
         return ("confirmation", {"server-name": name, "short-desc": short_desc, "tags-short-desc": tdesc})
 
     def _client_factory(item: BaselineExecutionItem, _build_id: RunBuildIdentity):
+        seq: list[tuple[str, dict[str, Any]]]
         if item.test_id == "chain/01":
             seq = [
                 ("ask-user", {"question": "Уточните, сервер 1С (srv-1c) или микросервисы бухгалтерии (acc-01)?"}),

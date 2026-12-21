@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,36 +14,58 @@ import httpx
 import pytest
 
 import stackhand.inference as inference_pkg
-from stackhand.app.journal import SecretLeakageError
-from stackhand.inference import stand_check
-from stackhand.inference._artifacts import (
-    assert_artifact_clean,
-    parse_ollama_ps_entry,
-    upsert_markdown_section,
-)
+import stackhand.inference.context as context_mod
 from stackhand.inference.baseline import (
     I12_README_MARKER,
     assert_adr008_artifact_clean,
     write_i12_adr008_artifacts,
 )
-from stackhand.inference.context import build_calibration_cases
+from stackhand.inference.calibration import build_calibration_cases
 from stackhand.inference.gpu_sampler import GPU_MEASUREMENT_SOURCE
-from stackhand.inference.i11_runner import (
+from stackhand.inference.profiles import default_repo_root, get_build_profile
+from stackhand.inference.stand import stand_check
+from stackhand.inference.stand._artifacts import (
+    assert_artifact_clean,
+    find_first_section_marker_offset,
+    parse_ollama_ps_entry,
+    upsert_markdown_section,
+)
+from stackhand.inference.stand._common import (
+    DEFAULT_STAND_REPORTS_DIR,
+    collect_forbidden_public_ips,
+    fetch_ollama_ps_for_tag,
+    fetch_ollama_version_tags_ps,
+    fmt_pct,
+    fmt_usd,
+    iso_utc,
+    resolve_main_repo_root,
+)
+from stackhand.inference.stand.i11_runner import (
     I11_README_MARKER,
     assert_report_no_public_ips_or_secrets,
     collect_tracked_prompt_hashes,
     load_topology_coordinates,
     write_i11_report_artifacts,
 )
-from stackhand.inference.profiles import default_repo_root, get_build_profile
-from stackhand.inference.stand_check import (
-    DEFAULT_STAND_REPORTS_DIR,
+from stackhand.inference.stand.stand_check import (
     I5_STAND_CHECK_README_END_MARKER,
     I5_STAND_CHECK_README_MARKER,
     _build_arg_parser,
     _fetch_ollama_ps,
     run_ssh_host_probe,
     write_stand_reports,
+)
+from stackhand.inference.types import (
+    EXPECTED_TTFT_MEASURER_PREFIX,
+    TtftMeasurement,
+    parse_ttft_response_headers,
+)
+from stackhand.observability.redaction import SecretLeakageError
+from stackhand.observability.ttft import (
+    EXPECTED_TTFT_MEASURER_PREFIX as OBS_EXPECTED_TTFT_MEASURER_PREFIX,
+)
+from stackhand.observability.ttft import (
+    TtftMeasurement as ObsTtftMeasurement,
 )
 
 REPO_ROOT = default_repo_root()
@@ -571,3 +596,149 @@ def test_package_lazy_getattr_caches_in_module_dict() -> None:
     assert attr in inference_pkg.__dict__
     assert inference_pkg.__dict__[attr] is first
     assert getattr(inference_pkg, attr) is first
+
+
+def test_default_repo_root_env_override_and_remediation_hint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """IN-08: default_repo_root honors STACKHAND_REPO_ROOT and emits remediation hint if missing."""
+    # Valid override containing models/inference/
+    custom_root = tmp_path / "custom_repo"
+    (custom_root / "models" / "inference").mkdir(parents=True)
+    monkeypatch.setenv("STACKHAND_REPO_ROOT", str(custom_root))
+    assert default_repo_root() == custom_root.resolve()
+
+    # Invalid override missing models/inference/ fails loudly with clear remediation hint.
+    empty_root = tmp_path / "empty_repo"
+    empty_root.mkdir()
+    monkeypatch.setenv("STACKHAND_REPO_ROOT", str(empty_root))
+    with pytest.raises(FileNotFoundError, match=r"STACKHAND_REPO_ROOT.*models/inference/"):
+        default_repo_root()
+
+
+def test_context_runtime_separation_and_bk07_ttft_reexport() -> None:
+    """IN-06 & BK-07: context.py stays pure runtime; types.py re-exports canonical observability TTFT."""
+    assert not hasattr(context_mod, "CONTROL_TOOLS")
+    assert not hasattr(context_mod, "ControlInputCase")
+    assert not hasattr(context_mod, "build_short_control_input")
+    assert not hasattr(context_mod, "build_exact_token_control_input")
+    assert not hasattr(context_mod, "build_calibration_cases")
+    assert hasattr(context_mod, "ContextBudgetGate")
+    assert hasattr(context_mod, "ContextBudgetResult")
+    assert hasattr(context_mod, "check_context_budget")
+
+    # BK-07: identical class & prefix re-exported from stackhand.observability.ttft
+    assert TtftMeasurement is ObsTtftMeasurement
+    assert EXPECTED_TTFT_MEASURER_PREFIX == OBS_EXPECTED_TTFT_MEASURER_PREFIX == "ollama_"
+    parsed = parse_ttft_response_headers(
+        {
+            "X-Stackhand-Attempt-Id": "att-1",
+            "X-Stackhand-Ttft-Start-Monotonic-Ns": "100",
+            "X-Stackhand-Ttft-First-Token-Monotonic-Ns": "250",
+            "X-Stackhand-Ttft-Clock": "linux_clock_monotonic",
+            "X-Stackhand-Ttft-Measurer": "other_measurer",
+        },
+        expected_attempt_id="att-1",
+        required_measurer_prefix=EXPECTED_TTFT_MEASURER_PREFIX,
+    )
+    assert parsed.ttft_ns is None
+    assert parsed.missing_reason == "unrecognized_measurer"
+
+
+def test_stand_common_and_section_marker_helpers() -> None:
+    """IN-05 & IN-10: shared stand helpers, section-marker scan, and Ollama probe consolidation."""
+    text = "# Header\n\nIntro\n<!-- SECTION_ONE -->\nBody\n"
+    offset = find_first_section_marker_offset(text)
+    assert offset is not None
+    assert text[offset:].startswith("<!-- SECTION_ONE -->")
+    assert find_first_section_marker_offset("Plain markdown without markers") is None
+
+    assert fmt_pct(0.12345) == "12.35%"
+    assert fmt_pct(None) == "n/a"
+    assert fmt_pct(None, none_label="None") == "None"
+    assert fmt_usd(0.5, 2) == "$0.50"
+    assert fmt_usd(None) == "n/a"
+    assert fmt_usd(True) == "n/a"
+    assert iso_utc(datetime(2026, 12, 21, 10, 20, 30, 123456, tzinfo=UTC)) == (
+        "2026-12-21T10:20:30.123456Z"
+    )
+    assert resolve_main_repo_root(REPO_ROOT).is_dir()
+    assert isinstance(collect_forbidden_public_ips(REPO_ROOT), tuple)
+
+    async def _probe() -> tuple[Any, Any]:
+        def _handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/version":
+                return httpx.Response(200, json={"version": "0.40.21"})
+            if request.url.path == "/api/tags":
+                return httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {
+                                "name": "stackhand-qwen38-27b:q8",
+                                "digest": "abc123",
+                                "size": 1000,
+                            }
+                        ]
+                    },
+                )
+            if request.url.path == "/api/ps":
+                return httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {
+                                "name": "stackhand-qwen38-27b:q8",
+                                "digest": "abc123",
+                                "size": 1000,
+                                "size_vram": 1000,
+                                "context_length": 65536,
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(404)
+
+        transport = httpx.MockTransport(_handler)
+        async with httpx.AsyncClient(base_url="http://127.0.0.1:11434", transport=transport) as c:
+            probe = await fetch_ollama_version_tags_ps(c, "stackhand-qwen38-27b:q8", include_ps=True)
+            ps = await fetch_ollama_ps_for_tag(c, "stackhand-qwen38-27b:q8")
+            return probe, ps
+
+    probe_snap, ps_snap = asyncio.run(_probe())
+    assert probe_snap.ollama_version == "0.40.21"
+    assert probe_snap.runtime_tag_digest == "abc123"
+    assert probe_snap.ps is not None
+    assert probe_snap.ps.loaded is True
+    assert ps_snap.loaded is True
+    assert ps_snap.entry is not None
+    assert ps_snap.entry["full_vram_fit"] is True
+
+
+def test_stand_artifacts_common_baseline_and_o06_decoupled_from_app_agents_handles() -> None:
+    """IN-01 & IN-10: _artifacts, _common, baseline & o06_reconciliation never pull app/agents/handles/o02."""
+    script = (
+        "import sys\n"
+        "import stackhand.inference.stand._artifacts\n"
+        "import stackhand.inference.stand._common\n"
+        "import stackhand.inference.baseline\n"
+        "import stackhand.inference.stand.o06_reconciliation\n"
+        "forbidden = [\n"
+        "    m for m in sys.modules\n"
+        "    if m.startswith(('stackhand.app', 'stackhand.agents', 'stackhand.handles',\n"
+        "                     'stackhand.inference.stand.o02_t09_live',\n"
+        "                     'stackhand.inference.stand.i11_runner',\n"
+        "                     'stackhand.inference.stand.stand_check'))\n"
+        "]\n"
+        "assert not forbidden, f'Unexpected heavy imports: {forbidden}'\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30.0,
+    )
+    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"

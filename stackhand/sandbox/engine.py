@@ -18,6 +18,7 @@ from stackhand.eval.stand_provision import (
     StandTopology,
     load_stand_topology,
 )
+from stackhand.sandbox.guardrails import ALLOWED_LIVE_VPS_HOSTS
 from stackhand.sandbox.history_builder import (
     build_host_history_bundle,
     sync_backup_path_with_passport,
@@ -39,7 +40,7 @@ from stackhand.sandbox.stackhand_sync import StackhandSyncClient
 from stackhand.sandbox.status import DEFAULT_STACKHAND_URL
 
 _MOSCOW_TZ = ZoneInfo("Europe/Moscow")
-ALL_LIVE_RESTORE_HOSTS: tuple[str, ...] = ("web-01", "srv-1c", "acc-01", "gw-01", "cafe-05")
+ALL_LIVE_RESTORE_HOSTS: tuple[str, ...] = ALLOWED_LIVE_VPS_HOSTS
 
 
 def _format_msk_hhmm(dt_utc: datetime) -> str:

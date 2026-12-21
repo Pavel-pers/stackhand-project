@@ -387,9 +387,6 @@ class Qwen35Renderer:
     always_render_assistant_think_block: bool = False
     emit_empty_think_on_no_think: bool = False
 
-    def leading_bos(self) -> str:
-        return ""
-
     def thinking_spec(self) -> ThinkingSpec:
         """Mirror `Qwen35Renderer.Thinking()` in `ollama_v0.40.21_qwen35.go`."""
         if self.variant == "qwen3.8":

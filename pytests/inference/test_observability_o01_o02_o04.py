@@ -96,14 +96,14 @@ from stackhand.inference import (
     make_scripted_tool_reply,
     parse_ttft_response_headers,
 )
-from stackhand.inference.i11_runner import (
+from stackhand.inference.profiles import BuildProfile
+from stackhand.inference.stand.i11_runner import (
     MINIMAL_E2E_METHOD,
     MINIMAL_E2E_STEP_NAME,
     I11RunConfig,
     compute_minimal_e2e_ns,
     run_i11_live_paths,
 )
-from stackhand.inference.profiles import BuildProfile
 from stackhand.inference.types import OLLAMA_TARGET_VERSION
 
 TEST_CONFIG = QWEN38_27B_PROFILE.to_model_config(seed=42)

@@ -6,14 +6,14 @@ import json
 
 from fastapi.testclient import TestClient
 
+from pytests.sandbox._fakes import forbidden_host_tokens
 from stackhand.eval.stand_provision import (
     BAD_SSH_CLOSED_STAND_IP,
     BAD_SSH_KEY_STAND_IP,
-    FORBIDDEN_STAND_IPS,
     load_stand_topology,
 )
 from stackhand.sandbox.api import create_sandbox_app
-from stackhand.sandbox.models import DEFAULT_BASTION_IPS, VALID_CAFE_COUNTS
+from stackhand.sandbox.models import VALID_CAFE_COUNTS
 
 
 def test_stand_m_defaults_public_and_stand_wg() -> None:
@@ -212,14 +212,7 @@ def test_per_host_capabilities_containers_web_logs_and_onboarding_hints() -> Non
 def test_clean_probe_and_bastion_absent_from_all_stands_and_defaults() -> None:
     """clean-probe and bastion-svc NEVER appear in /api/stands or any /api/stands/*/defaults."""
     app = create_sandbox_app()
-    topo = load_stand_topology()
-    bastion = topo.get_host("bastion-svc")
-    forbidden_tokens = (
-        {"clean-probe", "bastion-svc"}
-        | set(FORBIDDEN_STAND_IPS)
-        | set(DEFAULT_BASTION_IPS)
-        | {bastion.public_ip, bastion.vpc_ip, bastion.stand_ip}
-    )
+    forbidden_tokens = forbidden_host_tokens()
 
     with TestClient(app) as client:
         stands_raw = client.get("/api/stands").text

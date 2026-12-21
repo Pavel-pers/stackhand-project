@@ -7,14 +7,10 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from stackhand.eval.stand_provision import (
-    DEFAULT_TOPOLOGY_PATH,
-    FORBIDDEN_STAND_IPS,
-    load_stand_topology,
-)
+from pytests.sandbox._fakes import forbidden_host_tokens
+from stackhand.eval.stand_provision import DEFAULT_TOPOLOGY_PATH
 from stackhand.sandbox.api import create_sandbox_app
 from stackhand.sandbox.models import (
-    DEFAULT_BASTION_IPS,
     PresetsCatalogResponse,
     ServerCapabilities,
 )
@@ -170,14 +166,7 @@ def test_api_presets_capability_scoping_and_container_targeting() -> None:
 def test_stand_demo_presets_validate_cleanly_and_exclude_forbidden_hosts() -> None:
     """S-P4-T04: All 4 Stand M demo presets pass POST /api/validate (200) with 0 forbidden hosts."""
     app = create_sandbox_app()
-    topo = load_stand_topology()
-    bastion = topo.get_host("bastion-svc")
-    forbidden_tokens = (
-        {"clean-probe", "bastion-svc"}
-        | set(FORBIDDEN_STAND_IPS)
-        | set(DEFAULT_BASTION_IPS)
-        | {bastion.public_ip, bastion.vpc_ip, bastion.stand_ip}
-    )
+    forbidden_tokens = forbidden_host_tokens()
 
     with TestClient(app) as client:
         for mode in ("public", "stand_wg"):

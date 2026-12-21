@@ -14,18 +14,24 @@ from typing import Any
 
 import pytest
 
+import stackhand.eval as eval_pkg
 from stackhand.eval import (
     admission,
     baseline_cycle,
+    baseline_executors,
     chains_runner,
+    holdout,
     inventory,
+    package,
     probe_host,
     probe_provisioning,
     replay,
     results,
+    runner,
     stand_provision,
     system_suite,
 )
+from stackhand.handles import Connection, SshConnectAttempt
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FORBIDDEN_PERSONAL_PREFIX = "/Users/" + "ppers"
@@ -269,10 +275,89 @@ def test_load_forbidden_public_ip_map_caches_invalidates_and_isolates(
 
 
 def test_dead_symbols_removed() -> None:
-    """Verified zero-caller dead symbols are absent from their modules."""
+    """Verified zero-caller dead symbols are absent from their modules and ``stackhand.eval``."""
     assert not hasattr(results, "_sha256_json")
     assert not hasattr(system_suite, "_parse_sse_text")
     assert not hasattr(inventory, "VALID_CODE_PREFIXES")
+
+    # Wave 1 EV-02 removed symbols
+    removed_pairs = (
+        (runner, "SessionManagerDriver"),
+        (runner, "build_scripted_text_reply"),
+        (results, "export_and_verify_observations_bundle"),
+        (system_suite, "TrackingServerRemover"),
+        (baseline_cycle, "turn_runner_supports_gpu_sampler"),
+        (package, "ALL_ACTIVE_METRICS"),
+    )
+    for mod, sym in removed_pairs:
+        assert not hasattr(mod, sym), f"Dead symbol {sym!r} still exists on {mod.__name__}"
+        assert sym not in getattr(mod, "__all__", ()), f"Dead symbol {sym!r} still in {mod.__name__}.__all__"
+        assert not hasattr(eval_pkg, sym), f"Dead symbol {sym!r} still re-exported on stackhand.eval"
+        assert sym not in eval_pkg.__all__, f"Dead symbol {sym!r} still in stackhand.eval.__all__"
+
+
+@pytest.mark.asyncio
+async def test_host_reader_subclasses_accept_attempt_observer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """EV-01 Bug 2: ``VirtualHostReader``, ``HoldoutVirtualHostReader``, and ``PooledHostReader`` accept ``attempt_observer``."""
+    observed: list[SshConnectAttempt] = []
+
+    def _observer(attempt: SshConnectAttempt) -> None:
+        observed.append(attempt)
+
+    # 1. VirtualHostReader.{before_delegate, open_session}
+    v_reader = system_suite.VirtualHostReader(host="10.0.1.12", files={"/tmp/probe": "ok"})
+    await v_reader.before_delegate(timeout_s=5.0, attempt_observer=_observer)
+    async with v_reader.open_session(timeout_s=5.0, attempt_observer=_observer) as v_sess:
+        assert await v_sess.read_file("/tmp/probe") == b"ok"
+
+    # 2. HoldoutVirtualHostReader.open_session
+    h_reader = holdout.HoldoutVirtualHostReader(host="10.0.1.11", files={"/tmp/holdout": "ok"})
+    async with h_reader.open_session(timeout_s=5.0, attempt_observer=_observer) as h_sess:
+        assert await h_sess.read_file("/tmp/holdout") == b"ok"
+
+    # 3. PooledHostReader.open_session forwards attempt_observer to _connect(...)
+    forwarded_observers: list[Any] = []
+
+    class _FakePooledConn:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def is_closed(self) -> bool:
+            return self.closed
+
+        def close(self) -> None:
+            self.closed = True
+
+        async def wait_closed(self) -> None:
+            return None
+
+    fake_conn = _FakePooledConn()
+    conn_cfg = Connection(
+        host="10.0.1.12",
+        user="evalbot",
+        private_key="VIRTUAL-POOLED-TEST-KEY",
+        known_hosts="/dev/null",
+        port=22,
+    )
+    pooled = baseline_executors.PooledHostReader(conn_cfg)
+
+    async def _fake_connect(
+        connect_timeout_s: float,
+        *,
+        attempt_observer: Any = None,
+    ) -> Any:
+        _ = connect_timeout_s
+        forwarded_observers.append(attempt_observer)
+        return fake_conn
+
+    monkeypatch.setattr(pooled, "_connect", _fake_connect)
+    try:
+        async with pooled.open_session(timeout_s=5.0, attempt_observer=_observer) as p_sess:
+            assert p_sess is not None
+    finally:
+        await pooled.aclose()
+
+    assert forwarded_observers == [_observer]
 
 
 def test_no_raw_mkdtemp_calls_in_eval_package() -> None:

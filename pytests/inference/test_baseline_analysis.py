@@ -90,7 +90,7 @@ from stackhand.inference import (
 )
 from stackhand.inference import baseline as baseline_mod
 from stackhand.inference.baseline import main as baseline_cli_main
-from stackhand.inference.i11_runner import I11_README_MARKER, load_topology_coordinates
+from stackhand.inference.stand.i11_runner import I11_README_MARKER, load_topology_coordinates
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TESTS_DIR = REPO_ROOT / "tests"

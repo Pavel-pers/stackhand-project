@@ -36,6 +36,8 @@ ssh -L 8000:127.0.0.1:8000 <user>@<tool-host>
 ```
 
 После проброса интерфейс доступен в браузере по адресу `http://127.0.0.1:8000/`.
+Также можно запускать сервер через установленную консольную точку входа `stackhand-server` (эквивалентна `python -m stackhand.app` с теми же флагами).
+Встроенная read-only панель метрик и трассировки оператора доступна по маршруту `http://127.0.0.1:8000/operator` (API `/api/operator/*`, скрыт из публичной OpenAPI-схемы; в `--env client` работает строго локально без сетевых обращений к Phoenix).
 
 ### 1.2 Стенд разработки и eval (`--env eval`)
 
@@ -59,6 +61,17 @@ python -m stackhand.app \
 ```bash
 python -m stackhand.app.telemetry --phoenix-smoke --endpoint http://127.0.0.1:6006/v1/traces
 ```
+
+Дополнительные параметры CLI (`python -m stackhand.app` / `stackhand-server`):
+
+- `--phoenix-base-url` — явный HTTP/HTTPS URL Arize Phoenix для ссылок из `/operator` (только `--env eval`; запрещён в `--env client`; по умолчанию выводится из `--phoenix-endpoint`).
+- `--no-tracing` — отключить экспорт OpenTelemetry в `--env eval` (в `--env client` трассировка выключена всегда).
+- `--no-static` — не монтировать собранную статику React SPA (`frontend/dist`).
+- `--gpu-rate` — тариф аренды GPU в USD/час для расчётов стоимости `U13` / `/operator` (по умолчанию `0.50`).
+- `--manifest-version` — активная версия манифеста тулкита (по умолчанию `1`).
+- `--seed` — детерминированный seed генерации для запросов Ollama (по умолчанию `42`).
+- `--ssh-port` — порт SSH по умолчанию для обслуживаемых хостов (по умолчанию `22`).
+- `--recursion-limit` — лимит рекурсии графа LangGraph на один запуск сессии (по умолчанию `1000`).
 
 ### 1.3 Границы данных и изоляция секретов (§10.3)
 
@@ -89,7 +102,7 @@ python -m stackhand.app.telemetry --phoenix-smoke --endpoint http://127.0.0.1:60
 ### 2.1 Где хранятся данные
 
 - **SQLite (`--db`)**:
-  - `servers` и `install_intents` — текущие записи серверов и журнал намерений установки.
+  - `servers`, `install_intents` и `allocated_server_ids` — текущие записи серверов, журнал намерений установки и реестр выданных/выведенных из оборота `server_id` (исключает повторное использование идентификаторов после удаления сервера).
   - `journal_events` — бессрочный append-only технический и публичный журнал (`schema_version=2`, с обратной совместимостью для записей `schema_version=1`): сессии, реплики, границы запросов (`request.started`/`request.finished`), ходы ролей (`turn.started`/`turn.finished`), чтения/записи состояния (`state.read`/`state.write`), попытки SSH (`ssh.attempt`), вызовы модели/тулз, запуски локального агента, шаги добавления `add.step`, `server.deleted`, `system.error`.
   - `request_records` и `request_waits` — учёт корней запросов (`request_id`, `trace_id`, `trace_mode`, `preflight_operation_id`), однопроцессных монотонных длительностей (`duration_ns`, неперекрывающихся `wait_ns`, `minimal_e2e_ns`) и явных причин отсутствия замеров (`duration_reason`, `wait_reason`).
   - `model_dispatch_validations` — связка `model_call_id` с результатом валидации формата `format_valid`, `fmt_json`, `fmt_schema`, `executed`.

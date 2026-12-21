@@ -1454,7 +1454,11 @@ async def test_f04_t07_gpu_override_abort_cleanup_next_variant_and_repeat_clean(
             HostRuntimeContext(),
         )
         assert isinstance(res, Observation)
-        assert res.data[0]["gpu"]["utilization_pct"] == 91.5  # type: ignore[index]
+        row0 = res.data[0]
+        assert isinstance(row0, dict)
+        gpu_data = row0["gpu"]
+        assert isinstance(gpu_data, dict)
+        assert gpu_data["utilization_pct"] == 91.5
         raise RuntimeError("simulated_run_abort")
 
     # Override MUST be restored immediately even after abort!
@@ -1567,7 +1571,11 @@ async def test_f04_t07_pre_cleanup_export_via_u_p3_and_online_backup_survives_re
     assert replayed.source_is_fixture is True
     assert replayed.source_fixture_ref == "stand-override:acc-01:gpu-now-export"
     assert replayed.observation is not None
-    assert replayed.observation.data[0]["gpu"]["utilization_pct"] == 84.0  # type: ignore[index]
+    rep_row0 = replayed.observation.data[0]
+    assert isinstance(rep_row0, dict)
+    rep_gpu = rep_row0["gpu"]
+    assert isinstance(rep_gpu, dict)
+    assert rep_gpu["utilization_pct"] == 84.0
 
 
 # ===========================================================================

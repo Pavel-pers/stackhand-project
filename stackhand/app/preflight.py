@@ -42,6 +42,59 @@ DEFAULT_MIN_INSTALL_POLICIES = ProfileInstallPolicies(
 ReaderFactory = Callable[[Connection, float], HostReader]
 
 
+class _MissingKnownHostsError(ValueError):
+    """Internal sentinel indicating no trusted ``known_hosts`` path was configured."""
+
+
+class _H04ConnectionConfigError(ValueError):
+    """Internal sentinel wrapping invalid H04 ``Connection`` construction arguments."""
+
+
+def _validate_h04_ssh_params(*, port: int, timeout_s: float, retry_delay_s: float) -> None:
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise ValueError("port must be an integer between 1 and 65535.")
+    if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+        raise ValueError("timeout_s must be a positive number.")
+    if isinstance(retry_delay_s, bool) or not isinstance(retry_delay_s, (int, float)) or retry_delay_s < 0:
+        raise ValueError("retry_delay_s must be a non-negative number.")
+
+
+@contextmanager
+def _open_h04_reader(
+    credentials: TransportCredentials,
+    *,
+    known_hosts: str | Path | Sequence[str] | None,
+    port: int,
+    retry_delay_s: float,
+    reader_factory: ReaderFactory,
+    connection_resolver: Callable[[TransportCredentials], Connection] | None = None,
+) -> Iterator[HostReader]:
+    """Materialize ``known_hosts``, build an H04 ``Connection``, and yield a configured ``HostReader``."""
+    if is_replay_sentinel_credentials(credentials):
+        raise TypeError(
+            "ReplaySentinelCredentials cannot be used for live SSH preflight checks."
+        )
+    raw_key = credentials.get_ssh_key()
+    with materialize_known_hosts(known_hosts) as known_hosts_path:
+        if known_hosts_path is None:
+            raise _MissingKnownHostsError("known_hosts is not configured.")
+        try:
+            connection = (
+                connection_resolver(credentials)
+                if connection_resolver is not None
+                else Connection(
+                    host=credentials.ip,
+                    user=credentials.user,
+                    private_key=raw_key,
+                    known_hosts=known_hosts_path,
+                    port=port,
+                )
+            )
+        except (ValueError, TypeError) as exc:
+            raise _H04ConnectionConfigError(str(exc)) from exc
+        yield reader_factory(connection, retry_delay_s)
+
+
 @contextmanager
 def materialize_known_hosts(
     known_hosts: str | Path | Sequence[str] | None,
@@ -178,12 +231,7 @@ class H04PreflightChecker:
         reader_factory: ReaderFactory | None = None,
         connection_resolver: Callable[[TransportCredentials], Connection] | None = None,
     ) -> None:
-        if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
-            raise ValueError("port must be an integer between 1 and 65535.")
-        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
-            raise ValueError("timeout_s must be a positive number.")
-        if isinstance(retry_delay_s, bool) or not isinstance(retry_delay_s, (int, float)) or retry_delay_s < 0:
-            raise ValueError("retry_delay_s must be a non-negative number.")
+        _validate_h04_ssh_params(port=port, timeout_s=timeout_s, retry_delay_s=retry_delay_s)
 
         self.known_hosts = known_hosts
         self.policies: InstallPolicy | ProfileInstallPolicies | Mapping[str, InstallPolicy] = (
@@ -221,52 +269,44 @@ class H04PreflightChecker:
             )
         raw_key = credentials.get_ssh_key()
 
-        with materialize_known_hosts(self.known_hosts) as known_hosts_path:
-            if known_hosts_path is None:
-                return PreflightCheckResult(
-                    ok=False,
-                    code="untrusted_host_key",
-                    message=(
-                        "Проверка ключа хоста не настроена: укажите файл доверенных ключей known_hosts."
-                    ),
-                )
-
-            try:
-                connection = (
-                    self._connection_resolver(credentials)
-                    if self._connection_resolver is not None
-                    else Connection(
-                        host=credentials.ip,
-                        user=credentials.user,
-                        private_key=raw_key,
-                        known_hosts=known_hosts_path,
-                        port=self.port,
-                    )
-                )
-            except (ValueError, TypeError) as exc:
-                safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
-                return PreflightCheckResult(
-                    ok=False,
-                    code="invalid_preflight_config",
-                    message=safe_msg or "Проверьте параметры SSH-подключения.",
-                )
-
-            reader = self._reader_factory(connection, self.retry_delay_s)
-            try:
+        try:
+            with _open_h04_reader(
+                credentials,
+                known_hosts=self.known_hosts,
+                port=self.port,
+                retry_delay_s=self.retry_delay_s,
+                reader_factory=self._reader_factory,
+                connection_resolver=self._connection_resolver,
+            ) as reader:
                 await reader.preflight(
                     self.policies,
                     applicable_tags=self.applicable_tags,
                     timeout_s=self.timeout_s,
                 )
-            except TransportFailure as exc:
-                return _map_transport_failure(exc, raw_key=raw_key)
-            except (ValueError, TypeError) as exc:
-                safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
-                return PreflightCheckResult(
-                    ok=False,
-                    code="preflight_failed",
-                    message=safe_msg or "Не удалось выполнить проверку прав установки.",
-                )
+        except _MissingKnownHostsError:
+            return PreflightCheckResult(
+                ok=False,
+                code="untrusted_host_key",
+                message=(
+                    "Проверка ключа хоста не настроена: укажите файл доверенных ключей known_hosts."
+                ),
+            )
+        except _H04ConnectionConfigError as exc:
+            safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
+            return PreflightCheckResult(
+                ok=False,
+                code="invalid_preflight_config",
+                message=safe_msg or "Проверьте параметры SSH-подключения.",
+            )
+        except TransportFailure as exc:
+            return _map_transport_failure(exc, raw_key=raw_key)
+        except (ValueError, TypeError) as exc:
+            safe_msg = scrub_secret_text(str(exc), raw_secret=raw_key)
+            return PreflightCheckResult(
+                ok=False,
+                code="preflight_failed",
+                message=safe_msg or "Не удалось выполнить проверку прав установки.",
+            )
 
         return PreflightCheckResult(
             ok=True,

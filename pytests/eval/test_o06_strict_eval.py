@@ -22,6 +22,7 @@ import asyncio
 import copy
 import hashlib
 import json
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +70,7 @@ from stackhand.eval import (
 )
 from stackhand.eval.baseline_cycle import _evaluate_pending_judge_record
 from stackhand.eval.cli import main as cli_main
-from stackhand.eval.judge import CriterionVerdict, JudgeInvocationResult, JudgeManifestConfig, JudgeVerdict
+from stackhand.eval.judge import CriterionVerdict, JudgeManifestConfig, JudgeVerdict
 from stackhand.eval.package import DuplicateYAMLKeyError
 from stackhand.eval.results import build_reproducible_manifest as _build_manifest_fn
 from stackhand.eval.results import load_stand_image_identities
@@ -232,29 +233,25 @@ class _CountingFakeJudge:
         self,
         *,
         rubric: str,
-        request: str,
-        material: Any,
-        candidate: str,
-        criteria: dict[str, str],
-        **kwargs: Any,
-    ) -> JudgeInvocationResult:
-        self.calls.append({"rubric": rubric, "request": request, "candidate": candidate})
-        c_objs = tuple(
-            CriterionVerdict(number=int(num), met=True, basis="ok")
-            for num in sorted(criteria.keys(), key=int)
-        )
-        verdict = JudgeVerdict(
+        system_prompt: str,
+        user_json: str,
+        expected_criteria: Mapping[str, str] | Sequence[int],
+    ) -> JudgeVerdict:
+        self.calls.append({"rubric": rubric, "system_prompt": system_prompt, "user_json": user_json})
+        r_hash: str | None
+        if isinstance(expected_criteria, Mapping):
+            nums = sorted(int(str(num)) for num in expected_criteria)
+            r_hash = hash_rubric(expected_criteria)
+        else:
+            nums = sorted(int(num) for num in expected_criteria)
+            r_hash = hash_rubric(rubric) if rubric else None
+        c_objs = tuple(CriterionVerdict(number=num, met=True, basis="ok") for num in nums)
+        return JudgeVerdict(
             rubric=rubric,
             status="pass",
             criteria=c_objs,
-            rubric_hash=hash_rubric(criteria),
-            instruction_hash=hash_judge_instruction(),
-        )
-        return JudgeInvocationResult(
-            verdict=verdict,
-            raw_output="{}",
-            prompt_sha256="0" * 64,
-            duration_s=0.01,
+            summary_passed=True,
+            rubric_hash=r_hash,
         )
 
 
@@ -921,7 +918,7 @@ def test_o06_t04_strict_dispatch_validation_format_scoring() -> None:
         "model_call_id": "mc-1",
         "payload": {"status": "ok", "tool_name": "delegate"},
     }
-    ev_call2 = {
+    ev_call2: dict[str, Any] = {
         "event_id": "ev-3",
         "seq": 3,
         "scope_kind": scope[0],
@@ -1016,7 +1013,7 @@ def test_o06_t04_strict_dispatch_validation_format_scoring() -> None:
     # Case 2: Field conflict between response event and model_dispatch_validations row -> localized by key!
     ev_call2_conflict = copy.deepcopy(ev_call2)
     ev_call2_conflict["payload"]["format_valid"] = 0  # conflicts with mdv format_valid=1!
-    mdv_both = [
+    mdv_both: list[dict[str, Any]] = [
         mdv_missing_second[0],
         {
             "scope_kind": scope[0],
@@ -1160,7 +1157,7 @@ def test_o06_t05_equal_weight_and_fixed_sample_repeat_spread() -> None:
     assert ew_miss["incomplete_tests"] == 1
 
     # Chains fixed-sample spread on 8 fixed variants: R1=3/8, R2=4/8, R3=0/8 -> min=0%, max=50%, range=50pp!
-    chain_leaves = [
+    chain_leaves: list[dict[str, Any]] = [
         {"test_id": "chain/01", "test_hash": HEX_A, "kind": "chain", "applicable_variants": ["default"]},
         {"test_id": "chain/02", "test_hash": HEX_A, "kind": "chain", "applicable_variants": ["default"]},
         {"test_id": "chain/03", "test_hash": HEX_A, "kind": "chain", "applicable_variants": ["default"]},
@@ -1169,20 +1166,20 @@ def test_o06_t05_equal_weight_and_fixed_sample_repeat_spread() -> None:
         {"test_id": "chain/06", "test_hash": HEX_A, "kind": "chain", "applicable_variants": ["confirm", "decline"]},
         {"test_id": "chain/07", "test_hash": HEX_A, "kind": "chain", "applicable_variants": ["default"]},
     ]
-    ch_var_counts = {leaf["test_id"]: len(leaf["applicable_variants"]) for leaf in chain_leaves}
+    ch_var_counts: dict[str, int] = {str(leaf["test_id"]): len(leaf["applicable_variants"]) for leaf in chain_leaves}
     ch_spec = resolve_repeat_schedule("3-2-1", applicable_test_variants=ch_var_counts)
     ch_manifest = _make_manifest(
         run_id="o06-t05-chains",
         selected_leaves=chain_leaves,
         seeds={
-            leaf["test_id"]: {str(r): deterministic_seed(leaf["test_id"], r) for r in (1, 2, 3)}
+            str(leaf["test_id"]): {str(r): deterministic_seed(str(leaf["test_id"]), r) for r in (1, 2, 3)}
             for leaf in chain_leaves
         },
         repeat_schedule_spec=ch_spec,
         repeats=3,
     )
-    eight_pairs = [
-        (leaf["test_id"], v) for leaf in chain_leaves for v in leaf["applicable_variants"]
+    eight_pairs: list[tuple[str, str]] = [
+        (str(leaf["test_id"]), str(v)) for leaf in chain_leaves for v in leaf["applicable_variants"]
     ]
     assert len(eight_pairs) == 8
 
@@ -2080,7 +2077,7 @@ def test_o07_t03_raw_scope_completeness_proven_omission_vs_gap() -> None:
     assert "missing_raw_event_id" in (p_no_eid.reason or "")
 
     # 2. Stripped seq with session.closed still present -> complete=False!
-    raw_no_seq = [
+    raw_no_seq: list[dict[str, Any]] = [
         {"event_id": "e1", "scope_kind": scope_k, "scope_id": scope_id, "kind": "model.finished", "payload": {"status": "ok"}},
         {"event_id": "e2", "seq": 2, "scope_kind": scope_k, "scope_id": scope_id, "kind": "session.closed", "payload": {}},
     ]
@@ -2569,12 +2566,12 @@ def test_o01_safe_log_fallback_reason_code_forward_compat(tmp_path: Path) -> Non
     # Confirm O-04 Part 1 model_dispatch_validations.json exact row keys (preserving NULLs strictly!)
     # and clocks.json original_timing alignment work end-to-end via recompute_reproducible_summary(run_dir).
     tid = "main/node-isolate/orchestrator/delegated/01-disk-usage-1c"
-    spec = resolve_repeat_schedule("3-2-1", applicable_test_variants={tid: 1})
+    o04_sched_spec = resolve_repeat_schedule("3-2-1", applicable_test_variants={tid: 1})
     man = _make_manifest(
         run_id="o04-schema-align",
         selected_leaves=[{"test_id": tid, "test_hash": HEX_A, "kind": "node-isolate", "applicable_variants": ["default"]}],
         seeds={tid: {str(r): deterministic_seed(tid, r) for r in (1, 2, 3)}},
-        repeat_schedule_spec=spec,
+        repeat_schedule_spec=o04_sched_spec,
         schema_version=2,
     )
     o04_dir = tmp_path / "o04_align_run"

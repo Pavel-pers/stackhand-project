@@ -366,6 +366,8 @@ def create_app(
     telemetry: TelemetryRecorder | None = None,
     app_logger: logging.Logger | None = None,
     close_logger_on_shutdown: bool = False,
+    close_telemetry_on_shutdown: bool = False,
+    dispose_engine_on_shutdown: bool = False,
     phoenix_base_url: str | None = None,
     phoenix_transport: Any | None = None,
 ) -> FastAPI:
@@ -496,12 +498,14 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
         await services.session_manager.shutdown()
-        if owns_telemetry and services.telemetry is not None:
+        if (owns_telemetry or close_telemetry_on_shutdown) and services.telemetry is not None:
             services.telemetry.shutdown()
         elif services.telemetry is not None:
             services.telemetry.force_flush()
         if (owns_logger or close_logger_on_shutdown) and services.app_logger is not None:
             close_logger_handlers(services.app_logger)
+        if dispose_engine_on_shutdown:
+            services.engine.dispose()
 
     app = FastAPI(
         title="Stackhand Public API",
@@ -1169,7 +1173,6 @@ def create_app(
             async with services.session_manager.reset_guard():
                 # 1. Cancel active background tasks, terminate SSE queues, clear SessionManager & JournalStore state.
                 await services.session_manager.reset_runtime_state()
-                services.journal.reset_runtime_state()
 
                 # 2. Reset runner, toolkit installer, and budget registry via PUBLIC methods ONLY.
                 reset_runner = getattr(services.session_manager.runner, "reset_runtime_state", None)
@@ -1184,7 +1187,7 @@ def create_app(
                 if services.budget_registry is not None:
                     services.budget_registry.clear()
 
-                # 3. Single atomic immediate_transaction: wipe all 6 tables (FK-safe order) & seed.
+                # 3. Single atomic immediate_transaction: wipe all 8 tables (FK-safe order) & seed.
                 seeded_ids: list[str] = []
                 try:
                     with immediate_transaction(services.engine) as db_session:

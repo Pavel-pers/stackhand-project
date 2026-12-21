@@ -120,11 +120,12 @@ def _is_valid_code_format(code: str) -> bool:
 def _parse_variant(raw: Any) -> VariantEntry:
     if not isinstance(raw, dict):
         raise TypeError(f"Variant entry must be an object, got {type(raw).__name__}")
+    raw_included = raw.get("included")
     return VariantEntry(
         key=str(raw.get("key", "")),
         design_section=str(raw.get("design_section", "")),
         preliminary_portion=str(raw.get("preliminary_portion", "")),
-        included=raw.get("included") if isinstance(raw.get("included"), bool) else False,
+        included=raw_included if isinstance(raw_included, bool) else False,
         reason=str(raw.get("reason", "")),
         portion=raw.get("portion") if isinstance(raw.get("portion"), str) else None,
         exclude_reason=raw.get("exclude_reason") if isinstance(raw.get("exclude_reason"), str) else None,

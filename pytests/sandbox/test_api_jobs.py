@@ -3,94 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from pytests.sandbox._fakes import GatedApplyBackend, parse_sse_frames
 from stackhand.sandbox.api import create_sandbox_app
-from stackhand.sandbox.jobs import ApplyResult, DryRunApplyBackend, StepCallback, utc_now_iso
-from stackhand.sandbox.models import ApplyStepEvent, SandboxDesiredState
+from stackhand.sandbox.jobs import DryRunApplyBackend
 from stackhand.sandbox.presets import build_stand_defaults
-
-
-def _parse_sse_frames(raw_text: str) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    for block in raw_text.strip().split("\n\n"):
-        if not block.strip() or block.strip().startswith(":"):
-            continue
-        frame: dict[str, Any] = {}
-        for line in block.splitlines():
-            if line.startswith("id: "):
-                frame["id"] = line[4:].strip()
-            elif line.startswith("event: "):
-                frame["event"] = line[7:].strip()
-            elif line.startswith("data: "):
-                frame["data"] = json.loads(line[6:])
-        if frame:
-            frames.append(frame)
-    return frames
-
-
-class _GatedApplyBackend:
-    """Test double that pauses mid-apply on an asyncio.Event so 409 lock tests are 100% deterministic."""
-
-    def __init__(self) -> None:
-        self.started = asyncio.Event()
-        self.release = asyncio.Event()
-
-    @property
-    def is_dry_run(self) -> bool:
-        return True
-
-    async def precheck(self, state: SandboxDesiredState) -> None:
-        del state
-
-    async def apply(
-        self,
-        state: SandboxDesiredState,
-        *,
-        job_id: str,
-        emit: StepCallback,
-    ) -> ApplyResult:
-        await emit(
-            ApplyStepEvent(
-                seq=1,
-                job_id=job_id,
-                step="step0_quiesce",
-                status="running",
-                message="Ожидание разрешения шага в тесте.",
-                timestamp=utc_now_iso(),
-                progress_pct=20,
-            )
-        )
-        self.started.set()
-        await self.release.wait()
-        await emit(
-            ApplyStepEvent(
-                seq=2,
-                job_id=job_id,
-                step="done",
-                status="completed",
-                message="Завершено.",
-                timestamp=utc_now_iso(),
-                progress_pct=100,
-            )
-        )
-        live = sum(1 for s in state.servers if s.host_kind == "live_vps")
-        auth = sum(1 for s in state.servers if s.authorized_in_stackhand)
-        return ApplyResult(
-            succeeded=True,
-            applied_vps_count=live,
-            total_vps_count=live,
-            authorized_count=auth,
-            unauthorized_count=len(state.servers) - auth,
-            errors=[],
-            summary_message="Gated dry-run complete",
-        )
 
 
 def test_dry_run_apply_sse_and_applied_state_persistence() -> None:
@@ -119,7 +41,7 @@ def test_dry_run_apply_sse_and_applied_state_persistence() -> None:
             assert "text/event-stream" in sse.headers["content-type"]
             raw_sse = "".join(sse.iter_text())
 
-        frames = _parse_sse_frames(raw_sse)
+        frames = parse_sse_frames(raw_sse)
         step_frames = [f for f in frames if f.get("event") == "step"]
         complete_frames = [f for f in frames if f.get("event") == "complete"]
 
@@ -156,7 +78,7 @@ def test_dry_run_apply_sse_and_applied_state_persistence() -> None:
 @pytest.mark.asyncio
 async def test_concurrent_apply_blocked_with_409() -> None:
     """A second POST /api/apply while an apply is active MUST fail with HTTP 409."""
-    gated = _GatedApplyBackend()
+    gated = GatedApplyBackend()
     app = create_sandbox_app(backend=gated)
     payload = build_stand_defaults("M").model_dump(mode="json")
 
@@ -214,13 +136,13 @@ def test_sse_replay_on_completed_job_and_404_on_unknown_job() -> None:
         assert job_resp["status"] in ("running", "completed")
 
         with client.stream("GET", f"/api/jobs/{job_id}/events") as sse1:
-            frames1 = _parse_sse_frames("".join(sse1.iter_text()))
+            frames1 = parse_sse_frames("".join(sse1.iter_text()))
         assert frames1[-1]["event"] == "complete"
         assert frames1[-1]["data"]["status"] == "completed"
 
         # Second SSE read on already-completed job replays cleanly and terminates
         with client.stream("GET", f"/api/jobs/{job_id}/events") as sse2:
-            frames2 = _parse_sse_frames("".join(sse2.iter_text()))
+            frames2 = parse_sse_frames("".join(sse2.iter_text()))
         assert len(frames2) == len(frames1)
         assert frames2[-1]["event"] == "complete"
 

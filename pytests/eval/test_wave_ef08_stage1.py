@@ -30,6 +30,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
+from pytests.eval.conftest import resolve_maybe_awaitable
 from stackhand.agents.prompts import (
     AVAILABLE_PROMPT_CANDIDATES,
     load_curator_prompt,
@@ -41,6 +42,7 @@ from stackhand.agents.prompts import (
 from stackhand.agents.prompts import (
     PROMPTS_DIR as AGENTS_PROMPTS_DIR,
 )
+from stackhand.agents.types import RoleName
 from stackhand.eval.baseline_cycle import (
     SCREENING_SLICE_LEAVES,
     BaselineCycleConfig,
@@ -147,7 +149,7 @@ class _RecordingPassJudgeClient:
         rubric: str,
         system_prompt: str,
         user_json: str,
-        expected_criteria: Mapping[str, str],
+        expected_criteria: Mapping[str, str] | Sequence[int],
     ) -> JudgeVerdict:
         payload = json.loads(user_json)
         self.calls.append(
@@ -158,9 +160,14 @@ class _RecordingPassJudgeClient:
                 user_payload=payload,
             )
         )
+        nums = (
+            sorted(int(str(k)) for k in expected_criteria)
+            if isinstance(expected_criteria, Mapping)
+            else sorted(int(k) for k in expected_criteria)
+        )
         raw_criteria = [
-            {"number": int(k), "decision": "выполнен", "basis": f"Подтверждено критерием {k}."}
-            for k in sorted(expected_criteria.keys(), key=int)
+            {"number": num, "decision": "выполнен", "basis": f"Подтверждено критерием {num}."}
+            for num in nums
         ]
         return validate_judge_verdict(
             rubric=rubric,
@@ -667,7 +674,7 @@ def test_ebug5_retry_tool_finished_observations_included_in_judge_evidence_both_
         attempt_client_factory=lambda _it, _bid: _SequencedReplyClient(retry_replies),
         is_scripted_model=True,
     )
-    infer_rec = asyncio.run(exec_fn(item, bid, role_prompts, role_hashes))
+    infer_rec = resolve_maybe_awaitable(exec_fn(item, bid, role_prompts, role_hashes))
     assert len(infer_rec["pending_judge_tasks"]) == 1
     pending_tcs = infer_rec["pending_judge_tasks"][0]["material"]["tool_calls"]
     assert any(tc.get("call_id") == "call-invalid-01" for tc in pending_tcs)
@@ -872,7 +879,7 @@ def test_ebug5_sanitization_dedup_and_orch_passport_delegate_preserved() -> None
         attempt_client_factory=lambda _it, _bid: _SequencedReplyClient(del_reply),
         is_scripted_model=True,
     )
-    res_exec_del = asyncio.run(
+    res_exec_del = resolve_maybe_awaitable(
         exec_del(
             item_del,
             RunBuildIdentity.from_profile(QWEN36_35B_A3B_R38_PROFILE, seed=item_del.seed),
@@ -1216,12 +1223,13 @@ def test_ebug6_real_registered_prompt_candidates_match_group_a_load_prompt_set(
     for cand_name in AVAILABLE_PROMPT_CANDIDATES:
         eval_texts, eval_hashes = load_role_prompts(prompt_candidate=cand_name)
         ga_set = load_prompt_set(cand_name)
-        for eval_key, ga_key in (
+        role_pairs: tuple[tuple[str, RoleName], ...] = (
             ("orchestrator", "orchestrator"),
             ("local", "local_agent"),
             ("inspector", "inspector"),
             ("curator", "curator"),
-        ):
+        )
+        for eval_key, ga_key in role_pairs:
             assert eval_texts[eval_key] == ga_set[ga_key].text
             assert eval_hashes[eval_key] == ga_set[ga_key].version_hash
             assert eval_hashes[eval_key] != base_hashes[eval_key]

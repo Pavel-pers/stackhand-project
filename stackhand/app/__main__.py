@@ -50,6 +50,7 @@ class ParsedCliLaunch:
     recursion_limit: int
     check_config: bool
     log_level: str
+    phoenix_base_url: str | None = None
 
 
 def _normalize_db_url(raw_db: str | None, *, env: Literal["client", "eval"]) -> str:
@@ -75,6 +76,7 @@ def build_arg_parser(environ: Mapping[str, str] | None = None) -> argparse.Argum
     default_model = env_map.get("STACKHAND_MODEL", DEFAULT_PRODUCTION_MODEL_NAME)
     default_kh = env_map.get("STACKHAND_KNOWN_HOSTS")
     default_phoenix = env_map.get("STACKHAND_PHOENIX_ENDPOINT")
+    default_phoenix_base = env_map.get("STACKHAND_PHOENIX_BASE_URL")
     default_gpu_rate = float(
         env_map.get("STACKHAND_GPU_HOURLY_RATE_USD", str(DEFAULT_GPU_HOURLY_RATE_USD))
     )
@@ -143,6 +145,14 @@ def build_arg_parser(environ: Mapping[str, str] | None = None) -> argparse.Argum
         help=(
             "Arize Phoenix OTLP HTTP traces endpoint (eval mode only; "
             f"default in eval: {DEFAULT_PHOENIX_OTLP_ENDPOINT})."
+        ),
+    )
+    parser.add_argument(
+        "--phoenix-base-url",
+        default=default_phoenix_base,
+        help=(
+            "Optional explicit Arize Phoenix HTTP/HTTPS base URL for Operator UI trace deep links "
+            "(eval mode only; defaults to deriving from --phoenix-endpoint)."
         ),
     )
     parser.add_argument(
@@ -216,9 +226,12 @@ def parse_runtime_args(
     else:
         resolved_static = resolve_default_static_dir()
 
+    phoenix_base_url: str | None = None
     if env == "client":
         if ns.phoenix_endpoint is not None and str(ns.phoenix_endpoint).strip():
             parser.error("--phoenix-endpoint is forbidden when --env=client.")
+        if ns.phoenix_base_url is not None and str(ns.phoenix_base_url).strip():
+            parser.error("--phoenix-base-url is forbidden when --env=client.")
         config = build_client_config(
             host=ns.host,
             port=ns.port,
@@ -235,6 +248,13 @@ def parse_runtime_args(
             if ns.phoenix_endpoint is not None and str(ns.phoenix_endpoint).strip()
             else (DEFAULT_PHOENIX_OTLP_ENDPOINT if tracing_enabled else None)
         )
+        if ns.phoenix_base_url is not None and str(ns.phoenix_base_url).strip():
+            from stackhand.observability.phoenix import normalize_phoenix_base_url
+
+            try:
+                phoenix_base_url = normalize_phoenix_base_url(str(ns.phoenix_base_url))
+            except ValueError as exc:
+                parser.error(f"Invalid --phoenix-base-url: {exc}")
         phoenix_api_key = env_map.get("PHOENIX_API_KEY") if tracing_enabled else None
         config = build_stand_config(
             host=ns.host,
@@ -260,6 +280,7 @@ def parse_runtime_args(
         recursion_limit=int(ns.recursion_limit),
         check_config=bool(ns.check_config),
         log_level=str(ns.log_level),
+        phoenix_base_url=phoenix_base_url,
     )
 
 
@@ -281,6 +302,7 @@ def format_non_secret_config_summary(launch: ParsedCliLaunch) -> dict[str, Any]:
         "recursion_limit": launch.recursion_limit,
         "tracing_enabled": cfg.tracing_enabled,
         "phoenix_otlp_endpoint": cfg.phoenix_otlp_endpoint,
+        "phoenix_base_url": launch.phoenix_base_url,
         "external_judge_allowed": cfg.external_judge_allowed,
         "gpu_hourly_rate_usd": cfg.gpu_hourly_rate_usd,
     }
@@ -302,6 +324,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ssh_port=launch.ssh_port,
         manifest_version=launch.manifest_version,
         recursion_limit=launch.recursion_limit,
+        phoenix_base_url=launch.phoenix_base_url,
     )
     bundle = app.state.production
     if bundle.app_logger is not None:

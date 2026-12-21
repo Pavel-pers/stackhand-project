@@ -1,4 +1,3 @@
-import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,23 +65,7 @@ import {
 } from "../operator/OperatorDashboardApp";
 import type { OperatorApiClient } from "../operator/api";
 import { resolveStepOutcomeMeta } from "../operator/enums";
-
-async function readOperatorCssSource(): Promise<string> {
-  const fsSpecifier: string = "node:fs";
-  const pathSpecifier: string = "node:path";
-  const fsMod = (await import(/* @vite-ignore */ fsSpecifier)) as {
-    existsSync: (p: string) => boolean;
-    readFileSync: (p: string, encoding: "utf8") => string;
-  };
-  const pathMod = (await import(/* @vite-ignore */ pathSpecifier)) as {
-    resolve: (...segments: string[]) => string;
-  };
-  const candidate = pathMod.resolve("src/operator/operator.css");
-  const target = fsMod.existsSync(candidate)
-    ? candidate
-    : pathMod.resolve("frontend/src/operator/operator.css");
-  return fsMod.readFileSync(target, "utf8");
-}
+import operatorCssRaw from "../operator/operator.css?raw";
 import type {
   OperatorOverviewResponse,
   OperatorRequestItem,
@@ -1883,7 +1866,6 @@ describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
   });
 
   it("U-P16 Fix 1: prevents mid-word enum code splits and uses balanced 4-column Trace Detail KPI strip", async () => {
-    const operatorCssRaw = await readOperatorCssSource();
     // Verify real stylesheet rules on .op-enum-code and .op-trace-kpi-grid (+ tablet/mobile breakpoints)
     const enumCodeRule = operatorCssRaw.match(/\.op-enum-code\s*\{[^}]*\}/);
     expect(enumCodeRule).not.toBeNull();
@@ -1988,7 +1970,6 @@ describe("Operator Dashboard (O-05 / RD-008 / U-P14)", () => {
     );
 
     // Verify stylesheet guarantees non-breaking KPI badges & widened desktop/responsive search input
-    const operatorCssRaw = await readOperatorCssSource();
     const badgeNaRule = operatorCssRaw.match(/\.op-badge-na\s*\{[^}]*\}/);
     expect(badgeNaRule).not.toBeNull();
     expect(badgeNaRule![0]).toContain("white-space: nowrap;");

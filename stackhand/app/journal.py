@@ -15,7 +15,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import uuid4
 
-from pydantic import SecretStr
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -35,7 +34,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from stackhand.app.db import Base, immediate_transaction, normalize_utc_timestamp, utc_now_iso
-from stackhand.app.servers import TransportCredentials, validate_card_draft
+from stackhand.app.servers import validate_card_draft
 from stackhand.observability.contracts import (
     CLOCK_SOURCES as VALID_CLOCK_SOURCES,
 )
@@ -68,6 +67,19 @@ from stackhand.observability.contracts import (
     is_safe_technical_id,
     make_local_trace_id,
     normalize_role_name,
+)
+from stackhand.observability.pointer import strict_json_equal
+from stackhand.observability.redaction import (
+    SecretLeakageError as _BaseSecretLeakageError,
+)
+from stackhand.observability.redaction import (
+    assert_no_secrets as _canonical_assert_no_secrets,
+)
+from stackhand.observability.redaction import (
+    redact_secrets as _canonical_redact_secrets,
+)
+from stackhand.observability.redaction import (
+    scrub_secret_text as _canonical_scrub_secret_text,
 )
 from stackhand.observability.safe_log import (
     SAFE_LOG_EXTRA_ATTR,
@@ -274,31 +286,6 @@ SELECT
   ) THEN (SELECT count(*) FROM feedback WHERE rating = 'down') END AS dislikes
 """
 
-_FORBIDDEN_SECRET_KEYS = frozenset(
-    {
-        "ssh_key",
-        "ssh-key",
-        "conn_ssh_key",
-        "conn-ssh-key",
-        "private_key",
-        "private-key",
-        "phoenix_api_key",
-        "phoenix-api-key",
-    }
-)
-_FORBIDDEN_SECRET_KEY_SUBSTRINGS = (
-    "ssh_key",
-    "ssh-key",
-    "ssh.key",
-    "private_key",
-    "private-key",
-    "private.key",
-    "phoenix_api_key",
-    "phoenix-api-key",
-)
-_PEM_PRIVATE_KEY_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
-)
 _PUBLIC_STREAM_KINDS = frozenset({"message", "status", "session.closed"})
 
 
@@ -315,7 +302,7 @@ class JournalValidationError(JournalError, ValueError):
     """Raised when a journal event envelope or payload violates U02/U05 schema rules."""
 
 
-class SecretLeakageError(JournalValidationError):
+class SecretLeakageError(JournalValidationError, _BaseSecretLeakageError):
     """Raised when an SSH private key or secret field is passed to the technical journal."""
 
 
@@ -360,84 +347,22 @@ class JournalStorageError(JournalError):
 # ---------------------------------------------------------------------------
 
 
-def _is_forbidden_key(key: Any) -> bool:
-    if not isinstance(key, str):
-        return False
-    lowered = key.strip().lower()
-    if lowered in _FORBIDDEN_SECRET_KEYS:
-        return True
-    return any(sub in lowered for sub in _FORBIDDEN_SECRET_KEY_SUBSTRINGS)
-
-
 def assert_no_secrets(value: Any, *, path: str = "$") -> None:
-    """Reject any SecretStr, TransportCredentials, SSH-key dict keys, or PEM private keys."""
-    if isinstance(value, (SecretStr, TransportCredentials)):
-        raise SecretLeakageError(f"Secret object is forbidden in journal payload at {path}.")
-    if isinstance(value, str):
-        if _PEM_PRIVATE_KEY_RE.search(value):
-            raise SecretLeakageError(f"PEM private key material is forbidden in journal payload at {path}.")
-        return
-    if isinstance(value, Mapping):
-        for k, v in value.items():
-            if _is_forbidden_key(k):
-                raise SecretLeakageError(f"Secret field {k!r} is forbidden in journal payload at {path}.")
-            assert_no_secrets(v, path=f"{path}.{k}")
-        return
-    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
-        for idx, item in enumerate(value):
-            assert_no_secrets(item, path=f"{path}[{idx}]")
+    """Reject any SecretStr, TransportCredentials, SSH-key dict keys, or PEM/OpenSSH private keys."""
+    _canonical_assert_no_secrets(value, path=path, error_cls=SecretLeakageError)
 
 
 def redact_secrets(value: Any) -> Any:
-    """Recursively strip SSH-key fields, SecretStr objects, and PEM blocks before serialization.
+    """Recursively strip SSH-key fields, SecretStr objects, and PEM/OpenSSH blocks before serialization.
 
     Guarantees ``assert_no_secrets(redact_secrets(x))`` always succeeds.
     """
-    if isinstance(value, (SecretStr, TransportCredentials)):
-        return "[REDACTED]"
-    if isinstance(value, str):
-        return _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", value)
-    if isinstance(value, Mapping):
-        cleaned: dict[str, Any] = {}
-        for k, v in value.items():
-            key_str = str(k)
-            if _is_forbidden_key(key_str):
-                continue
-            cleaned[key_str] = redact_secrets(v)
-        return cleaned
-    if isinstance(value, (list, tuple)):
-        return [redact_secrets(item) for item in value]
-    return value
+    return _canonical_redact_secrets(value)
 
 
 def scrub_secret_text(text: str, *, raw_secret: str | None = None) -> str:
-    """Scrub PEM private-key blocks and any full or line-level fragments of ``raw_secret``."""
-    cleaned = str(redact_secrets(text))
-    if raw_secret:
-        cleaned = cleaned.replace(raw_secret, "[REDACTED]")
-        stripped_secret = raw_secret.strip()
-        if stripped_secret and stripped_secret != raw_secret:
-            cleaned = cleaned.replace(stripped_secret, "[REDACTED]")
-        for line in raw_secret.splitlines():
-            stripped = line.strip()
-            if len(stripped) >= 8:
-                cleaned = cleaned.replace(stripped, "[REDACTED]")
-    return cleaned
-
-
-def _strict_json_equal(left: Any, right: Any) -> bool:
-    """Deep JSON equality treating booleans as strictly distinct from ints (True != 1)."""
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        if left.keys() != right.keys():
-            return False
-        return all(_strict_json_equal(left[k], right[k]) for k in left)
-    if isinstance(left, list):
-        if len(left) != len(right):
-            return False
-        return all(_strict_json_equal(a, b) for a, b in zip(left, right, strict=True))
-    return bool(left == right)
+    """Scrub PEM/OpenSSH private-key blocks and any full or line-level fragments of ``raw_secret``."""
+    return _canonical_scrub_secret_text(text, raw_secret=raw_secret)
 
 
 def _canonical_json(data: Any) -> str:
@@ -1179,7 +1104,7 @@ def _row_to_request_wait(row: RequestWaitRow) -> RequestWait:
     )
 
 
-def _build_verified_request_record(
+def build_verified_request_record(
     session: Session,
     req_row: RequestRecordRow,
 ) -> RequestRecord:
@@ -1262,6 +1187,9 @@ def _build_verified_request_record(
         sli_excluded=bool(req_row.sli_excluded),
         waits=tuple(_row_to_request_wait(w) for w in wait_rows),
     )
+
+
+_build_verified_request_record = build_verified_request_record
 
 
 def _row_to_public_event(row: JournalEventRow) -> PublicStreamEvent:
@@ -2616,7 +2544,7 @@ class JournalStore:
                     resolved_sli_excluded=bool(req_row.sli_excluded),
                     observed_at_utc=observed_end,
                 )
-                verified = _build_verified_request_record(db_session, req_row)
+                verified = build_verified_request_record(db_session, req_row)
         except (SQLAlchemyError, OSError) as exc:
             self.release_request_spans(request_id, error_code="journal_storage_error")
             raise JournalStorageError("Failed to finish request record.") from exc
@@ -4494,6 +4422,7 @@ class JournalStore:
         attempts_sent: int = 0,
         reserve: int | None = None,
         context_limit: int | None = None,
+        request_body_sha256: str | None = None,
         role: str | None = None,
         turn_id: str | None = None,
         run_id: str | None = None,
@@ -4520,6 +4449,8 @@ class JournalStore:
             payload["reserve"] = reserve
         if context_limit is not None:
             payload["context_limit"] = context_limit
+        if request_body_sha256 is not None:
+            payload["request_body_sha256"] = request_body_sha256
         return self.append(
             JournalEventInput(
                 event_id=event_id or f"evt-{uuid4().hex}",
@@ -4652,8 +4583,24 @@ class JournalStore:
         eval_duration: int | None = None,
         gpu_ns: int | None = None,
         gpu_time_ns: int | None = None,
+        gpu_time_source: str | None = None,
+        gpu_source: str | None = None,
+        gpu_sample_count: int | None = None,
+        gpu_complete: bool | None = None,
+        gpu_missing_reason: str | None = None,
+        active_gpu_time_ns: int | None = None,
+        util_weighted_gpu_time_ns: int | None = None,
+        gpu_rate_usd_per_hour: float | None = None,
+        gpu_rate_source: str | None = None,
+        gpu_cost_usd: float | None = None,
         http_status: int | None = None,
         error_detail: str | None = None,
+        ttft_start_monotonic_ns: int | None = None,
+        ttft_first_token_monotonic_ns: int | None = None,
+        ttft_ns: int | None = None,
+        ttft_clock: str | None = None,
+        ttft_measurer: str | None = None,
+        ttft_missing_reason: str | None = None,
         attempt_id: str | None = None,
         request_body_sha256: str | None = None,
         extra_metrics: Mapping[str, Any] | None = None,
@@ -4712,10 +4659,33 @@ class JournalStore:
             payload["attempt_id"] = attempt_id
         if request_body_sha256 is not None:
             payload["request_body_sha256"] = request_body_sha256
+        o02_fields: dict[str, Any] = {
+            "gpu_time_source": gpu_time_source,
+            "gpu_source": gpu_source,
+            "gpu_sample_count": gpu_sample_count,
+            "gpu_complete": gpu_complete,
+            "gpu_missing_reason": gpu_missing_reason,
+            "active_gpu_time_ns": active_gpu_time_ns,
+            "util_weighted_gpu_time_ns": util_weighted_gpu_time_ns,
+            "gpu_rate_usd_per_hour": gpu_rate_usd_per_hour,
+            "gpu_rate_source": gpu_rate_source,
+            "gpu_cost_usd": gpu_cost_usd,
+            "ttft_start_monotonic_ns": ttft_start_monotonic_ns,
+            "ttft_first_token_monotonic_ns": ttft_first_token_monotonic_ns,
+            "ttft_ns": ttft_ns,
+            "ttft_clock": ttft_clock,
+            "ttft_measurer": ttft_measurer,
+            "ttft_missing_reason": ttft_missing_reason,
+        }
+        for fk, fv in o02_fields.items():
+            if fv is not None:
+                payload[fk] = fv
         if extra_metrics is not None:
             assert_no_secrets(extra_metrics)
             for mk, mv in extra_metrics.items():
                 payload.setdefault(str(mk), mv)
+        for fk in o02_fields:
+            payload.setdefault(fk, None)
         return self.append(
             JournalEventInput(
                 event_id=event_id or f"evt-{uuid4().hex}",
@@ -5315,7 +5285,7 @@ class JournalStore:
         *,
         scope: str,
         role: str,
-        turn_id: str,
+        turn_id: str | None = None,
         run_id: str | None = None,
         call_id: str | None = None,
         phase: str,
@@ -5790,7 +5760,7 @@ class JournalStore:
                 req_row = session.get(RequestRecordRow, request_id)
                 if req_row is None:
                     return None
-                return _build_verified_request_record(session, req_row)
+                return build_verified_request_record(session, req_row)
         except (SQLAlchemyError, OSError) as exc:
             raise JournalStorageError("Failed to read request record.") from exc
 
@@ -5818,7 +5788,7 @@ class JournalStore:
                 if trace_id is not None:
                     stmt = stmt.where(RequestRecordRow.trace_id == trace_id)
                 rows = session.scalars(stmt).all()
-                return [_build_verified_request_record(session, r) for r in rows]
+                return [build_verified_request_record(session, r) for r in rows]
         except (SQLAlchemyError, OSError) as exc:
             raise JournalStorageError("Failed to list request records.") from exc
 
@@ -5938,7 +5908,7 @@ class JournalStore:
         payload = json.loads(row.payload)
         recorded_name = payload.get("name")
         recorded_args = payload.get("args")
-        if recorded_name != expected_name or not _strict_json_equal(recorded_args, dict(expected_args)):
+        if recorded_name != expected_name or not strict_json_equal(recorded_args, dict(expected_args)):
             raise ReplayMismatchError(
                 f"Replay signature mismatch for call_id={call_id!r}: "
                 f"expected ({expected_name!r}, {dict(expected_args)!r}), "

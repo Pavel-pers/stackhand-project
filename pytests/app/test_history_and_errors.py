@@ -1,4 +1,4 @@
-"""Tests for U05 public chat history, feedback, DB-unavailable fallback, and examples (U-P1-T10..T11)."""
+"""Tests for U05 public chat history, feedback, and DB-unavailable fallback (U-P1-T10..T11)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import text
 
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.app.examples import run_journal_and_replay_example, run_server_projections_example
 from stackhand.app.journal import (
     INTERNAL_ERROR_USER_MESSAGE,
     DuplicateSessionEventError,
@@ -383,13 +382,3 @@ def test_u_p1_t11_system_error_db_available_and_fallback_json_log(tmp_path: Path
         ro_logger.removeHandler(ro_handler)
         ro_engine2.dispose()
         ro_file.chmod(0o644)
-
-
-def test_executable_examples_module() -> None:
-    """Verify stackhand.app.examples runs cleanly and passes all contract assertions."""
-    u01 = run_server_projections_example()
-    u02 = run_journal_and_replay_example()
-    assert u01["same_name_count"] == 2
-    assert u01["canaries_leaked"] == 0
-    assert u02["replayed_used_pct"] == 81
-    assert u02["sli"] == {"valid_pct": 100.0, "completed_pct": 100.0, "dislikes": 0}

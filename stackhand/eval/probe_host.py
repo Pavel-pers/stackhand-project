@@ -31,6 +31,7 @@ from typing import Any
 
 import asyncssh
 
+from stackhand.eval._common import as_text as _as_text
 from stackhand.eval.probe_provisioning import (
     DEFAULT_H05_ARGV_SPEC_PATH,
     assert_no_secrets,
@@ -913,15 +914,6 @@ def _key_fingerprint(key_path: Path | str) -> str:
         return pub.get_fingerprint("sha256")
     priv = asyncssh.read_private_key(str(kp))
     return priv.get_fingerprint("sha256")
-
-
-def _as_text(stream: str | bytes | None) -> str:
-    """Narrow ``asyncssh`` stdout/stderr (``str | bytes | None``) safely to ``str``."""
-    if stream is None:
-        return ""
-    if isinstance(stream, bytes):
-        return stream.decode("utf-8", errors="replace")
-    return stream
 
 
 async def capture_remote_inventory(

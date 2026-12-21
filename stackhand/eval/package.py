@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import ValidationError
@@ -36,7 +36,7 @@ from stackhand.agents import (
     project_local_agent_server,
     project_orchestrator_server,
 )
-from stackhand.agents.types import InvalidStateError
+from stackhand.agents.types import InvalidStateError, RoleName
 from stackhand.app.journal import (
     VALID_CLOSE_REASONS,
     VALID_EVENT_KINDS,
@@ -45,6 +45,18 @@ from stackhand.app.journal import (
     JournalValidationError,
     validate_handle_error,
     validate_observation_wire,
+)
+from stackhand.eval._common import (
+    DIAGNOSTIC_JUDGE_METRICS,
+    DIAGNOSTIC_RB_METRICS,
+    E2E_STATE_METRIC,
+    FORMAT_METRICS,
+    PRIMARY_JUDGE_METRICS,
+    PRIMARY_RB_METRICS,
+    RETIRED_METRICS,
+)
+from stackhand.eval._common import (
+    metric_category as _metric_category,
 )
 from stackhand.handles import (
     HANDLES_BY_NAME,
@@ -68,51 +80,6 @@ VALID_JUDGE_PURPOSES = frozenset(
 VALID_WAIT_EVENTS = frozenset({"question", "card", "message", "status", "closed"})
 VALID_WAIT_ALLOWS = frozenset({"prompt", "reply", "remark", "confirm", "decline", "stop"})
 VALID_REPLY_KINDS = frozenset({"prompt", "reply", "remark", "confirm", "decline", "stop"})
-
-PRIMARY_RB_METRICS = frozenset(
-    {
-        "orch-not-in-scope",
-        "orch-clarify-A",
-        "orch-clarify-B",
-        "orch-clarify-C",
-        "orch-agent-choice",
-        "orch-no-delegation",
-        "local-no-template",
-        "local-wrong-addressee",
-        "local-handle-choice",
-        "local-handle-args",
-        "insp-fields",
-        "insp-clarify",
-        "cur-conflict",
-    }
-)
-PRIMARY_JUDGE_METRICS = frozenset(
-    {
-        "judge-orch-task",
-        "judge-orch-arch",
-        "judge-orch-report",
-        "judge-orch-question",
-        "judge-local-answer",
-        "judge-local-error",
-        "judge-insp-question",
-        "judge-cur-question",
-    }
-)
-DIAGNOSTIC_RB_METRICS = frozenset({"insp-checklist", "cur-deny", "cur-fields"})
-DIAGNOSTIC_JUDGE_METRICS = frozenset(
-    {"judge-readability", "judge-orch-refusal", "judge-cur-summary", "judge-cur-deny"}
-)
-E2E_STATE_METRIC = "e2e-expected-state"
-FORMAT_METRICS = frozenset({"fmt-json", "fmt-schema"})
-RETIRED_METRICS = frozenset({"insp-refusal"})
-ALL_ACTIVE_METRICS = (
-    PRIMARY_RB_METRICS
-    | PRIMARY_JUDGE_METRICS
-    | DIAGNOSTIC_RB_METRICS
-    | DIAGNOSTIC_JUDGE_METRICS
-    | {E2E_STATE_METRIC}
-    | FORMAT_METRICS
-)
 
 FORBIDDEN_INPUT_KEYS = frozenset(
     {
@@ -155,7 +122,7 @@ FORBIDDEN_LOCAL_INPUT_KEYS = frozenset(
     {"prior_runs", "session_history", "cross_run_history", "other_servers", "records", "ssh_key"}
 )
 
-ROLE_TO_AGENT_ROLE = {
+ROLE_TO_AGENT_ROLE: dict[str, RoleName] = {
     "orchestrator": "orchestrator",
     "local": "local_agent",
     "inspector": "inspector",
@@ -1787,7 +1754,7 @@ def _validate_script_commands(
             )
 
         # Cross-check against Group A WAIT_ALLOWED_INPUTS when wait specifies a wait kind
-        wait_kind = None
+        wait_kind: Literal["prompt", "question", "card"] | None = None
         if event == "card":
             wait_kind = "card"
             rev = wait.get("revision")
@@ -2431,22 +2398,6 @@ def _discover_config_test_ids(tests_root: Path) -> list[str]:
     return ids
 
 
-def _metric_category(metric: str) -> str:
-    if metric in PRIMARY_RB_METRICS:
-        return "primary_rb"
-    if metric in PRIMARY_JUDGE_METRICS:
-        return "primary_judge"
-    if metric == E2E_STATE_METRIC:
-        return "e2e_state"
-    if metric == "e2e-composite":
-        return "e2e_composite"
-    if metric in DIAGNOSTIC_RB_METRICS:
-        return "diagnostic_rb"
-    if metric in DIAGNOSTIC_JUDGE_METRICS:
-        return "diagnostic_judge"
-    return "other"
-
-
 def compute_denominators(
     tests_dir: Path | str,
     *,
@@ -2723,7 +2674,6 @@ def trace_v041_to_v05(
 
 
 __all__ = [
-    "ALL_ACTIVE_METRICS",
     "DIAGNOSTIC_JUDGE_METRICS",
     "DIAGNOSTIC_RB_METRICS",
     "E2E_STATE_METRIC",

@@ -37,7 +37,6 @@ import { SandboxHeader } from "./components/SandboxHeader";
 import { ServerConfigDrawer } from "./components/ServerConfigDrawer";
 import { applyServerIncidentPreset } from "./utils/presets";
 import {
-  countModifiedServers,
   deepClone,
   formatMskTime,
   formatModifiedHostsRu,
@@ -455,10 +454,14 @@ export function App() {
     return set;
   }, [draft, baselineState]);
 
-  const modifiedCount = useMemo(
-    () => countModifiedServers(draft, baselineState),
-    [draft, baselineState],
-  );
+  const modifiedCount =
+    draft &&
+    baselineState &&
+    (draft.stand_id !== baselineState.stand_id ||
+      draft.connection_mode !== baselineState.connection_mode ||
+      draft.cafe_count !== baselineState.cafe_count)
+      ? draft.servers.length
+      : modifiedHostNames.size;
 
   const handleResetSingleServer = (hostName: string) => {
     const baseServer =

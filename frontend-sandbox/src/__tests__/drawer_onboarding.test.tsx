@@ -62,4 +62,23 @@ describe("S-P3-T05: Unauthorized live VPS onboarding cheat-sheet & absent logger
       .querySelector("input") as HTMLInputElement;
     expect(absentRadio.checked).toBe(true);
   });
+
+  it("does not display false copied confirmation when clipboard write fails", async () => {
+    installSandboxFetchMock();
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(
+      new Error("Clipboard denied"),
+    );
+    render(<App />);
+
+    await screen.findByTestId("server-tile-gw-01");
+    await user.click(screen.getByTestId("configure-gw-01"));
+    await user.click(screen.getByTestId("toggle-authorized-in-stackhand"));
+
+    const copyBtn = screen.getByTestId("copy-onboarding-ip");
+    expect(copyBtn).toHaveTextContent("Копировать");
+    await user.click(copyBtn);
+    expect(copyBtn).toHaveTextContent("Копировать");
+    expect(copyBtn).not.toHaveTextContent("Скопировано");
+  });
 });

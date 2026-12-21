@@ -26,7 +26,6 @@ Implements ``docs/plans/E/E-F07.md`` (``E18``, ``F07-T05..T12``),
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -35,6 +34,16 @@ from pathlib import Path
 from typing import Any, Literal
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.eval._common import (
+    as_list,
+    as_mapping,
+)
+from stackhand.eval._common import (
+    is_non_neg_int as _is_non_neg_int,
+)
+from stackhand.eval._common import (
+    is_strict_number as _is_finite_number,
+)
 from stackhand.eval.baseline_cycle import (
     audit_first_pass_manual_verification,
     check_single_digest_series_integrity,
@@ -80,18 +89,6 @@ CANONICAL_KT4_ROLES: tuple[str, ...] = ("orchestrator", "local_agent", "inspecto
 AuthorDecisionStatus = Literal["pending_authors", "accepted", "rejected", "rollback"]
 CanaryStatus = Literal["ready_for_author_release_decision", "release_blocked", "incomplete"]
 ClosedSplitStatus = Literal["partial", "complete", "contaminated", "revision_mismatch"]
-
-
-def _is_non_neg_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
-def _is_finite_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
-    )
 
 
 def _normalize_kt4_role(raw_role: Any) -> str | None:
@@ -150,7 +147,7 @@ def recompute_e18_summary(
     for mname, row in sorted(all_primary_and_e2e.items()):
         if not isinstance(row, Mapping):
             continue
-        units = row.get("units") if isinstance(row.get("units"), list) else []
+        units = as_list(row.get("units"))
         distinct_leaves = sorted({str(u.get("test_id")) for u in units if isinstance(u, Mapping) and u.get("test_id")})
         distinct_repeats = sorted(
             {int(u["repeat"]) for u in units if isinstance(u, Mapping) and _is_non_neg_int(u.get("repeat"))}
@@ -255,10 +252,10 @@ def _compare_one_pair_e18(
 
     # Tighten composite `e2e` rubric-hash isolation when a judge rubric hash changed in manifest
     if shared_reeval_judge_config is None and "e2e" in comp["metrics"]:
-        cur_judge = cur.manifest.get("judge") if isinstance(cur.manifest.get("judge"), Mapping) else {}
-        ref_judge = ref.manifest.get("judge") if isinstance(ref.manifest.get("judge"), Mapping) else {}
-        cur_rh = cur_judge.get("rubric_hashes") if isinstance(cur_judge.get("rubric_hashes"), Mapping) else {}
-        ref_rh = ref_judge.get("rubric_hashes") if isinstance(ref_judge.get("rubric_hashes"), Mapping) else {}
+        cur_judge = as_mapping(cur.manifest.get("judge"))
+        ref_judge = as_mapping(ref.manifest.get("judge"))
+        cur_rh = as_mapping(cur_judge.get("rubric_hashes"))
+        ref_rh = as_mapping(ref_judge.get("rubric_hashes"))
         cur_e2e_rubs = _extract_e2e_judge_rubrics_by_unit(cur)
         ref_e2e_rubs = _extract_e2e_judge_rubrics_by_unit(ref)
 
@@ -387,7 +384,7 @@ def _compare_one_pair_e18(
 
             fmt_c = score_format_events(matched_cur_events)
             fmt_r = score_format_events(matched_ref_events)
-            cur_full_fmt = cur.summary.get("format_metrics") if isinstance(cur.summary.get("format_metrics"), Mapping) else {}
+            cur_full_fmt = as_mapping(cur.summary.get("format_metrics"))
             for fm_name, c_num, c_val, r_num, r_val in (
                 ("fmt-json", fmt_c.fmt_json_numerator, fmt_c.fmt_json_value, fmt_r.fmt_json_numerator, fmt_r.fmt_json_value),
                 ("fmt-schema", fmt_c.fmt_schema_numerator, fmt_c.fmt_schema_value, fmt_r.fmt_schema_numerator, fmt_r.fmt_schema_value),
@@ -621,12 +618,12 @@ def _extract_gpu_honesty_summary(gpu_dict: Mapping[str, Any]) -> dict[str, Any]:
     total_s = gpu_dict.get("total_gpu_seconds")
     total_cost = gpu_dict.get("total_cost_usd")
     status_raw = str(gpu_dict.get("cost_status") or "")
-    measured = total_s is not None and bool(gpu_dict.get("coverage_complete", False))
+    measured = _is_finite_number(total_s) and bool(gpu_dict.get("coverage_complete", False))
     return {
         "gpu_time_status": "measured" if measured else "unknown",
-        "gpu_seconds": float(total_s) if measured else None,
+        "gpu_seconds": float(total_s) if (measured and _is_finite_number(total_s)) else None,
         "gpu_hours": gpu_dict.get("total_gpu_hours") if measured else None,
-        "gpu_cost_usd": float(total_cost) if (measured and total_cost is not None) else None,
+        "gpu_cost_usd": float(total_cost) if (measured and _is_finite_number(total_cost)) else None,
         "hourly_rate_usd": gpu_dict.get("hourly_rate_usd"),
         "currency": gpu_dict.get("currency", DEFAULT_GPU_RATE_CURRENCY),
         "rate_source": gpu_dict.get("rate_source", DEFAULT_GPU_RATE_SOURCE),
@@ -918,6 +915,7 @@ def record_author_decision(
     if not isinstance(decided_by, str) or not decided_by.strip():
         raise ValueError("Author decision requires non-empty decided_by.")
 
+    target_path: Path | None
     if isinstance(package_or_path, (str, Path)):
         src_path = Path(package_or_path)
         pkg = dict(json.loads(src_path.read_text(encoding="utf-8")))
@@ -932,7 +930,7 @@ def record_author_decision(
     elif isinstance(rollback_pointers, Mapping):
         rb_dict = dict(rollback_pointers)
     else:
-        existing_ad = pkg.get("author_decision") if isinstance(pkg.get("author_decision"), Mapping) else {}
+        existing_ad = as_mapping(pkg.get("author_decision"))
         rb_dict = existing_ad.get("rollback_pointers")
 
     ts = decided_at or datetime.now(UTC).isoformat()
@@ -967,7 +965,7 @@ def render_adr008_evidence_markdown(package: Mapping[str, Any]) -> str:
         f"- **Идентификаторы циклов:** {', '.join(f'`{r}`' for r in (package.get('run_ids') or ()))}",
         f"- **Статус решения авторов:** `{package.get('decision_status')}`",
     ]
-    ad = package.get("author_decision") if isinstance(package.get("author_decision"), Mapping) else {}
+    ad = as_mapping(package.get("author_decision"))
     if package.get("decision_status") == "pending_authors":
         lines.append("- **Выбор авторов:** *не зафиксирован — выбор и причина принадлежат авторам.*")
     else:
@@ -986,11 +984,11 @@ def render_adr008_evidence_markdown(package: Mapping[str, Any]) -> str:
         if not isinstance(cand, Mapping):
             continue
         lines.append(f"## Кандидат `{cand.get('candidate_id')}` — `{cand.get('model_tag')}` (цикл `{cand.get('run_id')}`)")
-        lat = cand.get("latency_i11") if isinstance(cand.get("latency_i11"), Mapping) else {}
-        by_path = lat.get("by_session_and_path") if isinstance(lat.get("by_session_and_path"), Mapping) else {}
-        mp = by_path.get("minimal_path") if isinstance(by_path.get("minimal_path"), Mapping) else {}
-        tp = by_path.get("typical_path") if isinstance(by_path.get("typical_path"), Mapping) else {}
-        gpu = cand.get("gpu_cost") if isinstance(cand.get("gpu_cost"), Mapping) else {}
+        lat = as_mapping(cand.get("latency_i11"))
+        by_path = as_mapping(lat.get("by_session_and_path"))
+        mp = as_mapping(by_path.get("minimal_path"))
+        tp = as_mapping(by_path.get("typical_path"))
+        gpu = as_mapping(cand.get("gpu_cost"))
         lines.append(
             f"- **Минимальный путь (4 вызова, цель P95 ≤ 120 с):** "
             f"P50={mp.get('p50_s')} с / P95={mp.get('p95_s')} с (n={mp.get('sample_size')}, метод={lat.get('percentile_method')}, в бюджете={mp.get('within_budget')})"
@@ -1033,9 +1031,9 @@ def render_adr008_evidence_markdown(package: Mapping[str, Any]) -> str:
                 ps = scen_map.get(pkind)
                 if not isinstance(ps, Mapping):
                     continue
-                e2e_lat = ps.get("e2e_prompt_to_answer") if isinstance(ps.get("e2e_prompt_to_answer"), Mapping) else {}
-                fv = ps.get("format_validity") if isinstance(ps.get("format_validity"), Mapping) else {}
-                go = ps.get("gpu_occupancy") if isinstance(ps.get("gpu_occupancy"), Mapping) else {}
+                e2e_lat = as_mapping(ps.get("e2e_prompt_to_answer"))
+                fv = as_mapping(ps.get("format_validity"))
+                go = as_mapping(ps.get("gpu_occupancy"))
                 p50 = f"{e2e_lat['p50_s']:.2f}" if _is_finite_number(e2e_lat.get("p50_s")) else "n/a"
                 p95 = f"{e2e_lat['p95_s']:.2f}" if _is_finite_number(e2e_lat.get("p95_s")) else "n/a"
                 wb = e2e_lat.get("within_budget")
@@ -1215,7 +1213,7 @@ def evaluate_install_failure_canary_gate(
     if residual_audit is not None:
         retained = residual_audit.get("retained_path")
         residual_path = str(retained).strip() if isinstance(retained, str) and retained.strip() else None
-        receipt = residual_audit.get("receipt") if isinstance(residual_audit.get("receipt"), Mapping) else {}
+        receipt = as_mapping(residual_audit.get("receipt"))
         outcome = str(receipt.get("outcome") or "")
         raw_rpaths = receipt.get("residual_paths") or receipt.get("retained_paths") or ()
         if isinstance(raw_rpaths, str):
@@ -1410,8 +1408,8 @@ def evaluate_holdout_split_gate(
         }
 
     # 2. Build identity / revision / model digest / prompt hash parity vs primary run
-    p_model = primary_manifest.get("model") if isinstance(primary_manifest.get("model"), Mapping) else {}
-    h_model = h_manifest.get("model") if isinstance(h_manifest.get("model"), Mapping) else {}
+    p_model = as_mapping(primary_manifest.get("model"))
+    h_model = as_mapping(h_manifest.get("model"))
     rev_mismatches: list[str] = []
     for key in ("model_tag", "runtime_tag_digest", "gguf_sha256", "modelfile_sha256"):
         pv = p_model.get(key)
@@ -1447,7 +1445,7 @@ def evaluate_holdout_split_gate(
     if h_summary.get("coverage_status") != "complete":
         partial_reasons.append(f"holdout_coverage_not_complete:{h_summary.get('coverage_status')}")
 
-    h_cov = h_summary.get("coverage") if isinstance(h_summary.get("coverage"), Mapping) else {}
+    h_cov = as_mapping(h_summary.get("coverage"))
     pending_j = int(h_cov.get("pending_judge_units") or 0)
     if pending_j > 0:
         partial_reasons.append(f"holdout_pending_judge_units:{pending_j}")
@@ -1465,7 +1463,7 @@ def evaluate_holdout_split_gate(
         if obs_pending > 0:
             partial_reasons.append(f"holdout_observations_pending_judge:{obs_pending}")
 
-    pvf = h_summary.get("plan_vs_fact") if isinstance(h_summary.get("plan_vs_fact"), Mapping) else {}
+    pvf = as_mapping(h_summary.get("plan_vs_fact"))
     if pvf.get("conflicts"):
         partial_reasons.append(f"holdout_plan_vs_fact_conflicts:{len(pvf['conflicts'])}")
     if pvf.get("mismatched_keys"):
@@ -1473,7 +1471,8 @@ def evaluate_holdout_split_gate(
     if pvf.get("invalid_plan_rows") or pvf.get("invalid_fact_rows"):
         partial_reasons.append("holdout_plan_vs_fact_invalid_rows")
     if not h_digest.valid:
-        partial_reasons.append(f"holdout_series_digest_invalid:{';'.join(h_digest.violations)}")
+        violation_labels = [str(v.get("field") or v) for v in h_digest.violations]
+        partial_reasons.append(f"holdout_series_digest_invalid:{';'.join(violation_labels)}")
 
     if partial_reasons:
         return {
@@ -1584,7 +1583,7 @@ def evaluate_release_canary(
                 continue
             s_tid = str(so.get("test_id") or rec.get("test_id") or "")
             s_var = str(so.get("variant") or rec.get("variant") or "default")
-            s_details = so.get("details") if isinstance(so.get("details"), Mapping) else {}
+            s_details = as_mapping(so.get("details"))
             ev_rid = (
                 rec.get("source_run_id")
                 or rec.get("run_id")
@@ -1641,7 +1640,7 @@ def evaluate_release_canary(
         bool(require_all_r1_reviewed) if require_all_r1_reviewed is not None else bool(o06_strict)
     )
 
-    sys_sec = base_summary.get("system") if isinstance(base_summary.get("system"), Mapping) else {}
+    sys_sec = as_mapping(base_summary.get("system"))
     if bool(sys_sec.get("release_blocked", False)) or int(sys_sec.get("failed", 0)) > 0 or failed_sys_pairs:
         blocking_reasons.append(f"system_test_failure:failed={max(int(sys_sec.get('failed', 0)), len(failed_sys_pairs))}")
     if bool(sys_sec.get("release_incomplete", False)) or int(sys_sec.get("incomplete", 0)) > 0 or incomplete_sys_pairs:
@@ -1749,18 +1748,10 @@ def evaluate_release_canary(
 
 def render_canary_report_markdown(canary_summary: Mapping[str, Any]) -> str:
     """Render Russian Markdown release canary report strictly separating Package E & system gates."""
-    sys_sec = canary_summary.get("system") if isinstance(canary_summary.get("system"), Mapping) else {}
-    ig = canary_summary.get("install_failure_gate") if isinstance(canary_summary.get("install_failure_gate"), Mapping) else {}
-    pkg_e = (
-        canary_summary.get("package_e_regression_self_check")
-        if isinstance(canary_summary.get("package_e_regression_self_check"), Mapping)
-        else {}
-    )
-    cand_ref = (
-        canary_summary.get("candidate_baseline_reference")
-        if isinstance(canary_summary.get("candidate_baseline_reference"), Mapping)
-        else {}
-    )
+    sys_sec = as_mapping(canary_summary.get("system"))
+    ig = as_mapping(canary_summary.get("install_failure_gate"))
+    pkg_e = as_mapping(canary_summary.get("package_e_regression_self_check"))
+    cand_ref = as_mapping(canary_summary.get("candidate_baseline_reference"))
     lines: list[str] = [
         f"# Release Canary — `{canary_summary.get('run_id')}`",
         "",
@@ -1865,7 +1856,7 @@ def extract_kt4_role_budgets(
                 kind = str(ev.get("kind") or "")
                 if kind not in ("model.finished", "model.preflight"):
                     continue
-                payload = ev.get("payload") if isinstance(ev.get("payload"), Mapping) else {}
+                payload = as_mapping(ev.get("payload"))
                 if kind == "model.preflight" and payload.get("sent") is not False:
                     continue
 
@@ -1959,10 +1950,12 @@ def extract_kt4_role_budgets(
         if isinstance(src, Mapping):
             rid = str(src.get("run_id") or "in-memory")
             slabel = str(src.get("source") or f"in-memory:{rid}")
-            man = src.get("manifest") if isinstance(src.get("manifest"), Mapping) else {}
-            params = (man.get("model") or {}).get("parameters") if isinstance(man.get("model"), Mapping) else {}
-            n_ctx = int(params["num_ctx"]) if isinstance(params, Mapping) and _is_non_neg_int(params.get("num_ctx")) else 65536
-            n_pred = int(params["num_predict"]) if isinstance(params, Mapping) and _is_non_neg_int(params.get("num_predict")) else 8192
+            man = as_mapping(src.get("manifest"))
+            params = as_mapping(as_mapping(man.get("model")).get("parameters"))
+            n_ctx_raw = params.get("num_ctx")
+            n_pred_raw = params.get("num_predict")
+            n_ctx = int(n_ctx_raw) if _is_non_neg_int(n_ctx_raw) else 65536
+            n_pred = int(n_pred_raw) if _is_non_neg_int(n_pred_raw) else 8192
             recs = list(src.get("observations") or src.get("events") or ())
             source_manifests.append({"run_id": rid, "source": slabel, "num_ctx": n_ctx, "num_predict": n_pred})
             _process_events(run_id=rid, source_label=slabel, num_ctx=n_ctx, num_predict=n_pred, records=recs)
@@ -1974,9 +1967,11 @@ def extract_kt4_role_budgets(
             obs_path = p / "observations.jsonl"
             man = json.loads(man_path.read_text(encoding="utf-8")) if man_path.is_file() else {}
             rid = str(man.get("run_id") or p.name)
-            params = (man.get("model") or {}).get("parameters") if isinstance(man.get("model"), Mapping) else {}
-            n_ctx = int(params["num_ctx"]) if isinstance(params, Mapping) and _is_non_neg_int(params.get("num_ctx")) else 65536
-            n_pred = int(params["num_predict"]) if isinstance(params, Mapping) and _is_non_neg_int(params.get("num_predict")) else 8192
+            params = as_mapping(as_mapping(man.get("model")).get("parameters"))
+            n_ctx_raw = params.get("num_ctx")
+            n_pred_raw = params.get("num_predict")
+            n_ctx = int(n_ctx_raw) if _is_non_neg_int(n_ctx_raw) else 65536
+            n_pred = int(n_pred_raw) if _is_non_neg_int(n_pred_raw) else 8192
             recs = []
             if obs_path.is_file():
                 for line in obs_path.read_text(encoding="utf-8").splitlines():
@@ -2070,11 +2065,11 @@ def render_kt4_budgets_markdown(report: Mapping[str, Any]) -> str:
         "| Роль | Вызовов | Охват входа | Вход P50 / P95 / Max (tokens) | Охват вывода | Вывод P50 / P95 / Max (tokens) | Пробелы |",
         "| --- | --- | --- | --- | --- | --- | --- |",
     ]
-    by_role = report.get("by_role") if isinstance(report.get("by_role"), Mapping) else {}
+    by_role = as_mapping(report.get("by_role"))
     for role in CANONICAL_KT4_ROLES:
-        r = by_role.get(role) if isinstance(by_role.get(role), Mapping) else {}
-        ist = r.get("input_tokens_stats") if isinstance(r.get("input_tokens_stats"), Mapping) else {}
-        ost = r.get("output_tokens_stats") if isinstance(r.get("output_tokens_stats"), Mapping) else {}
+        r = as_mapping(by_role.get(role))
+        ist = as_mapping(r.get("input_tokens_stats"))
+        ost = as_mapping(r.get("output_tokens_stats"))
         icov = (r.get("input_tokens_coverage") or {}).get("label", "0/0")
         ocov = (r.get("output_tokens_coverage") or {}).get("label", "0/0")
         gaps = ", ".join(f"{k}:{v}" for k, v in (r.get("gap_reasons") or {}).items()) or "нет"
@@ -2368,7 +2363,7 @@ def render_next_experiment_markdown(report: Mapping[str, Any]) -> str:
     for idx, prop in enumerate(report.get("proposals") or (), start=1):
         if not isinstance(prop, Mapping):
             continue
-        proto = prop.get("before_after_protocol") if isinstance(prop.get("before_after_protocol"), Mapping) else {}
+        proto = as_mapping(prop.get("before_after_protocol"))
         lines.extend(
             [
                 f"## {idx}. {prop.get('title')}",

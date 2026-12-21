@@ -23,21 +23,27 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Annotated, Any, Literal
-from urllib.parse import urlsplit
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Path, Query, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import text
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from stackhand.app.config import DEFAULT_GPU_HOURLY_RATE_USD
 from stackhand.app.db import utc_now_iso
-from stackhand.app.journal import assert_no_secrets
+from stackhand.app.journal import (
+    RequestRecordRow,
+    assert_no_secrets,
+    build_verified_request_record,
+)
 from stackhand.app.metrics import (
     _classify_tool_name,
     _coerce_binary_flag,
@@ -51,9 +57,12 @@ from stackhand.app.metrics import (
     compute_operator_overview,
     list_operator_requests,
 )
-from stackhand.app.servers import TransportCredentials
-from stackhand.app.telemetry import lookup_trace
-from stackhand.observability.contracts import is_otel_trace_id, normalize_role_name
+from stackhand.observability.contracts import (
+    DEFAULT_PHOENIX_PROJECT,
+    is_otel_trace_id,
+    normalize_role_name,
+)
+from stackhand.observability.redaction import scrub_private_keys_value
 from stackhand.observability.safe_log import contains_secret_or_forbidden_material
 
 if TYPE_CHECKING:
@@ -61,34 +70,10 @@ if TYPE_CHECKING:
 
 _NO_STORE_HEADERS = {"Cache-Control": "no-store"}
 _SAFE_ERROR_CODE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
-_PEM_PRIVATE_KEY_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
-)
-_PRIVATE_KEY_FIELD_NAMES = frozenset(
-    {
-        "ssh_key",
-        "ssh-key",
-        "ssh.key",
-        "conn_ssh_key",
-        "conn-ssh-key",
-        "conn.ssh.key",
-        "private_key",
-        "private-key",
-        "private.key",
-        "phoenix_api_key",
-        "phoenix-api-key",
-    }
-)
-_PRIVATE_KEY_FIELD_SUBSTRINGS = (
-    "ssh_key",
-    "ssh-key",
-    "ssh.key",
-    "private_key",
-    "private-key",
-    "private.key",
-    "phoenix_api_key",
-    "phoenix-api-key",
-)
+_PHOENIX_PROJECT_ID_CACHE_TTL_S = 60.0
+_PHOENIX_PROJECT_ID_CACHE_MAX_SIZE = 64
+_PHOENIX_PROJECT_ID_CACHE: dict[tuple[str, str], tuple[float, str]] = {}
+_PHOENIX_PROJECT_ID_CACHE_LOCK = threading.Lock()
 _MSG_TYPE_TO_ROLE: dict[str, str] = {
     "system": "system",
     "human": "user",
@@ -694,11 +679,72 @@ def _derive_phoenix_base_url(services: AppServices) -> str | None:
         raw = services.config.phoenix_otlp_endpoint
     if not isinstance(raw, str) or not raw.strip():
         return None
-    parsed = urlsplit(raw.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    # Lazy import keeps `stackhand.observability.phoenix` out of `sys.modules` in client mode.
+    from stackhand.observability.phoenix import normalize_phoenix_base_url
+
+    try:
+        return normalize_phoenix_base_url(raw)
+    except ValueError:
         return None
-    clean_path = parsed.path.rstrip("/").removesuffix("/v1/traces")
-    return f"{parsed.scheme}://{parsed.netloc}{clean_path}"
+
+
+def _resolve_cached_phoenix_project_node_id(
+    clean_base_url: str,
+    *,
+    project_name: str,
+    timeout_s: float,
+    headers: Mapping[str, str],
+    transport: httpx.BaseTransport | None,
+) -> str | None:
+    """Resolve and bounded-TTL-cache Phoenix Relay project node IDs (bypassed for custom transports)."""
+    from stackhand.observability.phoenix import resolve_phoenix_project_node_id
+
+    if transport is not None:
+        return resolve_phoenix_project_node_id(
+            clean_base_url,
+            project_name=project_name,
+            timeout_s=timeout_s,
+            headers=headers,
+            transport=transport,
+        )
+
+    cache_key = (clean_base_url, project_name)
+    now = time.monotonic()
+    with _PHOENIX_PROJECT_ID_CACHE_LOCK:
+        cached = _PHOENIX_PROJECT_ID_CACHE.get(cache_key)
+        if cached is not None:
+            expires_at, node_id = cached
+            if now < expires_at:
+                return node_id
+            _PHOENIX_PROJECT_ID_CACHE.pop(cache_key, None)
+
+    resolved = resolve_phoenix_project_node_id(
+        clean_base_url,
+        project_name=project_name,
+        timeout_s=timeout_s,
+        headers=headers,
+        transport=None,
+    )
+    if resolved:
+        store_now = time.monotonic()
+        with _PHOENIX_PROJECT_ID_CACHE_LOCK:
+            expired_keys = [k for k, (exp, _val) in _PHOENIX_PROJECT_ID_CACHE.items() if store_now >= exp]
+            for k in expired_keys:
+                _PHOENIX_PROJECT_ID_CACHE.pop(k, None)
+            if (
+                cache_key not in _PHOENIX_PROJECT_ID_CACHE
+                and len(_PHOENIX_PROJECT_ID_CACHE) >= _PHOENIX_PROJECT_ID_CACHE_MAX_SIZE
+            ):
+                oldest_key = min(
+                    _PHOENIX_PROJECT_ID_CACHE,
+                    key=lambda k: _PHOENIX_PROJECT_ID_CACHE[k][0],
+                )
+                _PHOENIX_PROJECT_ID_CACHE.pop(oldest_key, None)
+            _PHOENIX_PROJECT_ID_CACHE[cache_key] = (
+                store_now + _PHOENIX_PROJECT_ID_CACHE_TTL_S,
+                resolved,
+            )
+    return resolved
 
 
 def _derive_phoenix_headers(services: AppServices) -> dict[str, str]:
@@ -739,13 +785,6 @@ def _probe_phoenix_health(
         return "unreachable", "phoenix_unreachable"
 
 
-def _is_private_key_field(key: str) -> bool:
-    lowered = key.strip().lower()
-    if lowered in _PRIVATE_KEY_FIELD_NAMES:
-        return True
-    return any(sub in lowered for sub in _PRIVATE_KEY_FIELD_SUBSTRINGS)
-
-
 def _scrub_private_keys_only(value: Any) -> Any:
     """Recursively scrub ONLY raw SSH/PEM private key blocks and explicit private-key dict fields.
 
@@ -753,22 +792,7 @@ def _scrub_private_keys_only(value: Any) -> Any:
     thinking, prompts, replies, tool args/results/wire_str, first_problem, cards, stand IPs,
     hostnames, file paths, and error texts verbatim.
     """
-    if isinstance(value, (SecretStr, TransportCredentials)):
-        return "[REDACTED_PRIVATE_KEY]"
-    if isinstance(value, str):
-        return _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", value)
-    if isinstance(value, Mapping):
-        cleaned: dict[str, Any] = {}
-        for k, v in value.items():
-            key_str = _PEM_PRIVATE_KEY_RE.sub("[REDACTED_PRIVATE_KEY]", str(k))
-            if _is_private_key_field(key_str):
-                cleaned[key_str] = "[REDACTED_PRIVATE_KEY]"
-            else:
-                cleaned[key_str] = _scrub_private_keys_only(v)
-        return cleaned
-    if isinstance(value, (list, tuple)):
-        return [_scrub_private_keys_only(item) for item in value]
-    return value
+    return scrub_private_keys_value(value)
 
 
 def _parse_first_problem(raw: Any) -> dict[str, Any] | str | None:
@@ -1358,7 +1382,7 @@ def build_operator_router(
         response_model=OperatorOverviewResponse,
         include_in_schema=False,
     )
-    async def get_operator_overview(
+    def get_operator_overview(
         response: Response,
         env: Literal["client", "eval"] | None = Query(default=None),
         series: str | None = Query(default=None),
@@ -1445,7 +1469,7 @@ def build_operator_router(
         response_model=OperatorRequestsListResponse,
         include_in_schema=False,
     )
-    async def get_operator_requests(
+    def get_operator_requests(
         response: Response,
         env: Literal["client", "eval"] | None = Query(default=None),
         series: str | None = Query(default=None),
@@ -1514,7 +1538,7 @@ def build_operator_router(
         response_model=OperatorTraceDetailResponse,
         include_in_schema=False,
     )
-    async def get_operator_trace_detail(
+    def get_operator_trace_detail(
         trace_id: Annotated[str, Path(min_length=1, max_length=160)],
         response: Response,
     ) -> OperatorTraceDetailResponse | JSONResponse:
@@ -1533,21 +1557,32 @@ def build_operator_router(
         captured_at = utc_now_iso()
 
         try:
-            # 1. Local SQLite lookup inside a single consistent read snapshot.
-            with services.engine.connect() as conn, conn.begin():
-                req_row = conn.execute(
-                    text("SELECT * FROM request_records WHERE trace_id = :tid LIMIT 1"),
-                    {"tid": clean_tid},
-                ).mappings().first()
+            # 1. Local SQLite lookup inside a single consistent read snapshot (no duplicate query).
+            with (
+                services.engine.connect() as conn,
+                conn.begin(),
+                Session(bind=conn, expire_on_commit=False) as db_session,
+            ):
+                req_rows = list(
+                    db_session.scalars(
+                        select(RequestRecordRow).where(RequestRecordRow.trace_id == clean_tid)
+                    ).all()
+                )
+                primary_req = req_rows[0] if req_rows else None
+                verified_req = (
+                    build_verified_request_record(db_session, primary_req)
+                    if primary_req is not None
+                    else None
+                )
 
-                if req_row is not None:
+                if primary_req is not None:
                     ev_rows = conn.execute(
                         text(
                             "SELECT * FROM journal_events "
                             "WHERE trace_id = :tid OR request_id = :rid "
                             "ORDER BY scope_kind ASC, scope_id ASC, seq ASC, event_id ASC"
                         ),
-                        {"tid": clean_tid, "rid": str(req_row["request_id"])},
+                        {"tid": clean_tid, "rid": str(primary_req.request_id)},
                     ).mappings().all()
                 else:
                     ev_rows = conn.execute(
@@ -1559,41 +1594,76 @@ def build_operator_router(
                         {"tid": clean_tid},
                     ).mappings().all()
 
-                mdv_rows = conn.execute(
-                    text(
-                        "SELECT scope_kind, scope_id, model_call_id, format_valid, fmt_json, fmt_schema, executed, first_problem "
-                        "FROM model_dispatch_validations"
-                    )
-                ).mappings().all()
+                mdv_by_scope: dict[tuple[str, str], list[str]] = {}
+                for ev_r in ev_rows:
+                    mcid = ev_r.get("model_call_id")
+                    if isinstance(mcid, str) and mcid:
+                        scope_key = (str(ev_r["scope_kind"]), str(ev_r["scope_id"]))
+                        bucket = mdv_by_scope.setdefault(scope_key, [])
+                        if mcid not in bucket:
+                            bucket.append(mcid)
+
+                mdv_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+                for (sk, sid), mcids in mdv_by_scope.items():
+                    for start in range(0, len(mcids), 200):
+                        chunk = mcids[start : start + 200]
+                        if not chunk:
+                            continue
+                        placeholders = ", ".join(f":m{i}" for i in range(len(chunk)))
+                        params: dict[str, Any] = {"sk": sk, "sid": sid}
+                        for i, mcid in enumerate(chunk):
+                            params[f"m{i}"] = mcid
+                        for mdv_r in conn.execute(
+                            text(
+                                "SELECT scope_kind, scope_id, model_call_id, format_valid, "
+                                "fmt_json, fmt_schema, executed, first_problem "
+                                "FROM model_dispatch_validations "
+                                f"WHERE scope_kind = :sk AND scope_id = :sid AND model_call_id IN ({placeholders})"
+                            ),
+                            params,
+                        ).mappings().all():
+                            mdv_map[
+                                (str(mdv_r["scope_kind"]), str(mdv_r["scope_id"]), str(mdv_r["model_call_id"]))
+                            ] = dict(mdv_r)
 
                 session_mode_val: str | None = None
                 target_sid = (
-                    str(req_row["session_id"])
-                    if (req_row is not None and req_row.get("session_id"))
+                    verified_req.session_id
+                    if (verified_req is not None and verified_req.session_id)
                     else next(
                         (str(r["scope_id"]) for r in ev_rows if r.get("scope_kind") == "session"),
                         None,
                     )
                 )
                 if target_sid is not None:
-                    open_row = conn.execute(
-                        text(
-                            "SELECT payload FROM journal_events "
-                            "WHERE scope_kind = 'session' AND scope_id = :sid AND kind = 'session.opened' "
-                            "LIMIT 1"
+                    open_payload_raw: str | None = next(
+                        (
+                            str(r["payload"])
+                            for r in ev_rows
+                            if r.get("scope_kind") == "session"
+                            and str(r.get("scope_id")) == target_sid
+                            and r.get("kind") == "session.opened"
                         ),
-                        {"sid": target_sid},
-                    ).first()
-                    if open_row is not None:
+                        None,
+                    )
+                    if open_payload_raw is None:
+                        open_row = conn.execute(
+                            text(
+                                "SELECT payload FROM journal_events "
+                                "WHERE scope_kind = 'session' AND scope_id = :sid AND kind = 'session.opened' "
+                                "LIMIT 1"
+                            ),
+                            {"sid": target_sid},
+                        ).first()
+                        if open_row is not None:
+                            open_payload_raw = str(open_row[0])
+                    if open_payload_raw is not None:
                         try:
-                            open_p = json.loads(str(open_row[0]))
+                            open_p = json.loads(open_payload_raw)
                             if isinstance(open_p, Mapping) and isinstance(open_p.get("mode"), str):
                                 session_mode_val = open_p["mode"]
                         except ValueError:
                             pass
-
-            # Local lookup_trace (never calls Phoenix directly here; Phoenix is verified below strictly in eval!)
-            lookup_rep = lookup_trace(clean_tid, engine=services.engine)
         except (SQLAlchemyError, OSError):
             return JSONResponse(
                 status_code=500,
@@ -1604,7 +1674,7 @@ def build_operator_router(
                 headers=_NO_STORE_HEADERS,
             )
 
-        if req_row is None and not ev_rows:
+        if verified_req is None and not ev_rows:
             return JSONResponse(
                 status_code=404,
                 content=OperatorErrorResponse(
@@ -1614,8 +1684,85 @@ def build_operator_router(
                 headers=_NO_STORE_HEADERS,
             )
 
+        gaps_out: list[OperatorGapResponse] = []
+        incomplete_reasons: list[str] = []
+
+        def _add_local_gap(
+            code: str,
+            *,
+            detail_code: str | None = None,
+            event_id: str | None = None,
+        ) -> None:
+            gaps_out.append(
+                OperatorGapResponse(
+                    code=code,
+                    reason=detail_code or code,
+                    count=1,
+                    event_id=event_id,
+                    trace_id=clean_tid,
+                    model_call_id=None,
+                )
+            )
+            if code not in incomplete_reasons:
+                incomplete_reasons.append(code)
+
+        if len(req_rows) > 1:
+            _add_local_gap("duplicate_request_record")
+
+        resolved_env: Literal["client", "eval"] | None = None
+        resolved_trace_mode: str | None = None
+        resolved_request_id: str | None = None
+        resolved_scope_kind: str | None = None
+        resolved_scope_id: str | None = None
+
+        if verified_req is not None:
+            if verified_req.env in ("client", "eval"):
+                resolved_env = cast(Literal["client", "eval"], verified_req.env)
+            if verified_req.trace_mode in ("otel_eval", "local_client", "eval_untraced"):
+                resolved_trace_mode = verified_req.trace_mode
+            resolved_request_id = verified_req.request_id
+            resolved_scope_kind = verified_req.scope_kind
+            resolved_scope_id = verified_req.scope_id
+            if verified_req.outcome is None:
+                _add_local_gap("missing_request_terminal", detail_code=verified_req.duration_reason)
+            if verified_req.duration_ns is None and verified_req.outcome is not None:
+                _add_local_gap("duration_unavailable", detail_code=verified_req.duration_reason)
+            if verified_req.wait_ns is None:
+                _add_local_gap("wait_unavailable", detail_code=verified_req.wait_reason)
+
+        legacy_detected = False
+        for ev_r in ev_rows:
+            ev_env = ev_r.get("env")
+            if resolved_env is None and ev_env in ("client", "eval"):
+                resolved_env = cast(Literal["client", "eval"], ev_env)
+            ev_mode = ev_r.get("trace_mode")
+            if resolved_trace_mode is None and ev_mode in ("otel_eval", "local_client", "eval_untraced"):
+                resolved_trace_mode = str(ev_mode)
+            if resolved_request_id is None and ev_r.get("request_id") is not None:
+                resolved_request_id = str(ev_r["request_id"])
+            ev_sk = ev_r.get("scope_kind")
+            if resolved_scope_kind is None and ev_sk in ("session", "operation", "process"):
+                resolved_scope_kind = str(ev_sk)
+            if resolved_scope_id is None and ev_r.get("scope_id") is not None:
+                resolved_scope_id = str(ev_r["scope_id"])
+            ev_sv = int(ev_r["schema_version"]) if ev_r.get("schema_version") is not None else 2
+            if ev_sv < 2 or (ev_r.get("request_id") is None and ev_r.get("trace_mode") is None):
+                legacy_detected = True
+                _add_local_gap("legacy_uncorrelated_event", event_id=str(ev_r["event_id"]))
+            if ev_r.get("trace_id") != clean_tid:
+                _add_local_gap("event_trace_id_mismatch", event_id=str(ev_r["event_id"]))
+
+        if legacy_detected:
+            correlation_status = "legacy_uncorrelated"
+            local_complete = False
+        elif gaps_out:
+            correlation_status = "incomplete"
+            local_complete = False
+        else:
+            correlation_status = "correlated"
+            local_complete = True
+
         # Enforce client contour boundary: client app cannot view eval traces.
-        resolved_env = lookup_rep.env
         if effective_env == "client" and resolved_env == "eval":
             return JSONResponse(
                 status_code=404,
@@ -1630,23 +1777,6 @@ def build_operator_router(
             _normalize_raw_event(dict(r), default_env=resolved_env or effective_env)
             for r in ev_rows
         ]
-        mdv_map: dict[tuple[str, str, str], dict[str, Any]] = {
-            (str(r["scope_kind"]), str(r["scope_id"]), str(r["model_call_id"])): dict(r)
-            for r in mdv_rows
-        }
-
-        gaps_out: list[OperatorGapResponse] = [
-            OperatorGapResponse(
-                code=g.code,
-                reason=g.detail_code or g.code,
-                count=1,
-                event_id=g.event_id,
-                trace_id=clean_tid,
-                model_call_id=None,
-            )
-            for g in lookup_rep.gaps
-        ]
-        incomplete_reasons = list(lookup_rep.incomplete_reasons)
 
         # Optional Phoenix verification strictly in eval mode (01c / 05.7)!
         phoenix_status: Literal[
@@ -1662,7 +1792,7 @@ def build_operator_router(
         phoenix_err_reason: str | None = None
         verified_span_ids: set[str] | None = None
 
-        if effective_env == "client" or resolved_env == "client" or lookup_rep.trace_mode == "local_client":
+        if effective_env == "client" or resolved_env == "client" or resolved_trace_mode == "local_client":
             phoenix_status = "disabled_client"
         else:
             phx_base = _derive_phoenix_base_url(services)
@@ -1672,11 +1802,10 @@ def build_operator_router(
                 from stackhand.observability.phoenix import (
                     build_phoenix_trace_url,
                     fetch_phoenix_trace_spans,
-                    resolve_phoenix_project_node_id,
                     verify_phoenix_span_exists,
                 )
 
-                project_identifier = "default"
+                project_identifier = DEFAULT_PHOENIX_PROJECT
                 phx_timeout_s = 3.0
                 phx_headers = _derive_phoenix_headers(services)
                 phx_transport = getattr(services, "phoenix_transport", None)
@@ -1712,8 +1841,8 @@ def build_operator_router(
                         if sp.trace_id.lower() == clean_tid.lower()
                     }
                     root_span_id = (
-                        str(req_row["root_span_id"]).lower()
-                        if (req_row is not None and req_row.get("root_span_id"))
+                        verified_req.root_span_id.lower()
+                        if (verified_req is not None and verified_req.root_span_id)
                         else None
                     )
                     span_found = bool(verified_span_ids)
@@ -1736,7 +1865,7 @@ def build_operator_router(
 
                     if span_found:
                         phoenix_status = "verified"
-                        project_node_id = resolve_phoenix_project_node_id(
+                        project_node_id = _resolve_cached_phoenix_project_node_id(
                             phx_base,
                             project_name=project_identifier,
                             timeout_s=min(phx_timeout_s, 3.0),
@@ -1805,51 +1934,59 @@ def build_operator_router(
                     except ValueError:
                         continue
 
-        scope_kind = lookup_rep.scope_kind or (
-            str(req_row["scope_kind"]) if req_row is not None else (norm_events[0]["scope_kind"] if norm_events else None)
+        scope_kind = resolved_scope_kind or (
+            norm_events[0]["scope_kind"] if norm_events else None
         )
-        scope_id = lookup_rep.scope_id or (
-            str(req_row["scope_id"]) if req_row is not None else (norm_events[0]["scope_id"] if norm_events else None)
+        scope_id = resolved_scope_id or (
+            norm_events[0]["scope_id"] if norm_events else None
         )
         session_id = (
-            str(req_row["session_id"])
-            if (req_row is not None and req_row.get("session_id"))
+            verified_req.session_id
+            if (verified_req is not None and verified_req.session_id)
             else (scope_id if scope_kind == "session" else None)
         )
         t_path = _infer_task_path(
-            request_kind=str(req_row["request_kind"]) if (req_row is not None and req_row.get("request_kind")) else None,
+            request_kind=verified_req.request_kind if verified_req is not None else None,
             scope_kind=scope_kind or "session",
             session_mode=session_mode_val,
             events=norm_events,
         )
 
-        dur_ns = req_row.get("duration_ns") if req_row is not None else None
+        dur_ns = verified_req.duration_ns if verified_req is not None else None
         dur_ms = (float(dur_ns) / 1e6) if _is_non_neg_int(dur_ns) else None
-        dur_reason = _safe_code(req_row.get("duration_reason")) if (req_row is not None and dur_ms is None) else None
+        dur_reason = (
+            _safe_code(verified_req.duration_reason)
+            if (verified_req is not None and dur_ms is None)
+            else None
+        )
 
-        wait_ns = req_row.get("wait_ns") if req_row is not None else None
+        wait_ns = verified_req.wait_ns if verified_req is not None else None
         wait_ms = (float(wait_ns) / 1e6) if _is_non_neg_int(wait_ns) else None
-        wait_reason = _safe_code(req_row.get("wait_reason")) if (req_row is not None and wait_ms is None) else None
+        wait_reason = (
+            _safe_code(verified_req.wait_reason)
+            if (verified_req is not None and wait_ms is None)
+            else None
+        )
 
-        outcome_val = _safe_code(req_row.get("outcome")) if req_row is not None else None
-        close_reason_val = _safe_code(req_row.get("close_reason")) if req_row is not None else None
+        outcome_val = _safe_code(verified_req.outcome) if verified_req is not None else None
+        close_reason_val = _safe_code(verified_req.close_reason) if verified_req is not None else None
 
         detail = OperatorTraceDetailResponse(
             snapshot_id=snap_id,
             captured_at_utc=captured_at,
             trace_id=clean_tid,
-            trace_mode=lookup_rep.trace_mode,
+            trace_mode=resolved_trace_mode,
             env=resolved_env,
-            request_id=lookup_rep.request_id,
+            request_id=resolved_request_id,
             scope_kind=scope_kind,
             scope_id=scope_id,
             session_id=session_id,
             path=t_path,
             outcome=outcome_val,
             close_reason=close_reason_val,
-            correlation_status=lookup_rep.correlation_status,
-            complete=lookup_rep.complete and phoenix_status not in ("missing_in_phoenix", "unreachable", "http_error"),
-            incomplete=lookup_rep.incomplete or phoenix_status in ("missing_in_phoenix", "unreachable", "http_error"),
+            correlation_status=correlation_status,
+            complete=local_complete and phoenix_status not in ("missing_in_phoenix", "unreachable", "http_error"),
+            incomplete=(not local_complete) or phoenix_status in ("missing_in_phoenix", "unreachable", "http_error"),
             duration_ms=dur_ms,
             duration_reason=dur_reason,
             wait_ms=wait_ms,

@@ -33,7 +33,6 @@ from stackhand.app.db import (
     normalize_utc_timestamp,
     open_independent_session,
     open_readonly_sqlite_engine,
-    session_factory,
     utc_now_iso,
 )
 from stackhand.app.graph_adapter import (
@@ -152,6 +151,7 @@ from stackhand.app.journal import (
     TelemetryParentContext,
     TraceMode,
     assert_no_secrets,
+    build_verified_request_record,
     make_local_trace_id,
     make_request_id,
     redact_secrets,
@@ -623,6 +623,7 @@ __all__ = [
     "build_scripted_work_graph",
     "build_stand_config",
     "build_uvicorn_log_config",
+    "build_verified_request_record",
     "check_phoenix_otlp_smoke",
     "close_logger_handlers",
     "compare_manifest_identities",
@@ -668,7 +669,6 @@ __all__ = [
     "sanitize_validation_errors",
     "save_observations_bundle",
     "scrub_secret_text",
-    "session_factory",
     "utc_now_iso",
     "validate_card_draft",
     "validate_handle_error",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ServerSandboxConfig } from "../../api/types";
 import {
   QUICK_ADD_TAGS,
@@ -20,6 +20,16 @@ export function PassportPresenceSection({
   const [customTag, setCustomTag] = useState("");
   const [tagInputError, setTagInputError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const validation = validatePassportLocal(server.passport);
   const nameWords = countWords(server.passport.server_name);
@@ -78,15 +88,20 @@ export function PassportPresenceSection({
 
   const handleCopy = async (key: string, text: string) => {
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(text);
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        return;
       }
+      await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      window.setTimeout(() => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
         setCopiedKey((curr) => (curr === key ? null : curr));
       }, 1500);
     } catch {
-      setCopiedKey(key);
+      // Clipboard write failed or was denied; do not show false copied confirmation.
     }
   };
 

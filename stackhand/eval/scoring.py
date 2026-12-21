@@ -26,13 +26,13 @@ from typing import Any, Literal
 
 from stackhand.agents import count_words
 from stackhand.app.journal import JournalStore, StoredJournalEvent
+from stackhand.eval._common import as_mapping
+from stackhand.eval._common import metric_category as _metric_category
 from stackhand.eval.judge import local_error_group_key
 from stackhand.eval.package import (
     DIAGNOSTIC_JUDGE_METRICS,
     DIAGNOSTIC_RB_METRICS,
     E2E_STATE_METRIC,
-    PRIMARY_JUDGE_METRICS,
-    PRIMARY_RB_METRICS,
 )
 from stackhand.handles import evaluate_trajectory
 
@@ -682,7 +682,8 @@ def _infer_format_from_output(output: Mapping[str, Any] | None) -> tuple[int, in
         call0 = raw_calls[0]
         if not isinstance(call0, Mapping):
             return (0, 0)
-        fn = call0.get("function") if isinstance(call0.get("function"), Mapping) else call0
+        raw_fn = call0.get("function")
+        fn = as_mapping(raw_fn) if isinstance(raw_fn, Mapping) else call0
         if not isinstance(fn.get("name"), str) or not fn.get("name"):
             return (0, 0)
         if not isinstance(fn.get("arguments"), Mapping):
@@ -2072,18 +2073,37 @@ def evaluate_rb_metric(
             )
         tags = spec.get("tags") or spec.get("expected_tags")
         if isinstance(tags, list) and tags:
+            declared_paths = [
+                p
+                for p in (
+                    list(spec.get("declared_paths") or ())
+                    + list(spec.get("form_backup_paths") or ())
+                    + list(spec.get("form_log_paths") or ())
+                )
+                if isinstance(p, str) and p
+            ]
             traj = evaluate_trajectory(
                 handle_calls,
                 tags=tags,
-                form_backup_paths=spec.get("form_backup_paths") or (),
-                form_log_paths=spec.get("form_log_paths") or (),
+                declared_paths=declared_paths,
             )
-            if not traj.ok:
+            if not traj.complete:
+                missing_items = [
+                    {"handle": call.handle, "path": call.path}
+                    for call in sorted(traj.missing, key=lambda c: (c.handle, c.path or ""))
+                ]
+                details: dict[str, Any] = {"missing": missing_items}
+                if traj.invalid_handles:
+                    details["invalid_handles"] = sorted(traj.invalid_handles)
                 return CheckResult(
                     metric=metric,
                     status="fail",
-                    reason=f"Missing mandatory checklist checks: {traj.missing}",
-                    details={"missing": list(traj.missing)},
+                    reason=(
+                        f"Missing mandatory checklist checks: {traj.missing}"
+                        if traj.missing
+                        else f"Invalid inspector handles in checklist: {sorted(traj.invalid_handles)}"
+                    ),
+                    details=details,
                     model_error=True,
                 )
         return CheckResult(
@@ -2144,7 +2164,7 @@ def evaluate_rb_metric(
                 else:
                     flat_expected.add(str(item))
             known_others = {str(x) for x in (spec.get("all_servers") or ())} | flat_expected
-            bindings = {s: {} for s in known_others}
+            bindings: dict[str, dict[str, Any]] = {s: {} for s in known_others}
             matched = _match_direct_servers_in_text(question, bindings)
             wrong = matched - flat_expected
             if wrong:
@@ -2407,24 +2427,6 @@ class SummaryRow:
         return asdict(self)
 
 
-def _metric_category(metric: str) -> str:
-    if metric in PRIMARY_RB_METRICS or metric == "insp-fields:tags":
-        return "primary_rb"
-    if metric in PRIMARY_JUDGE_METRICS:
-        return "primary_judge"
-    if metric == E2E_STATE_METRIC:
-        return "e2e_state"
-    if metric == "e2e":
-        return "e2e_composite"
-    if metric in DIAGNOSTIC_RB_METRICS:
-        return "diagnostic_rb"
-    if metric in DIAGNOSTIC_JUDGE_METRICS:
-        return "diagnostic_judge"
-    if metric in ("fmt-json", "fmt-schema"):
-        return "format"
-    return "other"
-
-
 def aggregate_leaf_repeat_metric(
     metric: str,
     observations: Sequence[MetricObservation],
@@ -2575,7 +2577,7 @@ class ChainReportRecord:
     status: OutcomeStatus
     passed_turns: int
     total_turns: int
-    first_divergence: dict[str, Any] | None = None
+    first_divergence: dict[str, Any] | str | None = None
     last_proven_turn: int | None = None
     turns: tuple[dict[str, Any], ...] = ()
 

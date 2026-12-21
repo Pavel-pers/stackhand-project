@@ -1528,17 +1528,6 @@ class TurnRunner:
             "gpu_cost_usd": cost_usd,
         }
 
-    def _measure_gpu_interval(
-        self,
-        start_ns: int,
-        end_ns: int,
-        *,
-        is_fixture: bool,
-    ) -> tuple[int | None, str | None]:
-        """Backward-compatible wrapper returning `(gpu_ns, gpu_time_source)`."""
-        details = self._measure_gpu_interval_details(start_ns, end_ns, is_fixture=is_fixture)
-        return (details["gpu_ns"], details["gpu_time_source"])
-
     def _now_iso(self) -> str:
         return _format_utc_timestamp(self._utc_now())
 

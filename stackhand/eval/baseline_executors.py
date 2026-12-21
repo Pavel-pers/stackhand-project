@@ -56,6 +56,7 @@ from stackhand.app.schemas import CreateSessionRequest
 from stackhand.app.servers import ServerRepository, TransportCredentials, validate_server_form
 from stackhand.app.sessions import SessionManager
 from stackhand.app.telemetry import TelemetryRecorder
+from stackhand.eval._common import as_mapping
 from stackhand.eval.holdout import (
     apply_holdout_live_stand_setup,
     build_holdout_live_stand_plan,
@@ -136,6 +137,7 @@ from stackhand.handles import (
     HostObservationProfile,
     HostReader,
     HostRuntimeContext,
+    SshAttemptObserver,
     SystemToolkitInstaller,
     ToolkitCatalogRegistry,
     TransportFailure,
@@ -253,7 +255,12 @@ class PooledHostReader(HostReader):
         self._session: HostSession | None = None
 
     @contextlib.asynccontextmanager
-    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[HostSession]:
+    async def open_session(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> AsyncIterator[HostSession]:
         timeout_val = float(timeout_s)
         async with self._lock:
             timeout_cm = asyncio.timeout(timeout_val)
@@ -262,7 +269,7 @@ class PooledHostReader(HostReader):
                     if self._conn is None or self._conn.is_closed() or self._session is None:
                         await self._drop_unlocked()
                         connect_s = max(0.1, (timeout_val - self.retry_delay_s) / 2.0) if timeout_val > self.retry_delay_s else max(0.05, timeout_val)
-                        self._conn = await self._connect(connect_s)
+                        self._conn = await self._connect(connect_s, attempt_observer=attempt_observer)
                         self._session = HostSession(self._conn)
                     try:
                         yield self._session
@@ -1174,7 +1181,7 @@ def _make_manifest_identity(
         repeat=int(item.repeat),
         build=BuildIdentity(
             ollama_version=build_id.ollama_version,
-            model_name=build_id.candidate_id,
+            model_name=build_id.candidate_id or build_id.model_tag or "unknown",
             model_version=build_id.model_tag,
             model_digest=build_id.runtime_tag_digest or "unverified",
             modelfile_hash=build_id.modelfile_sha256,
@@ -1517,7 +1524,7 @@ class _RecordingSessionGraphRunner(LangGraphSessionRunner):
                 and active_snap.get("trace_id") != trace_id
                 and pre_values
             ):
-                pre_ws_obj = pre_values.get("work_state") if isinstance(pre_values.get("work_state"), Mapping) else {}
+                pre_ws_obj = as_mapping(pre_values.get("work_state"))
                 wp_snap: dict[str, Any] = {
                     "kind": "wait_prompt",
                     "trace_id": trace_id,
@@ -1745,7 +1752,7 @@ def _extract_final_candidate_output(
 
     for ev in reversed(executed):
         tname = str(ev.payload.get("name") or "")
-        args = ev.payload.get("args") if isinstance(ev.payload.get("args"), Mapping) else {}
+        args = as_mapping(ev.payload.get("args"))
         if wanted_tools is not None and tname not in wanted_tools:
             continue
         if expected_role is not None:
@@ -2097,10 +2104,8 @@ def build_working_e2e_executor(
         raw_stand = str(inp.get("stand") or item.stand or "M")
         # working_e2e always executes in a work chat with servers in SQLite (access-lost/01 uses Stand M records)
         eff_stand: StandName = (
-            raw_stand
-            if raw_stand in ("M", "K", "K-20")
-            else "M"
-        )  # type: ignore[assignment]
+            "K" if raw_stand == "K" else ("K-20" if raw_stand == "K-20" else "M")
+        )
         raw_records = inp.get("sqlite_records")
         seed_records = (
             [dict(r) for r in raw_records]
@@ -2327,8 +2332,8 @@ def build_working_e2e_executor(
                     for step in (lv.script or ()):
                         if not isinstance(step, Mapping):
                             continue
-                        wait_cfg = step.get("wait") if isinstance(step.get("wait"), Mapping) else {}
-                        reply_cfg = step.get("reply") if isinstance(step.get("reply"), Mapping) else {}
+                        wait_cfg = as_mapping(step.get("wait"))
+                        reply_cfg = as_mapping(step.get("reply"))
                         if (
                             wait_cfg.get("event") == "question"
                             and reply_cfg.get("kind") == "reply"
@@ -2608,6 +2613,7 @@ def _resolve_add_server_e2e_spec(
             init_recs = ()
 
     # Target host(s) & form descriptions
+    targets: tuple[tuple[str, str, str], ...]
     if test_id in ("init/e2e/1c-site/02-confirm-record-probes", "init/e2e/1c-site/05-confirm-probes"):
         targets = (
             ("srv-1c", _ADD_HOST_DEFAULTS["srv-1c"][0], _ADD_HOST_DEFAULTS["srv-1c"][1]),

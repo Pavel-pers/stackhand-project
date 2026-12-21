@@ -91,7 +91,7 @@ if TYPE_CHECKING:
         validate_strict_manifest_schedule_and_params,
         write_i12_adr008_artifacts,
     )
-    from stackhand.inference.o02_t09_live import (
+    from stackhand.inference.stand.o02_t09_live import (
         DEFAULT_O02_T09_JSON_FILENAME,
         DEFAULT_O02_T09_MD_FILENAME,
         EXPECTED_QWEN38_TAG_DIGEST,
@@ -119,7 +119,7 @@ if TYPE_CHECKING:
         verify_stand_identity_and_vram,
         write_o02_t09_artifacts,
     )
-    from stackhand.inference.o06_reconciliation import (
+    from stackhand.inference.stand.o06_reconciliation import (
         CANONICAL_ROLE_KEYS,
         DEFAULT_O06_HOLDOUT_PLANNED_UNITS,
         DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME,
@@ -148,6 +148,13 @@ if TYPE_CHECKING:
         verify_o06_manifest_and_params,
         write_o06_reconciliation_artifacts,
     )
+from stackhand.inference.calibration import (
+    CONTROL_TOOLS,
+    ControlInputCase,
+    build_calibration_cases,
+    build_exact_token_control_input,
+    build_short_control_input,
+)
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.codec import (
     build_chat_ollama,
@@ -157,13 +164,8 @@ from stackhand.inference.codec import (
     serialize_raw_ollama_tool_calls_json,
 )
 from stackhand.inference.context import (
-    CONTROL_TOOLS,
     ContextBudgetGate,
     ContextBudgetResult,
-    ControlInputCase,
-    build_calibration_cases,
-    build_exact_token_control_input,
-    build_short_control_input,
     check_context_budget,
 )
 from stackhand.inference.gpu_sampler import (
@@ -785,12 +787,12 @@ def __getattr__(name: str) -> Any:
         globals()[name] = value
         return value
     if name in _O02_T09_LAZY_EXPORTS:
-        module = import_module("stackhand.inference.o02_t09_live")
+        module = import_module("stackhand.inference.stand.o02_t09_live")
         value = getattr(module, name)
         globals()[name] = value
         return value
     if name in _O06_RECONCILIATION_LAZY_EXPORTS:
-        module = import_module("stackhand.inference.o06_reconciliation")
+        module = import_module("stackhand.inference.stand.o06_reconciliation")
         value = getattr(module, name)
         globals()[name] = value
         return value

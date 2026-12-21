@@ -68,7 +68,7 @@ def build_arg_parser(environ: Mapping[str, str] | None = None) -> argparse.Argum
     parser.add_argument(
         "--stackhand-db",
         default=default_stackhand_db,
-        help="Path to Stackhand SQLite database (used for offline SQLite fallback in S-P2+).",
+        help="Path to Stackhand SQLite database (used for offline SQLite fallback when Stackhand is stopped).",
     )
     parser.add_argument(
         "--ollama-url",

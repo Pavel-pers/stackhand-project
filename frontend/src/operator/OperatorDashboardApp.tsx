@@ -4,7 +4,6 @@ import { createOperatorApiClient, type OperatorApiClient } from "./api";
 import { EChartSvg, type EChartClickPayload, type OperatorChartOption } from "./EChartSvg";
 import { OutcomeEnumPill, PathEnumPill, RequestsEnumLegend } from "./EnumBadges";
 import {
-  classifyEventFamily,
   isKeyTraceEventKind,
   lookupOutcomeEnum,
   lookupPathEnum,
@@ -38,7 +37,6 @@ import type {
 
 export {
   buildOperatorTracePath,
-  classifyEventFamily,
   isKeyTraceEventKind,
   lookupOutcomeEnum,
   lookupPathEnum,

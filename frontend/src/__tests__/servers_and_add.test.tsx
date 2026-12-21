@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "../App";
 import type { ServerDetailResponse, ServerListItem, SessionSnapshotResponse } from "../api/types";
+import { ReplaceChatModal } from "../components/AddServerFormView";
 import { normalizeClientIp } from "../utils/ip";
 import {
   createDeferred,
@@ -952,5 +953,48 @@ describe("U-P4 Servers, Detail Race Guards, Add Form & Replacement (U-P4-T07..U-
     } finally {
       cleanupInst();
     }
+  });
+
+  it("WB-07: ReplaceChatModal blocks Escape and backdrop dismissal while confirming is true", () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    const pending = {
+      admissionId: "adm-1",
+      ip: "192.0.2.50",
+      user: "ops",
+      description: "Тестовый сервер",
+      targetReplaceSessionId: "sess-active-1",
+      targetTitle: "Текущий чат",
+      createCommandId: "cmd-create-1",
+    };
+
+    const { rerender, container } = render(
+      <ReplaceChatModal
+        pending={pending}
+        confirming={true}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    const backdrop = container.querySelector(".registry-shade");
+    expect(backdrop).not.toBeNull();
+    fireEvent.click(backdrop!);
+    expect(onCancel).not.toHaveBeenCalled();
+
+    rerender(
+      <ReplaceChatModal
+        pending={pending}
+        confirming={false}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    fireEvent.click(backdrop!);
+    expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });

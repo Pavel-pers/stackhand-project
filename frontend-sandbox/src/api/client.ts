@@ -13,7 +13,6 @@ import {
   type StandId,
   type StandsListResponse,
   type ValidationIssue,
-  type ValidationResponse,
 } from "./types";
 
 export class SandboxApiError extends Error {
@@ -164,15 +163,6 @@ export async function fetchStatus(): Promise<SandboxStatusResponse> {
 export async function fetchState(): Promise<AppliedStateSnapshot> {
   return requestJson<AppliedStateSnapshot>(SANDBOX_API_ROUTES.state, {
     cache: "no-store",
-  });
-}
-
-export async function validateState(
-  state: SandboxDesiredState,
-): Promise<ValidationResponse> {
-  return requestJson<ValidationResponse>(SANDBOX_API_ROUTES.validate, {
-    method: "POST",
-    body: JSON.stringify(state),
   });
 }
 

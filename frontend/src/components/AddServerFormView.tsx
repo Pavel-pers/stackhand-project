@@ -23,22 +23,34 @@ export function ReplaceChatModal({
 
   useEffect(() => {
     cancelBtnRef.current?.focus({ preventScroll: true });
+  }, []);
 
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onCancel();
+        if (!confirming) {
+          onCancel();
+        }
         return;
       }
       handleFocusTrapKeyDown(event, dialogRef.current);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  }, [confirming, onCancel]);
 
   return (
     <div className="sh-warningboard registry-overlay">
-      <div className="registry-shade" aria-hidden="true" onClick={onCancel} />
+      <div
+        className="registry-shade"
+        aria-hidden="true"
+        onClick={() => {
+          if (!confirming) {
+            onCancel();
+          }
+        }}
+      />
       <div
         ref={dialogRef}
         className="sh-dialog"

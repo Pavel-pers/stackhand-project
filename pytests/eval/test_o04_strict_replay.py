@@ -27,6 +27,7 @@ from pytest_httpx import HTTPXMock
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from pytests.eval.conftest import aresolve_maybe_awaitable
 from stackhand.agents import (
     AddGraphDeps,
     HandleExecutionOutput,
@@ -95,6 +96,7 @@ from stackhand.handles import (
     HandleError,
     Observation,
     TransportFailure,
+    Window,
 )
 from stackhand.inference import (
     QWEN38_27B_PROFILE,
@@ -288,7 +290,7 @@ def _make_ni_local_package(
         input_data=inp,
         expected_raw=None,
         expected_action=None,
-        metrics=(),
+        metrics={},
     )
     return pkg, lv
 
@@ -315,7 +317,7 @@ async def _record_two_request_work_chat_bundle(
         data=[{"cpu_pct": 14.2, "mem_pct": 41.0}],
     )
     obs_q2 = Observation(
-        period={"start": "2026-04-10T08:00:00Z", "end": "2026-04-10T09:05:00Z"},
+        period=Window(start="2026-04-10T08:00:00Z", end="2026-04-10T09:05:00Z"),
         data=[{"mount": "/var/lib/postgresql", "used_pct": 81.0}],
         warnings=["partial_window_warning"],
         truncated=True,
@@ -657,26 +659,28 @@ async def test_o01_t09_direct_node_isolate_two_repeats_baseline_seq_and_zero_sli
         metrics=("local-handle-choice",),
         diagnostic_metrics=(),
     )
-    ni_out = await ni_exec(
-        item,
-        RunBuildIdentity(
-            candidate_id="qwen38-27b",
-            model_tag=QWEN38_27B_PROFILE.model_tag,
-            runtime_tag_digest="sha256:eval-stand-placeholder",
-            gguf_sha256="a" * 64,
-            modelfile_sha256="b" * 64,
-            ollama_version="0.40.21",
-            num_ctx=QWEN38_27B_PROFILE.num_ctx,
-            num_predict=QWEN38_27B_PROFILE.num_predict,
-            temperature=QWEN38_27B_PROFILE.temperature,
-            top_p=QWEN38_27B_PROFILE.top_p,
-            top_k=QWEN38_27B_PROFILE.top_k,
-            think=QWEN38_27B_PROFILE.think,
-            truncate=QWEN38_27B_PROFILE.truncate,
-            seed=42,
-        ),
-        {"local": load_local_agent_prompt().text},
-        {"local": "1" * 64},
+    ni_out = await aresolve_maybe_awaitable(
+        ni_exec(
+            item,
+            RunBuildIdentity(
+                candidate_id="qwen38-27b",
+                model_tag=QWEN38_27B_PROFILE.model_tag,
+                runtime_tag_digest="sha256:eval-stand-placeholder",
+                gguf_sha256="a" * 64,
+                modelfile_sha256="b" * 64,
+                ollama_version="0.40.21",
+                num_ctx=QWEN38_27B_PROFILE.num_ctx,
+                num_predict=QWEN38_27B_PROFILE.num_predict,
+                temperature=QWEN38_27B_PROFILE.temperature,
+                top_p=QWEN38_27B_PROFILE.top_p,
+                top_k=QWEN38_27B_PROFILE.top_k,
+                think=QWEN38_27B_PROFILE.think,
+                truncate=QWEN38_27B_PROFILE.truncate,
+                seed=42,
+            ),
+            {"local": load_local_agent_prompt().text},
+            {"local": "1" * 64},
+        )
     )
     assert len(injected_stores) == 1
     assert ni_out["request_id"] is not None
@@ -905,7 +909,7 @@ async def test_o03_t05_eval_journal_dispatch_sink_invalid_param_zero_override_an
         },
         expected_raw=None,
         expected_action=None,
-        metrics=(),
+        metrics={},
     )
     client_i = _make_scripted_client(
         [
@@ -1130,9 +1134,14 @@ async def test_o04_t02_mr1e_work01_exact_run2_read2_and_wrong_window_or_run_reje
 
     w1 = {"start": "2026-04-10T08:00:00Z", "end": "2026-04-10T09:00:00Z"}
     w2 = {"start": "2026-04-10T09:00:00Z", "end": "2026-04-10T10:00:00Z"}
-    obs_r1 = Observation(period=w1, data=[{"mount": "/", "used_pct": 45.0}], warnings=[], truncated=False)
+    obs_r1 = Observation(
+        period=Window(start=w1["start"], end=w1["end"]),
+        data=[{"mount": "/", "used_pct": 45.0}],
+        warnings=[],
+        truncated=False,
+    )
     obs_r2 = Observation(
-        period=w2,
+        period=Window(start=w2["start"], end=w2["end"]),
         data=[{"mount": "/", "used_pct": 81.0}],
         warnings=["retention_gap_warning"],
         truncated=True,
@@ -2175,7 +2184,7 @@ async def test_o04_t08_five_boundary_isolation_positive_selftest_client_export_a
         assert e_ol.value.boundary == "model_http"
 
         with pytest.raises(ExternalBoundaryViolationError) as e_jd:
-            CodexJudgeClient().invoke("sys", "{}")
+            CodexJudgeClient().invoke(system_prompt="sys", user_json="{}")
         assert e_jd.value.boundary == "codex_judge"
 
         with pytest.raises(ExternalBoundaryViolationError) as e_ssh:
@@ -2184,12 +2193,8 @@ async def test_o04_t08_five_boundary_isolation_positive_selftest_client_export_a
 
         with pytest.raises(ExternalBoundaryViolationError) as e_inst:
             await SystemToolkitInstaller().install(
-                operation_id="op",
-                server_id="srv",
-                manifest_version="1",
+                intent=None,  # type: ignore[arg-type]
                 credentials=None,  # type: ignore[arg-type]
-                supported_tags=("host",),
-                spec=None,  # type: ignore[arg-type]
             )
         assert e_inst.value.boundary == "toolkit_installer"
 
@@ -3207,7 +3212,7 @@ def test_e_f18_summary_ledger_and_manifest_all_three_ssh_key_ids(tmp_path: Path)
             "metrics": ["local-handle-choice"],
         },
     ]
-    seeds = {leaf["test_id"]: {"1": 1000 + idx} for idx, leaf in enumerate(selected_leaves)}
+    seeds = {str(leaf["test_id"]): {"1": 1000 + idx} for idx, leaf in enumerate(selected_leaves)}
     manifest = build_reproducible_manifest(
         run_id="e-f18-all-ssh-keys",
         portion="minimum",

@@ -19,18 +19,19 @@ from stackhand.app.journal import scrub_secret_text
 from stackhand.eval.stand_provision import (
     DEFAULT_EVAL_SEED_KEY_PATH,
     DEFAULT_KNOWN_HOSTS_PATH,
-    DEFAULT_TOPOLOGY_PATH,
-    FORBIDDEN_STAND_HOSTS,
-    FORBIDDEN_STAND_IPS,
-    ForbiddenStandHostError,
     StandTopology,
-    assert_not_clean_probe,
 )
 from stackhand.sandbox.cert_builder import build_self_signed_cert
+from stackhand.sandbox.guardrails import (
+    ALLOWED_LIVE_VPS_HOSTS,
+    PROTECTED_SSH_ACCOUNTS,
+    assert_allowed_live_target,
+)
+from stackhand.sandbox.guardrails import (
+    ForbiddenHostError as SandboxForbiddenHostError,
+)
 from stackhand.sandbox.history_builder import HistoryBundle
 from stackhand.sandbox.models import (
-    ALLOWED_LIVE_VPS_HOSTS,
-    DEFAULT_BASTION_IPS,
     MAX_PROCESS_NAME_BYTES,
     MAX_RAM_PCT,
     HostLiveState,
@@ -39,18 +40,11 @@ from stackhand.sandbox.models import (
     SshAccessLiveState,
     WebLiveState,
 )
-from stackhand.sandbox.models import (
-    ForbiddenHostError as SandboxForbiddenHostError,
-)
 
-PROTECTED_SSH_ACCOUNTS: tuple[str, ...] = ("root", "eval-seed", "evalbot")
 SSHD_SANDBOX_DROPIN_PATH = "/etc/ssh/sshd_config.d/10-stackhand-sandbox.conf"
 SSHD_SANDBOX_DROPIN_MODE = 0o644
 LOAD_SERVICE_NAME = "stackhand-sandbox-load.service"
 LOAD_WORKER_PATH = "/usr/local/libexec/stackhand-sandbox-load.py"
-PORTS_SERVICE_NAME = "stackhand-sandbox-ports.service"
-PORTS_WORKER_PATH = "/usr/local/libexec/stackhand-sandbox-ports.py"
-SANDBOX_STATE_FILE = "/var/lib/stackhand-sandbox/state.json"
 WEB01_SSL_CERT_PATH = "/etc/nginx/ssl/example-trade.crt"
 WEB01_SSL_KEY_PATH = "/etc/nginx/ssl/example-trade.key"
 WEB01_NGINX_SITE_AVAIL = "/etc/nginx/sites-available/example-trade.ru"
@@ -124,107 +118,6 @@ class RemoteCommandRunner(Protocol):
         script_source: str,
         timeout_s: float = 60.0,
     ) -> RemoteExecResult: ...
-
-
-def _collect_forbidden_infra_ips(
-    *,
-    topology: StandTopology | None = None,
-    topology_path: Path | str | None = None,
-) -> tuple[frozenset[str], frozenset[str]]:
-    clean_ips: set[str] = set(FORBIDDEN_STAND_IPS)
-    bastion_ips: set[str] = set(DEFAULT_BASTION_IPS)
-
-    if topology is not None and "bastion-svc" in topology.hosts:
-        bastion = topology.get_host("bastion-svc")
-        bastion_ips.update({bastion.public_ip, bastion.vpc_ip, bastion.stand_ip})
-
-    raw_path = (
-        Path(topology_path)
-        if topology_path is not None
-        else (topology.source_path if topology is not None else DEFAULT_TOPOLOGY_PATH)
-    )
-    if raw_path.is_file():
-        try:
-            raw = json.loads(raw_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = None
-        if isinstance(raw, dict) and isinstance(raw.get("vps_hosts"), dict):
-            vps_hosts = raw["vps_hosts"]
-            for key, dest in (("clean-probe", clean_ips), ("bastion-svc", bastion_ips)):
-                entry = vps_hosts.get(key)
-                if isinstance(entry, dict):
-                    for fld in ("public_ip", "vpc_ip", "stand_ip"):
-                        val = entry.get(fld)
-                        if isinstance(val, str) and val.strip():
-                            dest.add(val.strip())
-
-    return frozenset(clean_ips), frozenset(bastion_ips)
-
-
-def assert_allowed_live_target(
-    host_name: str,
-    *ips: str | None,
-    topology: StandTopology | None = None,
-    topology_path: Path | str | None = None,
-) -> None:
-    """Enforce hard infrastructure guardrails BEFORE opening any SSH connection.
-
-    Strictly forbids ``clean-probe``, ``bastion-svc`` (by name or IP), and any host outside
-    ``ALLOWED_LIVE_VPS_HOSTS`` (``web-01``, ``srv-1c``, ``acc-01``, ``gw-01``, ``cafe-05``).
-    """
-    clean_name = host_name.strip().lower()
-    cleaned_ips = [raw.strip() for raw in ips if isinstance(raw, str) and raw.strip()]
-    clean_probe_ips, bastion_ips = _collect_forbidden_infra_ips(
-        topology=topology,
-        topology_path=topology_path,
-    )
-
-    try:
-        assert_not_clean_probe(host_name, *cleaned_ips)
-    except ForbiddenStandHostError as exc:
-        raise SandboxForbiddenHostError(
-            f"Хост {host_name!r} (clean-probe) строго запрещён для SSH-мутаций песочницы.",
-            host=host_name,
-            ip=cleaned_ips[0] if cleaned_ips else None,
-        ) from exc
-
-    if clean_name in FORBIDDEN_STAND_HOSTS:
-        raise SandboxForbiddenHostError(
-            "Хост clean-probe строго запрещён для SSH-мутаций песочницы.",
-            host=host_name,
-            ip=cleaned_ips[0] if cleaned_ips else None,
-        )
-
-    for ip_val in cleaned_ips:
-        if ip_val in clean_probe_ips:
-            raise SandboxForbiddenHostError(
-                f"Адрес {ip_val} принадлежит clean-probe и строго запрещён для SSH-мутаций.",
-                host=host_name,
-                ip=ip_val,
-            )
-
-    if clean_name == "bastion-svc":
-        raise SandboxForbiddenHostError(
-            "Хост bastion-svc (WireGuard-хаб и NFS) запрещён для SSH-мутаций песочницы.",
-            host=host_name,
-            ip=cleaned_ips[0] if cleaned_ips else None,
-        )
-
-    for ip_val in cleaned_ips:
-        if ip_val in bastion_ips:
-            raise SandboxForbiddenHostError(
-                f"Адрес {ip_val} принадлежит служебному узлу bastion-svc и запрещён для SSH-мутаций.",
-                host=host_name,
-                ip=ip_val,
-            )
-
-    if host_name not in ALLOWED_LIVE_VPS_HOSTS:
-        allowed_str = ", ".join(sorted(ALLOWED_LIVE_VPS_HOSTS))
-        raise SandboxForbiddenHostError(
-            f"Целевой хост {host_name!r} не входит в разрешённый список живых VPS ({allowed_str}).",
-            host=host_name,
-            ip=cleaned_ips[0] if cleaned_ips else None,
-        )
 
 
 class AsyncSSHCommandRunner:
@@ -1672,6 +1565,7 @@ class RemoteMutator:
 
 
 __all__ = [
+    "ALLOWED_LIVE_VPS_HOSTS",
     "DOCKER_DIR_PATH",
     "DOCKER_SANDBOX_MARKER_PATH",
     "DOCKER_SOCK_PATH",

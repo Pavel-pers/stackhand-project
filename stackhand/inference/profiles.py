@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -25,8 +26,29 @@ ParserName = Literal["qwen3.5"]
 
 
 def default_repo_root() -> Path:
-    """Return the repository root containing tracked `models/inference/` artifacts."""
-    return Path(__file__).resolve().parents[2]
+    """Return the repository root containing tracked ``models/inference/`` artifacts.
+
+    Checks ``STACKHAND_REPO_ROOT`` first (allowing wheel/installed deployments outside
+    a source checkout to locate tracked artifacts) and falls back to
+    ``Path(__file__).resolve().parents[2]``.
+    """
+    env_root = os.environ.get("STACKHAND_REPO_ROOT", "").strip()
+    if env_root:
+        root = Path(env_root).expanduser().resolve()
+    else:
+        root = Path(__file__).resolve().parents[2]
+    if not (root / "models" / "inference").is_dir():
+        source = (
+            f"STACKHAND_REPO_ROOT={env_root!r}"
+            if env_root
+            else f"package path fallback ({root})"
+        )
+        raise FileNotFoundError(
+            f"Tracked inference artifacts directory 'models/inference/' not found under {root} "
+            f"(resolved from {source}). Set the STACKHAND_REPO_ROOT environment variable to a "
+            "repository checkout containing models/inference/ or pass repo_root explicitly."
+        )
+    return root
 
 
 def sha256_bytes(data: bytes) -> str:

@@ -1,81 +1,29 @@
-"""S-P2-T05, S-P2-T11: Reversible re-apply cleanup, POST /api/restore-stand-i, and CP-S1 smoke helper."""
+"""S-P2-T05: Reversible re-apply cleanup and POST /api/restore-stand-i."""
 
 from __future__ import annotations
 
 import ast
 import asyncio
-import json
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 import httpx
 import pytest
 
+from pytests.sandbox._fakes import GatedApplyBackend, RecordingSSHRunner, parse_sse_frames
 from stackhand.app.api import create_app
 from stackhand.app.db import create_schema, create_sqlite_engine
-from stackhand.handles import HANDLES_BY_NAME, Observation
 from stackhand.sandbox.api import create_sandbox_app
 from stackhand.sandbox.engine import ALL_LIVE_RESTORE_HOSTS, LiveApplyBackend
-from stackhand.sandbox.jobs import ApplyResult, DryRunApplyBackend, StepCallback, utc_now_iso
-from stackhand.sandbox.models import (
-    ApplyStepEvent,
-    ForbiddenHostError,
-    SandboxDesiredState,
-    SshAccessLiveState,
-)
+from stackhand.sandbox.jobs import DryRunApplyBackend
+from stackhand.sandbox.models import SshAccessLiveState
 from stackhand.sandbox.presets import build_stand_defaults
-from stackhand.sandbox.remote_mutator import (
-    RemoteExecResult,
-    decode_embedded_payload,
-)
-from stackhand.sandbox.smoke_cp_s1 import (
-    assert_smoke_targets_safe,
-    build_cp_s1_verification_plan,
-    check_wg_stand_intact,
-    run_cp_s1_smoke,
-)
+from stackhand.sandbox.remote_mutator import decode_embedded_payload
 
 _DUMMY_PEM = (
     "-----BEGIN OPENSSH PRIVATE KEY-----\n"
     "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAAU0FOREJPWC1SRVNUb3JlLURVTU1Z\n"
     "-----END OPENSSH PRIVATE KEY-----\n"
 )
-
-
-class _RecordingSSHRunner:
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    async def run_root_python(
-        self,
-        *,
-        host_name: str,
-        ip: str,
-        script_source: str,
-        timeout_s: float = 60.0,
-    ) -> RemoteExecResult:
-        del timeout_s
-        self.calls.append({"host_name": host_name, "ip": ip, "script_source": script_source})
-        return RemoteExecResult(exit_status=0, stdout=json.dumps({"ok": True, "host": host_name}), stderr="")
-
-
-def _parse_sse(raw: str) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    for block in raw.strip().split("\n\n"):
-        if not block.strip() or block.strip().startswith(":"):
-            continue
-        frame: dict[str, Any] = {}
-        for line in block.splitlines():
-            if line.startswith("id: "):
-                frame["id"] = line[4:].strip()
-            elif line.startswith("event: "):
-                frame["event"] = line[7:].strip()
-            elif line.startswith("data: "):
-                frame["data"] = json.loads(line[6:])
-        if frame:
-            frames.append(frame)
-    return frames
 
 
 @pytest.mark.asyncio
@@ -86,7 +34,7 @@ async def test_reversible_cleanup_on_reapply(tmp_path: Path) -> None:
 
     stackhand_app = create_app(env="eval")
     sh_transport = httpx.ASGITransport(app=stackhand_app)
-    runner = _RecordingSSHRunner()
+    runner = RecordingSSHRunner()
 
     backend = LiveApplyBackend(
         stackhand_url="http://127.0.0.1:8000",
@@ -146,7 +94,7 @@ async def test_restore_stand_i_api_locks_sse_purge_and_state_update(tmp_path: Pa
     key_path.write_text(_DUMMY_PEM, encoding="utf-8")
 
     # 1. Step-0 protected_install=True blocks POST /api/restore-stand-i with HTTP 409 and 0 SSH calls!
-    runner_blocked = _RecordingSSHRunner()
+    runner_blocked = RecordingSSHRunner()
     protected_transport = httpx.MockTransport(
         lambda _req: httpx.Response(
             200,
@@ -167,43 +115,8 @@ async def test_restore_stand_i_api_locks_sse_purge_and_state_update(tmp_path: Pa
     assert len(runner_blocked.calls) == 0
 
     # 2. Single-active-job lock blocks concurrent POST /api/restore-stand-i with HTTP 409!
-    class _GatedBackend:
-        def __init__(self) -> None:
-            self.started = asyncio.Event()
-            self.release = asyncio.Event()
-
-        @property
-        def is_dry_run(self) -> bool:
-            return False
-
-        async def precheck(self, state: SandboxDesiredState) -> None:
-            del state
-
-        async def apply(self, state: SandboxDesiredState, *, job_id: str, emit: StepCallback) -> ApplyResult:
-            del state, emit
-            self.started.set()
-            await self.release.wait()
-            return ApplyResult(True, 0, 0, 0, 0, [], f"done {job_id}")
-
-        async def restore_stand_i(
-            self, connection_mode: str, *, job_id: str, emit: StepCallback
-        ) -> ApplyResult:
-            del connection_mode, job_id
-            await emit(
-                ApplyStepEvent(
-                    seq=1,
-                    job_id="g",
-                    step="done",
-                    status="completed",
-                    message="ok",
-                    timestamp=utc_now_iso(),
-                    progress_pct=100,
-                )
-            )
-            return ApplyResult(True, 5, 5, 0, 5, [], "restored")
-
-    gated = _GatedBackend()
-    app_gated = create_sandbox_app(backend=gated)  # type: ignore[arg-type]
+    gated = GatedApplyBackend(dry_run=False)
+    app_gated = create_sandbox_app(backend=gated)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_gated), base_url="http://sb.test") as c:
         r_start = await c.post("/api/apply", json=build_stand_defaults("K-20", cafe_count=4).model_dump(mode="json"))
         assert r_start.status_code == 202
@@ -223,7 +136,7 @@ async def test_restore_stand_i_api_locks_sse_purge_and_state_update(tmp_path: Pa
         create_schema(engine)
         stackhand_app = create_app(env="eval", engine=engine)
         sh_transport = httpx.ASGITransport(app=stackhand_app)
-        runner_live = _RecordingSSHRunner()
+        runner_live = RecordingSSHRunner()
 
         backend_live = LiveApplyBackend(
             stackhand_url="http://127.0.0.1:8000",
@@ -256,7 +169,7 @@ async def test_restore_stand_i_api_locks_sse_purge_and_state_update(tmp_path: Pa
 
             # Stream SSE events and confirm all 5 VPSes + stackhand_sync + done + complete!
             r_sse = await sb_client.get(f"/api/jobs/{rst_job_id}/events")
-            frames = _parse_sse(r_sse.text)
+            frames = parse_sse_frames(r_sse.text)
             step_names = {f["data"]["step"] for f in frames if f.get("event") == "step"}
             assert "step0_quiesce" in step_names
             assert "stackhand_sync" in step_names
@@ -292,80 +205,3 @@ async def test_restore_stand_i_api_locks_sse_purge_and_state_update(tmp_path: Pa
             assert all(s["history_state"]["logger_mode"] == "absent" for s in state_snap["applied_state"]["servers"])
     finally:
         engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_cp_s1_smoke_helper_guards_and_wg_stand_check(tmp_path: Path) -> None:
-    """S-P2-T11: unit-verify CP-S1 smoke runner helper (clean-probe guard, wg-stand intact check, 0 live SSH)."""
-    # 1. Guardrails reject clean-probe & bastion-svc, accept all 5 allowed live VPSes.
-    assert assert_smoke_targets_safe(["web-01", "srv-1c", "acc-01", "gw-01", "cafe-05"]) == (
-        "web-01",
-        "srv-1c",
-        "acc-01",
-        "gw-01",
-        "cafe-05",
-    )
-    with pytest.raises(ForbiddenHostError):
-        assert_smoke_targets_safe(["web-01", "clean-probe"])
-    with pytest.raises(ForbiddenHostError):
-        assert_smoke_targets_safe(["bastion-svc"])
-
-    # 2. wg-stand intact comparison ignores volatile counters, flags changed IP or missing interface.
-    wg_before = "3: wg-stand: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420\n    inet 10.0.1.11/24 scope global wg-stand\n"
-    wg_same = "3: wg-stand: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420\n    inet 10.0.1.11/24 scope global wg-stand\n"
-    wg_broken = "3: wg-stand: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1420\n    inet 10.0.1.99/24 scope global wg-stand\n"
-
-    assert check_wg_stand_intact(host_name="web-01", before_wg_output=wg_before, after_wg_output=wg_same).intact is True
-    assert check_wg_stand_intact(host_name="web-01", before_wg_output=wg_before, after_wg_output=wg_broken).intact is False
-    assert check_wg_stand_intact(host_name="web-01", before_wg_output="", after_wg_output=wg_same).intact is False
-
-    # 3. Full run_cp_s1_smoke orchestration with injected doubles (0 real SSH).
-    key_path = tmp_path / "evalbot_ed25519"
-    key_path.write_text(_DUMMY_PEM, encoding="utf-8")
-    plan = build_cp_s1_verification_plan(
-        connection_mode="public",
-        now=datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC),
-    )
-    assert set(plan.target_hosts) == {"web-01", "srv-1c", "acc-01", "gw-01"}
-    assert len(plan.readbacks) >= 10
-    # Verify every planned CP-S1 handle readback strictly validates against Group H's real argument schema!
-    for spec in plan.readbacks:
-        handle = HANDLES_BY_NAME[spec.handle_name]
-        handle.arguments.model_validate(spec.arguments)
-
-    runner = _RecordingSSHRunner()
-    stackhand_app = create_app(env="eval")
-    backend = LiveApplyBackend(
-        stackhand_url="http://127.0.0.1:8000",
-        evalbot_key_path=key_path,
-        runner=runner,
-        transport=httpx.ASGITransport(app=stackhand_app),
-    )
-
-    class _FakeExecutor:
-        async def execute(
-            self,
-            handle_name: str,
-            arguments: Any,
-            reader: Any,
-            context: Any,
-        ) -> Observation:
-            del handle_name, arguments, reader, context
-            return Observation(data=[{"ok": True}], observed_at="2026-12-10T12:00:00Z", warnings=[], truncated=False)
-
-    async def _fake_wg_probe(hname: str, ip: str) -> str:
-        del ip
-        return f"3: wg-stand: <UP>\n    inet 10.0.1.{len(hname)}/24 scope global wg-stand\n"
-
-    report = await run_cp_s1_smoke(
-        plan,
-        backend=backend,
-        wg_probe=_fake_wg_probe,
-        executor=_FakeExecutor(),  # type: ignore[arg-type]
-        reader_factory=lambda h, ip: (h, ip),  # type: ignore[arg-type,return-value]
-    )
-    assert report.ok is True
-    assert report.errors == ()
-    assert len(report.wg_checks) == 4
-    assert all(chk.intact for chk in report.wg_checks)
-    assert len(report.readback_outcomes) == len(plan.readbacks)

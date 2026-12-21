@@ -1442,6 +1442,7 @@ async def _run_chain_04(
             iq_text = iq_evs[-1] if (t1_ok and iq_evs) else ""
 
             # Turn 2: Reply "да, это NAS" -> card -> confirm -> 1 install -> ready -> 1 DB record!
+            assert snap_iq.pending is not None
             await mgr.submit_input(
                 sid_add,
                 SessionInputRequest(
@@ -1955,6 +1956,7 @@ async def _run_chain_06(
             sid, _ = await _open_add_session_via_preflight(mgr, ip="10.0.1.11", description="Веб-сервер сайта")
             s1 = await mgr.get_snapshot(sid)
             t1_ok = s1.pending is not None and s1.pending.kind == "card"
+            assert s1.pending is not None
             await mgr.submit_input(
                 sid,
                 SessionInputRequest(
@@ -2858,7 +2860,11 @@ async def run_new_handles_verification(
     if isinstance(obs_full, Observation):
         items = [r for r in obs_full.data if isinstance(r, dict) and r.get("unit") == "import.service"]
         backup_items = [r for r in obs_full.data if isinstance(r, dict) and r.get("unit") == "backup.service"]
-        total_import_errors = sum(int(r.get("count", 0)) for r in items)
+        total_import_errors = sum(
+            count if isinstance(count, int) and not isinstance(count, bool) else 0
+            for r in items
+            for count in (r.get("count", 0),)
+        )
         prios_seen = {r.get("priority") for r in items}
         latest_ts = max((str(r.get("last") or "") for r in items), default="")
         full_ok = (
@@ -3055,7 +3061,7 @@ async def run_new_handles_verification(
         for vkey in ("full", "empty", "partial", "error"):
             lvar = pkg.variants[vkey]
             use_live_here = live_ollama_url is not None and vkey in ("full", "partial")
-            if use_live_here:
+            if use_live_here and live_ollama_url is not None:
                 cfg = profile.to_model_config(seed=compute_seed(tid, 1))
                 cl: AttemptClient = OllamaAttempt(cfg, base_url=live_ollama_url, timeout_s=180.0)
                 gt: ContextGateProtocol = PermissiveContextGate(num_ctx=profile.num_ctx, num_predict=profile.num_predict, profile=profile)

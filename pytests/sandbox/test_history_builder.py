@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from stackhand.app.production import extract_backup_dirs_from_passport
 from stackhand.eval.history_gen import (
     EVENT_SOURCES,
     METRIC_SOURCES,
@@ -39,6 +38,7 @@ from stackhand.handles import (
     parse_observation_stream,
     verify_manifest_readiness,
 )
+from stackhand.handles.profiles import extract_backup_dirs_from_passport
 from stackhand.sandbox.history_builder import (
     HistoryBundle,
     build_host_history_bundle,

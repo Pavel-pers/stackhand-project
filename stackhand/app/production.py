@@ -23,18 +23,16 @@ from __future__ import annotations
 import atexit
 import logging
 import os
-import re
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from fastapi import FastAPI
-from opentelemetry.sdk.trace.export import SpanExporter
 from sqlalchemy import Engine
 
 from stackhand.agents.add_graph import AddConsentPayload, AddGraphDeps, build_add_graph
@@ -94,7 +92,11 @@ from stackhand.handles.lifecycle import (
     ToolkitCatalogRegistry,
     manifest_to_install_spec,
 )
-from stackhand.handles.profiles import HostObservationProfile, ToolkitManifest
+from stackhand.handles.profiles import (
+    HostObservationProfile,
+    ToolkitManifest,
+    extract_backup_dirs_from_passport,
+)
 from stackhand.handles.ssh import Connection, HostReader, InstallPolicy, ProfileInstallPolicies
 from stackhand.inference.client import OllamaAttempt
 from stackhand.inference.context import ContextBudgetGate
@@ -106,20 +108,13 @@ from stackhand.inference.profiles import (
 from stackhand.inference.turn import ContextGateProtocol, TurnRunner
 from stackhand.inference.types import AttemptClient
 
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace.export import SpanExporter
+
 DEFAULT_PRODUCTION_MODEL_NAME: str = QWEN38_27B_PROFILE.model_tag
 DEFAULT_PRODUCTION_MANIFEST_VERSION: str = "1"
 DEFAULT_PRODUCTION_SEED: int = 42
 DEFAULT_PRODUCTION_RECURSION_LIMIT: int = 1000
-
-_BACKUP_CLAUSE_RE = re.compile(
-    r"(?:бэкап|резервн|backup|дамп|dump|nas)",
-    re.IGNORECASE,
-)
-_POSIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9_.\-/])(/[A-Za-z0-9_.\-/]+)")
-_NEGATED_PREFIX_RE = re.compile(
-    r"(?:не\s+в|не\s+из|не\s+на|не|вместо|отсутств\w*|нет\s+в|устарел\w*)\s*$",
-    re.IGNORECASE,
-)
 
 
 def resolve_default_static_dir(repo_root: Path | None = None) -> Path | None:
@@ -166,53 +161,6 @@ def _normalize_known_hosts_str(
 
     atexit.register(_cleanup_tmp)
     return tmp_path
-
-
-def _clean_extracted_path(raw: str) -> str | None:
-    cleaned = raw.rstrip(".,;:!?)\"'»")
-    if not cleaned.startswith("/") or cleaned == "/" or "\x00" in cleaned:
-        return None
-    if "//" in cleaned:
-        cleaned = re.sub(r"/{2,}", "/", cleaned)
-    return cleaned.rstrip("/") or None
-
-
-def extract_backup_dirs_from_passport(
-    full_desc: str = "",
-    tags_full_desc: Mapping[str, str] | None = None,
-) -> tuple[str, ...]:
-    """Conservatively extract declared backup directories from confirmed passport descriptions.
-
-    Scans sentences mentioning backups/dumps/NAS and skips paths explicitly negated
-    (e.g. ``(а не в /backup)``), preserving first-seen order without duplicates.
-    """
-    texts: list[str] = []
-    if isinstance(full_desc, str) and full_desc.strip():
-        texts.append(full_desc)
-    if isinstance(tags_full_desc, Mapping):
-        for val in tags_full_desc.values():
-            if isinstance(val, str) and val.strip():
-                texts.append(val)
-
-    found: list[str] = []
-    seen: set[str] = set()
-    for block in texts:
-        for sentence in re.split(r"[\n;]+|(?<=[.!?])\s+", block):
-            if not _BACKUP_CLAUSE_RE.search(sentence):
-                continue
-            for match in _POSIX_PATH_RE.finditer(sentence):
-                prefix = sentence[max(0, match.start() - 32) : match.start()]
-                if _NEGATED_PREFIX_RE.search(prefix):
-                    continue
-                candidate = _clean_extracted_path(match.group(1))
-                if candidate is None or candidate in seen:
-                    continue
-                # Skip common non-backup system config/log directories unless explicitly under /mnt or /backup.
-                if candidate.startswith(("/etc", "/usr", "/var/log", "/proc", "/sys", "/dev")):
-                    continue
-                seen.add(candidate)
-                found.append(candidate)
-    return tuple(found)
 
 
 def build_observation_profile(
@@ -799,6 +747,8 @@ def create_production_app(
     config: AppRuntimeConfig | None = None,
     *,
     sse_keepalive_seconds: float = 15.0,
+    phoenix_base_url: str | None = None,
+    phoenix_transport: Any | None = None,
     **kwargs: Any,
 ) -> FastAPI:
     """Create the full zero-mock production FastAPI application serving SPA + REST + SSE."""
@@ -820,6 +770,10 @@ def create_production_app(
         telemetry=bundle.telemetry,
         app_logger=bundle.app_logger,
         close_logger_on_shutdown=bundle.app_logger is not None,
+        close_telemetry_on_shutdown=(kwargs.get("telemetry") is None),
+        dispose_engine_on_shutdown=(kwargs.get("engine") is None),
+        phoenix_base_url=phoenix_base_url,
+        phoenix_transport=phoenix_transport,
     )
     app.state.production = bundle
     return app

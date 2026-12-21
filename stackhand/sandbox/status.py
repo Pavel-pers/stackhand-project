@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from stackhand.app.db import utc_now_iso
 from stackhand.app.journal import scrub_secret_text
 from stackhand.eval.stand_provision import (
     DEFAULT_EVAL_SEED_KEY_PATH,
@@ -26,10 +26,6 @@ from stackhand.sandbox.models import (
 
 DEFAULT_STACKHAND_URL = "http://127.0.0.1:8000"
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
-
-
-def _utc_now_iso() -> str:
-    return datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _safe_json(resp: httpx.Response) -> Any:
@@ -262,7 +258,7 @@ class StatusChecker:
                 )
 
         return SandboxStatusResponse(
-            checked_at=_utc_now_iso(),
+            checked_at=utc_now_iso(),
             dry_run=self.dry_run,
             stackhand=stackhand_info,
             ollama=ollama_info,

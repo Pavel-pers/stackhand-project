@@ -11,7 +11,6 @@ import pytest
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 import stackhand.inference as inference_pkg
-from stackhand.app.journal import SecretLeakageError
 from stackhand.inference import (
     DEFAULT_O02_T09_JSON_FILENAME,
     DEFAULT_O02_T09_MD_FILENAME,
@@ -45,15 +44,14 @@ from stackhand.inference import (
     verify_stand_identity_and_vram,
     write_o02_t09_artifacts,
 )
-from stackhand.inference._artifacts import assert_artifact_clean
 from stackhand.inference.baseline import I12_E19_A10_README_MARKER, I12_README_MARKER
-from stackhand.inference.i11_runner import I11_README_MARKER
-from stackhand.inference.o02_t09_live import _build_arg_parser
-from stackhand.inference.o02_t09_live import main as o02_t09_main
-from stackhand.inference.stand_check import (
-    DEFAULT_STAND_REPORTS_DIR,
-    I5_STAND_CHECK_README_MARKER,
-)
+from stackhand.inference.stand._artifacts import assert_artifact_clean
+from stackhand.inference.stand._common import DEFAULT_STAND_REPORTS_DIR
+from stackhand.inference.stand.i11_runner import I11_README_MARKER
+from stackhand.inference.stand.o02_t09_live import _build_arg_parser
+from stackhand.inference.stand.o02_t09_live import main as o02_t09_main
+from stackhand.inference.stand.stand_check import I5_STAND_CHECK_README_MARKER
+from stackhand.observability.redaction import SecretLeakageError
 
 REPO_ROOT = default_repo_root()
 STAND_REPORTS_DIR = REPO_ROOT / DEFAULT_STAND_REPORTS_DIR
@@ -593,7 +591,10 @@ def test_o02_t09_exports_and_cli_offline(
             forbidden_public_ips=(),
         )
 
-    monkeypatch.setattr("stackhand.inference.o02_t09_live.run_o02_t09_live_verification", _offline_run)
+    monkeypatch.setattr(
+        "stackhand.inference.stand.o02_t09_live.run_o02_t09_live_verification",
+        _offline_run,
+    )
     rc = o02_t09_main(["--output-dir", str(tmp_path), "--quiet"])
     assert rc == 0
     stdout_payload = json.loads(capsys.readouterr().out)

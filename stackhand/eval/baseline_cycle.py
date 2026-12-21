@@ -48,6 +48,16 @@ from time import monotonic_ns
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
 
 from stackhand.app.journal import assert_no_secrets
+from stackhand.eval._common import (
+    as_list,
+    as_mapping,
+)
+from stackhand.eval._common import (
+    is_non_neg_int as _is_non_neg_int,
+)
+from stackhand.eval._common import (
+    is_non_neg_number as _is_non_neg_number,
+)
 from stackhand.eval.baseline_executors import (
     AttemptClientFactory,
     ContextGateMode,
@@ -618,7 +628,7 @@ def validate_o06_request_payload(
         if not isinstance(tv, str) or tv != "low":
             errors.append(f"think_must_be_low:got={tv!r}({type(tv).__name__})")
 
-    opts = payload.get("options") if isinstance(payload.get("options"), Mapping) else {}
+    opts = as_mapping(payload.get("options"))
     # Check both top-level and nested options dicts
     for container_name, container in (("payload", payload), ("options", opts)):
         if "temperature" in container and container["temperature"] is not None:
@@ -852,8 +862,8 @@ def validate_o06_pre_send_config(
                     # Decode raw_map keys using leaf test_hash / sha256 reverse lookup ONLY for keys actually in raw_map
                     full_decoded = decode_manifest_repeats_by_test_id(manifest)
                     # Build exact reverse map so we only decode keys present in raw_map (never reviving deleted keys!)
-                    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
-                    raw_leaves = sel.get("selected_leaves") if isinstance(sel.get("selected_leaves"), Sequence) else ()
+                    sel = as_mapping(manifest.get("selection"))
+                    raw_leaves = as_list(sel.get("selected_leaves"))
                     h_to_tid: dict[str, str] = {}
                     vc_from_manifest: dict[str, int] = {}
                     for leaf in raw_leaves:
@@ -1283,14 +1293,6 @@ def _append_jsonl_crash_safe(path: Path, record: Mapping[str, Any]) -> None:
         os.fsync(fh.fileno())
 
 
-def _is_non_neg_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
-def _is_non_neg_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and float(value) >= 0.0
-
-
 def _load_json_doc(source: Path | str | Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
     if isinstance(source, Mapping):
         return dict(source), None
@@ -1408,15 +1410,10 @@ def verify_candidate_provenance(
     # Cross-check with Group I's canonical loader
     prov = load_stand_provenance(doc)
 
-    ident = doc.get("identity") if isinstance(doc.get("identity"), Mapping) else {}
-    named_low = doc.get("named_think_low") if isinstance(doc.get("named_think_low"), Mapping) else {}
-    orch_ret = (
-        doc.get("orchestrator_thinking_retention")
-        if isinstance(doc.get("orchestrator_thinking_retention"), Mapping)
-        else {}
-    )
-    cal_raw = doc.get("calibration")
-    cal: Mapping[str, Any] = cal_raw if isinstance(cal_raw, Mapping) else {}
+    ident = as_mapping(doc.get("identity"))
+    named_low = as_mapping(doc.get("named_think_low"))
+    orch_ret = as_mapping(doc.get("orchestrator_thinking_retention"))
+    cal = as_mapping(doc.get("calibration"))
     if not cal and isinstance(doc.get("diagnostic_probes"), Mapping):
         dp = doc["diagnostic_probes"]
         cand_cal = dp.get("calibration_and_vram_think_true") or dp.get("calibration")
@@ -1468,7 +1465,7 @@ def verify_candidate_provenance(
 
     # 6. Renderer & thinking.values check (boolean true NEVER proves named "low"!)
     actual_renderer = ident.get("actual_renderer") or named_low.get("actual_renderer")
-    thinking_show = ident.get("thinking_show") if isinstance(ident.get("thinking_show"), Mapping) else {}
+    thinking_show = as_mapping(ident.get("thinking_show"))
     raw_tvals = thinking_show.get("values")
     if raw_tvals is None:
         raw_tvals = named_low.get("show_thinking_values") or ()
@@ -1495,7 +1492,7 @@ def verify_candidate_provenance(
         )
 
     # 7. ADR 009 post-clarification & orchestrator thinking retention
-    ret_cases = orch_ret.get("cases") if isinstance(orch_ret.get("cases"), Mapping) else {}
+    ret_cases = as_mapping(orch_ret.get("cases"))
     all_ret_passed = bool(orch_ret.get("all_cases_passed", False)) and bool(ret_cases)
     post_clar_case = ret_cases.get("post_clarification_prompt")
     if isinstance(post_clar_case, Mapping):
@@ -1512,13 +1509,9 @@ def verify_candidate_provenance(
         )
 
     # 8. Full prompt render verification (short + 57,344 boundary exact match + calibration_closed)
-    cal_cases = cal.get("cases") if isinstance(cal.get("cases"), Mapping) else {}
-    short_case = cal_cases.get("short") if isinstance(cal_cases.get("short"), Mapping) else {}
-    b57_case = (
-        cal_cases.get("boundary_ok_57344")
-        if isinstance(cal_cases.get("boundary_ok_57344"), Mapping)
-        else {}
-    )
+    cal_cases = as_mapping(cal.get("cases"))
+    short_case = as_mapping(cal_cases.get("short"))
+    b57_case = as_mapping(cal_cases.get("boundary_ok_57344"))
     short_render_ok = (
         bool(short_case.get("render_exact_match", False))
         and short_case.get("server_debug_http_status") == 200
@@ -1672,8 +1665,8 @@ class I10LongContextVerification:
 
 
 def _extract_vram_from_stage(stage: Mapping[str, Any]) -> tuple[float | None, float | None, bool | None]:
-    ps = stage.get("ollama_ps") if isinstance(stage.get("ollama_ps"), Mapping) else {}
-    gp = stage.get("gpu_probe") if isinstance(stage.get("gpu_probe"), Mapping) else {}
+    ps = as_mapping(stage.get("ollama_ps"))
+    gp = as_mapping(stage.get("gpu_probe"))
     used = (
         round(float(ps["size_vram_bytes"]) / (1024**3), 2)
         if _is_non_neg_number(ps.get("size_vram_bytes"))
@@ -1704,17 +1697,16 @@ def verify_i10_long_context(
     mtag = str(doc.get("model_tag") or "unknown")
     findings: list[str] = []
 
-    cal_raw = doc.get("calibration")
-    cal: Mapping[str, Any] = cal_raw if isinstance(cal_raw, Mapping) else {}
+    cal = as_mapping(doc.get("calibration"))
     if not cal and isinstance(doc.get("diagnostic_probes"), Mapping):
         dp = doc["diagnostic_probes"]
         cand_cal = dp.get("calibration_and_vram_think_true") or dp.get("calibration")
         if isinstance(cand_cal, Mapping):
             cal = cand_cal
-    cal_cases = cal.get("cases") if isinstance(cal.get("cases"), Mapping) else {}
+    cal_cases = as_mapping(cal.get("cases"))
 
     # 1. Exact 57,344 boundary check (count parity + zero truncation)
-    b57 = cal_cases.get("boundary_ok_57344") if isinstance(cal_cases.get("boundary_ok_57344"), Mapping) else {}
+    b57 = as_mapping(cal_cases.get("boundary_ok_57344"))
     b57_local = int(b57["local_input_tokens"]) if _is_non_neg_int(b57.get("local_input_tokens")) else None
     b57_server = (
         int(b57["server_prompt_eval_count"])
@@ -1739,17 +1731,9 @@ def verify_i10_long_context(
         findings.append(f"boundary_57344_truncation_not_disabled:truncate_flag={b57.get('truncate_flag')!r}")
 
     # 2. Exact 57,345 overflow preflight refusal (sent=false, http_posts_sent=0)
-    b57_over = (
-        cal_cases.get("boundary_overflow_57345")
-        if isinstance(cal_cases.get("boundary_overflow_57345"), Mapping)
-        else {}
-    )
-    j_pre = (
-        b57_over.get("journal_preflight_payload")
-        if isinstance(b57_over.get("journal_preflight_payload"), Mapping)
-        else {}
-    )
-    outcome_over = b57_over.get("outcome") if isinstance(b57_over.get("outcome"), Mapping) else {}
+    b57_over = as_mapping(cal_cases.get("boundary_overflow_57345"))
+    j_pre = as_mapping(b57_over.get("journal_preflight_payload"))
+    outcome_over = as_mapping(b57_over.get("outcome"))
     over_sent_flag = j_pre.get("sent") if isinstance(j_pre.get("sent"), bool) else None
     over_posts = (
         int(b57_over["http_posts_sent"])
@@ -1772,21 +1756,17 @@ def verify_i10_long_context(
     boundary_verified = b57_exact and b57_no_trunc and b57_over_ok
 
     # 3. I10 local-agent long context (up to 20-handle history) & long add-server
-    i10 = doc.get("i10") if isinstance(doc.get("i10"), Mapping) else {}
+    i10 = as_mapping(doc.get("i10"))
     i10_exec = bool(i10.get("executed", False))
     i10_reported_passed = bool(i10["passed"]) if isinstance(i10.get("passed"), bool) else None
 
-    lac = (
-        i10.get("local_agent_long_context")
-        if isinstance(i10.get("local_agent_long_context"), Mapping)
-        else {}
-    )
-    raw_stages = lac.get("stages") if isinstance(lac.get("stages"), Mapping) else {}
+    lac = as_mapping(i10.get("local_agent_long_context"))
+    raw_stages = as_mapping(lac.get("stages"))
     stage_summaries: list[I10StageSummary] = []
     for sname, sdata in raw_stages.items():
         if not isinstance(sdata, Mapping):
             continue
-        meas = sdata.get("measurement") if isinstance(sdata.get("measurement"), Mapping) else {}
+        meas = as_mapping(sdata.get("measurement"))
         in_tok = (
             int(meas["local_input_tokens"])
             if _is_non_neg_int(meas.get("local_input_tokens"))
@@ -1850,22 +1830,22 @@ def verify_i10_long_context(
     stage_summaries.sort(key=lambda s: (s.input_tokens is None, s.input_tokens or 0, s.stage_name))
     history_20_present = "full_accumulation_20" in raw_stages
 
-    las = i10.get("long_add_server") if isinstance(i10.get("long_add_server"), Mapping) else {}
+    las = as_mapping(i10.get("long_add_server"))
     las_present = bool(las)
     las_passed = bool(las["passed"]) if isinstance(las.get("passed"), bool) else None
-    iso_audits = las.get("curator_isolation_audits") if isinstance(las.get("curator_isolation_audits"), list) else []
+    iso_audits = as_list(las.get("curator_isolation_audits"))
     iso_all_ok = bool(iso_audits) and all(
         isinstance(a, Mapping) and bool(a.get("isolation_passed")) for a in iso_audits
     )
-    insp_turns = las.get("inspector_turns") if isinstance(las.get("inspector_turns"), list) else []
-    cur_turns = las.get("curator_turns") if isinstance(las.get("curator_turns"), list) else []
+    insp_turns = as_list(las.get("inspector_turns"))
+    cur_turns = as_list(las.get("curator_turns"))
     las_max_in_tok = 0
     las_vram_used: float | None = None
     las_full_fit: bool | None = None
     for turn_rec in (*insp_turns, *cur_turns):
         if not isinstance(turn_rec, Mapping):
             continue
-        meas = turn_rec.get("measurement") if isinstance(turn_rec.get("measurement"), Mapping) else {}
+        meas = as_mapping(turn_rec.get("measurement"))
         tok = meas.get("local_input_tokens") or turn_rec.get("local_input_tokens")
         if _is_non_neg_int(tok):
             las_max_in_tok = max(las_max_in_tok, int(tok))
@@ -1966,7 +1946,7 @@ def check_single_digest_series_integrity(
         else load_eval_cycle(run_dir_or_cycle)
     )
     i_report = validate_series_integrity(cycle)
-    manifest_model = cycle.manifest.get("model") if isinstance(cycle.manifest.get("model"), Mapping) else {}
+    manifest_model = as_mapping(cycle.manifest.get("model"))
     expected_digest = (
         str(manifest_model.get("runtime_tag_digest") or manifest_model.get("digest") or "").strip() or None
     )
@@ -1978,7 +1958,7 @@ def check_single_digest_series_integrity(
     for rec in cycle.observations:
         if rec.get("is_scripted_model"):
             continue
-        obs_model = rec.get("model") if isinstance(rec.get("model"), Mapping) else {}
+        obs_model = as_mapping(rec.get("model"))
         for d in (
             obs_model.get("runtime_tag_digest"),
             obs_model.get("digest"),
@@ -1990,7 +1970,7 @@ def check_single_digest_series_integrity(
         for ev in rec.get("new_events") or rec.get("events") or ():
             if not isinstance(ev, Mapping) or ev.get("is_fixture"):
                 continue
-            payload = ev.get("payload") if isinstance(ev.get("payload"), Mapping) else {}
+            payload = as_mapping(ev.get("payload"))
             for d in (
                 payload.get("runtime_tag_digest"),
                 payload.get("digest"),
@@ -2148,18 +2128,10 @@ class GpuCallMeasurement:
 
 
 def discover_hardware_gpu_sampler() -> tuple[type[Any] | None, str | None]:
-    """Runtime-discover Group I's ``HardwareGpuSampler`` & ``GPU_MEASUREMENT_SOURCE`` when merged."""
+    """Return Group I's ``HardwareGpuSampler`` & ``GPU_MEASUREMENT_SOURCE``."""
     import stackhand.inference as inf_pkg
 
-    sampler_cls = getattr(inf_pkg, "HardwareGpuSampler", None)
-    source_const = getattr(inf_pkg, "GPU_MEASUREMENT_SOURCE", None)
-    return sampler_cls, (str(source_const) if isinstance(source_const, str) else None)
-
-
-def turn_runner_supports_gpu_sampler() -> bool:
-    """Return True once Group I's ``TurnRunner.__init__`` accepts ``gpu_sampler``."""
-    sig = inspect.signature(TurnRunner.__init__)
-    return "gpu_sampler" in sig.parameters
+    return inf_pkg.HardwareGpuSampler, inf_pkg.GPU_MEASUREMENT_SOURCE
 
 
 def create_turn_runner_with_optional_gpu_sampler(
@@ -2171,16 +2143,15 @@ def create_turn_runner_with_optional_gpu_sampler(
     gpu_rate_source: str | None = None,
     **kwargs: Any,
 ) -> TurnRunner:
-    """Instantiate ``TurnRunner`` forwarding ``gpu_sampler`` & GPU rate provenance when supported."""
-    tr_params = inspect.signature(TurnRunner.__init__).parameters
-    call_kwargs = dict(kwargs)
-    if gpu_sampler is not None and "gpu_sampler" in tr_params:
-        call_kwargs["gpu_sampler"] = gpu_sampler
-    if gpu_rate_usd_per_hour is not None and "gpu_rate_usd_per_hour" in tr_params:
-        call_kwargs["gpu_rate_usd_per_hour"] = gpu_rate_usd_per_hour
-    if gpu_rate_source is not None and "gpu_rate_source" in tr_params:
-        call_kwargs["gpu_rate_source"] = gpu_rate_source
-    return TurnRunner(attempt_client, context_gate, **call_kwargs)
+    """Instantiate ``TurnRunner`` forwarding ``gpu_sampler`` & GPU rate provenance directly."""
+    return TurnRunner(
+        attempt_client,
+        context_gate,
+        gpu_sampler=gpu_sampler,
+        gpu_rate_usd_per_hour=gpu_rate_usd_per_hour,
+        gpu_rate_source=gpu_rate_source,
+        **kwargs,
+    )
 
 
 def _normalize_interval_result(
@@ -2249,7 +2220,12 @@ def _normalize_interval_result(
             gpu_rate_source=DEFAULT_GPU_RATE_SOURCE,
         )
 
-    gpu_ns = int(active_ns) if _is_non_neg_int(active_ns) else round(float(active_s) * 1e9)
+    if _is_non_neg_int(active_ns):
+        gpu_ns = int(active_ns)
+    elif _is_non_neg_number(active_s):
+        gpu_ns = round(float(active_s) * 1e9)
+    else:  # pragma: no cover - already guarded above
+        gpu_ns = 0
     gpu_s = float(gpu_ns) / 1e9
     src_str = str(source) if isinstance(source, str) and source.strip() else "measured_gpu_sampler"
     cost_rep = compute_gpu_cost(
@@ -2395,7 +2371,7 @@ class GpuSamplerHook:
         # Case 1: Native TurnRunner gpu_sampler already stamped EVERY candidate model.finished event!
         if candidate_finished_indices and len(native_ns_list) == len(candidate_finished_indices):
             total_ns = sum(native_ns_list)
-            src = next(iter(native_sources)) if len(native_sources) == 1 else None
+            uniform_src: str | None = next(iter(native_sources)) if len(native_sources) == 1 else None
             total_s = total_ns / 1e9
             total_samples = 0
             has_samples = False
@@ -2417,7 +2393,7 @@ class GpuSamplerHook:
                     GpuMeasurementObservation(
                         key="unit",
                         gpu_seconds=total_s,
-                        gpu_measurement_source=src or "measured_gpu_ns",
+                        gpu_measurement_source=uniform_src or "measured_gpu_ns",
                     )
                 ],
                 hourly_rate_usd=self.hourly_rate_usd,
@@ -2427,11 +2403,11 @@ class GpuSamplerHook:
                 gpu_time_ns=total_ns,
                 gpu_seconds=total_s,
                 gpu_cost_usd=cost_rep.total_cost_usd,
-                gpu_measurement_source=src,
+                gpu_measurement_source=uniform_src,
                 gpu_time_status="measured" if len(native_sources) <= 1 else "unknown",
                 hourly_rate_usd=self.hourly_rate_usd,
                 missing_reason=None if len(native_sources) <= 1 else "mixed_gpu_sources",
-                gpu_source=src,
+                gpu_source=uniform_src,
                 gpu_sample_count=total_samples if has_samples else None,
                 gpu_complete=(len(native_sources) <= 1),
                 gpu_missing_reason=None if len(native_sources) <= 1 else "mixed_gpu_sources",
@@ -2758,6 +2734,8 @@ def build_baseline_cycle_plan(
         for k, vs in (variant_filters or {}).items()
     }
     expected_slice_specs: tuple[tuple[str, tuple[str, ...] | None], ...] = ()
+    allowed_stages: tuple[ExecutionStage, ...]
+    allowed_test_ids: set[str] | None
     if screening_slice is not None:
         expected_slice_specs = resolve_screening_slice_spec(screening_slice)
         resolved_slice_name = screening_slice_name(screening_slice)
@@ -3056,7 +3034,7 @@ def _resolve_manifest_dataset_and_slice(
     slice_name: str | None = None,
 ) -> tuple[str, str]:
     ds = str(dataset or manifest.get("dataset_version") or EVAL_FORMAT_VERSION)
-    sel = manifest.get("selection") if isinstance(manifest.get("selection"), Mapping) else {}
+    sel = as_mapping(manifest.get("selection"))
     sl = str(
         slice_name
         or manifest.get("slice_name")
@@ -3117,7 +3095,7 @@ def export_first_pass_manual_verification_ledger(
         var = str(rec.get("variant") or "default")
         raw_seed = rec.get("seed")
         seed_val = raw_seed if type(raw_seed) is int else None
-        j_results = rec.get("judge_results") if isinstance(rec.get("judge_results"), Mapping) else {}
+        j_results = as_mapping(rec.get("judge_results"))
         j_tasks = {
             str(t.get("metric") or t.get("rubric") or ""): t
             for t in (rec.get("pending_judge_tasks") or ())
@@ -3444,37 +3422,37 @@ def audit_first_pass_manual_verification(
     for e in entries:
         if not isinstance(e, Mapping):
             continue
-        rkey, iid = _resolve_entry_canonical_key(e)
-        if rkey is not None:
-            entry_counts[rkey] += 1
-            covered_full_keys.add(rkey)
-        if iid is not None:
-            covered_item_ids.add(iid)
+        entry_rkey, entry_iid = _resolve_entry_canonical_key(e)
+        if entry_rkey is not None:
+            entry_counts[entry_rkey] += 1
+            covered_full_keys.add(entry_rkey)
+        if entry_iid is not None:
+            covered_item_ids.add(entry_iid)
 
         # If external review_records were NOT supplied, read human marks directly from ledger entries.
         if review_records is None:
-            hr = e.get("human_review") if isinstance(e.get("human_review"), Mapping) else {}
+            hr = as_mapping(e.get("human_review"))
             st = hr.get("manual_review_status", e.get("manual_review_status"))
-            if st in ("verified_agree", "verified_disagree") and rkey is not None:
-                verified_mark_counts[rkey] += 1
+            if st in ("verified_agree", "verified_disagree") and entry_rkey is not None:
+                verified_mark_counts[entry_rkey] += 1
                 if st == "verified_agree":
-                    verified_agree_keys.add(rkey)
+                    verified_agree_keys.add(entry_rkey)
                 else:
-                    verified_disagree_keys.add(rkey)
+                    verified_disagree_keys.add(entry_rkey)
 
     # Process explicit external review_records when provided (e.g. separate human review log)
     if review_records is not None:
         for rr in review_records:
             if not isinstance(rr, Mapping):
                 continue
-            rkey, _ = _resolve_entry_canonical_key(rr)
+            rr_rkey, _ = _resolve_entry_canonical_key(rr)
             st = rr.get("manual_review_status")
-            if st in ("verified_agree", "verified_disagree") and rkey is not None:
-                verified_mark_counts[rkey] += 1
+            if st in ("verified_agree", "verified_disagree") and rr_rkey is not None:
+                verified_mark_counts[rr_rkey] += 1
                 if st == "verified_agree":
-                    verified_agree_keys.add(rkey)
+                    verified_agree_keys.add(rr_rkey)
                 else:
-                    verified_disagree_keys.add(rkey)
+                    verified_disagree_keys.add(rr_rkey)
 
     missing_items = sorted(expected_item_ids - covered_item_ids)
     missing_full_keys = sorted(expected_full_keys - covered_full_keys)
@@ -3832,7 +3810,7 @@ def _verify_resume_manifest_compatibility(
 ) -> None:
     """Strictly reject ``--resume`` if digest, model identity, prompt hashes, dataset, or repeat schedule drifted."""
     mismatches: list[str] = []
-    ex_model = existing_manifest.get("model") if isinstance(existing_manifest.get("model"), Mapping) else {}
+    ex_model = as_mapping(existing_manifest.get("model"))
 
     for key in ("model_tag", "runtime_tag_digest", "gguf_sha256", "modelfile_sha256", "ollama_version"):
         old_v = ex_model.get(key)
@@ -3847,11 +3825,7 @@ def _verify_resume_manifest_compatibility(
             out[norm_k] = rv
         return out
 
-    ex_prompts = _norm_prompt_map(
-        existing_manifest.get("role_prompt_hashes")
-        if isinstance(existing_manifest.get("role_prompt_hashes"), Mapping)
-        else {}
-    )
+    ex_prompts = _norm_prompt_map(as_mapping(existing_manifest.get("role_prompt_hashes")))
     exp_prompts = _norm_prompt_map(expected_prompt_hashes)
     for role in sorted(set(ex_prompts.keys()) | set(exp_prompts.keys())):
         if ex_prompts.get(role) != exp_prompts.get(role):
@@ -4294,7 +4268,7 @@ def build_node_isolate_executor(
         executed_delegate: dict[str, Any] | None = None
         for tc_item in merged_tool_calls:
             if tc_item.get("tool") == "delegate":
-                tc_args = tc_item.get("arguments") if isinstance(tc_item.get("arguments"), Mapping) else {}
+                tc_args = as_mapping(tc_item.get("arguments"))
                 executed_delegate = {
                     "tool": "delegate",
                     "server-name": tc_args.get("server-name"),
@@ -4302,7 +4276,7 @@ def build_node_isolate_executor(
                 }
         for ev in reversed(res.new_events):
             if ev.kind == "tool.finished" and ev.payload.get("executed") is True:
-                args = ev.payload.get("args") if isinstance(ev.payload.get("args"), Mapping) else {}
+                args = as_mapping(ev.payload.get("args"))
                 for field_k in ("text", "question", "prompt", "reason", "short-desc"):
                     val = args.get(field_k)
                     if isinstance(val, str) and val.strip():
@@ -4898,7 +4872,7 @@ class BaselineCycleOrchestrator:
                             return
                         item_build = build_id.with_seed(item.seed)
                         t_item_start = monotonic_ns()
-                        interval_ctx = (
+                        interval_ctx: contextlib.AbstractContextManager[list[GpuCallMeasurement]] = (
                             self._gpu_hook.measure_interval_context()
                             if use_unit_interval_fallback
                             else contextlib.nullcontext([])
@@ -5456,7 +5430,6 @@ __all__ = [
     "resolve_screening_slice_spec",
     "screening_slice_name",
     "scrub_public_ips",
-    "turn_runner_supports_gpu_sampler",
     "upsert_bundle_anchors",
     "validate_o06_pre_send_config",
     "validate_o06_request_payload",

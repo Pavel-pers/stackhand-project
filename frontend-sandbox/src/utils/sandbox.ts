@@ -447,10 +447,6 @@ export function pluralizeRu(
   return many;
 }
 
-export function pluralizeHosts(count: number): string {
-  return `${count} ${pluralizeRu(count, "хост", "хоста", "хостов")}`;
-}
-
 export function formatRecordsCountRu(count: number): string {
   return `${count} ${pluralizeRu(count, "запись", "записи", "записей")}`;
 }

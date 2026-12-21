@@ -36,6 +36,7 @@ from stackhand.handles import (
     DirEntry,
     HostRuntimeContext,
     PathStat,
+    SshAttemptObserver,
 )
 from stackhand.handles.profiles import SOURCES_BY_NAME
 
@@ -200,8 +201,13 @@ class HoldoutVirtualHostReader(VirtualHostReader):
         }
 
     @asynccontextmanager
-    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[Any]:
-        _ = timeout_s
+    async def open_session(
+        self,
+        timeout_s: float = 30.0,
+        *,
+        attempt_observer: SshAttemptObserver | None = None,
+    ) -> AsyncIterator[Any]:
+        _ = (timeout_s, attempt_observer)
         self.open_session_calls += 1
         self._session_count_since_start += 1
         if self.on_open_session is not None:
@@ -1029,7 +1035,7 @@ def build_holdout_virtual_work_reader(
         ),
         "/proc/meminfo": _meminfo_text(4096, 2048),
     }
-    sequential_files: dict[str, list[str | bytes]] = {
+    sequential_files: dict[str, Sequence[str | bytes]] = {
         "/proc/stat": _proc_stat_pair_for_cpu_pct(25.0),
     }
     virtual_file_sizes: dict[str, int] = {}

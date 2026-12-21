@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +7,6 @@ import { App } from "../App";
 import type { ApplyJobState } from "../api/types";
 import { DbOnlyServerList } from "../components/DbOnlyServerList";
 import { LiveServerTile } from "../components/LiveServerTile";
-import sandboxCss from "../styles/sandbox.css?raw";
 import {
   formatModifiedHostsRu,
   formatRecordsCountRu,
@@ -17,6 +18,11 @@ import {
   installSandboxFetchMock,
   jsonResponse,
 } from "./fixtures";
+
+const sandboxCss = readFileSync(
+  resolve(__dirname, "../styles/sandbox.css"),
+  "utf-8",
+);
 
 function countRequests(
   fetchMock: ReturnType<typeof vi.fn>,

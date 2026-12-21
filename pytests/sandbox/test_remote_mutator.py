@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import subprocess
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -15,19 +14,17 @@ from typing import Any
 import pytest
 from cryptography import x509
 
+from pytests.sandbox._fakes import InMemoryHostReader, RecordingSSHRunner
 from stackhand.eval.stand_provision import FORBIDDEN_STAND_IPS, load_stand_topology
 from stackhand.handles import (
-    CommandResult,
-    DirEntry,
     HostRuntimeContext,
     Observation,
-    PathStat,
-    TransportFailure,
     WebAccessLogConfig,
     Window,
 )
 from stackhand.handles.catalog import HostLogExcerptArgs, WebAccessExcerptArgs
 from stackhand.handles.oneshot import host_log_excerpt, web_access_excerpt
+from stackhand.sandbox.guardrails import assert_allowed_live_target
 from stackhand.sandbox.history_builder import build_host_history_bundle
 from stackhand.sandbox.models import (
     DEFAULT_BASTION_IPS,
@@ -48,7 +45,6 @@ from stackhand.sandbox.remote_mutator import (
     SSHD_SANDBOX_DROPIN_PATH,
     WEB01_SSL_CERT_PATH,
     WEB01_SSL_KEY_PATH,
-    RemoteExecResult,
     RemoteMutator,
     build_host_mutation_payload,
     decode_embedded_payload,
@@ -58,38 +54,6 @@ from stackhand.sandbox.remote_mutator import (
     render_sshd_dropin,
     should_run_load_worker,
 )
-
-
-class _RecordingRunner:
-    """In-memory RemoteCommandRunner double recording every SSH invocation."""
-
-    def __init__(self, *, exit_status: int = 0, stdout: str = '{"ok": true}', stderr: str = "") -> None:
-        self.calls: list[dict[str, Any]] = []
-        self._exit_status = exit_status
-        self._stdout = stdout
-        self._stderr = stderr
-
-    async def run_root_python(
-        self,
-        *,
-        host_name: str,
-        ip: str,
-        script_source: str,
-        timeout_s: float = 60.0,
-    ) -> RemoteExecResult:
-        self.calls.append(
-            {
-                "host_name": host_name,
-                "ip": ip,
-                "script_source": script_source,
-                "timeout_s": timeout_s,
-            }
-        )
-        return RemoteExecResult(
-            exit_status=self._exit_status,
-            stdout=self._stdout,
-            stderr=self._stderr,
-        )
 
 
 def test_sshd_dropin_anti_lockout_and_mode_0644() -> None:
@@ -221,40 +185,6 @@ def test_load_worker_prctl_and_ram_cap_and_stop_on_zero() -> None:
     assert len(b"very_long_proce") <= 15
 
 
-class _InMemoryLogSession:
-    def __init__(self, files: dict[str, bytes]) -> None:
-        self._files = files
-
-    async def stat_path(self, path: str, *, follow_symlinks: bool = True) -> PathStat:
-        del follow_symlinks
-        data = self._files.get(path)
-        if data is None:
-            return PathStat(exists=False, kind=None, size_bytes=None, mtime=None, mode=None)
-        return PathStat(exists=True, kind="file", size_bytes=len(data), mtime=None, mode=0o644)
-
-    async def read_file(self, path: str, *, max_bytes: int | None = None) -> bytes:
-        data = self._files.get(path)
-        if data is None:
-            raise TransportFailure("source-missing", f"missing {path}", "check path")
-        return data[:max_bytes] if max_bytes is not None else data
-
-    async def list_dir(self, path: str) -> list[DirEntry]:
-        raise TransportFailure("source-missing", f"no dir {path}", "check path")
-
-    async def run_fixed(self, argv: tuple[str, ...]) -> CommandResult:
-        return CommandResult(argv=argv, exit_status=127, stdout="", stderr="unused")
-
-
-class _InMemoryLogReader:
-    def __init__(self, files: dict[str, bytes]) -> None:
-        self._files = files
-
-    @asynccontextmanager
-    async def open_session(self, timeout_s: float = 30.0) -> AsyncIterator[_InMemoryLogSession]:
-        del timeout_s
-        yield _InMemoryLogSession(self._files)
-
-
 @pytest.mark.asyncio
 async def test_web01_nginx_logs_and_docker_marker_without_sock(
     tmp_path: Path,
@@ -313,7 +243,7 @@ async def test_web01_nginx_logs_and_docker_marker_without_sock(
     access_text = "\n".join(payload["web"]["access_log_lines"]) + "\n"
     error_text = "\n".join(payload["web"]["error_log_lines"]) + "\n"
     host_text = "\n".join(payload["log_files"][0]["lines"]) + "\n"
-    log_reader: Any = _InMemoryLogReader(
+    log_reader: Any = InMemoryHostReader(
         {
             "/var/log/nginx/example-trade.access.log": access_text.encode("utf-8"),
             "/var/log/nginx/example-trade.error.log": error_text.encode("utf-8"),
@@ -434,9 +364,9 @@ def test_per_host_docker_containers_acc01_vs_cafe05() -> None:
 
 
 @pytest.mark.asyncio
-async def test_forbidden_hosts_rejected_before_ssh() -> None:
-    """S-P2-T04: clean-probe (name & IPs), bastion-svc (name & IPs), and unlisted hosts fail with 0 SSH."""
-    runner = _RecordingRunner()
+async def test_forbidden_hosts_rejected_before_ssh(tmp_path: Path) -> None:
+    """S-P2-T04: clean-probe (name & IPs), bastion-svc (name & IPs), IPv6 aliases & unlisted hosts fail with 0 SSH."""
+    runner = RecordingSSHRunner()
     mutator = RemoteMutator(runner=runner)
     anchor = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
     base_web = next(s for s in build_stand_defaults("M").servers if s.host_name == "web-01")
@@ -463,7 +393,25 @@ async def test_forbidden_hosts_rejected_before_ssh() -> None:
         with pytest.raises(ForbiddenHostError):
             await mutator.restore_host_stand_i(host_name="web-01", ip=b_ip)
 
-    # 4. Unlisted live host
+    # 4. IPv6 canonicalization drift closed: non-canonical expanded IPv6 rejected against canonical topology IP
+    v6_topo = tmp_path / "topology_v6.json"
+    v6_topo.write_text(
+        json.dumps(
+            {
+                "vps_hosts": {
+                    "clean-probe": {"public_ip": "2001:db8::50"},
+                    "bastion-svc": {"public_ip": "2001:db8::40"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ForbiddenHostError):
+        assert_allowed_live_target("web-01", "2001:0db8:0000:0000::50", topology_path=v6_topo)
+    with pytest.raises(ForbiddenHostError):
+        assert_allowed_live_target("web-01", "2001:0db8:0000:0000::40", topology_path=v6_topo)
+
+    # 5. Unlisted live host
     with pytest.raises(ForbiddenHostError):
         await mutator.restore_host_stand_i(host_name="rogue-01", ip="10.0.1.99")
 

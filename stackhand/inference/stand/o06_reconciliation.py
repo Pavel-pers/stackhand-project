@@ -21,7 +21,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from stackhand.inference._artifacts import assert_artifact_clean, upsert_markdown_section
 from stackhand.inference.baseline import (
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_CURRENCY,
@@ -47,19 +46,22 @@ from stackhand.inference.baseline import (
     validate_series_integrity,
     validate_strict_manifest_schedule_and_params,
 )
-from stackhand.inference.o02_t09_live import (
+from stackhand.inference.profiles import QWEN38_27B_PROFILE, default_repo_root
+from stackhand.inference.stand._artifacts import assert_artifact_clean, upsert_markdown_section
+from stackhand.inference.stand._common import (
     DEFAULT_O02_T09_JSON_FILENAME,
+    DEFAULT_STAND_REPORTS_DIR,
     EXPECTED_QWEN38_TAG_DIGEST,
     collect_forbidden_public_ips,
+    fmt_pct,
+    fmt_usd,
 )
-from stackhand.inference.profiles import QWEN38_27B_PROFILE, default_repo_root
 from stackhand.inference.types import (
     DEFAULT_TTFT_MEASURER,
     EXPECTED_TTFT_CLOCK,
     OLLAMA_TARGET_VERSION,
 )
 
-DEFAULT_STAND_REPORTS_DIR: Path = Path("models/inference/stand_reports")
 DEFAULT_O06_RECONCILIATION_JSON_FILENAME: str = "o06_27b_reconciliation.json"
 DEFAULT_O06_RECONCILIATION_MD_FILENAME: str = "o06_27b_reconciliation.md"
 O06_27B_README_MARKER: str = "<!-- O06_27B_RECONCILIATION_SECTION -->"
@@ -3091,11 +3093,11 @@ def _fmt_float(val: Any, digits: int = 2) -> str:
 
 
 def _fmt_pct(val: Any, digits: int = 2) -> str:
-    return f"{float(val) * 100.0:.{digits}f}%" if _is_number(val) else "None"
+    return fmt_pct(val, digits, none_label="None")
 
 
 def _fmt_usd(val: Any, digits: int = 6) -> str:
-    return f"${float(val):.{digits}f}" if _is_number(val) else "None"
+    return fmt_usd(val, digits, none_label="None")
 
 
 def _format_planned_repeats_label(planned_runs: Mapping[str, Any]) -> str:

@@ -65,7 +65,7 @@ LANGSMITH_TRACING=false .venv/bin/pytest -v pytests/inference
 
 ## Creating Tags on the GPU Stand (Phase I-5)
 
-Both Modelfiles point `FROM` to `/mnt/storage/gguf/<GGUF_FILENAME>`, matching the verified GGUF storage directory on the L40 stand.
+All three Modelfiles point `FROM` to `/mnt/storage/gguf/<GGUF_FILENAME>`, matching the verified GGUF storage directory on the L40 stand.
 If weights are stored in a different local directory, mirror `/mnt/storage/gguf` via symlink or bind mount so tracked Modelfile hashes stay identical.
 
 ```sh

@@ -54,6 +54,7 @@ from stackhand.agents import (
     LocalAgentQuotas,
     LocalAgentRunState,
     OrchestratorQuotas,
+    RejectedAttemptEvent,
     RoleName,
     RoleTurnEventSink,
     RoleTurnHandle,
@@ -77,15 +78,18 @@ from stackhand.agents import (
 )
 from stackhand.agents.observability import extract_telemetry_meta_dict
 from stackhand.agents.prompts import (
-    PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
+    BASELINE_PROMPT_CANDIDATE_ALIASES,
+    PROMPT_CANDIDATE_ENV_VAR,
+    load_instruction_file,
+    resolve_prompt_candidate_label,
 )
 from stackhand.agents.prompts import (
-    load_instruction_file,
+    PROMPTS_DIR as DEFAULT_ROLE_PROMPTS_DIR,
 )
 from stackhand.app.db import create_schema, create_sqlite_engine
 from stackhand.app.journal import JournalStore, ModelDispatchValidationRow, assert_no_secrets
 from stackhand.app.servers import TransportCredentials
-from stackhand.app.sessions import SessionManager
+from stackhand.eval._common import as_mapping
 from stackhand.eval.inventory import (
     load_inventory,
     load_registry,
@@ -113,7 +117,7 @@ from stackhand.eval.package import (
 )
 from stackhand.eval.results import (
     METHODOLOGY_VERSION,
-    normalize_model_manifest_block,
+    build_reproducible_manifest,
     recompute_reproducible_summary,
 )
 from stackhand.eval.sandbox import (
@@ -181,9 +185,7 @@ EvalPortion = Literal["minimum", "1c-db", "system", "all"]
 
 SEED_SCHEME = "sha256_u31(test_id\\x00repeat)"
 
-PROMPT_CANDIDATE_ENV_VAR = "STACKHAND_PROMPT_CANDIDATE"
 HANDLE_VARIANT_ENV_VAR = "STACKHAND_HANDLE_VARIANT"
-BASELINE_PROMPT_CANDIDATE_ALIASES: frozenset[str] = frozenset({"", "default", "baseline"})
 
 ROLE_PROMPT_FILES: dict[str, str] = {
     "orchestrator": "orchestrator.md",
@@ -246,19 +248,11 @@ class PromptCandidateNotFoundError(FileNotFoundError):
 def resolve_prompt_candidate(prompt_candidate: str | None = None) -> str:
     """Resolve effective prompt candidate with CLI/explicit argument taking precedence over env var.
 
-    - ``None`` checks ``STACKHAND_PROMPT_CANDIDATE``; unset/empty/``"default"``/``"baseline"``
-      resolve to ``"baseline"`` (default ``stackhand/agents/prompts/{role}.md``).
-    - Explicit ``""`` / ``"default"`` / ``"baseline"`` forces ``"baseline"`` even when
-      ``STACKHAND_PROMPT_CANDIDATE`` is set in the environment.
-    - Named candidates (e.g. ``cand_1_bookended``) are validated against path traversal.
+    Delegates to ``stackhand.agents.prompts.resolve_prompt_candidate_label(..., allow_unlisted=True)``
+    so env-var precedence, ``"baseline"``/``"default"`` normalization, and path-traversal validation
+    share one canonical source of truth.
     """
-    raw = os.environ.get(PROMPT_CANDIDATE_ENV_VAR) if prompt_candidate is None else prompt_candidate
-    cleaned = str(raw).strip() if raw is not None else ""
-    if cleaned.lower() in BASELINE_PROMPT_CANDIDATE_ALIASES:
-        return "baseline"
-    if "/" in cleaned or "\\" in cleaned or ".." in cleaned or cleaned in (".",):
-        raise ValueError(f"Invalid prompt candidate name {cleaned!r}: must be a simple directory name")
-    return cleaned
+    return resolve_prompt_candidate_label(prompt_candidate, allow_unlisted=True)
 
 
 def resolve_handle_variant(handle_variant: str | None = None) -> str | None:
@@ -863,21 +857,6 @@ def build_scripted_tool_reply(
     )
 
 
-def build_scripted_text_reply(
-    content: str,
-    *,
-    thinking: str | None = None,
-    elapsed_ns: int = 1_000_000,
-) -> Reply:
-    """Build a plain-text (no tool call) scripted ``Reply`` via Group I's codec."""
-    return make_scripted_raw_reply(
-        content=content,
-        tool_calls=None,
-        thinking=thinking,
-        elapsed_ns=elapsed_ns,
-    )
-
-
 class PermissiveContextGate:
     """Fast local ``ContextGateProtocol`` computing UTF-8 byte/4 token estimate for offline tests."""
 
@@ -1241,7 +1220,7 @@ def _build_local_agent_state(
     read_rem = int(quotas_raw.get("read", 20))
     task = str(input_data.get("task") or "")
 
-    history_events: list[ExecutedActionEvent] = []
+    history_events: list[ExecutedActionEvent | RejectedAttemptEvent] = []
     for idx, tc in enumerate(input_data.get("tool_calls") or ()):
         call_id = str(tc.get("call_id") or f"pre-call-{idx + 1}")
         handle_name = str(tc.get("handle") or tc.get("name") or "")
@@ -1399,13 +1378,14 @@ def _build_orchestrator_state(
             cid = str(item.get("call_id") or f"pre-wait-{idx + 1}")
             raw_act = str(item.get("action_name") or "ask-user")
             act_name: Literal["ask-user", "QA", "confirmation"] = (
-                raw_act if raw_act in ("ask-user", "QA", "confirmation") else "ask-user"
-            )  # type: ignore[assignment]
+                "QA" if raw_act == "QA" else ("confirmation" if raw_act == "confirmation" else "ask-user")
+            )
             raw_ik = str(item.get("input_kind") or "reply")
             ik: Literal["reply", "remark"] = "remark" if raw_ik == "remark" else "reply"
-            act_args = (
-                dict(item.get("action_arguments"))
-                if isinstance(item.get("action_arguments"), Mapping)
+            raw_act_args = item.get("action_arguments")
+            act_args: dict[str, Any] = (
+                dict(raw_act_args)
+                if isinstance(raw_act_args, Mapping)
                 else {"question": str(item.get("question") or "Уточните, пожалуйста.")}
             )
             history.append(
@@ -1512,9 +1492,10 @@ def _build_inspector_state(
         kind = str(item.get("kind") or item.get("action") or "")
         if kind == "wait_resolution":
             cid = str(item.get("call_id") or f"pre-insp-wait-{idx + 1}")
-            act_args = (
-                dict(item.get("action_arguments"))
-                if isinstance(item.get("action_arguments"), Mapping)
+            raw_act_args = item.get("action_arguments")
+            act_args: dict[str, Any] = (
+                dict(raw_act_args)
+                if isinstance(raw_act_args, Mapping)
                 else {"question": str(item.get("question") or "Уточните, пожалуйста, данные по серверу.")}
             )
             history.append(
@@ -1576,13 +1557,16 @@ def _build_curator_state(
             cid = str(item.get("call_id") or f"pre-cur-wait-{idx + 1}")
             raw_act = str(item.get("action_name") or "QA")
             act_name: Literal["ask-user", "QA", "confirmation"] = (
-                raw_act if raw_act in ("ask-user", "QA", "confirmation") else "QA"
-            )  # type: ignore[assignment]
+                "ask-user"
+                if raw_act == "ask-user"
+                else ("confirmation" if raw_act == "confirmation" else "QA")
+            )
             raw_ik = str(item.get("input_kind") or ("remark" if act_name == "confirmation" else "reply"))
             ik: Literal["reply", "remark"] = "remark" if raw_ik == "remark" else "reply"
-            act_args = (
-                dict(item.get("action_arguments"))
-                if isinstance(item.get("action_arguments"), Mapping)
+            raw_act_args = item.get("action_arguments")
+            act_args: dict[str, Any] = (
+                dict(raw_act_args)
+                if isinstance(raw_act_args, Mapping)
                 else (
                     {"question": str(item.get("question") or "Уточните, пожалуйста, детали сервера.")}
                     if act_name == "QA"
@@ -2251,7 +2235,7 @@ async def run_node_isolate_variant(
             executed_delegate: dict[str, Any] | None = None
             for tc_item in merged_tool_calls:
                 if tc_item.get("tool") == "delegate":
-                    tc_args = tc_item.get("arguments") if isinstance(tc_item.get("arguments"), Mapping) else {}
+                    tc_args = as_mapping(tc_item.get("arguments"))
                     executed_delegate = {
                         "tool": "delegate",
                         "server-name": tc_args.get("server-name"),
@@ -2940,51 +2924,6 @@ class InteractiveSessionDriver(Protocol):
     async def open_new_session(self, mode: str) -> str: ...
 
 
-class SessionManagerDriver:
-    """Production ``InteractiveSessionDriver`` wired directly to ``stackhand.app.sessions.SessionManager``."""
-
-    def __init__(self, manager: SessionManager) -> None:
-        self._manager = manager
-
-    async def get_snapshot(self, session_id: str) -> LiveSessionSnapshot:
-        snap = await self._manager.get_snapshot(session_id)
-        pending = snap.pending
-        ev_dicts = tuple(
-            {"seq": ev.seq, "data": ev.data.model_dump(mode="json")}
-            for ev in snap.events
-        )
-        return LiveSessionSnapshot(
-            session_id=snap.session_id,
-            pending_id=pending.id if pending is not None else None,
-            pending_kind=pending.kind if pending is not None else None,
-            pending_allows=tuple(pending.allows) if pending is not None else (),
-            closed_reason=snap.closed_reason,
-            events=ev_dicts,
-        )
-
-    async def send_input(
-        self,
-        session_id: str,
-        *,
-        command_id: str,
-        kind: str,
-        wait_id: str,
-        text: str | None = None,
-    ) -> None:
-        payload: dict[str, Any] = {"kind": kind, "wait_id": wait_id}
-        if text is not None:
-            payload["text"] = text
-        await self._manager.submit_input(session_id, command_id=command_id, input_payload=payload)
-
-    async def open_new_session(self, mode: str) -> str:
-        from stackhand.app.schemas import CreateSessionRequest
-
-        receipt = await self._manager.create_session(
-            CreateSessionRequest(command_id=f"cmd-open-{uuid4().hex[:8]}", mode=mode)  # type: ignore[arg-type]
-        )
-        return receipt.session_id
-
-
 def _find_card_revision_for_wait(snapshot: LiveSessionSnapshot, wait_id: str | None) -> int | None:
     if wait_id is None:
         return None
@@ -3294,52 +3233,31 @@ def build_run_manifest(
             str(rep): compute_seed(target.test_id, rep)
             for rep in range(1, config.repeats + 1)
         }
-        leaf_entry: dict[str, Any] = {
-            "test_id": target.test_id,
-            "kind": target.kind,
-            "role": target.role,
-            "codes": list(target.codes),
-            "step": target.step,
-            "test_hash": target.effective_test_hash,
-            "hash_verified": target.hash_verified,
-            "applicable_variants": list(target.applicable_variants),
-        }
-        seed_key = target.test_id
-        try:
-            assert_no_secrets({target.test_id: None}, path="$.seeds_key_check")
-        except Exception:  # noqa: BLE001
-            seed_key = (
-                f"hash:{target.effective_test_hash or hashlib.sha256(target.test_id.encode('utf-8')).hexdigest()}"
-            )
-            leaf_entry["seeds"] = dict(rep_map)
-        seeds[seed_key] = rep_map
-        selected_leaves.append(leaf_entry)
-
-    model_block = normalize_model_manifest_block(
-        build_identity=build_identity,
-        build_profile=build_profile,
-        model_override=(
+        selected_leaves.append(
             {
-                "model_tag": config.model_tag,
-                "sampling_params": {
-                    **(
-                        {"temperature": config.temperature}
-                        if config.temperature is not None
-                        else {}
-                    ),
-                    **({"think": config.think} if config.think is not None else {}),
-                },
+                "test_id": target.test_id,
+                "kind": target.kind,
+                "role": target.role,
+                "codes": list(target.codes),
+                "step": target.step,
+                "test_hash": target.effective_test_hash,
+                "hash_verified": target.hash_verified,
+                "applicable_variants": list(target.applicable_variants),
             }
-            if (config.model_tag is not None or config.temperature is not None or config.think is not None)
-            else None
-        ),
-    )
+        )
+        seeds[target.test_id] = rep_map
 
-    norm_prompts: dict[str, str] = {}
-    for k, v in role_prompt_hashes.items():
-        key = "local_agent" if k == "local" else str(k)
-        norm_prompts[key] = str(v)
-    sorted_prompts = dict(sorted(norm_prompts.items()))
+    model_override = (
+        {
+            "model_tag": config.model_tag,
+            "sampling_params": {
+                **({"temperature": config.temperature} if config.temperature is not None else {}),
+                **({"think": config.think} if config.think is not None else {}),
+            },
+        }
+        if (config.model_tag is not None or config.temperature is not None or config.think is not None)
+        else None
+    )
     resolved_prompt_cand = (
         resolve_prompt_candidate(prompt_candidate)
         if prompt_candidate is not None
@@ -3351,44 +3269,35 @@ def build_run_manifest(
         else resolve_handle_variant(config.handle_variant)
     )
 
-    manifest: dict[str, Any] = {
-        "run_id": run_id,
-        "created_at": datetime.now(UTC).isoformat(),
-        "label": config.label,
-        "methodology_version": METHODOLOGY_VERSION,
-        "dataset_version": EVAL_FORMAT_VERSION,
-        "dataset_hash": compute_dataset_hash(config.tests_dir),
-        "selection": {
-            "mode": config.mode,
-            "modes": [config.mode],
-            "portion": config.portion,
-            "test_ids": list(config.test_ids),
-            "codes": list(config.codes),
-            "variants": list(config.variants),
-            "repeats": config.repeats,
-            "selected_leaves": selected_leaves,
-            "exclusions": list(plan.exclusions),
-        },
-        "seed_scheme": SEED_SCHEME,
-        "seeds": seeds,
-        "prompt_candidate": resolved_prompt_cand,
-        "role_prompt_hashes": sorted_prompts,
-        "prompt_hashes": dict(sorted_prompts),
-        "model": model_block or None,
-        "judge": judge_config.to_dict(),
-        "pricing": {
-            "gpu_hourly_rate_usd": 0.50,
-            "currency": "USD",
-            "rate_source": "RD-003",
-        },
-    }
-    if resolved_handle_var is not None:
-        manifest["handle_variant"] = resolved_handle_var
-    if sandbox_images is not None:
-        manifest["sandbox_images"] = {
-            str(host): {str(k): str(v) for k, v in meta.items()}
-            for host, meta in sorted(sandbox_images.items())
-        }
+    manifest = build_reproducible_manifest(
+        run_id=run_id,
+        portion=config.portion,
+        modes=[config.mode],
+        selected_leaves=selected_leaves,
+        variants=config.variants,
+        repeats=config.repeats,
+        seeds=seeds,
+        seed_scheme=SEED_SCHEME,
+        methodology_version=METHODOLOGY_VERSION,
+        dataset_version=EVAL_FORMAT_VERSION,
+        dataset_hash=compute_dataset_hash(config.tests_dir),
+        role_prompt_hashes=role_prompt_hashes,
+        model=model_override,
+        build_identity=build_identity,
+        build_profile=build_profile,
+        judge_config=judge_config,
+        sandbox_images=sandbox_images,
+        exclusions=plan.exclusions,
+        label=config.label,
+        prompt_candidate=resolved_prompt_cand,
+        handle_variant=resolved_handle_var,
+    )
+    manifest["selection"]["test_ids"] = list(config.test_ids)
+    manifest["selection"]["codes"] = list(config.codes)
+    if not manifest["model"]:
+        manifest["model"] = None
+    if sandbox_images is None:
+        manifest.pop("sandbox_images", None)
     assert_no_secrets(manifest)
     return manifest
 
@@ -3865,10 +3774,8 @@ __all__ = [
     "SelectedTarget",
     "SelectionPlan",
     "SentUserCommand",
-    "SessionManagerDriver",
     "aexecute_eval_run",
     "build_run_manifest",
-    "build_scripted_text_reply",
     "build_scripted_tool_reply",
     "check_eval_variant_ready",
     "compute_dataset_hash",

@@ -572,8 +572,7 @@ def test_holdout_package_integrity_axes_hashes_and_frozen_open_dataset() -> None
 
         pkg = load_test_package(HOLDOUT_TESTS_DIR, tid, inventory_hashes=inv_hashes)
         diags = validate_package_contracts(pkg)
-        err_diags = [d for d in diags if d.severity == "error"]
-        assert err_diags == [], f"Package contract errors for {tid}: {err_diags}"
+        assert diags == [], f"Package contract errors for {tid}: {diags}"
         assert pkg.test_id == tid
         assert pkg.kind == "e2e"
         assert "default" in pkg.variants
@@ -1327,7 +1326,7 @@ def test_holdout_o07_failure_bucket_and_public_firewall_zero_leak(tmp_path: Path
         [
             ManualVerificationEntry(
                 key=r1_key,
-                review_status="agreed",
+                review_status="verified_agree",
                 reviewer="author-a",
                 rationale="Confirmed fail verdict matches facts.",
                 reviewed_at="2026-11-18T12:00:00Z",

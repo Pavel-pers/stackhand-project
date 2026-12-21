@@ -35,7 +35,7 @@ from stackhand.inference import (
     get_renderer,
     render_prepared_request,
 )
-from stackhand.inference.stand_check import (
+from stackhand.inference.stand.stand_check import (
     CANON_PROMPT_RELPATHS,
     DEFAULT_STAND_REPORTS_DIR,
     LOCAL_AGENT_FIRST_TURN_ORIENTATION,
@@ -876,7 +876,7 @@ def test_calibration_short_57344_and_overflow_57345_zero_posts_and_graph_interna
     req_log: list[tuple[str, str, int]] = []
 
     async def _run() -> dict[str, Any]:
-        from stackhand.inference.stand_check import _CountingTransport
+        from stackhand.inference.stand.stand_check import _CountingTransport
 
         attempt = OllamaAttempt(
             QWEN38_27B_PROFILE.to_model_config(seed=42),
