@@ -66,6 +66,7 @@ exclude = ["stackhand/agents/prompts/candidates/**"]
 [tool.pytest.ini_options]
 testpaths = ["pytests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-q"
 markers = [
     "live: live GPU/Ollama/SSH stand tests requiring explicit live opt-in",
