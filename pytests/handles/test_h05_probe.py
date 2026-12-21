@@ -394,7 +394,7 @@ class _SandboxSystem:
         image_id: str = "ubuntu-22.04-5.15.0-204-generic",
         image_sha256: str = "a" * 64,
         snapshot_id: str = "snap-h05-clean-01",
-        host_address: str = "164.92.107.75",
+        host_address: str = "198.51.100.207",
     ) -> dict[str, Any]:
         return capture_local_inventory(
             vm_id=vm_id,
@@ -582,7 +582,7 @@ async def test_h_p3_t02_all_four_profiles_monotonic_readiness_and_timeout_propos
                         _append_jsonl_line(host, "cpu", _valid_record_for_requirement(cpu_req, ts=1793084405))
 
                 env = ProbeEnvironmentMeta(
-                    host_address="164.92.107.75",
+                    host_address="198.51.100.207",
                     vm_id="do-628282545-ef6d38742745",
                     image_id="ubuntu-22.04-5.15.0-204-generic",
                     image_sha256="f823f2c5ac45336c8fa76a63f6429f6193d12845e8521d60a1fcaee7e9e47a71",
@@ -1437,14 +1437,14 @@ def test_h_p3_t08_foreign_vm_snapshot_or_host_address_invalidates_audit(tmp_path
     before_inv = system.capture_inventory(
         vm_id="do-clean-probe-A",
         snapshot_id="snap-A",
-        host_address="164.92.107.75",
+        host_address="198.51.100.207",
     )
 
     # 1. Foreign vm_id
     after_other_vm = system.capture_inventory(
         vm_id="do-other-vm-B",
         snapshot_id="snap-A",
-        host_address="164.92.107.75",
+        host_address="198.51.100.207",
     )
     audit_vm = evaluate_cleanup_audit(before_inv, after_other_vm)
     assert audit_vm.cleanup_valid is False
@@ -1457,7 +1457,7 @@ def test_h_p3_t08_foreign_vm_snapshot_or_host_address_invalidates_audit(tmp_path
     after_other_snap = system.capture_inventory(
         vm_id="do-clean-probe-A",
         snapshot_id="snap-OTHER",
-        host_address="164.92.107.75",
+        host_address="198.51.100.207",
     )
     audit_snap = evaluate_cleanup_audit(before_inv, after_other_snap)
     assert audit_snap.cleanup_valid is False

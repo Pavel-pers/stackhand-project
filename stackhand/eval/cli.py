@@ -579,7 +579,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_base.add_argument(
         "--gpu-ssh-target",
         default=None,
-        help="Optional SSH target for Group I HardwareGpuSampler.for_ssh (e.g. ubuntu@62.169.158.50).",
+        help="Optional SSH target for Group I HardwareGpuSampler.for_ssh (e.g. ubuntu@198.51.100.200).",
     )
     p_base.add_argument(
         "--gpu-ssh-key",

@@ -2720,15 +2720,15 @@ def test_stage1b_default_ollama_factory_live_manifest_and_gpu_sampler_hook(
 
     async def _probe() -> Any:
         async with open_optional_hardware_gpu_sampler(
-            ssh_target="ubuntu@62.169.158.50",
-            ssh_key=Path("~/.ssh/agy-key-ed25519"),
+            ssh_target="ubuntu@198.51.100.200",
+            ssh_key=Path("~/.ssh/id_ed25519"),
             interval_ms=100,
         ) as samp:
             return samp
 
     opened = asyncio.run(_probe())
     assert opened is fake_sampler
-    assert entered_args["ssh_target"] == "ubuntu@62.169.158.50"
+    assert entered_args["ssh_target"] == "ubuntu@198.51.100.200"
     assert entered_args["interval_ms"] == 100
 
 
@@ -2748,7 +2748,7 @@ def test_stage1b_cli_baseline_live_and_virtual_flags(
             "--ollama-url",
             "http://127.0.0.1:11434",
             "--gpu-ssh-target",
-            "ubuntu@62.169.158.50",
+            "ubuntu@198.51.100.200",
             "--gpu-ssh-key",
             str(tmp_path / "dummy.key"),
             "--gpu-interval-ms",
@@ -2790,9 +2790,9 @@ def test_stage1b_cli_baseline_live_and_virtual_flags(
     )
 
     ip_map = load_forbidden_public_ip_map(TOPOLOGY_PATH)
-    assert "64.23.177.230" in ip_map
-    assert "62.169.158.50" in ip_map
-    dirty = {"error": "SSH failed to 24.199.123.192 via 62.169.158.50"}
+    assert "198.51.100.201" in ip_map
+    assert "198.51.100.200" in ip_map
+    dirty = {"error": "SSH failed to 198.51.100.202 via 198.51.100.200"}
     with pytest.raises(ValueError, match="Forbidden real public IP"):
         assert_no_public_ips_or_secrets(dirty, topology_path=TOPOLOGY_PATH)
     cleaned = scrub_public_ips(dirty, ip_map)

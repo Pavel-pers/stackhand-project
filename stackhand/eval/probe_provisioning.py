@@ -570,7 +570,7 @@ def render_handoff_markdown(
     post_ok = post_restore_access_report.get("ok") if post_restore_access_report else access_report.get("ok")
     hk_line = f" (SHA-256 fingerprint: `{host_key_fingerprint}`)" if host_key_fingerprint else ""
     host_name = manifest.get("host_name", "clean-probe")
-    host_address = manifest.get("host_address") or "164.92.107.75"
+    host_address = manifest.get("host_address") or "198.51.100.207"
     md = f"""# E07 Clean Probe Host Handoff — `{host_name}` (`{host_address}`)
 
 > **Audience:** Group H (`H05` install/rollback timeout probe & `H07` Telegraf profile verification) and Group E (`E-F04`).

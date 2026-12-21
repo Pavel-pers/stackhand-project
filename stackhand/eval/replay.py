@@ -1756,7 +1756,7 @@ async def run_live_e2e_disk_usage_and_replay(
     prompts_dir: Path | str = DEFAULT_ROLE_PROMPTS_DIR,
     stand_manifest_path: Path | str = Path("runs/e08-stand/manifest.json"),
     stand_report_path: Path | str = Path("models/inference/stand_reports/qwen38-27b.json"),
-    srv_1c_host: str = "24.199.123.192",
+    srv_1c_host: str = "198.51.100.202",
     srv_1c_user: str = "evalbot",
     evalbot_key_path: Path | str = DEFAULT_EVALBOT_KEY_PATH,
     known_hosts_path: Path | str = DEFAULT_KNOWN_HOSTS_PATH,

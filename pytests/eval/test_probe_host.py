@@ -57,7 +57,7 @@ def _make_baseline_sandbox(root: Path) -> dict[str, Any]:
         image_id="ubuntu-22.04-5.15.0-100-generic",
         image_sha256="a" * 64,
         snapshot_id="rd002-baseline-1234567890abcdef",
-        host_address="164.92.107.75",
+        host_address="198.51.100.207",
         root_dir=root,
         os_release="Ubuntu 22.04.4 LTS",
         kernel="5.15.0-100-generic",
@@ -570,12 +570,12 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
     Path(f"{bot_key}.pub").write_bytes(k1.export_public_key())
     seed_key.write_bytes(k2.export_private_key())
     Path(f"{seed_key}.pub").write_bytes(k2.export_public_key())
-    kh_file.write_text("164.92.107.75 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestHostKey\n", encoding="utf-8")
+    kh_file.write_text("198.51.100.207 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestHostKey\n", encoding="utf-8")
 
     # 1. Missing known_hosts MUST be rejected immediately
     with pytest.raises(FileNotFoundError, match="known_hosts"):
         await verify_probe_access(
-            host="164.92.107.75",
+            host="198.51.100.207",
             evalbot_key_path=bot_key,
             eval_seed_key_path=seed_key,
             known_hosts=tmp_path / "missing_known_hosts",
@@ -592,7 +592,7 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
 
     monkeypatch.setattr(asyncssh, "connect", fake_connect)
     report = await verify_probe_access(
-        host="164.92.107.75",
+        host="198.51.100.207",
         evalbot_key_path=bot_key,
         eval_seed_key_path=seed_key,
         known_hosts=kh_file,
@@ -611,7 +611,7 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
         lambda host, **kw: _FakeConn(kw["username"], fail_list_for="rollback host-web"),
     )
     failed_list = await verify_probe_access(
-        host="164.92.107.75",
+        host="198.51.100.207",
         evalbot_key_path=bot_key,
         eval_seed_key_path=seed_key,
         known_hosts=kh_file,
@@ -626,7 +626,7 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
         lambda host, **kw: _FakeConn(kw["username"], allow_true=True),
     )
     failed_neg = await verify_probe_access(
-        host="164.92.107.75",
+        host="198.51.100.207",
         evalbot_key_path=bot_key,
         eval_seed_key_path=seed_key,
         known_hosts=kh_file,
@@ -637,7 +637,7 @@ async def test_verify_probe_access_checks_distinct_keys_known_hosts_and_all_thre
     # 5. Using the same key for both accounts MUST fail keys_distinct
     monkeypatch.setattr(asyncssh, "connect", lambda host, **kw: _FakeConn(kw["username"]))
     same_key_rep = await verify_probe_access(
-        host="164.92.107.75",
+        host="198.51.100.207",
         evalbot_key_path=bot_key,
         eval_seed_key_path=bot_key,
         known_hosts=kh_file,
@@ -694,4 +694,4 @@ def test_ef13_clean_probe_provision_accepts_ubuntu_22_04_and_24_04_and_rejects_o
     )
     assert "198.51.100.88" in handoff
     assert "10.100.0.8" in handoff
-    assert "164.92.107.75" not in handoff
+    assert "198.51.100.207" not in handoff

@@ -819,7 +819,7 @@ def test_h_p4_t01_and_t08_live_clean_probe_samples_and_archive_naming() -> None:
     assert LIVE_SAMPLES_FIXTURE.is_file(), f"Missing live samples fixture: {LIVE_SAMPLES_FIXTURE}"
     raw_text = LIVE_SAMPLES_FIXTURE.read_text(encoding="utf-8")
     # Zero secrets or raw droplet IPs in saved fixture
-    assert "164.92.107.75" not in raw_text
+    assert "198.51.100.207" not in raw_text
     assert "PRIVATE KEY" not in raw_text
 
     payload = json.loads(raw_text)

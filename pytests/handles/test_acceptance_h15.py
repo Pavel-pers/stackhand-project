@@ -264,7 +264,7 @@ def test_acceptance_ledger_rejects_incomplete_36_premature_h12_and_secret_leaks(
             summary_note="Тест утечки IP",
             sample_wire=json.dumps(
                 {
-                    "data": [{"host_ip": "164.92.107.75"}],
+                    "data": [{"host_ip": "93.184.216.34"}],
                     "observed_at": "2026-12-10T06:00:00Z",
                     "warnings": [],
                     "truncated": False,

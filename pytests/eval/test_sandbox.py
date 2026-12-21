@@ -200,7 +200,7 @@ def test_f04_t01_topology_rejects_clean_probe_everywhere() -> None:
     with pytest.raises(ForbiddenStandHostError):
         assert_not_clean_probe("clean-probe")
     with pytest.raises(ForbiddenStandHostError):
-        assert_not_clean_probe("web-01", "164.92.107.75")
+        assert_not_clean_probe("web-01", "198.51.100.207")
     with pytest.raises(ForbiddenStandHostError):
         assert_not_clean_probe("srv-1c", "10.124.0.8")
     with pytest.raises(ForbiddenStandHostError):
@@ -323,7 +323,7 @@ def test_f04_t01_wireguard_overlay_topology_and_bad_ssh_routes() -> None:
     assert "AllowedIPs = 10.0.1.0/24, 10.30.5.0/24" in spoke_cfg
 
     gpu_cfg = render_wireguard_config("gpu-l40", overlay, include_private_key=False)
-    assert "Endpoint = 64.23.172.72:51820" in gpu_cfg
+    assert "Endpoint = 198.51.100.206:51820" in gpu_cfg
 
     hub_cfg_priv = render_wireguard_config("bastion-svc", overlay, include_private_key=True)
     assert overlay.hub.get_private_key() in hub_cfg_priv
@@ -1206,7 +1206,7 @@ def test_f04_t05_install_failure_clean_vs_residual_audit_and_no_masking(tmp_path
             image_id="ubuntu-22.04-5.15",
             image_sha256="c" * 64,
             snapshot_id="rd002-web01-before",
-            host_address="64.23.177.230",
+            host_address="198.51.100.201",
             root_dir=root,
             services=base_svcs,
         )

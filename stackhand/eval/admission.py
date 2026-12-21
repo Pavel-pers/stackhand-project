@@ -586,7 +586,7 @@ def evaluate_baseline_admission(
         )
     else:
         deferred.append(
-            "Live clean-probe (164.92.107.75) install/uninstall trial remains reserved for Group H H-P7; "
+            "Live clean-probe install/uninstall trial remains reserved for Group H H-P7; "
             "real H-P6 H13 SystemToolkitInstaller & H14 SystemServerRemover are wired and verified across "
             "E11 (F06-T04/T09/T18) and E13 (Chains #4/#6/#7) over isolated sandboxed host roots."
         )

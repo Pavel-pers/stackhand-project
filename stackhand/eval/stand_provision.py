@@ -81,7 +81,7 @@ STAND_HOST_NAMES: tuple[str, ...] = (
 STAND_M_CORE_HOSTS: tuple[str, ...] = ("web-01", "srv-1c", "acc-01", "gw-01")
 SUPPORTED_UBUNTU_VERSIONS: tuple[str, ...] = ("22.04", "24.04")
 FORBIDDEN_STAND_HOSTS: frozenset[str] = frozenset({"clean-probe"})
-FORBIDDEN_STAND_IPS: frozenset[str] = frozenset({"164.92.107.75", "10.124.0.8", "10.0.1.50"})
+FORBIDDEN_STAND_IPS: frozenset[str] = frozenset({"198.51.100.207", "10.124.0.8", "10.0.1.50"})
 
 # Stand network & bad-ssh constants aligned with tests/init/README.md & bad-ssh fixtures.
 STAND_WG_INTERFACE = "wg-stand"
@@ -325,7 +325,7 @@ def load_stand_topology(
     gpu_raw = raw.get("gpu_host") or {}
     gpu_client = GpuClientSpec(
         name=str(gpu_raw.get("name", "gpu-l40")),
-        public_ip=str(gpu_raw.get("public_ip", "62.169.158.50")),
+        public_ip=str(gpu_raw.get("public_ip", "198.51.100.200")),
         ssh_user=str(gpu_raw.get("ssh_user", "ubuntu")),
         stand_ip=STAND_GPU_WG_IP,
     )
