@@ -9,7 +9,6 @@ Stackhand помогает инженеру подключить сервер и
 | Разобраться в поведении продукта | [Дизайн](design_doc.md) и [сценарии интерфейса](canon/design/frontend-scenarios.md) |
 | Найти владельца контракта | [Карта канона](canon/README.md) с привязкой к номерам задач |
 | Подготовить реализацию | [Зависимости](plans/decomposition.md#handovers), [порядок интеграции](plans/decomposition.md#order) и [планы групп](plans/README.md) |
-| Выдать задание кодеру | [Порядок работы](START.md), [инструкция](AGENTS.md) и [пример задания](sample.md) |
 | Проверить результат | [Каталог проверок](evaluation/README.md), [тесты](../tests/README.md) и [макеты S00–S07](mockups/README.md) |
 | Проследить принятое решение | [Журнал решений](canon/decisions.md) и [матрица проверок](canon/traceability.md) |
 

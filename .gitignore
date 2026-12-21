@@ -9,6 +9,7 @@ build/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
 
 # Node / Frontend
 frontend/node_modules/
@@ -66,12 +67,18 @@ runs/o06-qwen38-27b/bundles/*
 !runs/o06-qwen38-27b/bundles/chains__chain_07__default__r3/**
 runs/*/sandbox_work/
 runs/*/.*.tmp.*
-runs/o06-qwen38-27b/observations.jsonl
-runs/o06-holdout-qwen38-27b/observations.jsonl
-runs/baseline-qwen38-27b-r1-judged-by-main/observations.jsonl
+runs/*/observations.jsonl
 *.log
 .coverage
 htmlcov/
+
+# Local backups & internal multi-agent orchestration (kept locally, excluded from git)
+backups/
+docs/AGENTS.md
+docs/DESIGN_AGENT.md
+docs/START.md
+docs/sample.md
+journals/
 
 # OS / Editor
 .DS_Store
