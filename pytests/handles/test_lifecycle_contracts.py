@@ -500,19 +500,21 @@ def test_dead_code_functions_removed() -> None:
 
 
 def test_hn08_structural_invariants() -> None:
-    # 1. Zero cross-module private imports inside stackhand/handles/
-    for py_path in sorted(HANDLES_DIR.glob("*.py")):
+    # 1. Zero cross-module private imports inside stackhand/handles/ (including subpackages)
+    for py_path in sorted(HANDLES_DIR.rglob("*.py")):
         tree = ast.parse(py_path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.level >= 1:
                 priv = [alias.name for alias in node.names if alias.name.startswith("_")]
-                assert not priv, f"{py_path.name}:{node.lineno} imports private names {priv} from .{node.module}"
+                assert not priv, f"{py_path.relative_to(HANDLES_DIR)}:{node.lineno} imports private names {priv} from .{node.module}"
 
     # 2. Zero direct _conn.run reach-ins outside ssh.py
-    for py_path in sorted(HANDLES_DIR.glob("*.py")):
+    for py_path in sorted(HANDLES_DIR.rglob("*.py")):
         if py_path.name == "ssh.py":
             continue
-        assert "_conn.run" not in py_path.read_text(encoding="utf-8"), f"{py_path.name} touches _conn.run"
+        assert "_conn.run" not in py_path.read_text(encoding="utf-8"), (
+            f"{py_path.relative_to(HANDLES_DIR)} touches _conn.run"
+        )
 
     # 3. installer_script.py stays 100% pure stdlib with zero stackhand.* imports
     inst_tree = ast.parse((HANDLES_DIR / "installer_script.py").read_text(encoding="utf-8"))

@@ -67,6 +67,7 @@ from .observability import (
     RoleTurnEventSink,
     StateWritePhase,
     TelemetryParentContext,
+    _compose_sinks,
     build_child_parent_context,
     compose_turn_event_sinks,
     is_replay_propagating_exception,
@@ -342,76 +343,22 @@ class CompositeDispatchEventSink:
 
 def compose_turn_observers(*observers: TurnObserver | None) -> TurnObserver | None:
     """Combine non-None observers while flattening composites and deduplicating identical observers/stores."""
-    unique: list[TurnObserver] = []
-    seen_ids: set[int] = set()
-    seen_stores: set[int] = set()
-
-    def _add(item: TurnObserver | None) -> None:
-        if item is None:
-            return
-        if isinstance(item, CompositeTurnObserver):
-            for child in item._observers:
-                _add(child)
-            return
-        if isinstance(item, JournalStoreTurnObserver):
-            store_key = id(item.store)
-            if store_key in seen_stores:
-                return
-            seen_stores.add(store_key)
-        obj_key = id(item)
-        if obj_key in seen_ids:
-            return
-        seen_ids.add(obj_key)
-        unique.append(item)
-
-    for obs in observers:
-        _add(obs)
-    if not unique:
-        return None
-    if len(unique) == 1:
-        return unique[0]
-    return CompositeTurnObserver(tuple(unique))
+    return _compose_sinks(
+        observers,
+        composite_cls=CompositeTurnObserver,
+        journal_cls=JournalStoreTurnObserver,
+        children_attr="_observers",
+        prefer_clock_fn=False,
+    )
 
 
 def compose_dispatch_sinks(*sinks: DispatchEventSink | None) -> DispatchEventSink | None:
     """Combine non-None dispatch sinks while flattening composites and deduplicating identical sinks/stores."""
-    unique: list[DispatchEventSink] = []
-    seen_ids: set[int] = set()
-    seen_stores: dict[int, int] = {}
-
-    def _add(item: DispatchEventSink | None) -> None:
-        if item is None:
-            return
-        if isinstance(item, CompositeDispatchEventSink):
-            for child in item._sinks:
-                _add(child)
-            return
-        if isinstance(item, JournalStoreDispatchSink):
-            store_key = id(item.store)
-            if store_key in seen_stores:
-                existing_idx = seen_stores[store_key]
-                existing = unique[existing_idx]
-                if (
-                    isinstance(existing, JournalStoreDispatchSink)
-                    and existing.clock_fn is None
-                    and item.clock_fn is not None
-                ):
-                    unique[existing_idx] = item
-                return
-            seen_stores[store_key] = len(unique)
-        obj_key = id(item)
-        if obj_key in seen_ids:
-            return
-        seen_ids.add(obj_key)
-        unique.append(item)
-
-    for sink in sinks:
-        _add(sink)
-    if not unique:
-        return None
-    if len(unique) == 1:
-        return unique[0]
-    return CompositeDispatchEventSink(tuple(unique))
+    return _compose_sinks(
+        sinks,
+        composite_cls=CompositeDispatchEventSink,
+        journal_cls=JournalStoreDispatchSink,
+    )
 
 
 def make_journal_turn_observer(journal: JournalStore | None) -> TurnObserver | None:

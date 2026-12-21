@@ -19,30 +19,33 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any
 
-from stackhand.inference.baseline import (
+from stackhand.inference.analysis.comparison import (
+    EvalCycleData,
+    load_eval_cycle,
+    recompute_single_cycle_metrics,
+)
+from stackhand.inference.analysis.events import (
+    BaselineEvent,
+    aggregate_statuses_mandatory,
+    deduplicate_events,
+    extract_events_from_records,
+    physical_attempt_key,
+    summarize_model_calls,
+)
+from stackhand.inference.analysis.gpu_cost import (
     DEFAULT_GPU_HOURLY_RATE_USD,
     DEFAULT_GPU_RATE_CURRENCY,
     DEFAULT_GPU_RATE_SOURCE,
-    PERCENTILE_METHOD,
-    BaselineEvent,
-    EvalCycleData,
-    _aggregate_statuses_mandatory,
-    _extract_events_from_records,
-    _is_pending_judge_record,
-    _physical_attempt_key,
-    _recompute_single_cycle_metrics,
     build_gpu_observations_from_model_events,
-    compute_equal_weight_metrics,
     compute_gpu_cost,
-    compute_percentile,
-    deduplicate_events,
-    load_eval_cycle,
-    normalize_coverage_status,
-    partition_scheduled_and_extra_observations,
     summarize_cycle_gpu_costs,
-    summarize_model_calls,
+)
+from stackhand.inference.analysis.latency import PERCENTILE_METHOD, compute_percentile
+from stackhand.inference.analysis.schedule import (
+    compute_equal_weight_metrics,
+    partition_scheduled_and_extra_observations,
     validate_series_integrity,
     validate_strict_manifest_schedule_and_params,
 )
@@ -53,8 +56,41 @@ from stackhand.inference.stand._common import (
     DEFAULT_STAND_REPORTS_DIR,
     EXPECTED_QWEN38_TAG_DIGEST,
     collect_forbidden_public_ips,
-    fmt_pct,
-    fmt_usd,
+)
+from stackhand.inference.stand._o06_markdown import (
+    render_o06_readme_section,
+    render_o06_reconciliation_markdown,
+)
+from stackhand.inference.stand._o06_sections import (
+    _NS_PER_MS,
+    _NS_PER_S,
+    CANONICAL_ROLE_KEYS,
+    DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME,
+    DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME,
+    DEFAULT_O06_HOLDOUT_SPLIT,
+    DEFAULT_O06_RECONCILIATION_JSON_FILENAME,
+    DEFAULT_O06_RECONCILIATION_MD_FILENAME,
+    _as_mapping,
+    _audit_summary_cost_and_latency,
+    _audit_summary_coverage_and_integrity,
+    _audit_summary_optional_sections,
+    _audit_summary_quality_and_format,
+    _build_o06_definitional_notes,
+    _build_o06_quality_summary,
+    _compute_o06_format_reconciliation,
+    _compute_o06_sends_and_tokens,
+    _is_closed_holdout_report,
+    _is_number,
+    _is_strict_int,
+    _load_o06_cleanup_summary,
+    _load_optional_json,
+    _normalize_split_label,
+    _O06AuditLedger,
+    _optional_str,
+    _ordered_repeat_keys,
+    _ordered_role_keys,
+    _summarize_scheduled_unit_coverage,
+    normalize_role_name,
 )
 from stackhand.inference.types import (
     DEFAULT_TTFT_MEASURER,
@@ -62,17 +98,12 @@ from stackhand.inference.types import (
     OLLAMA_TARGET_VERSION,
 )
 
-DEFAULT_O06_RECONCILIATION_JSON_FILENAME: str = "o06_27b_reconciliation.json"
-DEFAULT_O06_RECONCILIATION_MD_FILENAME: str = "o06_27b_reconciliation.md"
 O06_27B_README_MARKER: str = "<!-- O06_27B_RECONCILIATION_SECTION -->"
 O06_27B_README_END_MARKER: str = "<!-- O06_27B_RECONCILIATION_SECTION_END -->"
 
-DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME: str = "o06_27b_holdout_reconciliation.json"
-DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME: str = "o06_27b_holdout_reconciliation.md"
 O06_27B_HOLDOUT_README_MARKER: str = "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION -->"
 O06_27B_HOLDOUT_README_END_MARKER: str = "<!-- O06_27B_HOLDOUT_RECONCILIATION_SECTION_END -->"
 
-DEFAULT_O06_HOLDOUT_SPLIT: str = "closed_holdout"
 DEFAULT_O06_HOLDOUT_SCHEDULE_VERSION: str = "holdout-e2e-v1"
 DEFAULT_O06_HOLDOUT_SCHEDULE_HASH: str = (
     "a0acde846e3dd40acdb9ba81c825255398743b083e963a10b907048fe339d1f7"
@@ -82,6 +113,7 @@ DEFAULT_O06_HOLDOUT_PLANNED_UNITS: int = 24
 DEFAULT_O06_MODEL_TAG: str = QWEN38_27B_PROFILE.model_tag
 DEFAULT_O06_TAG_DIGEST: str = EXPECTED_QWEN38_TAG_DIGEST
 DEFAULT_O06_REPEAT_SCHEDULE: str = "3-2-1"
+
 
 _FORBIDDEN_HOLDOUT_CONTENT_KEYS: frozenset[str] = frozenset(
     {
@@ -119,12 +151,6 @@ _FORBIDDEN_HOLDOUT_CONTENT_KEYS: frozenset[str] = frozenset(
     }
 )
 
-CANONICAL_ROLE_KEYS: tuple[str, ...] = (
-    "orchestrator",
-    "local_agent",
-    "inspector",
-    "curator",
-)
 
 O06_EXPECTED_SAMPLING_PARAMS: dict[str, Any] = {
     "temperature": 1.0,
@@ -139,43 +165,6 @@ O06_EXPECTED_SAMPLING_PARAMS: dict[str, Any] = {
 
 _FORMAT_METRIC_NAMES: frozenset[str] = frozenset({"fmt-json", "fmt-schema"})
 _NON_EQUAL_WEIGHT_METRICS: frozenset[str] = frozenset({"fmt-json", "fmt-schema"})
-_NS_PER_MS: float = 1_000_000.0
-_NS_PER_S: float = 1_000_000_000.0
-
-
-def _as_mapping(value: Any) -> Mapping[str, Any]:
-    return value if isinstance(value, Mapping) else {}
-
-
-def _optional_str(value: Any) -> str | None:
-    if isinstance(value, str):
-        stripped = value.strip()
-        return stripped if stripped else None
-    return None
-
-
-def _is_strict_int(value: Any) -> TypeGuard[int]:
-    return type(value) is int
-
-
-def _is_number(value: Any) -> TypeGuard[int | float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def normalize_role_name(role: str | None) -> str:
-    """Normalize journal/eval role strings to canonical 4-role names."""
-    if not role:
-        return "unknown"
-    key = role.strip().lower()
-    if key in ("local", "local_agent", "local-agent"):
-        return "local_agent"
-    if key in ("orch", "orchestrator"):
-        return "orchestrator"
-    if key in ("insp", "inspector"):
-        return "inspector"
-    if key in ("cur", "curator"):
-        return "curator"
-    return key
 
 
 def normalize_run_dir_label(
@@ -200,31 +189,6 @@ def normalize_run_dir_label(
     if not name or name in (".", ".."):
         return "runs/unknown"
     return f"runs/{name}"
-
-
-def _normalize_split_label(raw: str | None) -> str:
-    if raw is None:
-        return "main"
-    cleaned = str(raw).strip().lower().replace("-", "_")
-    if cleaned in ("", "main", "open"):
-        return "main"
-    if cleaned in ("holdout", "closed_holdout", "closed"):
-        return DEFAULT_O06_HOLDOUT_SPLIT
-    return cleaned
-
-
-def _is_closed_holdout_report(report: Mapping[str, Any]) -> bool:
-    meta = _as_mapping(report.get("metadata"))
-    mp = _as_mapping(report.get("manifest_and_params_06_2"))
-    for candidate in (
-        meta.get("split"),
-        meta.get("dataset_split"),
-        mp.get("split"),
-        mp.get("dataset_split"),
-    ):
-        if _optional_str(candidate) and _normalize_split_label(str(candidate)) == DEFAULT_O06_HOLDOUT_SPLIT:
-            return True
-    return False
 
 
 def assert_closed_holdout_report_sanitized(
@@ -281,22 +245,6 @@ def assert_closed_holdout_report_sanitized(
                 f"{context} violates O-07 (07.6) closed-holdout hygiene: "
                 f"forbidden holdout text excerpt detected (len={len(frag)})."
             )
-
-
-def _ordered_role_keys(keys: Sequence[str]) -> list[str]:
-    key_set = set(keys)
-    ordered = [r for r in CANONICAL_ROLE_KEYS if r in key_set]
-    extras = sorted(k for k in key_set if k not in set(CANONICAL_ROLE_KEYS))
-    return ordered + extras
-
-
-def _ordered_repeat_keys(keys: Sequence[str]) -> list[str]:
-    def _sort_key(item: str) -> tuple[int, int, str]:
-        if item.isdigit():
-            return (0, int(item), item)
-        return (1, 0, item)
-
-    return sorted(set(keys), key=_sort_key)
 
 
 def _summarize_ttft_ns_series(
@@ -371,7 +319,7 @@ def _extract_enriched_events(
     observations: Sequence[Mapping[str, Any]],
 ) -> tuple[list[BaselineEvent], dict[str, dict[str, Any]]]:
     """Extract normalized events and map each physical attempt key to its sanitized unit metadata."""
-    events = _extract_events_from_records(observations)
+    events = extract_events_from_records(observations)
     attempt_unit_meta: dict[str, dict[str, Any]] = {}
     for rec in observations:
         tid = str(rec.get("test_id") or "")
@@ -393,8 +341,8 @@ def _extract_enriched_events(
                 enriched["session_id"] = rec["session_id"]
             if "repeat" not in enriched:
                 enriched["repeat"] = rep
-            be = _extract_events_from_records([{"new_events": [enriched], "repeat": rep}])[0]
-            akey = _physical_attempt_key(be)
+            be = extract_events_from_records([{"new_events": [enriched], "repeat": rep}])[0]
+            akey = physical_attempt_key(be)
             if akey not in attempt_unit_meta:
                 attempt_unit_meta[akey] = {
                     "test_id": tid,
@@ -770,12 +718,12 @@ def compute_o06_ttft_reconciliation(
         if ev.is_fixture:
             continue
         if ev.kind == "model.started":
-            akey = _physical_attempt_key(ev)
+            akey = physical_attempt_key(ev)
             if akey not in started_by_key:
                 started_by_key[akey] = ev
                 started_order.append(akey)
         elif ev.kind == "model.finished":
-            akey = _physical_attempt_key(ev)
+            akey = physical_attempt_key(ev)
             if akey not in finished_by_key:
                 finished_by_key[akey] = ev
 
@@ -1384,13 +1332,13 @@ def _recompute_group_e_cartesian_metrics(
             var_map = by_m_tid_rep_var.get(mname, {}).get(tid, {}).get(rep, {})
             exp_vars = exp_vars_by_metric_tid_rep.get((mname, tid, rep)) or tuple(sorted(var_map.keys()))
             v_statuses = [
-                _aggregate_statuses_mandatory(var_map[v]) if var_map.get(v) else "incomplete"
+                aggregate_statuses_mandatory(var_map[v]) if var_map.get(v) else "incomplete"
                 for v in exp_vars
             ]
-            cart_status = _aggregate_statuses_mandatory(v_statuses)
+            cart_status = aggregate_statuses_mandatory(v_statuses)
             obs_status = (
-                _aggregate_statuses_mandatory(
-                    [_aggregate_statuses_mandatory(st) for st in var_map.values()]
+                aggregate_statuses_mandatory(
+                    [aggregate_statuses_mandatory(st) for st in var_map.values()]
                 )
                 if var_map
                 else "incomplete"
@@ -1453,10 +1401,10 @@ def _recompute_group_e_cartesian_metrics(
                         rst = "incomplete"
                     else:
                         v_statuses = [
-                            _aggregate_statuses_mandatory(rep_map[v]) if rep_map.get(v) else "incomplete"
+                            aggregate_statuses_mandatory(rep_map[v]) if rep_map.get(v) else "incomplete"
                             for v in exp_vars
                         ]
-                        rst = _aggregate_statuses_mandatory(v_statuses)
+                        rst = aggregate_statuses_mandatory(v_statuses)
                     rep_outcomes[str(rep)] = rst
                     if rst == "pass":
                         passed_r += 1
@@ -1501,18 +1449,6 @@ def _recompute_group_e_cartesian_metrics(
             }
 
     return primary_and_e2e, equal_weight, cartesian_diffs
-
-
-def _load_optional_json(path: Path | str | None) -> dict[str, Any] | None:
-    if path is None:
-        return None
-    p = Path(path)
-    if not p.is_file():
-        return None
-    raw = json.loads(p.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict):
-        raise TypeError(f"Expected JSON object in {p.name}")
-    return raw
 
 
 def build_o06_reconciliation(
@@ -1579,431 +1515,14 @@ def build_o06_reconciliation(
 
     # 3. Scheduled vs extra partitioning & unit completeness
     sched_obs, extra_obs, extra_items = partition_scheduled_and_extra_observations(observations, spec)
-    units_by_repeat_counter: Counter[str] = Counter()
-    pending_judge_units = 0
-    judge_calls_total = 0
-    judge_calls_by_repeat: Counter[str] = Counter()
-    chain_units_total = 0
-    chain_reports_by_repeat: dict[str, Counter[str]] = defaultdict(Counter)
-    missing_chain_report_units: list[dict[str, Any]] = []
-
-    for rec in sched_obs:
-        rep = int(rec.get("repeat") or 1)
-        rep_str = str(rep)
-        units_by_repeat_counter[rep_str] += 1
-        if _is_pending_judge_record(rec):
-            pending_judge_units += 1
-        jr = rec.get("judge_results")
-        if isinstance(jr, Mapping):
-            judge_calls_total += len(jr)
-            judge_calls_by_repeat[rep_str] += len(jr)
-        is_chain = rec.get("kind") == "chain" or str(rec.get("test_id") or "").startswith("chain/")
-        if is_chain:
-            chain_units_total += 1
-            cobj = rec.get("chain_report") or rec.get("chain_outcome")
-            if isinstance(cobj, Mapping):
-                st = str(cobj.get("status") or "incomplete")
-                chain_reports_by_repeat[rep_str][st] += 1
-            else:
-                missing_chain_report_units.append(
-                    {
-                        "test_id": str(rec.get("test_id") or ""),
-                        "variant": str(rec.get("variant") or "default"),
-                        "repeat": rep,
-                        "session_id": _optional_str(rec.get("session_id")),
-                        "runtime_error": _optional_str(rec.get("runtime_error"))
-                        or _optional_str(_as_mapping(rec.get("completeness")).get("reason")),
-                    }
-                )
-
-    units_by_repeat = {
-        k: units_by_repeat_counter[k] for k in _ordered_repeat_keys(list(units_by_repeat_counter.keys()))
-    }
-    sched_completed_units = len(
-        {
-            (str(r.get("test_id") or ""), str(r.get("variant") or "default"), int(r.get("repeat") or 1))
-            for r in sched_obs
-            if not _is_pending_judge_record(r)
-        }
-    )
-    computed_coverage_status = (
-        "complete"
-        if (
-            spec.planned_units_total > 0
-            and sched_completed_units == spec.planned_units_total
-            and pending_judge_units == 0
-        )
-        else "partial"
-    )
+    unit_cov = _summarize_scheduled_unit_coverage(sched_obs, spec)
 
     # 4. Extract deduplicated events & attempt accounting (sends, ok, timeouts, tokens, roles, repeats)
     events, attempt_unit_meta = _extract_enriched_events(sched_obs)
     dedup = deduplicate_events(events)
     call_acct = summarize_model_calls(events)
-
-    started_by_key: dict[str, BaselineEvent] = {}
-    started_order: list[str] = []
-    finished_by_key: dict[str, BaselineEvent] = {}
-    preflight_not_sent = 0
-    fixture_sends = 0
-
-    for ev in dedup.events:
-        if ev.kind == "model.preflight":
-            if ev.payload.get("sent") is False or ev.payload.get("reason") is not None:
-                preflight_not_sent += 1
-            continue
-        if ev.kind == "model.started":
-            if ev.is_fixture:
-                fixture_sends += 1
-                continue
-            akey = _physical_attempt_key(ev)
-            if akey not in started_by_key:
-                started_by_key[akey] = ev
-                started_order.append(akey)
-        elif ev.kind == "model.finished":
-            if ev.is_fixture:
-                continue
-            akey = _physical_attempt_key(ev)
-            if akey not in finished_by_key:
-                finished_by_key[akey] = ev
-
-    all_attempt_keys = list(started_order) + [k for k in finished_by_key if k not in started_by_key]
-    physical_sends = len(all_attempt_keys)
-    logical_keys = {
-        (
-            (started_by_key.get(k) or finished_by_key[k]).scope_kind or "session",
-            (started_by_key.get(k) or finished_by_key[k]).scope_id or "default",
-            (started_by_key.get(k) or finished_by_key[k]).model_call_id or k,
-        )
-        for k in all_attempt_keys
-    }
-    logical_requests = len(logical_keys)
-
-    ok_sends = 0
-    timeout_sends = 0
-    other_failed_sends = 0
-    unterminated_attempts = 0
-    non_ok_attempt_records: list[dict[str, Any]] = []
-
-    confirmed_input_tokens = 0
-    confirmed_output_tokens = 0
-    local_input_tokens_all = 0
-    local_input_tokens_non_ok = 0
-    local_vs_server_exact_matches = 0
-    local_vs_server_mismatches = 0
-    local_vs_server_mismatch_samples: list[dict[str, Any]] = []
-
-    client_elapsed_s_all = 0.0
-    client_elapsed_covered = 0
-    engine_total_s_all = 0.0
-    engine_total_covered = 0
-    attempt_elapsed_samples_s: list[float] = []
-    logical_elapsed_by_call_s: dict[tuple[str, str, str], float] = defaultdict(float)
-
-    # Role & repeat accumulators
-    def _empty_bucket() -> dict[str, Any]:
-        return {
-            "logical_keys": set(),
-            "physical_sends": 0,
-            "ok_sends": 0,
-            "timeout_sends": 0,
-            "other_failed_sends": 0,
-            "unterminated_attempts": 0,
-            "confirmed_input_tokens": 0,
-            "confirmed_output_tokens": 0,
-            "local_input_tokens_all": 0,
-            "local_input_tokens_non_ok": 0,
-            "local_vs_server_exact_matches": 0,
-            "local_vs_server_mismatches": 0,
-            "client_elapsed_s": 0.0,
-            "client_elapsed_covered": 0,
-            "engine_total_s": 0.0,
-            "engine_total_covered": 0,
-        }
-
-    role_buckets: dict[str, dict[str, Any]] = defaultdict(_empty_bucket)
-    repeat_buckets: dict[str, dict[str, Any]] = defaultdict(_empty_bucket)
-
-    for akey in all_attempt_keys:
-        s_ev = started_by_key.get(akey)
-        f_ev = finished_by_key.get(akey)
-        anchor = s_ev or f_ev
-        assert anchor is not None
-
-        role_key = normalize_role_name(
-            (s_ev.role if s_ev is not None else None)
-            or (f_ev.role if f_ev is not None else None)
-            or (_optional_str(s_ev.payload.get("role")) if s_ev is not None else None)
-            or (_optional_str(f_ev.payload.get("role")) if f_ev is not None else None)
-        )
-        rep_val = (
-            s_ev.repeat
-            if (s_ev is not None and s_ev.repeat is not None)
-            else (f_ev.repeat if (f_ev is not None and f_ev.repeat is not None) else None)
-        )
-        rep_key = str(rep_val) if rep_val is not None else "unknown"
-        lkey = (
-            anchor.scope_kind or "session",
-            anchor.scope_id or "default",
-            anchor.model_call_id or akey,
-        )
-
-        rb = role_buckets[role_key]
-        pb = repeat_buckets[rep_key]
-        rb["logical_keys"].add(lkey)
-        pb["logical_keys"].add(lkey)
-        rb["physical_sends"] += 1
-        pb["physical_sends"] += 1
-
-        if f_ev is None:
-            unterminated_attempts += 1
-            rb["unterminated_attempts"] += 1
-            pb["unterminated_attempts"] += 1
-            s_in = s_ev.payload.get("input_tokens") if s_ev is not None else None
-            if _is_strict_int(s_in):
-                local_input_tokens_all += s_in
-                local_input_tokens_non_ok += s_in
-                rb["local_input_tokens_all"] += s_in
-                rb["local_input_tokens_non_ok"] += s_in
-                pb["local_input_tokens_all"] += s_in
-                pb["local_input_tokens_non_ok"] += s_in
-            continue
-
-        p = f_ev.payload
-        status = _optional_str(p.get("status")) or "unknown"
-        local_in = p.get("input_tokens")
-        if not _is_strict_int(local_in) and s_ev is not None:
-            local_in = s_ev.payload.get("input_tokens")
-        pec = p.get("prompt_eval_count")
-        ec = p.get("eval_count")
-        el_ns = p.get("elapsed_ns")
-        if not _is_strict_int(el_ns) and _is_strict_int(p.get("duration_ns")):
-            el_ns = p.get("duration_ns")
-        td_ns = p.get("total_duration")
-
-        if _is_strict_int(local_in):
-            local_input_tokens_all += local_in
-            rb["local_input_tokens_all"] += local_in
-            pb["local_input_tokens_all"] += local_in
-
-        if _is_strict_int(el_ns) and el_ns >= 0:
-            el_s = el_ns / _NS_PER_S
-            client_elapsed_s_all += el_s
-            client_elapsed_covered += 1
-            attempt_elapsed_samples_s.append(el_s)
-            logical_elapsed_by_call_s[lkey] += el_s
-            rb["client_elapsed_s"] += el_s
-            rb["client_elapsed_covered"] += 1
-            pb["client_elapsed_s"] += el_s
-            pb["client_elapsed_covered"] += 1
-
-        if _is_strict_int(td_ns) and td_ns >= 0:
-            td_s = td_ns / _NS_PER_S
-            engine_total_s_all += td_s
-            engine_total_covered += 1
-            rb["engine_total_s"] += td_s
-            rb["engine_total_covered"] += 1
-            pb["engine_total_s"] += td_s
-            pb["engine_total_covered"] += 1
-
-        if status == "ok":
-            ok_sends += 1
-            rb["ok_sends"] += 1
-            pb["ok_sends"] += 1
-            if _is_strict_int(pec):
-                confirmed_input_tokens += pec
-                rb["confirmed_input_tokens"] += pec
-                pb["confirmed_input_tokens"] += pec
-            if _is_strict_int(ec):
-                confirmed_output_tokens += ec
-                rb["confirmed_output_tokens"] += ec
-                pb["confirmed_output_tokens"] += ec
-            if _is_strict_int(local_in) and _is_strict_int(pec):
-                if local_in == pec:
-                    local_vs_server_exact_matches += 1
-                    rb["local_vs_server_exact_matches"] += 1
-                    pb["local_vs_server_exact_matches"] += 1
-                else:
-                    local_vs_server_mismatches += 1
-                    rb["local_vs_server_mismatches"] += 1
-                    pb["local_vs_server_mismatches"] += 1
-                    if len(local_vs_server_mismatch_samples) < 20:
-                        local_vs_server_mismatch_samples.append(
-                            {
-                                "attempt_key": akey,
-                                "role": role_key,
-                                "repeat": rep_val,
-                                "local_input_tokens": local_in,
-                                "prompt_eval_count": pec,
-                            }
-                        )
-        else:
-            if status == "timeout":
-                timeout_sends += 1
-                rb["timeout_sends"] += 1
-                pb["timeout_sends"] += 1
-            else:
-                other_failed_sends += 1
-                rb["other_failed_sends"] += 1
-                pb["other_failed_sends"] += 1
-            if _is_strict_int(local_in):
-                local_input_tokens_non_ok += local_in
-                rb["local_input_tokens_non_ok"] += local_in
-                pb["local_input_tokens_non_ok"] += local_in
-            um = attempt_unit_meta.get(akey, {})
-            raw_gpu_ns = p.get("gpu_time_ns") if _is_strict_int(p.get("gpu_time_ns")) else p.get("gpu_ns")
-            gpu_s_val = (
-                round(raw_gpu_ns / _NS_PER_S, 6)
-                if _is_strict_int(raw_gpu_ns)
-                else (round(float(p["gpu_seconds"]), 6) if _is_number(p.get("gpu_seconds")) else None)
-            )
-            non_ok_attempt_records.append(
-                {
-                    "test_id": um.get("test_id") or (f_ev.test_id or ""),
-                    "variant": um.get("variant") or (f_ev.variant or "default"),
-                    "repeat": um.get("repeat") if um.get("repeat") is not None else rep_val,
-                    "role": role_key,
-                    "scope_kind": f_ev.scope_kind,
-                    "scope_id": f_ev.scope_id,
-                    "model_call_id": f_ev.model_call_id,
-                    "attempt_no": f_ev.attempt_no,
-                    "attempt_id": _optional_str(p.get("attempt_id")),
-                    "status": status,
-                    "local_input_tokens": local_in if _is_strict_int(local_in) else None,
-                    "server_prompt_eval_count": pec if _is_strict_int(pec) else None,
-                    "server_eval_count": ec if _is_strict_int(ec) else None,
-                    "elapsed_ns": el_ns if _is_strict_int(el_ns) else None,
-                    "elapsed_s": round(el_ns / _NS_PER_S, 6) if _is_strict_int(el_ns) else None,
-                    "ttft_ns": p.get("ttft_ns"),
-                    "ttft_missing_reason": _optional_str(p.get("ttft_missing_reason")),
-                    "gpu_seconds": gpu_s_val,
-                    "gpu_source": _optional_str(
-                        p.get("gpu_measurement_source") or p.get("gpu_source")
-                    ),
-                    "gpu_complete": p.get("gpu_complete")
-                    if "gpu_complete" in p
-                    else p.get("gpu_measurement_complete"),
-                    "gpu_cost_usd": round(float(p["gpu_cost_usd"]), 6)
-                    if _is_number(p.get("gpu_cost_usd"))
-                    else None,
-                }
-            )
-
-    non_ok_attempt_records.sort(
-        key=lambda r: (str(r.get("test_id") or ""), str(r.get("variant") or ""), int(r.get("repeat") or 0))
-    )
-
-    def _finalize_bucket(b: dict[str, Any]) -> dict[str, Any]:
-        sends_n = int(b["physical_sends"])
-        ok_n = int(b["ok_sends"])
-        complete_usage = sends_n > 0 and ok_n == sends_n
-        cov_ratio = (ok_n / sends_n) if sends_n > 0 else None
-        return {
-            "logical_requests": len(b["logical_keys"]),
-            "physical_sends": sends_n,
-            "ok_sends": ok_n,
-            "timeout_sends": int(b["timeout_sends"]),
-            "other_failed_sends": int(b["other_failed_sends"]),
-            "unterminated_attempts": int(b["unterminated_attempts"]),
-            "confirmed_input_tokens": int(b["confirmed_input_tokens"]),
-            "confirmed_output_tokens": int(b["confirmed_output_tokens"]),
-            "total_input_tokens": int(b["confirmed_input_tokens"]) if complete_usage else None,
-            "total_output_tokens": int(b["confirmed_output_tokens"]) if complete_usage else None,
-            "local_input_tokens_all_sends": int(b["local_input_tokens_all"]),
-            "local_input_tokens_non_ok": int(b["local_input_tokens_non_ok"]),
-            "usage_coverage_label": f"{ok_n}/{sends_n}",
-            "usage_coverage_ratio": cov_ratio,
-            "usage_coverage_pct": round(cov_ratio * 100.0, 4) if cov_ratio is not None else None,
-            "local_vs_server_exact_matches": int(b["local_vs_server_exact_matches"]),
-            "local_vs_server_mismatches": int(b["local_vs_server_mismatches"]),
-            "client_elapsed_s": round(float(b["client_elapsed_s"]), 6),
-            "client_elapsed_covered": int(b["client_elapsed_covered"]),
-            "engine_total_duration_s": round(float(b["engine_total_s"]), 6),
-            "engine_duration_covered": int(b["engine_total_covered"]),
-        }
-
-    tokens_by_role = {
-        rk: _finalize_bucket(role_buckets[rk]) for rk in _ordered_role_keys(list(role_buckets.keys()))
-    }
-    tokens_by_repeat = {
-        pk: _finalize_bucket(repeat_buckets[pk])
-        for pk in _ordered_repeat_keys(list(repeat_buckets.keys()))
-    }
-
-    overall_usage_complete = physical_sends > 0 and ok_sends == physical_sends
-    overall_usage_ratio = (ok_sends / physical_sends) if physical_sends > 0 else None
-
-    tokens_and_sends: dict[str, Any] = {
-        "logical_requests": logical_requests,
-        "physical_sends": physical_sends,
-        "ok_sends": ok_sends,
-        "timeout_sends": timeout_sends,
-        "other_failed_sends": other_failed_sends,
-        "preflight_not_sent": preflight_not_sent,
-        "unterminated_attempts": unterminated_attempts,
-        "fixture_sends": fixture_sends,
-        "judge_calls": judge_calls_total,
-        "judge_calls_by_repeat": {
-            pk: judge_calls_by_repeat.get(pk, 0)
-            for pk in _ordered_repeat_keys(list(units_by_repeat.keys()))
-        },
-        "non_ok_attempts": non_ok_attempt_records,
-        "tokens": {
-            "confirmed_input_tokens": confirmed_input_tokens,
-            "confirmed_output_tokens": confirmed_output_tokens,
-            "total_input_tokens": confirmed_input_tokens if overall_usage_complete else None,
-            "total_output_tokens": confirmed_output_tokens if overall_usage_complete else None,
-            "honest_null_reason": (
-                None
-                if overall_usage_complete
-                else (
-                    f"{physical_sends - ok_sends} of {physical_sends} physical send(s) failed "
-                    "without server usage counts (timeout), so total_input_tokens and "
-                    "total_output_tokens MUST remain None."
-                )
-            ),
-            "usage_coverage": {
-                "known_sends": ok_sends,
-                "total_sends": physical_sends,
-                "ratio": overall_usage_ratio,
-                "pct": round(overall_usage_ratio * 100.0, 4) if overall_usage_ratio is not None else None,
-                "label": f"{ok_sends}/{physical_sends}",
-            },
-            "local_input_tokens_all_sends": local_input_tokens_all,
-            "local_input_tokens_on_non_ok_sends": local_input_tokens_non_ok,
-            "local_vs_server_parity": {
-                "ok_sends_checked": ok_sends,
-                "exact_matches": local_vs_server_exact_matches,
-                "mismatches": local_vs_server_mismatches,
-                "parity_passed": (
-                    local_vs_server_exact_matches == ok_sends and local_vs_server_mismatches == 0
-                ),
-                "mismatch_samples": local_vs_server_mismatch_samples,
-            },
-        },
-        "durations_non_substitute": {
-            "confirmed_client_elapsed_s": round(client_elapsed_s_all, 6),
-            "client_elapsed_sends_covered": client_elapsed_covered,
-            "diagnostic_engine_total_duration_s": round(engine_total_s_all, 6),
-            "engine_duration_sends_covered": engine_total_covered,
-            "attempt_latency_s": {
-                "sample_size": len(attempt_elapsed_samples_s),
-                "min_s": min(attempt_elapsed_samples_s) if attempt_elapsed_samples_s else None,
-                "p50_s": compute_percentile(attempt_elapsed_samples_s, 0.50),
-                "p95_s": compute_percentile(attempt_elapsed_samples_s, 0.95),
-                "max_s": max(attempt_elapsed_samples_s) if attempt_elapsed_samples_s else None,
-            },
-            "logical_call_latency_s": {
-                "sample_size": len(logical_elapsed_by_call_s),
-                "min_s": min(logical_elapsed_by_call_s.values()) if logical_elapsed_by_call_s else None,
-                "p50_s": compute_percentile(list(logical_elapsed_by_call_s.values()), 0.50),
-                "p95_s": compute_percentile(list(logical_elapsed_by_call_s.values()), 0.95),
-                "max_s": max(logical_elapsed_by_call_s.values()) if logical_elapsed_by_call_s else None,
-            },
-        },
-        "by_role": tokens_by_role,
-        "by_repeat": tokens_by_repeat,
-    }
+    sends_summary = _compute_o06_sends_and_tokens(dedup, attempt_unit_meta, unit_cov)
+    tokens_and_sends = sends_summary.tokens_and_sends
 
     # 5. Live server TTFT distribution & O-02-T09 parity
     resolved_o02_path = (
@@ -2035,104 +1554,12 @@ def build_o06_reconciliation(
     )
 
     # 7. Format metrics parity & scope completeness
-    cand_fmt = call_acct.candidate_format
-    r1_obs = [r for r in sched_obs if int(r.get("repeat") or 1) == 1]
-    r1_events = _extract_events_from_records(r1_obs)
-    r1_fmt = summarize_model_calls(r1_events).candidate_format
+    format_recon, scope_complete_for_format, r1_obs, r1_fmt = _compute_o06_format_reconciliation(
+        call_acct, sched_obs, summary, gpu_recon, sends_summary
+    )
 
-    s_fmt = _as_mapping(summary.get("format_metrics"))
-    s_fmt_json = _as_mapping(s_fmt.get("fmt-json"))
-    s_fmt_schema = _as_mapping(s_fmt.get("fmt-schema"))
-    fmt_json_confirmed = (
-        round(cand_fmt.fmt_json_value, 6) if cand_fmt.fmt_json_value is not None else None
-    )
-    fmt_schema_confirmed = (
-        round(cand_fmt.fmt_schema_value, 6) if cand_fmt.fmt_schema_value is not None else None
-    )
-    fmt_scope_gaps = list(s_fmt_json.get("gaps") or ())
-    scope_complete_for_format = (
-        len(fmt_scope_gaps) == 0 and len(gpu_recon["unit_level_invariant_6"]["incomplete_units"]) == 0
-    )
-    fmt_failures_by_reason: Counter[str] = Counter()
-    fmt_failures_by_role: Counter[str] = Counter()
-    for turn_rec in call_acct.candidate_turns:
-        if turn_rec.fmt_json == 0:
-            fmt_failures_by_reason["fmt_json_invalid"] += 1
-            fmt_failures_by_role[normalize_role_name(turn_rec.role)] += 1
-        elif turn_rec.fmt_schema == 0:
-            fmt_failures_by_reason["fmt_schema_invalid"] += 1
-            fmt_failures_by_role[normalize_role_name(turn_rec.role)] += 1
-    format_failures_by_role = {
-        rk: fmt_failures_by_role[rk] for rk in _ordered_role_keys(list(fmt_failures_by_role.keys()))
-    }
-    format_recon: dict[str, Any] = {
-        "fmt_json": {
-            "confirmed_numerator": cand_fmt.fmt_json_numerator,
-            "confirmed_denominator": cand_fmt.denominator,
-            "confirmed_value": fmt_json_confirmed,
-            "confirmed_pct": round(fmt_json_confirmed * 100.0, 2) if fmt_json_confirmed is not None else None,
-            "summary_value": s_fmt_json.get("value"),
-            "honest_value": fmt_json_confirmed if scope_complete_for_format else None,
-            "target": 0.99,
-            "absolute_alert": 0.97,
-            "confirmed_below_99_target": (
-                fmt_json_confirmed is not None and fmt_json_confirmed < 0.99
-            ),
-            "confirmed_below_97_alert": (
-                fmt_json_confirmed is not None and fmt_json_confirmed < 0.97
-            ),
-        },
-        "fmt_schema": {
-            "confirmed_numerator": cand_fmt.fmt_schema_numerator,
-            "confirmed_denominator": cand_fmt.denominator,
-            "confirmed_value": fmt_schema_confirmed,
-            "confirmed_pct": round(fmt_schema_confirmed * 100.0, 2)
-            if fmt_schema_confirmed is not None
-            else None,
-            "summary_value": s_fmt_schema.get("value"),
-            "honest_value": fmt_schema_confirmed if scope_complete_for_format else None,
-            "target": 0.99,
-            "absolute_alert": 0.97,
-            "confirmed_below_99_target": (
-                fmt_schema_confirmed is not None and fmt_schema_confirmed < 0.99
-            ),
-            "confirmed_below_97_alert": (
-                fmt_schema_confirmed is not None and fmt_schema_confirmed < 0.97
-            ),
-        },
-        "excluded_preflight_refusals": preflight_not_sent,
-        "excluded_failed_sends": timeout_sends + other_failed_sends,
-        "scripted_model_turns": fixture_sends,
-        "invalid_replies": cand_fmt.denominator - cand_fmt.fmt_schema_numerator,
-        "failures_by_reason": dict(sorted(fmt_failures_by_reason.items())),
-        "failures_by_role": format_failures_by_role,
-        "scope_completeness": {
-            "scope_complete": scope_complete_for_format,
-            "summary_gaps": fmt_scope_gaps,
-            "explanation": (
-                "All scopes complete."
-                if scope_complete_for_format
-                else (
-                    "Format summary value is honestly None because scope session:err-210 "
-                    "(chain/03 R1 runtime_exception:TimeoutError:) lacks extraction-complete "
-                    "confirmation, and 2 timed-out model sends produced no reply payload "
-                    "(excluded_failed_sends=2). Confirmed shares over all 2,156 ok replies "
-                    f"({cand_fmt.fmt_json_numerator}/{cand_fmt.denominator} fmt-json, "
-                    f"{cand_fmt.fmt_schema_numerator}/{cand_fmt.denominator} fmt-schema) "
-                    "both fall below the §3.1 99% target and 97% absolute alert threshold."
-                )
-            ),
-        },
-        "r1_only_slice": {
-            "fmt_json_confirmed_numerator": r1_fmt.fmt_json_numerator,
-            "fmt_json_confirmed_denominator": r1_fmt.denominator,
-            "fmt_schema_confirmed_numerator": r1_fmt.fmt_schema_numerator,
-            "fmt_schema_confirmed_denominator": r1_fmt.denominator,
-        },
-    }
-
-    # 8. Full 10-section cross-audit against summary.json
-    obs_primary_metrics = _recompute_single_cycle_metrics(sched_obs)
+    # 8. Full multi-section cross-audit against summary.json
+    obs_primary_metrics = recompute_single_cycle_metrics(sched_obs)
     obs_equal_weight = compute_equal_weight_metrics(sched_obs, schedule=spec)
     cart_primary_and_e2e, cart_equal_weight, cart_diffs_full = _recompute_group_e_cartesian_metrics(
         sched_obs,
@@ -2146,811 +1573,85 @@ def build_o06_reconciliation(
         repeat_filter=1,
     )
 
-    total_checks = 0
-    matched_checks = 0
-    section_scoreboard: dict[str, dict[str, int]] = defaultdict(lambda: {"checks": 0, "matched": 0})
-    unexplained_discrepancies: list[dict[str, Any]] = []
-    explained_definitional_notes: list[dict[str, Any]] = []
-
-    def _audit_eq(
-        section: str,
-        scope: str,
-        summary_val: Any,
-        recomputed_val: Any,
-        *,
-        tol: float | None = None,
-    ) -> None:
-        nonlocal total_checks, matched_checks
-        total_checks += 1
-        section_scoreboard[section]["checks"] += 1
-        if tol is not None and _is_number(summary_val) and _is_number(recomputed_val):
-            ok = abs(float(summary_val) - float(recomputed_val)) <= tol
-        else:
-            ok = summary_val == recomputed_val
-        if ok:
-            matched_checks += 1
-            section_scoreboard[section]["matched"] += 1
-        else:
-            unexplained_discrepancies.append(
-                {
-                    "section": section,
-                    "scope": scope,
-                    "summary_value": summary_val,
-                    "recomputed_value": recomputed_val,
-                }
-            )
-
-    # Section 1: coverage
-    cov_s = _as_mapping(summary.get("coverage"))
-    _audit_eq("coverage", "coverage.schedule_mode", cov_s.get("schedule_mode"), spec.repeat_schedule)
-    _audit_eq("coverage", "coverage.repeat_schedule", cov_s.get("repeat_schedule"), spec.repeat_schedule)
-    if "repeat_schedule_version" in cov_s:
-        _audit_eq(
-            "coverage",
-            "coverage.repeat_schedule_version",
-            cov_s.get("repeat_schedule_version"),
-            spec.repeat_schedule_version,
-        )
-    _audit_eq(
-        "coverage",
-        "coverage.repeat_schedule_hash",
-        cov_s.get("repeat_schedule_hash"),
-        spec.repeat_schedule_hash,
-    )
-    _audit_eq("coverage", "coverage.planned_repeats", cov_s.get("planned_repeats"), spec.planned_repeats)
-    _audit_eq(
-        "coverage",
-        "coverage.planned_runs_by_repeat",
-        cov_s.get("planned_runs_by_repeat"),
-        dict(spec.planned_runs_by_repeat),
-    )
-    _audit_eq(
-        "coverage", "coverage.planned_units_total", cov_s.get("planned_units_total"), spec.planned_units_total
-    )
-    _audit_eq(
-        "coverage",
-        "coverage.scheduled_completed_units",
-        cov_s.get("scheduled_completed_units"),
-        sched_completed_units,
-    )
-    _audit_eq(
-        "coverage",
-        "coverage.extra_unscheduled_units",
-        cov_s.get("extra_unscheduled_units"),
+    ledger = _O06AuditLedger()
+    incomplete_scope_ids = _audit_summary_coverage_and_integrity(
+        ledger,
+        summary,
+        spec,
+        unit_cov,
         len(extra_obs),
+        dedup,
+        gpu_recon,
+        series_integrity_obj,
+        expected_digest,
+        obs_digests,
     )
-    _audit_eq(
-        "coverage",
-        "coverage.completed_units",
-        cov_s.get("completed_units"),
-        sched_completed_units + len(extra_obs),
+    (
+        total_chain_reports,
+        passed_chain_reports,
+        failed_chain_reports,
+        inc_chain_reports,
+    ) = _audit_summary_quality_and_format(
+        ledger,
+        summary,
+        spec,
+        unit_cov,
+        call_acct,
+        sends_summary,
+        format_recon,
+        cart_primary_and_e2e,
+        cart_equal_weight,
+        r1_cart_primary_and_e2e,
+        r1_obs,
+        r1_fmt,
     )
-    _audit_eq("coverage", "coverage.pending_judge_units", cov_s.get("pending_judge_units"), pending_judge_units)
-    _audit_eq(
-        "coverage",
-        "coverage.coverage_status",
-        normalize_coverage_status(cov_s.get("coverage_status")),
-        computed_coverage_status,
+    cl_s = _audit_summary_cost_and_latency(
+        ledger, summary, unit_cov, sends_summary, ttft_recon, gpu_recon
     )
-    _audit_eq(
-        "coverage",
-        "top.coverage_status",
-        normalize_coverage_status(summary.get("coverage_status")),
-        computed_coverage_status,
-    )
-
-    # Section 2: integrity & series_digest_integrity
-    integ_s = _as_mapping(summary.get("integrity"))
-    _audit_eq(
-        "integrity",
-        "integrity.duplicate_events_collapsed",
-        integ_s.get("duplicate_events_collapsed"),
-        dedup.duplicate_events_collapsed,
-    )
-    _audit_eq("integrity", "integrity.conflicts", list(integ_s.get("conflicts") or ()), [])
-    scopes_s = _as_mapping(integ_s.get("scopes"))
-    incomplete_scope_ids = sorted(
-        k for k, v in scopes_s.items() if isinstance(v, Mapping) and v.get("complete") is False
-    )
-    expected_incomplete_scope_ids = sorted(
-        f"session:{u['session_id']}"
-        for u in gpu_recon["unit_level_invariant_6"]["incomplete_units"]
-        if u.get("session_id")
-    )
-    _audit_eq(
-        "integrity",
-        "integrity.incomplete_scopes",
-        incomplete_scope_ids,
-        expected_incomplete_scope_ids,
-    )
-    sdi_s = _as_mapping(summary.get("series_digest_integrity"))
-    if sdi_s:
-        _audit_eq(
-            "integrity",
-            "series_digest_integrity.valid",
-            sdi_s.get("valid"),
-            series_integrity_obj.series_valid,
-        )
-        _audit_eq(
-            "integrity",
-            "series_digest_integrity.expected_digest",
-            sdi_s.get("expected_digest"),
-            expected_digest,
-        )
-        _audit_eq(
-            "integrity",
-            "series_digest_integrity.observed_digests",
-            sorted(str(d) for d in (sdi_s.get("observed_digests") or ())),
-            obs_digests,
-        )
-        _audit_eq(
-            "integrity",
-            "series_digest_integrity.violations",
-            list(sdi_s.get("violations") or ()),
-            [],
-        )
-
-    # Section 3: equal_weight_metrics
-    s_ew = _as_mapping(summary.get("equal_weight_metrics"))
-    _audit_eq(
-        "equal_weight_metrics",
-        "equal_weight_metrics.keys",
-        sorted(str(k) for k in s_ew),
-        sorted(cart_equal_weight.keys()),
-    )
-    for mname, srow in sorted(s_ew.items()):
-        if not isinstance(srow, Mapping):
-            _audit_eq("equal_weight_metrics", f"{mname}.is_mapping", False, True)
-            continue
-        rrow = cart_equal_weight.get(mname)
-        if rrow is None:
-            _audit_eq("equal_weight_metrics", f"{mname}.present", True, False)
-            continue
-        _audit_eq(
-            "equal_weight_metrics",
-            f"{mname}.applicable_tests",
-            srow.get("applicable_tests"),
-            rrow["applicable_tests"],
-        )
-        _audit_eq(
-            "equal_weight_metrics",
-            f"{mname}.complete_tests",
-            srow.get("complete_tests"),
-            rrow["complete_tests"],
-        )
-        _audit_eq(
-            "equal_weight_metrics",
-            f"{mname}.incomplete_tests",
-            srow.get("incomplete_tests"),
-            rrow["incomplete_tests"],
-        )
-        _audit_eq("equal_weight_metrics", f"{mname}.value", srow.get("value"), rrow["value"], tol=1e-5)
-        _audit_eq(
-            "equal_weight_metrics",
-            f"{mname}.confirmed_value",
-            srow.get("confirmed_value"),
-            rrow["confirmed_value"],
-            tol=1e-5,
-        )
-        s_bt = srow.get("by_test")
-        _audit_eq("equal_weight_metrics", f"{mname}.by_test_is_list", isinstance(s_bt, list), True)
-        if isinstance(s_bt, list):
-            s_tids = sorted(str(it.get("test_id") or "") for it in s_bt if isinstance(it, Mapping))
-            r_tids = [str(it["test_id"]) for it in rrow["by_test"]]
-            _audit_eq("equal_weight_metrics", f"{mname}.by_test.test_ids", s_tids, r_tids)
-            r_by_tid = {str(it["test_id"]): it for it in rrow["by_test"]}
-            for st in s_bt:
-                if not isinstance(st, Mapping):
-                    continue
-                tid = str(st.get("test_id") or "")
-                rt = r_by_tid.get(tid)
-                if rt is None:
-                    continue
-                for fld in (
-                    "planned_repeats",
-                    "evaluated_repeats",
-                    "passed_repeats",
-                    "failed_repeats",
-                    "incomplete_repeats",
-                ):
-                    _audit_eq("equal_weight_metrics", f"{mname}[{tid}].{fld}", st.get(fld), rt[fld])
-                _audit_eq(
-                    "equal_weight_metrics",
-                    f"{mname}[{tid}].test_pass_rate",
-                    st.get("test_pass_rate"),
-                    rt["test_pass_rate"],
-                    tol=1e-5,
-                )
-                if isinstance(st.get("repeat_outcomes"), Mapping):
-                    _audit_eq(
-                        "equal_weight_metrics",
-                        f"{mname}[{tid}].repeat_outcomes",
-                        dict(st["repeat_outcomes"]),
-                        rt["repeat_outcomes"],
-                    )
-
-    # Section 4 & 5: primary_metrics & e2e_metrics
-    for sec_name in ("primary_metrics", "e2e_metrics"):
-        sec = _as_mapping(summary.get(sec_name))
-        for mname, srow in sorted(sec.items()):
-            if not isinstance(srow, Mapping):
-                continue
-            rrow = cart_primary_and_e2e.get(mname)
-            if rrow is None:
-                _audit_eq(sec_name, f"{sec_name}.{mname}.present", True, False)
-                continue
-            _audit_eq(sec_name, f"{sec_name}.{mname}.numerator", srow.get("numerator"), rrow["numerator"])
-            _audit_eq(sec_name, f"{sec_name}.{mname}.denominator", srow.get("denominator"), rrow["denominator"])
-            _audit_eq(sec_name, f"{sec_name}.{mname}.incomplete", srow.get("incomplete"), rrow["incomplete"])
-            _audit_eq(sec_name, f"{sec_name}.{mname}.value", srow.get("value"), rrow["value"], tol=1e-5)
-
-    # Section 6: format_metrics
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-json.confirmed_numerator",
-        s_fmt_json.get("confirmed_numerator", s_fmt_json.get("numerator")),
-        cand_fmt.fmt_json_numerator,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-json.confirmed_denominator",
-        s_fmt_json.get("confirmed_denominator", s_fmt_json.get("denominator")),
-        cand_fmt.denominator,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-json.value",
-        s_fmt_json.get("value"),
-        format_recon["fmt_json"]["honest_value"],
-        tol=1e-5,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-schema.confirmed_numerator",
-        s_fmt_schema.get("confirmed_numerator", s_fmt_schema.get("numerator")),
-        cand_fmt.fmt_schema_numerator,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-schema.confirmed_denominator",
-        s_fmt_schema.get("confirmed_denominator", s_fmt_schema.get("denominator")),
-        cand_fmt.denominator,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.fmt-schema.value",
-        s_fmt_schema.get("value"),
-        format_recon["fmt_schema"]["honest_value"],
-        tol=1e-5,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.excluded_preflight_refusals",
-        s_fmt.get("excluded_preflight_refusals"),
-        preflight_not_sent,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.excluded_failed_sends",
-        s_fmt.get("excluded_failed_sends"),
-        timeout_sends + other_failed_sends,
-    )
-    _audit_eq(
-        "format_metrics",
-        "format_metrics.scripted_model_turns",
-        s_fmt.get("scripted_model_turns"),
-        fixture_sends,
-    )
-
-    # Section 7: chains
-    s_ch = _as_mapping(summary.get("chains"))
-    total_chain_reports = sum(sum(c.values()) for c in chain_reports_by_repeat.values())
-    passed_chain_reports = sum(c.get("pass", 0) for c in chain_reports_by_repeat.values())
-    failed_chain_reports = sum(c.get("fail", 0) for c in chain_reports_by_repeat.values())
-    inc_chain_reports = total_chain_reports - passed_chain_reports - failed_chain_reports
-    _audit_eq("chains", "chains.total", s_ch.get("total"), total_chain_reports)
-    _audit_eq("chains", "chains.passed", s_ch.get("passed"), passed_chain_reports)
-    _audit_eq("chains", "chains.failed", s_ch.get("failed"), failed_chain_reports)
-    _audit_eq("chains", "chains.incomplete", s_ch.get("incomplete"), inc_chain_reports)
-
-    # Section 8: r1_only_slice
-    r1_s = _as_mapping(summary.get("r1_only_slice"))
-    _audit_eq("r1_only_slice", "r1_only_slice.repeat", r1_s.get("repeat"), 1)
-    _audit_eq(
-        "r1_only_slice",
-        "r1_only_slice.planned_units",
-        r1_s.get("planned_units"),
-        spec.planned_runs_by_repeat.get("1"),
-    )
-    r1_completed_count = len(
-        {
-            (str(r.get("test_id") or ""), str(r.get("variant") or "default"))
-            for r in r1_obs
-            if not _is_pending_judge_record(r)
-        }
-    )
-    _audit_eq("r1_only_slice", "r1_only_slice.completed_units", r1_s.get("completed_units"), r1_completed_count)
-    _audit_eq(
-        "r1_only_slice",
-        "r1_only_slice.pending_judge_units",
-        r1_s.get("pending_judge_units"),
-        sum(1 for r in r1_obs if _is_pending_judge_record(r)),
-    )
-    for sec_name in ("primary_metrics", "e2e_metrics"):
-        sec = _as_mapping(r1_s.get(sec_name))
-        for mname, srow in sorted(sec.items()):
-            if not isinstance(srow, Mapping):
-                continue
-            rrow = r1_cart_primary_and_e2e.get(mname)
-            if rrow is None:
-                _audit_eq("r1_only_slice", f"r1_only_slice.{sec_name}.{mname}.present", True, False)
-                continue
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.{sec_name}.{mname}.numerator",
-                srow.get("numerator"),
-                rrow["numerator"],
-            )
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.{sec_name}.{mname}.denominator",
-                srow.get("denominator"),
-                rrow["denominator"],
-            )
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.{sec_name}.{mname}.incomplete",
-                srow.get("incomplete"),
-                rrow["incomplete"],
-            )
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.{sec_name}.{mname}.value",
-                srow.get("value"),
-                rrow["value"],
-                tol=1e-5,
-            )
-    r1_fmt_s = _as_mapping(r1_s.get("format_metrics"))
-    for fm_name, exp_num in (
-        ("fmt-json", r1_fmt.fmt_json_numerator),
-        ("fmt-schema", r1_fmt.fmt_schema_numerator),
-    ):
-        sf = _as_mapping(r1_fmt_s.get(fm_name))
-        if sf:
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.format_metrics.{fm_name}.confirmed_numerator",
-                sf.get("confirmed_numerator", sf.get("numerator")),
-                exp_num,
-            )
-            _audit_eq(
-                "r1_only_slice",
-                f"r1_only_slice.format_metrics.{fm_name}.confirmed_denominator",
-                sf.get("confirmed_denominator", sf.get("denominator")),
-                r1_fmt.denominator,
-            )
-    r1_ch_s = _as_mapping(r1_s.get("chains"))
-    r1_ch_cnt = chain_reports_by_repeat.get("1", Counter())
-    _audit_eq("r1_only_slice", "r1_only_slice.chains.total", r1_ch_s.get("total"), sum(r1_ch_cnt.values()))
-    _audit_eq("r1_only_slice", "r1_only_slice.chains.passed", r1_ch_s.get("passed"), r1_ch_cnt.get("pass", 0))
-    _audit_eq("r1_only_slice", "r1_only_slice.chains.failed", r1_ch_s.get("failed"), r1_ch_cnt.get("fail", 0))
-
-    # Section 9: cost_and_latency (cycle, planned_cycle, extra_observations, by_role, by_pass, latency)
-    cl_s = _as_mapping(summary.get("cost_and_latency"))
-    _audit_eq("cost_and_latency", "cost_and_latency.judge_calls", cl_s.get("judge_calls"), judge_calls_total)
-
-    def _audit_cal_bucket(
-        prefix: str,
-        s_bucket: Mapping[str, Any],
-        r_tok_bucket: Mapping[str, Any],
-        r_ttft_bucket: Mapping[str, Any],
-        r_gpu_bucket: Mapping[str, Any],
-        *,
-        expected_judge_calls: int | None = None,
-    ) -> None:
-        _audit_eq("cost_and_latency", f"{prefix}.logical_requests", s_bucket.get("logical_requests"), r_tok_bucket["logical_requests"])
-        _audit_eq("cost_and_latency", f"{prefix}.physical_sends", s_bucket.get("physical_sends"), r_tok_bucket["physical_sends"])
-        _audit_eq("cost_and_latency", f"{prefix}.replies_received", s_bucket.get("replies_received"), r_tok_bucket["ok_sends"])
-        _audit_eq("cost_and_latency", f"{prefix}.preflight_not_sent", s_bucket.get("preflight_not_sent"), 0)
-        _audit_eq("cost_and_latency", f"{prefix}.unterminated_attempts", s_bucket.get("unterminated_attempts"), r_tok_bucket["unterminated_attempts"])
-        if expected_judge_calls is not None and "judge_calls" in s_bucket:
-            _audit_eq("cost_and_latency", f"{prefix}.judge_calls", s_bucket.get("judge_calls"), expected_judge_calls)
-        tok = _as_mapping(s_bucket.get("tokens"))
-        _audit_eq("cost_and_latency", f"{prefix}.tokens.confirmed_input_tokens", tok.get("confirmed_input_tokens"), r_tok_bucket["confirmed_input_tokens"])
-        _audit_eq("cost_and_latency", f"{prefix}.tokens.confirmed_output_tokens", tok.get("confirmed_output_tokens"), r_tok_bucket["confirmed_output_tokens"])
-        _audit_eq("cost_and_latency", f"{prefix}.tokens.total_input_tokens", tok.get("total_input_tokens"), r_tok_bucket["total_input_tokens"])
-        _audit_eq("cost_and_latency", f"{prefix}.tokens.total_output_tokens", tok.get("total_output_tokens"), r_tok_bucket["total_output_tokens"])
-        _audit_eq("cost_and_latency", f"{prefix}.tokens.usage_coverage.label", _as_mapping(tok.get("usage_coverage")).get("label"), r_tok_bucket["usage_coverage_label"])
-        dur = _as_mapping(s_bucket.get("duration"))
-        _audit_eq("cost_and_latency", f"{prefix}.duration.confirmed_client_elapsed_s", dur.get("confirmed_client_elapsed_s"), r_tok_bucket["client_elapsed_s"], tol=1e-3)
-        _audit_eq("cost_and_latency", f"{prefix}.duration.diagnostic_engine_total_duration_s", dur.get("diagnostic_engine_total_duration_s"), r_tok_bucket["engine_total_duration_s"], tol=1e-3)
-        tt = _as_mapping(s_bucket.get("ttft"))
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.sample_size", tt.get("sample_size"), r_ttft_bucket["sample_size"])
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.excluded_count", tt.get("excluded_count"), r_ttft_bucket["missing_sends"])
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.min_s", tt.get("min_s"), r_ttft_bucket["min_s"], tol=1e-6)
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.p50_s", tt.get("p50_s"), r_ttft_bucket["p50_s"], tol=1e-6)
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.p95_s", tt.get("p95_s"), r_ttft_bucket["p95_s"], tol=1e-6)
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.max_s", tt.get("max_s"), r_ttft_bucket["max_s"], tol=1e-6)
-        _audit_eq("cost_and_latency", f"{prefix}.ttft.missing_reasons", sorted(str(x) for x in (tt.get("missing_reasons") or ())), r_ttft_bucket["missing_reasons"])
-        gg = _as_mapping(s_bucket.get("gpu"))
-        _audit_eq("cost_and_latency", f"{prefix}.gpu.measured_gpu_seconds", gg.get("measured_gpu_seconds"), r_gpu_bucket["known_gpu_seconds"], tol=1e-3)
-        _audit_eq("cost_and_latency", f"{prefix}.gpu.total_gpu_hours", gg.get("total_gpu_hours"), r_gpu_bucket["total_gpu_hours"], tol=1e-6)
-        _audit_eq("cost_and_latency", f"{prefix}.gpu.total_cost_usd", gg.get("total_cost_usd"), r_gpu_bucket["total_cost_usd"], tol=1e-5)
-        _audit_eq("cost_and_latency", f"{prefix}.gpu.coverage.label", _as_mapping(gg.get("gpu_coverage")).get("label"), r_gpu_bucket["coverage_label"])
-
-    overall_tok_flat = {
-        "logical_requests": logical_requests,
-        "physical_sends": physical_sends,
-        "ok_sends": ok_sends,
-        "unterminated_attempts": unterminated_attempts,
-        "confirmed_input_tokens": confirmed_input_tokens,
-        "confirmed_output_tokens": confirmed_output_tokens,
-        "total_input_tokens": tokens_and_sends["tokens"]["total_input_tokens"],
-        "total_output_tokens": tokens_and_sends["tokens"]["total_output_tokens"],
-        "usage_coverage_label": tokens_and_sends["tokens"]["usage_coverage"]["label"],
-        "client_elapsed_s": client_elapsed_s_all,
-        "engine_total_duration_s": engine_total_s_all,
-    }
-    _audit_cal_bucket(
-        "cycle",
-        _as_mapping(cl_s.get("cycle")),
-        overall_tok_flat,
-        ttft_recon["overall"],
-        gpu_recon["attempt_level"]["overall"],
-        expected_judge_calls=judge_calls_total,
-    )
-    if isinstance(cl_s.get("planned_cycle"), Mapping):
-        _audit_cal_bucket(
-            "planned_cycle",
-            _as_mapping(cl_s.get("planned_cycle")),
-            overall_tok_flat,
-            ttft_recon["overall"],
-            gpu_recon["attempt_level"]["planned"],
-            expected_judge_calls=judge_calls_total,
-        )
-    if isinstance(cl_s.get("extra_observations"), Mapping):
-        _audit_eq(
-            "cost_and_latency",
-            "extra_observations.physical_sends",
-            _as_mapping(cl_s.get("extra_observations")).get("physical_sends"),
-            0,
-        )
-    s_by_role = _as_mapping(cl_s.get("by_role"))
-    for rk in _ordered_role_keys(list(s_by_role.keys())):
-        if rk in tokens_by_role and rk in ttft_recon["by_role"] and rk in gpu_recon["attempt_level"]["by_role"]:
-            _audit_cal_bucket(
-                f"by_role.{rk}",
-                _as_mapping(s_by_role.get(rk)),
-                tokens_by_role[rk],
-                ttft_recon["by_role"][rk],
-                gpu_recon["attempt_level"]["by_role"][rk],
-            )
-    s_by_pass = _as_mapping(cl_s.get("by_pass"))
-    for pk in _ordered_repeat_keys(list(s_by_pass.keys())):
-        if pk in tokens_by_repeat and pk in ttft_recon["by_repeat"] and pk in gpu_recon["attempt_level"]["by_repeat"]:
-            _audit_cal_bucket(
-                f"by_pass.{pk}",
-                _as_mapping(s_by_pass.get(pk)),
-                tokens_by_repeat[pk],
-                ttft_recon["by_repeat"][pk],
-                gpu_recon["attempt_level"]["by_repeat"][pk],
-                expected_judge_calls=judge_calls_by_repeat.get(pk, 0),
-            )
-    lat_s = _as_mapping(cl_s.get("latency"))
-    mpa_s = _as_mapping(lat_s.get("model_physical_attempts"))
-    if mpa_s:
-        att_lat = tokens_and_sends["durations_non_substitute"]["attempt_latency_s"]
-        _audit_eq("cost_and_latency", "latency.model_physical_attempts.sample_size", mpa_s.get("sample_size"), att_lat["sample_size"])
-        _audit_eq("cost_and_latency", "latency.model_physical_attempts.min_s", mpa_s.get("min_s"), att_lat["min_s"], tol=1e-5)
-        _audit_eq("cost_and_latency", "latency.model_physical_attempts.p50_s", mpa_s.get("p50_s"), att_lat["p50_s"], tol=1e-5)
-        _audit_eq("cost_and_latency", "latency.model_physical_attempts.p95_s", mpa_s.get("p95_s"), att_lat["p95_s"], tol=1e-5)
-        _audit_eq("cost_and_latency", "latency.model_physical_attempts.max_s", mpa_s.get("max_s"), att_lat["max_s"], tol=1e-5)
-    mlc_s = _as_mapping(lat_s.get("model_logical_calls"))
-    if mlc_s:
-        log_lat = tokens_and_sends["durations_non_substitute"]["logical_call_latency_s"]
-        _audit_eq("cost_and_latency", "latency.model_logical_calls.sample_size", mlc_s.get("sample_size"), log_lat["sample_size"])
-        _audit_eq("cost_and_latency", "latency.model_logical_calls.p50_s", mlc_s.get("p50_s"), log_lat["p50_s"], tol=1e-5)
-        _audit_eq("cost_and_latency", "latency.model_logical_calls.p95_s", mlc_s.get("p95_s"), log_lat["p95_s"], tol=1e-5)
-    tt_lat_s = _as_mapping(lat_s.get("ttft"))
-    if tt_lat_s:
-        _audit_eq("cost_and_latency", "latency.ttft.sample_size", tt_lat_s.get("sample_size"), ttft_recon["overall"]["sample_size"])
-        _audit_eq("cost_and_latency", "latency.ttft.p50_s", tt_lat_s.get("p50_s"), ttft_recon["overall"]["p50_s"], tol=1e-6)
-        _audit_eq("cost_and_latency", "latency.ttft.p95_s", tt_lat_s.get("p95_s"), ttft_recon["overall"]["p95_s"], tol=1e-6)
-
-    # Section 10: extra_observations
-    eo_s = _as_mapping(summary.get("extra_observations"))
-    _audit_eq("extra_observations", "extra_observations.count", eo_s.get("count"), len(extra_items))
-    _audit_eq(
-        "extra_observations",
-        "extra_observations.items_len",
-        len(eo_s.get("items") or ()) if isinstance(eo_s.get("items"), list) else -1,
+    repeat_spread_r1_r3_summary = _audit_summary_optional_sections(
+        ledger,
+        summary,
+        spec,
+        unit_cov,
+        sched_obs,
+        len(extra_obs),
         len(extra_items),
+        observed_split,
+        is_closed_holdout,
+        cart_equal_weight,
     )
 
-    # Optional Section 11: split_and_hygiene (when split/dataset_split present or closed_holdout)
-    if "split" in summary or "dataset_split" in summary or is_closed_holdout:
-        if "split" in summary:
-            _audit_eq(
-                "split_and_hygiene",
-                "summary.split",
-                _normalize_split_label(_optional_str(summary.get("split"))),
-                observed_split,
-            )
-        if "dataset_split" in summary:
-            _audit_eq(
-                "split_and_hygiene",
-                "summary.dataset_split",
-                _normalize_split_label(_optional_str(summary.get("dataset_split"))),
-                observed_split,
-            )
-        if is_closed_holdout:
-            tagged_split_count = sum(
-                1
-                for r in sched_obs
-                if _normalize_split_label(_optional_str(r.get("split"))) == DEFAULT_O06_HOLDOUT_SPLIT
-            )
-            tagged_flag_count = sum(1 for r in sched_obs if r.get("is_closed_holdout") is True)
-            _audit_eq(
-                "split_and_hygiene",
-                "observations.closed_holdout_split_tagged",
-                tagged_split_count,
-                len(sched_obs),
-            )
-            _audit_eq(
-                "split_and_hygiene",
-                "observations.is_closed_holdout_true",
-                tagged_flag_count,
-                len(sched_obs),
-            )
-
-    # Optional Section 12: plan_vs_fact (when present in summary.json)
-    pvf_s = _as_mapping(summary.get("plan_vs_fact"))
-    if pvf_s:
-        _audit_eq("plan_vs_fact", "plan_vs_fact.planned_count", pvf_s.get("planned_count"), spec.planned_units_total)
-        _audit_eq(
-            "plan_vs_fact",
-            "plan_vs_fact.fact_count",
-            pvf_s.get("fact_count"),
-            sched_completed_units + len(extra_obs),
-        )
-        _audit_eq("plan_vs_fact", "plan_vs_fact.matched_count", pvf_s.get("matched_count"), sched_completed_units)
-        _audit_eq(
-            "plan_vs_fact",
-            "plan_vs_fact.missing_count",
-            pvf_s.get("missing_count"),
-            max(0, spec.planned_units_total - sched_completed_units),
-        )
-        _audit_eq("plan_vs_fact", "plan_vs_fact.mismatched_count", pvf_s.get("mismatched_count"), 0)
-        _audit_eq("plan_vs_fact", "plan_vs_fact.extra_count", pvf_s.get("extra_count"), len(extra_obs))
-        _audit_eq("plan_vs_fact", "plan_vs_fact.conflict_count", pvf_s.get("conflict_count"), 0)
-        _audit_eq("plan_vs_fact", "plan_vs_fact.invalid_plan_count", pvf_s.get("invalid_plan_count"), 0)
-        _audit_eq("plan_vs_fact", "plan_vs_fact.invalid_fact_count", pvf_s.get("invalid_fact_count"), 0)
-
-    # Optional Section 13: repeat_spread.r1_r3_fixed (when present in summary.json)
-    rs_s = _as_mapping(summary.get("repeat_spread"))
-    r1_r3_s = _as_mapping(rs_s.get("r1_r3_fixed"))
-    repeat_spread_r1_r3_summary: dict[str, dict[str, Any]] = {}
-    if r1_r3_s and isinstance(r1_r3_s.get("by_metric"), Mapping):
-        r3_tids = sorted(tid for tid, k in spec.repeats_by_test_id.items() if k >= 3)
-        _audit_eq(
-            "repeat_spread",
-            "repeat_spread.r1_r3_fixed.selected_tests_count",
-            r1_r3_s.get("selected_tests_count"),
-            len(r3_tids),
-        )
-        s_bm = _as_mapping(r1_r3_s.get("by_metric"))
-        for mname, smrow in sorted(s_bm.items()):
-            if not isinstance(smrow, Mapping):
-                continue
-            ew_row = cart_equal_weight.get(mname)
-            if ew_row is None:
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.present", True, False)
-                continue
-            fixed_rows = [
-                it for it in ew_row["by_test"] if int(it.get("planned_repeats") or 0) >= 3
-            ]
-            _audit_eq(
-                "repeat_spread",
-                f"repeat_spread.r1_r3_fixed.{mname}.fixed_test_count",
-                smrow.get("fixed_test_count"),
-                len(fixed_rows),
-            )
-            s_by_rep = _as_mapping(smrow.get("by_repeat"))
-            rep_vals: list[float | None] = []
-            rep_summary: dict[str, dict[str, Any]] = {}
-            for rep_idx in (1, 2, 3):
-                rk = str(rep_idx)
-                outcomes = [str(it["repeat_outcomes"].get(rk, "incomplete")) for it in fixed_rows]
-                num_r = sum(1 for o in outcomes if o == "pass")
-                den_r = len(outcomes)
-                inc_r = sum(1 for o in outcomes if o not in ("pass", "fail"))
-                evl_r = den_r - inc_r
-                val_r: float | None = (num_r / den_r) if (den_r > 0 and inc_r == 0) else None
-                rep_vals.append(val_r)
-                rep_summary[rk] = {
-                    "numerator": num_r,
-                    "denominator": den_r,
-                    "evaluated": evl_r,
-                    "incomplete": inc_r,
-                    "value": val_r,
-                }
-                sr = _as_mapping(s_by_rep.get(rk))
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.numerator", sr.get("numerator"), num_r)
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.denominator", sr.get("denominator"), den_r)
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.evaluated", sr.get("evaluated"), evl_r)
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.incomplete", sr.get("incomplete"), inc_r)
-                _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.R{rk}.value", sr.get("value"), val_r, tol=1e-5)
-
-            valid_vals = [v for v in rep_vals if v is not None]
-            is_comp = len(fixed_rows) > 0 and len(valid_vals) == 3
-            min_v = min(valid_vals) if is_comp else None
-            max_v = max(valid_vals) if is_comp else None
-            range_pp = round((max_v - min_v) * 100.0, 6) if (min_v is not None and max_v is not None) else None
-            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.complete", smrow.get("complete"), is_comp)
-            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.min", smrow.get("min"), min_v, tol=1e-5)
-            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.max", smrow.get("max"), max_v, tol=1e-5)
-            _audit_eq("repeat_spread", f"repeat_spread.r1_r3_fixed.{mname}.range_pp", smrow.get("range_pp"), range_pp, tol=1e-4)
-            repeat_spread_r1_r3_summary[mname] = {
-                "fixed_test_count": len(fixed_rows),
-                "complete": is_comp,
-                "min": min_v,
-                "max": max_v,
-                "range_pp": range_pp,
-                "by_repeat": rep_summary,
-            }
-
-    # Build structured explained_definitional_notes (100% transparent engineering disclosures!)
-    if not scope_complete_for_format:
-        explained_definitional_notes.append(
-            {
-                "id": "format_scope_incomplete_honest_null",
-                "section": "format_metrics",
-                "summary_behavior": "fmt-json.value=None and fmt-schema.value=None",
-                "explanation": format_recon["scope_completeness"]["explanation"],
-                "confirmed_fmt_json": f"{cand_fmt.fmt_json_numerator}/{cand_fmt.denominator}",
-                "confirmed_fmt_schema": f"{cand_fmt.fmt_schema_numerator}/{cand_fmt.denominator}",
-            }
-        )
-
-    if gpu_recon["unit_level_invariant_6"]["incomplete_units_count"] > 0:
-        explained_definitional_notes.append(
-            {
-                "id": "gpu_attempt_level_vs_unit_level_invariant_6",
-                "section": "cost_and_latency",
-                "summary_behavior": (
-                    f"cost_and_latency.cycle.gpu reports complete attempt-level GPU cost "
-                    f"({gpu_recon['attempt_level']['overall']['coverage_label']}, "
-                    f"{gpu_recon['attempt_level']['overall']['known_gpu_seconds']:.2f} s, "
-                    f"${gpu_recon['attempt_level']['overall']['total_cost_usd']:.6f})."
-                ),
-                "group_i_invariant_6_disclosure": gpu_recon["unit_level_invariant_6"][
-                    "invariant_6_disclosure"
-                ],
-                "incomplete_units": gpu_recon["unit_level_invariant_6"]["incomplete_units"],
-            }
-        )
-
-    if missing_chain_report_units:
-        explained_definitional_notes.append(
-            {
-                "id": "chains_runtime_timeout_omits_chain_report",
-                "section": "chains",
-                "summary_behavior": (
-                    f"chains.total={total_chain_reports} across {chain_units_total} scheduled chain units "
-                    f"({len(missing_chain_report_units)} unit(s) aborted with runtime TimeoutError "
-                    "and emitted a 'runtime' metric_observation without a chain_report object)."
-                ),
-                "missing_chain_report_units": missing_chain_report_units,
-            }
-        )
-
-    if cart_diffs_full:
-        affected_metrics_summary: list[dict[str, Any]] = []
-        for mname in sorted({d["metric"] for d in cart_diffs_full}):
-            ge_ew = cart_equal_weight.get(mname, {})
-            gi_ew = obs_equal_weight.get(mname, {})
-            ge_pm = cart_primary_and_e2e.get(mname, {})
-            gi_pm = obs_primary_metrics.get(mname, {})
-            affected_metrics_summary.append(
-                {
-                    "metric": mname,
-                    "group_e_summary_primary": {
-                        "numerator": ge_pm.get("numerator"),
-                        "denominator": ge_pm.get("denominator"),
-                        "incomplete": ge_pm.get("incomplete"),
-                        "value": ge_pm.get("value"),
-                    },
-                    "group_i_observed_variant_primary": {
-                        "numerator": gi_pm.get("numerator"),
-                        "denominator": gi_pm.get("denominator"),
-                        "incomplete": gi_pm.get("incomplete"),
-                        "value": gi_pm.get("value"),
-                    },
-                    "group_e_summary_equal_weight": {
-                        "complete_tests": ge_ew.get("complete_tests"),
-                        "applicable_tests": ge_ew.get("applicable_tests"),
-                        "incomplete_tests": ge_ew.get("incomplete_tests"),
-                        "value": ge_ew.get("value"),
-                        "confirmed_value": ge_ew.get("confirmed_value"),
-                    },
-                    "group_i_observed_variant_equal_weight": {
-                        "complete_tests": gi_ew.get("complete_tests"),
-                        "applicable_tests": gi_ew.get("applicable_tests"),
-                        "incomplete_tests": gi_ew.get("incomplete_tests"),
-                        "value": gi_ew.get("value"),
-                        "confirmed_value": gi_ew.get("confirmed_value"),
-                    },
-                }
-            )
-        explained_definitional_notes.append(
-            {
-                "id": "group_e_leaf_cartesian_variant_metric_expansion",
-                "section": "primary_metrics / equal_weight_metrics / r1_only_slice",
-                "explanation": (
-                    "In stackhand/eval/results.py, manifest.selection.selected_leaves stores leaf-level "
-                    "union metrics and leaf-level applicable_variants without per-variant metric mapping, "
-                    "so summary.json auto-expands every metric in leaf.metrics across every variant in "
-                    "leaf.applicable_variants. On multi-variant leaves where disjoint variants test "
-                    "different metrics, passing repeats with zero failed variants are marked 'incomplete' "
-                    "in summary.json due to absent observations on non-applicable variants. All raw "
-                    "observations in observations.jsonl reconcile 100% under Group E's exact declared "
-                    "Cartesian rule (0 unexplained discrepancies); both Group E summary values and "
-                    "Group I observed-variant values are reported side-by-side."
-                ),
-                "affected_unit_repeats_count": len(cart_diffs_full),
-                "affected_metrics": affected_metrics_summary,
-                "affected_unit_repeats": cart_diffs_full,
-            }
-        )
-
-    # Optional stand cleanup audit (holdout uses sibling o06-holdout-stand-cleanup-audit.json)
-    default_cleanup_name = (
-        "o06-holdout-stand-cleanup-audit.json" if is_closed_holdout else "o06-stand-cleanup-audit.json"
+    explained_definitional_notes = _build_o06_definitional_notes(
+        scope_complete_for_format=scope_complete_for_format,
+        format_recon=format_recon,
+        call_acct=call_acct,
+        gpu_recon=gpu_recon,
+        unit_cov=unit_cov,
+        total_chain_reports=total_chain_reports,
+        cart_diffs_full=cart_diffs_full,
+        cart_equal_weight=cart_equal_weight,
+        obs_equal_weight=obs_equal_weight,
+        cart_primary_and_e2e=cart_primary_and_e2e,
+        obs_primary_metrics=obs_primary_metrics,
     )
-    resolved_cleanup_path: Path = (
-        Path(stand_cleanup_audit_path)
-        if stand_cleanup_audit_path is not None
-        else (run_path.parent / default_cleanup_name)
+    cleanup_summary = _load_o06_cleanup_summary(
+        run_path, stand_cleanup_audit_path, is_closed_holdout=is_closed_holdout
     )
-    cleanup_raw = _load_optional_json(resolved_cleanup_path)
-    cleanup_summary: dict[str, Any]
-    if cleanup_raw is not None and isinstance(cleanup_raw.get("hosts"), Mapping):
-        hosts_map = _as_mapping(cleanup_raw.get("hosts"))
-        hosts_ok = sum(1 for v in hosts_map.values() if isinstance(v, Mapping) and v.get("ok") is True)
-        cleanup_summary = {
-            "provided": True,
-            "source_label": f"runs/{resolved_cleanup_path.name}",
-            "phase": cleanup_raw.get("phase"),
-            "stand_restored_to": cleanup_raw.get("stand_restored_to"),
-            "hosts_total": len(hosts_map),
-            "hosts_ok": hosts_ok,
-            "all_hosts_clean": len(hosts_map) > 0 and hosts_ok == len(hosts_map),
-            "hosts": sorted(str(h) for h in hosts_map),
-        }
-    else:
-        cleanup_summary = {"provided": False}
-
-    # Build concise quality summary (equal_weight_metrics + chains + e2e + manual review)
-    equal_weight_summary_rows: list[dict[str, Any]] = []
-    for mname in sorted(cart_equal_weight.keys()):
-        ge = cart_equal_weight[mname]
-        gi = obs_equal_weight.get(mname, {})
-        equal_weight_summary_rows.append(
-            {
-                "metric": mname,
-                "applicable_tests": ge["applicable_tests"],
-                "summary_complete_tests": ge["complete_tests"],
-                "summary_incomplete_tests": ge["incomplete_tests"],
-                "summary_value": ge["value"],
-                "summary_confirmed_value": ge["confirmed_value"],
-                "observed_variant_complete_tests": gi.get("complete_tests"),
-                "observed_variant_value": gi.get("value"),
-                "differs_due_to_cartesian_expansion": ge["incomplete_tests"] != gi.get("incomplete_tests"),
-            }
-        )
+    quality_summary_block = _build_o06_quality_summary(
+        summary=summary,
+        cart_equal_weight=cart_equal_weight,
+        obs_equal_weight=obs_equal_weight,
+        cart_primary_and_e2e=cart_primary_and_e2e,
+        unit_cov=unit_cov,
+        total_chain_reports=total_chain_reports,
+        passed_chain_reports=passed_chain_reports,
+        failed_chain_reports=failed_chain_reports,
+        inc_chain_reports=inc_chain_reports,
+        repeat_spread_r1_r3_summary=repeat_spread_r1_r3_summary,
+    )
 
     audit_passed = (
-        len(unexplained_discrepancies) == 0
+        len(ledger.unexplained_discrepancies) == 0
         and manifest_check["passed"] is True
         and series_integrity_obj.series_valid is True
         and tokens_and_sends["tokens"]["local_vs_server_parity"]["parity_passed"] is True
@@ -2959,7 +1660,6 @@ def build_o06_reconciliation(
         and gpu_recon["summary_gpu_reconciliation"]["attempt_level_matches_summary"] is True
     )
 
-    fp_manual = _as_mapping(summary.get("first_pass_manual_verification"))
     obs_win = _as_mapping(_as_mapping(cl_s.get("observed_window_utc")))
     resolved_phase = phase or ("I-16" if is_closed_holdout else "I-15")
 
@@ -2999,39 +1699,6 @@ def build_o06_reconciliation(
             "rubrics, verdict prose, or raw tool arguments)"
         )
 
-    quality_summary_block: dict[str, Any] = {
-        "equal_weight_metrics": equal_weight_summary_rows,
-        "e2e_summary": {
-            "equal_weight_e2e": cart_equal_weight.get("e2e", {}).get("value"),
-            "equal_weight_e2e_expected_state": cart_equal_weight.get("e2e-expected-state", {}).get("value"),
-            "leaf_repeat_e2e": cart_primary_and_e2e.get("e2e"),
-            "leaf_repeat_e2e_expected_state": cart_primary_and_e2e.get("e2e-expected-state"),
-        },
-        "chains_summary": {
-            "scheduled_chain_units": chain_units_total,
-            "reported_chains_total": total_chain_reports,
-            "passed": passed_chain_reports,
-            "failed": failed_chain_reports,
-            "incomplete": inc_chain_reports,
-            "missing_chain_report_units": missing_chain_report_units,
-            "by_repeat": {
-                rk: dict(sorted(chain_reports_by_repeat[rk].items()))
-                for rk in _ordered_repeat_keys(list(chain_reports_by_repeat.keys()))
-            },
-        },
-        "first_pass_manual_verification": {
-            "total_repeat1_verdicts": fp_manual.get("total_repeat1_verdicts"),
-            "exported_verdicts_count": fp_manual.get("exported_verdicts_count"),
-            "coverage_ratio": fp_manual.get("coverage_ratio"),
-            "reviewed": _as_mapping(fp_manual.get("manual_review_summary")).get("reviewed"),
-            "pending_human_review": _as_mapping(fp_manual.get("manual_review_summary")).get(
-                "pending_human_review"
-            ),
-        },
-    }
-    if repeat_spread_r1_r3_summary:
-        quality_summary_block["repeat_spread_r1_r3_fixed"] = repeat_spread_r1_r3_summary
-
     return {
         "schema_version": 1,
         "metadata": metadata_block,
@@ -3045,7 +1712,7 @@ def build_o06_reconciliation(
             "single_digest_verified": obs_digests == [expected_digest],
             "violations_count": len(series_integrity_obj.violations),
             "violations": series_integrity_dict["violations"],
-            "fixture_sends": fixture_sends,
+            "fixture_sends": sends_summary.fixture_sends,
             "scripted_model_observations_excluded": series_integrity_obj.scripted_model_observations_excluded,
             "handle_fixture_observations_retained": series_integrity_obj.handle_fixture_observations_retained,
             "duplicate_events_collapsed": dedup.duplicate_events_collapsed,
@@ -3054,13 +1721,13 @@ def build_o06_reconciliation(
         "unit_coverage": {
             "repeat_schedule": spec.repeat_schedule,
             "planned_runs_by_repeat": dict(spec.planned_runs_by_repeat),
-            "observed_units_by_repeat": units_by_repeat,
+            "observed_units_by_repeat": unit_cov.units_by_repeat,
             "planned_units_total": spec.planned_units_total,
-            "scheduled_completed_units": sched_completed_units,
+            "scheduled_completed_units": unit_cov.sched_completed_units,
             "extra_observations_count": len(extra_obs),
             "extra_observations": extra_items,
-            "pending_judge_units": pending_judge_units,
-            "coverage_status": computed_coverage_status,
+            "pending_judge_units": unit_cov.pending_judge_units,
+            "coverage_status": unit_cov.computed_coverage_status,
             "stand_cleanup_audit": cleanup_summary,
         },
         "sends_and_tokens": tokens_and_sends,
@@ -3070,677 +1737,19 @@ def build_o06_reconciliation(
         "quality_and_chains_summary": quality_summary_block,
         "cross_audit_scoreboard": {
             "audit_passed": audit_passed,
-            "total_checks": total_checks,
-            "matched_checks": matched_checks,
-            "unexplained_discrepancy_count": len(unexplained_discrepancies),
-            "unexplained_discrepancies": unexplained_discrepancies,
-            "sections_audited": sorted(section_scoreboard.keys()),
+            "total_checks": ledger.total_checks,
+            "matched_checks": ledger.matched_checks,
+            "unexplained_discrepancy_count": len(ledger.unexplained_discrepancies),
+            "unexplained_discrepancies": ledger.unexplained_discrepancies,
+            "sections_audited": sorted(ledger.section_scoreboard.keys()),
             "by_section": {
-                sec: dict(section_scoreboard[sec]) for sec in sorted(section_scoreboard.keys())
+                sec: dict(ledger.section_scoreboard[sec])
+                for sec in sorted(ledger.section_scoreboard.keys())
             },
             "explained_definitional_notes_count": len(explained_definitional_notes),
             "explained_definitional_notes": explained_definitional_notes,
         },
     }
-
-
-def _fmt_int(val: Any) -> str:
-    return f"{int(val):,}" if _is_strict_int(val) else "—"
-
-
-def _fmt_float(val: Any, digits: int = 2) -> str:
-    return f"{float(val):,.{digits}f}" if _is_number(val) else "None"
-
-
-def _fmt_pct(val: Any, digits: int = 2) -> str:
-    return fmt_pct(val, digits, none_label="None")
-
-
-def _fmt_usd(val: Any, digits: int = 6) -> str:
-    return fmt_usd(val, digits, none_label="None")
-
-
-def _format_planned_repeats_label(planned_runs: Mapping[str, Any]) -> str:
-    keys = _ordered_repeat_keys([str(k) for k in planned_runs])
-    return ", ".join(f"R{k}={planned_runs[k]}" for k in keys)
-
-
-def render_o06_reconciliation_markdown(report: Mapping[str, Any]) -> str:
-    """Render clean technical Russian/English reconciliation protocol Markdown (open or closed holdout)."""
-    meta = _as_mapping(report.get("metadata"))
-    mp = _as_mapping(report.get("manifest_and_params_06_2"))
-    si = _as_mapping(report.get("series_integrity"))
-    cov = _as_mapping(report.get("unit_coverage"))
-    st = _as_mapping(report.get("sends_and_tokens"))
-    tok = _as_mapping(st.get("tokens"))
-    tt = _as_mapping(report.get("ttft_reconciliation"))
-    tt_all = _as_mapping(tt.get("overall"))
-    tt_inv = _as_mapping(tt.get("invariants"))
-    o02_p = _as_mapping(tt.get("o02_t09_parity"))
-    gpu = _as_mapping(report.get("gpu_and_cost_reconciliation"))
-    gpu_att = _as_mapping(_as_mapping(gpu.get("attempt_level")).get("overall"))
-    gpu_eng = _as_mapping(gpu.get("engine_durations_non_substitute"))
-    gpu_u6 = _as_mapping(gpu.get("unit_level_invariant_6"))
-    fmt = _as_mapping(report.get("format_metrics_reconciliation"))
-    qual = _as_mapping(report.get("quality_and_chains_summary"))
-    audit = _as_mapping(report.get("cross_audit_scoreboard"))
-    sp = _as_mapping(mp.get("sampling_params"))
-    wire = _as_mapping(mp.get("wire_sent_http_json_audit"))
-    src = _as_mapping(meta.get("source_files"))
-
-    is_holdout = _is_closed_holdout_report(report)
-    phase_label = _optional_str(meta.get("phase")) or ("I-16" if is_holdout else "I-15")
-    planned_runs = _as_mapping(mp.get("planned_runs_by_repeat"))
-    planned_total = mp.get("planned_units_total")
-    planned_rep_label = _format_planned_repeats_label(planned_runs)
-    sections_audited = list(audit.get("sections_audited") or ())
-    hcr = _as_mapping(mp.get("holdout_contamination_report"))
-    cleanup = _as_mapping(cov.get("stand_cleanup_audit"))
-
-    title_line = (
-        f"# Wave {phase_label} (`I12`) — Независимая сверка закрытого holdout-прогона `O-06` (`{meta.get('run_id')}`)"
-        if is_holdout
-        else f"# Wave {phase_label} (`I12`) — Независимая сверка живого прогона `O-06` (`{meta.get('run_id')}`)"
-    )
-
-    lines: list[str] = [
-        title_line,
-        "",
-        (f"- **Статус кросс-аудита (`audit_passed`):** **`{audit.get('audit_passed')}`** "
-        f"(`{audit.get('matched_checks')}/{audit.get('total_checks')}` проверок совпали, "
-        f"необъяснённых расхождений: **`{audit.get('unexplained_discrepancy_count')}`**, "
-        f"задокументированных методологических примечаний: `{audit.get('explained_definitional_notes_count')}`)"),
-        f"- **Источники (strict read-only):** `{src.get('manifest')}`, `{src.get('summary')}`, `{src.get('observations')}`",
-        (f"- **Методология / Датасет / Срез:** `v{meta.get('methodology_version')}` / `v{meta.get('dataset_version')}` "
-        f"/ `split={mp.get('split', 'main')}` (`dataset_hash={str(meta.get('dataset_hash') or '')[:16]}…`)"),
-        (f"- **Тариф GPU:** `${_as_mapping(meta.get('pricing')).get('gpu_hourly_rate_usd'):.2f}/h` "
-        f"(`{_as_mapping(meta.get('pricing')).get('rate_source')}`, `{_as_mapping(meta.get('pricing')).get('currency')}`)"),
-        (f"- **Ограничения авторешений:** `auto_rollback={meta.get('auto_rollback')}`, "
-        f"`run_order_sets_accepted_model={meta.get('run_order_sets_accepted_model')}`"),
-    ]
-    if is_holdout:
-        lines.append(
-            "- **Гигиена закрытого holdout (`O-07` `07.6`):** отчёт содержит только обезличенные "
-            "технические ID, хэши, счётчики, доли, метрики токенов/TTFT/GPU и repo-relative пути "
-            "(ноль текстов заданий, сообщений пользователя, рубрик, вердикт-прозы, рассуждений модели "
-            "и аргументов инструментов)."
-        )
-
-    lines.extend(
-        [
-            "",
-            "## 1. Строгая проверка манифеста, расписания (`06.2`) и однородности серии",
-            "",
-            "| Параметр | Ожидаемое / Эталон | Наблюдаемое в `O-06` | Статус |",
-            "|---|---|---|---|",
-        ]
-    )
-    if is_holdout:
-        hcr_clean = bool(_as_mapping(mp.get("checks")).get("holdout_contamination_clean"))
-        lines.extend(
-            [
-                f"| Срез (`split` / `dataset_split`) | `closed_holdout` / `holdout-e2e-v1` | `split={mp.get('split')}`, `dataset_split={mp.get('dataset_split')}`, `registry={mp.get('holdout_registry_version')}` | `PASS` |",
-                f"| Деконтаминация (`holdout_contamination_report`) | `ok=True`, `0` пересечений/дублей | `ok={hcr.get('ok')}`, `id_overlaps={hcr.get('exact_id_overlaps_count')}`, `hash_overlaps={hcr.get('exact_hash_overlaps_count')}`, `near_dups={hcr.get('near_duplicate_matches_count')}`, `missing_reg={hcr.get('missing_registry_ids_count')}` | `{'PASS' if hcr_clean else 'FAIL'}` |",
-            ]
-        )
-
-    wire_source = wire.get("wire_audit_source") or "observations_jsonl"
-    wire_extra = (
-        f", `bundle_attempt_parity={wire.get('bundle_attempt_id_parity')}`, "
-        f"`sha256_matches={wire.get('bundle_request_body_sha256_matches')}/{wire.get('total_model_started_events')}`"
-        if wire.get("bundle_fallback_used")
-        else ""
-    )
-    lines.extend(
-        [
-            f"| `repeat_schedule` | `3-2-1` (`version={mp.get('repeat_schedule_version')}`) | `{mp.get('repeat_schedule')}` (`version={mp.get('repeat_schedule_version')}`, `hash_valid={mp.get('hash_valid')}`) | `{'PASS' if mp.get('hash_valid') else 'FAIL'}` |",
-            f"| `repeat_schedule_hash` | детерминированный SHA-256 | `{mp.get('repeat_schedule_hash')}` | `PASS` |",
-            f"| `planned_runs_by_repeat` | `{planned_rep_label}` (`{planned_total}`) | `{mp.get('planned_runs_by_repeat')}` (`{planned_total}`) | `PASS` |",
-            f"| Покрытие юнитов | `{planned_total}/{planned_total}`, `extra=0`, `pending_judge=0` | `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` (`{cov.get('observed_units_by_repeat')}`), `extra={cov.get('extra_observations_count')}`, `pending_judge={cov.get('pending_judge_units')}`, `status={cov.get('coverage_status')}` | `{'PASS' if cov.get('coverage_status') == 'complete' else 'FAIL'}` |",
-            f"| Сборка и digest | `{mp.get('expected_model_tag')}` / `{str(mp.get('expected_digest') or '')[:16]}…` | `{mp.get('model_tag')}` / `{mp.get('runtime_tag_digest')}` (`single_digest={si.get('single_digest_verified')}`) | `{'PASS' if si.get('single_digest_verified') else 'FAIL'}` |",
-            f"| Ollama / Renderer / Parser | `0.40.21` / `qwen3.8` / `qwen3.5` | `{mp.get('ollama_version')}` / `{mp.get('renderer_name')}` / `{mp.get('parser_name')}` | `PASS` |",
-            f"| Параметры сэмплинга | `temp=1.0, top_p=0.95, top_k=20, num_ctx=65536, num_predict=8192, think=low, truncate=False, stream=False` | `temp={sp.get('temperature')}, top_p={sp.get('top_p')}, top_k={sp.get('top_k')}, num_ctx={sp.get('num_ctx')}, num_predict={sp.get('num_predict')}, think={sp.get('think')}, truncate={sp.get('truncate')}, stream={sp.get('stream')}` | `{'PASS' if mp.get('passed') else 'FAIL'}` |",
-            f"| Wire-проверка `sent_http_json` (`{wire_source}`) | `stream=False`, `0` расхождений | полных payload: `{wire.get('full_payload_checked')}` (`stream=False`: `{wire.get('stream_false_confirmed')}`, прочих: `{wire.get('stream_non_false_count')}`), компактных в `observations.jsonl`: `{wire.get('compacted_payload_count')}`, совпадений `model_tag`: `{wire.get('model_tag_match_count')}/{wire.get('total_model_started_events')}`{wire_extra} | `{'PASS' if _as_mapping(mp.get('checks')).get('stream_false') else 'FAIL'}` |",
-            f"| Целостность серии (`validate_series_integrity`) | `0` нарушений, `0` фикстурных отправок | `series_valid={si.get('series_valid')}`, `violations={si.get('violations_count')}`, `fixture_sends={si.get('fixture_sends')}`, `duplicate_events_collapsed={si.get('duplicate_events_collapsed')}` | `{'PASS' if si.get('series_valid') else 'FAIL'}` |",
-        ]
-    )
-    if cleanup.get("provided"):
-        lines.append(
-            f"| Очистка стенда (`{cleanup.get('source_label')}`) | все узлы `ok=True` | "
-            f"`{cleanup.get('hosts_ok')}/{cleanup.get('hosts_total')}` (`all_hosts_clean={cleanup.get('all_hosts_clean')}`, "
-            f"`stand_restored_to={cleanup.get('stand_restored_to') or cleanup.get('phase')}`) | "
-            f"`{'PASS' if cleanup.get('all_hosts_clean') else 'FAIL'}` |"
-        )
-
-    tot_in_val = tok.get("total_input_tokens")
-    tot_out_val = tok.get("total_output_tokens")
-    if tot_in_val is not None and tot_out_val is not None:
-        total_tokens_line = (
-            f"- **Полные итоги (`total_*_tokens`):** `total_input_tokens={_fmt_int(tot_in_val)}`, "
-            f"`total_output_tokens={_fmt_int(tot_out_val)}` — точно равны `confirmed_*_tokens` "
-            f"(100% покрытие `{_as_mapping(tok.get('usage_coverage')).get('label')}`, `0` таймаутов)."
-        )
-        local_non_ok_suffix = (
-            f"всего локально по всем `{st.get('physical_sends')}` отправкам: "
-            f"`{_fmt_int(tok.get('local_input_tokens_all_sends'))}` ток. (`0` неуспешных отправок)"
-        )
-    else:
-        total_tokens_line = (
-            f"- **Честные итоги (`total_*_tokens`):** `total_input_tokens={tot_in_val}`, "
-            f"`total_output_tokens={tot_out_val}` — оставлены `None` из-за `{st.get('timeout_sends')}` "
-            "таймаутов без серверного ответа"
-        )
-        local_non_ok_suffix = (
-            f"локально подсчитано на неуспешных отправках (`{st.get('timeout_sends')}`): "
-            f"`{_fmt_int(tok.get('local_input_tokens_on_non_ok_sends'))}` ток. "
-            f"(всего локально по всем `{st.get('physical_sends')}` отправкам: "
-            f"`{_fmt_int(tok.get('local_input_tokens_all_sends'))}`)"
-        )
-
-    lines.extend(
-        [
-            "",
-            "## 2. Физические отправки, токены и локально-серверный паритет (`observations.jsonl` ↔ `summary.json`)",
-            "",
-            (f"- **Физические отправки / логические запросы:** `{_fmt_int(st.get('physical_sends'))}` / `{_fmt_int(st.get('logical_requests'))}` "
-            f"(`ok={_fmt_int(st.get('ok_sends'))}`, `timeout={_fmt_int(st.get('timeout_sends'))}`, "
-            f"`preflight_not_sent={st.get('preflight_not_sent')}`, `unterminated_attempts={st.get('unterminated_attempts')}`, `judge_calls={st.get('judge_calls')}`)"),
-            (f"- **Подтверждённые серверные токены:** `confirmed_input_tokens={_fmt_int(tok.get('confirmed_input_tokens'))}`, "
-            f"`confirmed_output_tokens={_fmt_int(tok.get('confirmed_output_tokens'))}`, "
-            f"покрытие `{_as_mapping(tok.get('usage_coverage')).get('label')}` (`{_as_mapping(tok.get('usage_coverage')).get('pct')}%`)"),
-            total_tokens_line,
-            (f"- **Локально-серверный паритет (`local input_tokens == server prompt_eval_count`):** "
-            f"`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}` "
-            f"точных совпадений, расхождений: **`{_as_mapping(tok.get('local_vs_server_parity')).get('mismatches')}`**; "
-            f"{local_non_ok_suffix}"),
-            "",
-            "### Разбивка отправок и токенов по ролям",
-            "",
-            "| Роль | Отправок | `ok` | Таймауты | Подтв. входные (ток.) | Подтв. выходные (ток.) | `total_input` | Лок.==Серв. (расх.) | Покрытие |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
-        ]
-    )
-
-    for rk, rb in _as_mapping(st.get("by_role")).items():
-        r_m = _as_mapping(rb)
-        lines.append(
-            f"| `{rk}` | {_fmt_int(r_m.get('physical_sends'))} | {_fmt_int(r_m.get('ok_sends'))} | "
-            f"{_fmt_int(r_m.get('timeout_sends'))} | {_fmt_int(r_m.get('confirmed_input_tokens'))} | "
-            f"{_fmt_int(r_m.get('confirmed_output_tokens'))} | `{r_m.get('total_input_tokens')}` | "
-            f"{_fmt_int(r_m.get('local_vs_server_exact_matches'))} (`{r_m.get('local_vs_server_mismatches')}`) | "
-            f"`{r_m.get('usage_coverage_label')}` |"
-        )
-
-    lines.extend(
-        [
-            "",
-            "### Разбивка отправок и токенов по проходам (`R1` / `R2` / `R3`)",
-            "",
-            "| Проход | Юниты | Отправок | `ok` | Таймауты | Judge-вызовы | Подтв. входные (ток.) | Подтв. выходные (ток.) | `total_input` | Лок.==Серв. (расх.) |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-        ]
-    )
-
-    obs_by_rep = _as_mapping(cov.get("observed_units_by_repeat"))
-    jc_by_rep = _as_mapping(st.get("judge_calls_by_repeat"))
-    for pk, pb in _as_mapping(st.get("by_repeat")).items():
-        p_m = _as_mapping(pb)
-        lines.append(
-            f"| `R{pk}` | {_fmt_int(obs_by_rep.get(pk))} | {_fmt_int(p_m.get('physical_sends'))} | "
-            f"{_fmt_int(p_m.get('ok_sends'))} | {_fmt_int(p_m.get('timeout_sends'))} | "
-            f"{_fmt_int(jc_by_rep.get(pk))} | {_fmt_int(p_m.get('confirmed_input_tokens'))} | "
-            f"{_fmt_int(p_m.get('confirmed_output_tokens'))} | `{p_m.get('total_input_tokens')}` | "
-            f"{_fmt_int(p_m.get('local_vs_server_exact_matches'))} (`{p_m.get('local_vs_server_mismatches')}`) |"
-        )
-
-    non_ok = st.get("non_ok_attempts") or ()
-    if non_ok:
-        lines.extend(
-            [
-                "",
-                "### Неуспешные (таймаут) физические отправки (обезличенные ключи без приватного текста)",
-                "",
-                "| `test_id` | Вариант | Проход | Роль | Статус | Лок. `input_tokens` | `elapsed_s` | `ttft_ns` (`reason`) | HW GPU (s) | Стоимость GPU |",
-                "|---|---|---:|---|---|---:|---:|---|---:|---:|",
-            ]
-        )
-        for item in non_ok:
-            im = _as_mapping(item)
-            lines.append(
-                f"| `{im.get('test_id')}` | `{im.get('variant')}` | {im.get('repeat')} | `{im.get('role')}` | "
-                f"`{im.get('status')}` | {_fmt_int(im.get('local_input_tokens'))} | {_fmt_float(im.get('elapsed_s'), 3)} | "
-                f"`{im.get('ttft_ns')}` (`{im.get('ttft_missing_reason')}`) | "
-                f"{_fmt_float(im.get('gpu_seconds'), 3)} | {_fmt_usd(im.get('gpu_cost_usd'), 6)} |"
-            )
-
-    lines.extend(
-        [
-            "",
-            f"## 3. Живой серверный TTFT (`{tt_all.get('coverage_label')}`) и паритет с `O-02-T09`",
-            "",
-            (f"- **Инварианты TTFT (`invariants.passed`):** **`{tt_inv.get('passed')}`** (`violations={tt_inv.get('violations_count')}`, "
-            f"подмен движковыми длительностями: **`{tt_inv.get('engine_duration_substituted_count')}`**)"),
-            (f"  - Проверено на всех `{tt_inv.get('measured_sends')}` измеренных отправках: "
-            f"`ttft_ns == first - start` (`{_as_mapping(tt_inv.get('checked_counts')).get('delta_exact')}`), "
-            f"`0 <= ttft_ns <= elapsed_ns` (`{_as_mapping(tt_inv.get('checked_counts')).get('within_0_to_elapsed_ns')}`), "
-            f"`ttft_ns != prompt_eval_duration` (`{_as_mapping(tt_inv.get('checked_counts')).get('distinct_from_prompt_eval_duration')}`), "
-            f"`ttft_ns != total_duration` (`{_as_mapping(tt_inv.get('checked_counts')).get('distinct_from_total_duration')}`), "
-            f"`ttft_clock == {tt_inv.get('expected_ttft_clock')}` (`{_as_mapping(tt_inv.get('checked_counts')).get('clock_expected')}`), "
-            f"`ttft_measurer == {tt_inv.get('expected_ttft_measurer')}` (`{_as_mapping(tt_inv.get('checked_counts')).get('measurer_expected')}`), "
-            f"`ttft_missing_reason is None` (`{_as_mapping(tt_inv.get('checked_counts')).get('missing_reason_is_none')}`)."),
-            (f"  - Проверено на `{tt_inv.get('unmeasured_sends')}` неизмеренных отправках: `ttft_ns is None` (`{_as_mapping(tt_inv.get('checked_counts')).get('unmeasured_ttft_is_none')}`), "
-            f"`missing_reasons={tt_all.get('missing_reasons')}`, `0` подмен движковыми длительностями."),
-            (f"- **Паритет с `models/inference/stand_reports/{DEFAULT_O02_T09_JSON_FILENAME}`:** "
-            f"**`parity_passed={o02_p.get('parity_passed')}`** (`ttft_clock_parity={o02_p.get('ttft_clock_parity')}`, "
-            f"`ttft_measurer_parity={o02_p.get('ttft_measurer_parity')}`, `stand_identity_parity={o02_p.get('stand_identity_parity')}`)."),
-            "",
-            "### Распределение TTFT (`R-7` linear interpolation): общий, по ролям и по проходам",
-            "",
-            "| Срез | Покрытие | `min` (ms / ns) | `P50` (ms / ns) | `P95` (ms / ns) | `max` (ms / ns) |",
-            "|---|---:|---:|---:|---:|---:|",
-            (f"| **Всего (`{meta.get('run_id')}`)** | `{tt_all.get('coverage_label')}` | "
-            f"{_fmt_float(tt_all.get('min_ms'), 3)} / `{tt_all.get('min_ns')}` | "
-            f"{_fmt_float(tt_all.get('p50_ms'), 3)} / `{tt_all.get('p50_ns')}` | "
-            f"{_fmt_float(tt_all.get('p95_ms'), 3)} / `{tt_all.get('p95_ns')}` | "
-            f"{_fmt_float(tt_all.get('max_ms'), 3)} / `{tt_all.get('max_ns')}` |"),
-        ]
-    )
-
-    for rk, rv in _as_mapping(tt.get("by_role")).items():
-        rm = _as_mapping(rv)
-        lines.append(
-            f"| Роль `{rk}` | `{rm.get('coverage_label')}` | "
-            f"{_fmt_float(rm.get('min_ms'), 3)} / `{rm.get('min_ns')}` | "
-            f"{_fmt_float(rm.get('p50_ms'), 3)} / `{rm.get('p50_ns')}` | "
-            f"{_fmt_float(rm.get('p95_ms'), 3)} / `{rm.get('p95_ns')}` | "
-            f"{_fmt_float(rm.get('max_ms'), 3)} / `{rm.get('max_ns')}` |"
-        )
-    for pk, pv in _as_mapping(tt.get("by_repeat")).items():
-        pm = _as_mapping(pv)
-        lines.append(
-            f"| Проход `R{pk}` | `{pm.get('coverage_label')}` | "
-            f"{_fmt_float(pm.get('min_ms'), 3)} / `{pm.get('min_ns')}` | "
-            f"{_fmt_float(pm.get('p50_ms'), 3)} / `{pm.get('p50_ns')}` | "
-            f"{_fmt_float(pm.get('p95_ms'), 3)} / `{pm.get('p95_ns')}` | "
-            f"{_fmt_float(pm.get('max_ms'), 3)} / `{pm.get('max_ns')}` |"
-        )
-
-    if gpu_u6.get("coverage_complete") is True:
-        unit_gpu_line = (
-            f"- **Уровень юнитов наблюдения (Инвариант 6):** покрытие **`{gpu_u6.get('coverage_label')}`** "
-            f"(`coverage_complete=True`, `0` незамеренных юнитов): "
-            f"**`{_fmt_float(gpu_u6.get('total_gpu_seconds'), 2)} s`** "
-            f"(`{_fmt_float(gpu_u6.get('total_gpu_hours'), 4)} h`), "
-            f"стоимость **`{_fmt_usd(gpu_u6.get('total_cost_usd'), 2)}`** "
-            f"(`{_fmt_usd(gpu_u6.get('total_cost_usd'), 6)}`) — полное 100% покрытие на обоих уровнях "
-            f"(попытки `{gpu_att.get('coverage_label')}` и юниты `{gpu_u6.get('coverage_label')}`)."
-        )
-    else:
-        inc_desc_parts = [
-            f"`{_as_mapping(u).get('test_id')}` R{_as_mapping(u).get('repeat')} `{_as_mapping(u).get('variant')}` "
-            f"(`session:{_as_mapping(u).get('session_id')}`, `{_as_mapping(u).get('runtime_error')}`, "
-            f"`gpu_seconds=None`, `gpu_sample_count={_as_mapping(u).get('gpu_sample_count')}`)"
-            for u in (gpu_u6.get("incomplete_units") or ())
-        ]
-        inc_desc = "; ".join(inc_desc_parts) if inc_desc_parts else "incomplete_units"
-        unit_gpu_line = (
-            f"- **Уровень юнитов наблюдения (раскрытие по Инварианту 6):** "
-            f"покрытие **`{gpu_u6.get('coverage_label')}`** (`coverage_complete={gpu_u6.get('coverage_complete')}`): "
-            f"нижняя оценка по `{gpu_u6.get('complete_units')}` замеренным юнитам = `{_fmt_float(gpu_u6.get('known_gpu_seconds'), 2)} s` "
-            f"(`{_fmt_float(gpu_u6.get('known_gpu_hours'), 4)} h`, `known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}`), "
-            f"при этом **`total_gpu_seconds={gpu_u6.get('total_gpu_seconds')}`**, **`total_cost_usd={gpu_u6.get('total_cost_usd')}`** "
-            f"из-за `{gpu_u6.get('incomplete_units_count')}` незамеренного юнита ({inc_desc})."
-        )
-
-    eng_cov = gpu_eng.get("total_duration_covered_attempts")
-    eng_tot = gpu_eng.get("total_attempts")
-    eng_note = (
-        "(100% покрытие всех физических отправок)"
-        if eng_cov == eng_tot
-        else f"({int(eng_tot or 0) - int(eng_cov or 0)} отправк(и) без серверного ответа)"
-    )
-
-    lines.extend(
-        [
-            "",
-            "## 4. Аппаратная занятость GPU и стоимость (`$0.50/h` RD-003, честность Инварианта 6)",
-            "",
-            (f"- **Уровень физических попыток (`model.finished`, start-anchored):** "
-            f"покрытие `{gpu_att.get('coverage_label')}` (`coverage_complete={gpu_att.get('coverage_complete')}`, "
-            f"источник `{gpu_att.get('gpu_measurement_source')}`, `unterminated_attempts={_as_mapping(gpu.get('attempt_level')).get('unterminated_attempts_count')}`): "
-            f"**`{_fmt_float(gpu_att.get('total_gpu_seconds'), 2)} s`** (`{_fmt_float(gpu_att.get('total_gpu_hours'), 4)} h`), "
-            f"стоимость **`{_fmt_usd(gpu_att.get('total_cost_usd'), 2)}`** (`{_fmt_usd(gpu_att.get('total_cost_usd'), 6)}`), "
-            f"точное совпадение с `summary.json`: `{_as_mapping(gpu.get('summary_gpu_reconciliation')).get('attempt_level_matches_summary')}`."),
-            unit_gpu_line,
-            (f"- **Длительности движка Ollama (отдельно, `is_gpu_occupancy_substitute={gpu_eng.get('is_gpu_occupancy_substitute')}`):** "
-            f"покрытие `{eng_cov}/{eng_tot}` {eng_note}: "
-            f"`known_engine_compute_seconds={_fmt_float(gpu_eng.get('known_engine_compute_seconds'), 2)} s`, "
-            f"`known_engine_load_seconds={_fmt_float(gpu_eng.get('known_engine_load_seconds'), 2)} s`, "
-            f"`known_engine_total_seconds={_fmt_float(gpu_eng.get('known_engine_total_seconds'), 2)} s`."),
-            "",
-            "### Аппаратная GPU-занятость и стоимость по ролям и проходам (уровень попыток)",
-            "",
-            "| Срез | Покрытие | Источник | HW GPU (s) | HW GPU (h) | Стоимость (USD) | Движок compute (s, не подмена) |",
-            "|---|---:|---|---:|---:|---:|---:|",
-        ]
-    )
-
-    for rk, rv in _as_mapping(_as_mapping(gpu.get("attempt_level")).get("by_role")).items():
-        rm = _as_mapping(rv)
-        reng = _as_mapping(rm.get("engine_durations"))
-        lines.append(
-            f"| Роль `{rk}` | `{rm.get('coverage_label')}` | `{rm.get('gpu_measurement_source')}` | "
-            f"{_fmt_float(rm.get('known_gpu_seconds'), 2)} | {_fmt_float(rm.get('total_gpu_hours'), 4)} | "
-            f"{_fmt_usd(rm.get('total_cost_usd'), 6)} | {_fmt_float(reng.get('known_engine_compute_seconds'), 2)} |"
-        )
-    for pk, pv in _as_mapping(_as_mapping(gpu.get("attempt_level")).get("by_repeat")).items():
-        pm = _as_mapping(pv)
-        peng = _as_mapping(pm.get("engine_durations"))
-        lines.append(
-            f"| Проход `R{pk}` | `{pm.get('coverage_label')}` | `{pm.get('gpu_measurement_source')}` | "
-            f"{_fmt_float(pm.get('known_gpu_seconds'), 2)} | {_fmt_float(pm.get('total_gpu_hours'), 4)} | "
-            f"{_fmt_usd(pm.get('total_cost_usd'), 6)} | {_fmt_float(peng.get('known_engine_compute_seconds'), 2)} |"
-        )
-
-    fj = _as_mapping(fmt.get("fmt_json"))
-    fs = _as_mapping(fmt.get("fmt_schema"))
-    fmt_scope = _as_mapping(fmt.get("scope_completeness"))
-    fmt_scope_complete = fmt_scope.get("scope_complete") is True
-
-    def _fmt_status_text(fm_row: Mapping[str, Any]) -> str:
-        scope_note = "полный скоуп, `value` не `None`" if fmt_scope_complete else "скоуп неполный"
-        if fm_row.get("confirmed_below_97_alert"):
-            return f"Ниже `99%` и ниже `97%` alert ({scope_note})"
-        if fm_row.get("confirmed_below_99_target"):
-            return f"Ниже `99%` target ({scope_note})"
-        return f"Соответствует порогу §3.1 (`>= 99%`, {scope_note})"
-
-    fj_honest = (
-        f"`{_fmt_pct(fj.get('honest_value'))}` (`{fj.get('honest_value')}`)"
-        if fj.get("honest_value") is not None
-        else "`None`"
-    )
-    fs_honest = (
-        f"`{_fmt_pct(fs.get('honest_value'))}` (`{fs.get('honest_value')}`)"
-        if fs.get("honest_value") is not None
-        else "`None`"
-    )
-    fmt_scope_line = (
-        f"- **Полнота скоупов (`scope_complete=True`):** {fmt_scope.get('explanation')} (`gaps=0`, `excluded_failed_sends={fmt.get('excluded_failed_sends')}`)."
-        if fmt_scope_complete
-        else f"- **Причина `value=None`:** {fmt_scope.get('explanation')}"
-    )
-
-    e2e_sum = _as_mapping(qual.get("e2e_summary"))
-    e2e_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e"))
-    e2e_es_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e_expected_state"))
-    chains_sum = _as_mapping(qual.get("chains_summary"))
-    if int(chains_sum.get("scheduled_chain_units") or 0) > 0:
-        missing_ch_cnt = len(chains_sum.get("missing_chain_report_units") or ())
-        ch_extra = f"; без `chain_report`: `{missing_ch_cnt}`" if missing_ch_cnt else ""
-        chains_line = (
-            f"- **Цепочки (`chains`):** `{chains_sum.get('passed')}/{chains_sum.get('reported_chains_total')}` "
-            f"пройдено (`failed={chains_sum.get('failed')}`, из `{chains_sum.get('scheduled_chain_units')}` "
-            f"запланированных юнитов{ch_extra}), разбивка: `{chains_sum.get('by_repeat')}`."
-        )
-    else:
-        chains_line = (
-            "- **Цепочки (`chains`):** `0/0` (запланировано `0` chain-юнитов; "
-            f"пакет `{mp.get('repeat_schedule_version')}` состоит исключительно из E2E-сценариев)."
-        )
-
-    lines.extend(
-        [
-            "",
-            "## 5. Форматные метрики (`fmt-json`, `fmt-schema`) и полнота скоупов",
-            "",
-            "| Метрика | Подтверждено (`observations.jsonl` == `summary.json`) | Подтв. доля | Итог `value` (честно) | Порог §3.1 (`target` / `alert`) | Статус относительно §3.1 |",
-            "|---|---:|---:|---:|---:|---|",
-            f"| `fmt-json` | `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` | `{fj.get('confirmed_pct')}%` | {fj_honest} | `99.0% / 97.0%` | {_fmt_status_text(fj)} |",
-            f"| `fmt-schema` | `{fs.get('confirmed_numerator')}/{fs.get('confirmed_denominator')}` | `{fs.get('confirmed_pct')}%` | {fs_honest} | `99.0% / 97.0%` | {_fmt_status_text(fs)} |",
-            "",
-            fmt_scope_line,
-            f"- **Ошибки формата по причинам / ролям:** `reasons={fmt.get('failures_by_reason')}`, `by_role={fmt.get('failures_by_role')}`.",
-            "",
-            "## 6. Сводка качества (`equal_weight_metrics`, E2E, разброс `R1`–`R3`) и методологический аудит",
-            "",
-            (f"- **E2E (`equal_weight` & `leaf_repeat`):** "
-            f"`e2e={_fmt_pct(e2e_sum.get('equal_weight_e2e'))}` (`{e2e_lr.get('numerator')}/{e2e_lr.get('denominator')}`), "
-            f"`e2e-expected-state={_fmt_pct(e2e_sum.get('equal_weight_e2e_expected_state'))}` "
-            f"(`{e2e_es_lr.get('numerator')}/{e2e_es_lr.get('denominator')}`)"),
-            chains_line,
-            (f"- **Ручная проверка R1-вердиктов судьи:** экспортировано `{_as_mapping(qual.get('first_pass_manual_verification')).get('exported_verdicts_count')}/"
-            f"{_as_mapping(qual.get('first_pass_manual_verification')).get('total_repeat1_verdicts')}`, "
-            f"ожидают ручного ревью: `{_as_mapping(qual.get('first_pass_manual_verification')).get('pending_human_review')}`."),
-            "",
-            "| Метрика (`equal_weight`) | Тестов | Полн. в `summary.json` | `summary.json` (итог / подтв.) | Наблюд. варианты Гр. I (полн. / итог) | Примечание |",
-            "|---|---:|---:|---|---|---|",
-        ]
-    )
-
-    for row in qual.get("equal_weight_metrics") or ():
-        rm = _as_mapping(row)
-        note_str = (
-            "Декартово расширение `leaf.metrics × applicable_variants` в `results.py`"
-            if rm.get("differs_due_to_cartesian_expansion")
-            else "—"
-        )
-        lines.append(
-            f"| `{rm.get('metric')}` | {rm.get('applicable_tests')} | "
-            f"{rm.get('summary_complete_tests')}/{rm.get('applicable_tests')} | "
-            f"`{_fmt_pct(rm.get('summary_value'))}` / `{_fmt_pct(rm.get('summary_confirmed_value'))}` | "
-            f"{rm.get('observed_variant_complete_tests')}/{rm.get('applicable_tests')} (`{_fmt_pct(rm.get('observed_variant_value'))}`) | {note_str} |"
-        )
-
-    rs_fixed = _as_mapping(qual.get("repeat_spread_r1_r3_fixed"))
-    if rs_fixed:
-        lines.extend(
-            [
-                "",
-                "### Разброс по проходам на фиксированном составе (`repeat_spread.r1_r3_fixed`)",
-                "",
-                "| Метрика | Фикс. тестов | `R1` | `R2` | `R3` | Разброс (`range_pp`) | Полнота |",
-                "|---|---:|---:|---:|---:|---:|---|",
-            ]
-        )
-        for mname, mdata in rs_fixed.items():
-            mm = _as_mapping(mdata)
-            br = _as_mapping(mm.get("by_repeat"))
-            r_cells = []
-            for rk in ("1", "2", "3"):
-                rc = _as_mapping(br.get(rk))
-                r_cells.append(f"`{rc.get('numerator')}/{rc.get('denominator')}` ({_fmt_pct(rc.get('value'))})")
-            range_cell = f"`{_fmt_float(mm.get('range_pp'), 2)} pp`" if mm.get("range_pp") is not None else "`None`"
-            lines.append(
-                f"| `{mname}` | {mm.get('fixed_test_count')} | {r_cells[0]} | {r_cells[1]} | {r_cells[2]} | "
-                f"{range_cell} | `{mm.get('complete')}` |"
-            )
-
-    lines.extend(
-        [
-            "",
-            f"## 7. Сводная таблица {len(sections_audited)}-секционного кросс-аудита (`observations.jsonl` ↔ `summary.json`)",
-            "",
-            "| Секция `summary.json` | Проверок | Совпало | Расхождений |",
-            "|---|---:|---:|---:|",
-        ]
-    )
-
-    for sec, sc in _as_mapping(audit.get("by_section")).items():
-        scm = _as_mapping(sc)
-        diff_n = int(scm.get("checks", 0)) - int(scm.get("matched", 0))
-        lines.append(f"| `{sec}` | {scm.get('checks')} | {scm.get('matched')} | {diff_n} |")
-    lines.append(
-        f"| **ИТОГО** | **{audit.get('total_checks')}** | **{audit.get('matched_checks')}** | "
-        f"**{audit.get('unexplained_discrepancy_count')}** |"
-    )
-
-    notes = audit.get("explained_definitional_notes") or ()
-    if notes:
-        lines.extend(["", "### Задокументированные методологические примечания (`explained_definitional_notes`)", ""])
-        for n in notes:
-            nm = _as_mapping(n)
-            lines.append(
-                f"- **`{nm.get('id')}`** (`{nm.get('section')}`): "
-                f"{nm.get('explanation') or nm.get('group_i_invariant_6_disclosure') or nm.get('summary_behavior')}"
-            )
-
-    lines.append("")
-    return "\n".join(lines)
-
-
-def render_o06_readme_section(
-    report: Mapping[str, Any],
-    *,
-    json_filename: str | None = None,
-    md_filename: str | None = None,
-) -> str:
-    """Render concise README section for Wave I-15 open or Wave I-16 closed-holdout O-06 27B reconciliation."""
-    meta = _as_mapping(report.get("metadata"))
-    mp = _as_mapping(report.get("manifest_and_params_06_2"))
-    si = _as_mapping(report.get("series_integrity"))
-    cov = _as_mapping(report.get("unit_coverage"))
-    st = _as_mapping(report.get("sends_and_tokens"))
-    tok = _as_mapping(st.get("tokens"))
-    tt = _as_mapping(report.get("ttft_reconciliation"))
-    tt_all = _as_mapping(tt.get("overall"))
-    o02_p = _as_mapping(tt.get("o02_t09_parity"))
-    gpu = _as_mapping(report.get("gpu_and_cost_reconciliation"))
-    gpu_att = _as_mapping(_as_mapping(gpu.get("attempt_level")).get("overall"))
-    gpu_u6 = _as_mapping(gpu.get("unit_level_invariant_6"))
-    fmt = _as_mapping(report.get("format_metrics_reconciliation"))
-    fj = _as_mapping(fmt.get("fmt_json"))
-    fs = _as_mapping(fmt.get("fmt_schema"))
-    qual = _as_mapping(report.get("quality_and_chains_summary"))
-    e2e_sum = _as_mapping(qual.get("e2e_summary"))
-    e2e_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e"))
-    e2e_es_lr = _as_mapping(e2e_sum.get("leaf_repeat_e2e_expected_state"))
-    audit = _as_mapping(report.get("cross_audit_scoreboard"))
-
-    is_holdout = _is_closed_holdout_report(report)
-    phase_label = _optional_str(meta.get("phase")) or ("I-16" if is_holdout else "I-15")
-    resolved_json = json_filename or (
-        DEFAULT_O06_HOLDOUT_RECONCILIATION_JSON_FILENAME
-        if is_holdout
-        else DEFAULT_O06_RECONCILIATION_JSON_FILENAME
-    )
-    resolved_md = md_filename or (
-        DEFAULT_O06_HOLDOUT_RECONCILIATION_MD_FILENAME
-        if is_holdout
-        else DEFAULT_O06_RECONCILIATION_MD_FILENAME
-    )
-    planned_rep_label = _format_planned_repeats_label(_as_mapping(mp.get("planned_runs_by_repeat")))
-    sections_n = len(audit.get("sections_audited") or ())
-
-    header_line = (
-        f"# Wave `{phase_label}` (`I12`) Independent Closed-Holdout Reconciliation of Completed "
-        f"`{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` `O-06` Run (`{meta.get('run_id')}`)"
-        if is_holdout
-        else (
-            f"# Wave `{phase_label}` (`I12`) Independent Reconciliation of Live "
-            f"`{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}` `O-06` Leader Run (`{meta.get('run_id')}`)"
-        )
-    )
-    hygiene_suffix = (
-        " + `assert_closed_holdout_report_sanitized`: zero holdout prompts, user messages, rubrics, "
-        "verdict prose, raw tool arguments, public IPv4s, personal paths, or secrets"
-        if is_holdout
-        else ": zero public IPv4s, zero personal paths, zero secrets"
-    )
-    split_prefix = (
-        f"`split={mp.get('split')}`, `repeat_schedule_version={mp.get('repeat_schedule_version')}`, "
-        f"`repeat_schedule_hash={str(mp.get('repeat_schedule_hash') or '')[:8]}…`, "
-        if is_holdout
-        else ""
-    )
-
-    if tok.get("total_input_tokens") is not None:
-        tok_total_phrase = (
-            f"complete `total_input_tokens={_fmt_int(tok.get('total_input_tokens'))}` / "
-            f"`total_output_tokens={_fmt_int(tok.get('total_output_tokens'))}`"
-        )
-    else:
-        tok_total_phrase = "honest `total_*_tokens=None`"
-
-    unmeasured_ttft_n = int(_as_mapping(tt.get("invariants")).get("unmeasured_sends") or 0)
-    if unmeasured_ttft_n == 0:
-        ttft_tail = "100% coverage (`0` missing/unmeasured sends, `0` engine-duration substitutions)"
-    else:
-        ttft_tail = (
-            f"`{unmeasured_ttft_n}` unmeasured send(s) have `ttft_ns=None` "
-            f"(`{tt_all.get('missing_reasons')}`, zero substitution)"
-        )
-
-    if gpu_u6.get("coverage_complete") is True:
-        gpu_unit_phrase = (
-            f"unit-level (`{gpu_u6.get('coverage_label')}`, `coverage_complete=True`) matches identically: "
-            f"**`{_fmt_float(gpu_u6.get('total_gpu_seconds'), 2)} s`** (`{_fmt_float(gpu_u6.get('total_gpu_hours'), 4)} h`, "
-            f"**`{_fmt_usd(gpu_u6.get('total_cost_usd'), 2)}`**)."
-        )
-    else:
-        inc_first = _as_mapping((gpu_u6.get("incomplete_units") or (None,))[0])
-        gpu_unit_phrase = (
-            f"unit-level (`{gpu_u6.get('coverage_label')}`) honestly keeps `total_cost_usd=None` "
-            f"(`known_cost_usd={_fmt_usd(gpu_u6.get('known_cost_usd'), 6)}` lower bound) "
-            f"due to `{inc_first.get('test_id')}` R{inc_first.get('repeat')} `{inc_first.get('runtime_error')}` "
-            f"(`session:{inc_first.get('session_id')}`, `gpu_seconds=None`)."
-        )
-
-    if _as_mapping(fmt.get("scope_completeness")).get("scope_complete") is True:
-        fmt_tail = (
-            f"complete non-None `value` (`{fj.get('confirmed_pct')}%` / `{fs.get('confirmed_pct')}%`; "
-            "both below `99%` §3.1 target and `97%` alert)."
-        )
-    else:
-        fmt_tail = "honest `value=None` due to incomplete scope (both below `99%` §3.1 target and `97%` alert)."
-
-    lines: list[str] = [
-        "---",
-        "",
-        header_line,
-        "",
-        (f"- **Artifacts:** `models/inference/stand_reports/{resolved_json}` & "
-        f"`models/inference/stand_reports/{resolved_md}` "
-        f"(verified via `assert_artifact_clean`{hygiene_suffix})."),
-        (f"- **Cross-audit verdict (`observations.jsonl` ↔ `summary.json`, {sections_n} sections):** "
-        f"**`audit_passed={audit.get('audit_passed')}`** "
-        f"(`{audit.get('matched_checks')}/{audit.get('total_checks')}` checks matched, "
-        f"**`{audit.get('unexplained_discrepancy_count')}`** unexplained discrepancies, "
-        f"`{audit.get('explained_definitional_notes_count')}` documented definitional notes)."),
-        (f"- **Strict `06.2` manifest & single-digest integrity:** {split_prefix}`repeat_schedule={mp.get('repeat_schedule')}` "
-        f"(`hash_valid={mp.get('hash_valid')}`, `{planned_rep_label}` -> `{cov.get('scheduled_completed_units')}/{cov.get('planned_units_total')}`, "
-        f"`extra={cov.get('extra_observations_count')}`, `pending_judge={cov.get('pending_judge_units')}`, `coverage_status={cov.get('coverage_status')}`), "
-        f"single digest `{str(mp.get('runtime_tag_digest') or '')[:12]}…` (`series_valid={si.get('series_valid')}`, `violations=0`, `fixture_sends=0`), "
-        f"Ollama `{mp.get('ollama_version')}`, `temperature=1.0`, `top_p=0.95`, `top_k=20`, `num_ctx=65536`, `num_predict=8192`, `think=\"low\"`, `stream=False`."),
-        (f"- **Physical sends & token parity:** `{_fmt_int(st.get('physical_sends'))}` sends "
-        f"(`ok={_fmt_int(st.get('ok_sends'))}`, `timeout={st.get('timeout_sends')}`, `preflight_not_sent={st.get('preflight_not_sent')}`, "
-        f"`unterminated={st.get('unterminated_attempts')}`), `confirmed_input_tokens={_fmt_int(tok.get('confirmed_input_tokens'))}`, "
-        f"`confirmed_output_tokens={_fmt_int(tok.get('confirmed_output_tokens'))}` (`{_as_mapping(tok.get('usage_coverage')).get('label')}`, "
-        f"{tok_total_phrase}), **`{_as_mapping(tok.get('local_vs_server_parity')).get('exact_matches')}/{_as_mapping(tok.get('local_vs_server_parity')).get('ok_sends_checked')}`** "
-        f"exact `local input_tokens == server prompt_eval_count` (`0` mismatches)."),
-        (f"- **Live server TTFT (`{tt_all.get('coverage_label')}`, R-7) & `O-02-T09` parity:** "
-        f"`min={_fmt_float(tt_all.get('min_ms'), 3)} ms`, `P50={_fmt_float(tt_all.get('p50_ms'), 3)} ms`, "
-        f"`P95={_fmt_float(tt_all.get('p95_ms'), 3)} ms`, `max={_fmt_float(tt_all.get('max_ms'), 3)} ms`; "
-        f"all `{_as_mapping(tt.get('invariants')).get('measured_sends')}` measured sends satisfy `ttft_ns == first - start`, "
-        f"`0 <= ttft_ns <= elapsed_ns`, `!= prompt_eval_duration`, `!= total_duration`, `linux_clock_monotonic`, "
-        f"`ollama_0.40.21_llamacpp_b12973_v1`; {ttft_tail}; "
-        f"`O-02-T09` parity=`{o02_p.get('parity_passed')}`."),
-        (f"- **Hardware GPU & Invariant 6 honesty (`$0.50/h` RD-003):** attempt-level (`{gpu_att.get('coverage_label')}`, "
-        f"`nvidia_smi_l40_100ms`) = **`{_fmt_float(gpu_att.get('total_gpu_seconds'), 2)} s`** "
-        f"(`{_fmt_float(gpu_att.get('total_gpu_hours'), 4)} h`, **`{_fmt_usd(gpu_att.get('total_cost_usd'), 2)}`**); "
-        f"{gpu_unit_phrase}"),
-        (f"- **Format validity (`fmt-json` / `fmt-schema`) & E2E parity:** confirmed `{fj.get('confirmed_numerator')}/{fj.get('confirmed_denominator')}` "
-        f"(`{fj.get('confirmed_pct')}%`) / `{fs.get('confirmed_numerator')}/{fs.get('confirmed_denominator')}` (`{fs.get('confirmed_pct')}%`), "
-        f"{fmt_tail}"
-        + (
-            f" Holdout E2E: `e2e-expected-state={e2e_es_lr.get('numerator')}/{e2e_es_lr.get('denominator')}` "
-            f"(`{_fmt_pct(e2e_sum.get('equal_weight_e2e_expected_state'))}`), "
-            f"`e2e={e2e_lr.get('numerator')}/{e2e_lr.get('denominator')}` (`{_fmt_pct(e2e_sum.get('equal_weight_e2e'))}`)."
-            if is_holdout and e2e_lr and e2e_es_lr
-            else ""
-        )),
-    ]
-    return "\n".join(lines)
 
 
 def write_o06_reconciliation_artifacts(

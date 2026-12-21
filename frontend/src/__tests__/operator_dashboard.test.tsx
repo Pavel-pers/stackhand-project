@@ -55,17 +55,19 @@ vi.mock("../App", () => ({
 }));
 
 import { RootEntry, isOperatorPathname } from "../main";
+import { OperatorDashboardApp } from "../operator/OperatorDashboardApp";
+import type { OperatorApiClient } from "../operator/api";
 import {
-  OperatorDashboardApp,
-  buildOperatorTracePath,
   isKeyTraceEventKind,
   lookupOutcomeEnum,
   lookupPathEnum,
-  parseOperatorTraceIdFromPathname,
-} from "../operator/OperatorDashboardApp";
-import type { OperatorApiClient } from "../operator/api";
-import { resolveStepOutcomeMeta } from "../operator/enums";
+  resolveStepOutcomeMeta,
+} from "../operator/enums";
 import operatorCssRaw from "../operator/operator.css?raw";
+import {
+  buildOperatorTracePath,
+  parseOperatorTraceIdFromPathname,
+} from "../operator/routing";
 import type {
   OperatorOverviewResponse,
   OperatorRequestItem,

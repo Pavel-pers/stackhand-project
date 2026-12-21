@@ -112,38 +112,52 @@ def test_record_add_step_safe_removed_and_all_callsites_audited() -> None:
     """Verify `_record_add_step_safe` is gone and A12 vs pre-install reconciliation flags match canon."""
     assert not hasattr(add_graph_mod, "_record_add_step_safe")
 
-    source = (AGENTS_DIR / "add_graph.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-
-    # Zero definitions or calls to `_record_add_step_safe` anywhere in add_graph.py.
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            assert node.name != "_record_add_step_safe"
-        if isinstance(node, ast.Name):
-            assert node.id != "_record_add_step_safe"
-
-    # Locate every call to `_safe_journal_add_step` by enclosing function inside `build_add_graph`.
-    a12_nodes = {"install_toolkit", "save_server"}
+    add_graph_files = ("add_graph.py", "_add_install.py", "_add_nodes.py")
     pre_install_calls: list[tuple[str, ast.Call]] = []
     a12_calls: list[tuple[str, ast.Call]] = []
 
-    def _visit(node: ast.AST, current_fn: str | None) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            current_fn = node.name
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "_safe_journal_add_step"
-            and current_fn is not None
-        ):
-            if current_fn in a12_nodes:
-                a12_calls.append((current_fn, node))
-            else:
-                pre_install_calls.append((current_fn, node))
-        for child in ast.iter_child_nodes(node):
-            _visit(child, current_fn)
+    for rel_name in add_graph_files:
+        source = (AGENTS_DIR / rel_name).read_text(encoding="utf-8")
+        tree = ast.parse(source)
 
-    _visit(tree, None)
+        # Zero definitions or calls to `_record_add_step_safe` anywhere in add-graph modules.
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                assert node.name != "_record_add_step_safe", (
+                    f"Forbidden _record_add_step_safe definition in {rel_name}"
+                )
+            if isinstance(node, ast.Name):
+                assert node.id != "_record_add_step_safe", (
+                    f"Forbidden _record_add_step_safe reference in {rel_name}"
+                )
+
+        # Locate every call to `_safe_journal_add_step` across add_graph, _add_install, and _add_nodes.
+        is_a12_module = rel_name == "_add_install.py"
+
+        def _visit(
+            node: ast.AST,
+            current_fn: str | None,
+            *,
+            _rel: str = rel_name,
+            _is_a12: bool = is_a12_module,
+        ) -> None:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                current_fn = node.name
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "_safe_journal_add_step"
+                and current_fn is not None
+            ):
+                label = f"{_rel}:{current_fn}"
+                if _is_a12 or current_fn in {"install_toolkit", "save_server"}:
+                    a12_calls.append((label, node))
+                else:
+                    pre_install_calls.append((label, node))
+            for child in ast.iter_child_nodes(node):
+                _visit(child, current_fn, _rel=_rel, _is_a12=_is_a12)
+
+        _visit(tree, None)
 
     assert len(pre_install_calls) == 10, f"Expected 10 migrated pre-install calls, got {len(pre_install_calls)}"
     assert len(a12_calls) == 16, f"Expected 16 A12 calls, got {len(a12_calls)}"

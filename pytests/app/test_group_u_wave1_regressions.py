@@ -490,14 +490,15 @@ def test_bk13_pep562_lazy_app_package_exports_and_import_isolation() -> None:
     )
     assert proc_pkg.returncode == 0, proc_pkg.stderr
 
-    # 2. Fresh interpreter: `import stackhand.app.config` does NOT eagerly load fastapi/langgraph/
-    #    asyncssh/opentelemetry/stackhand.app.api or unrelated app submodules.
+    # 2. Fresh interpreter: `import stackhand.app.config` does NOT eagerly load sqlalchemy/
+    #    fastapi/langgraph/asyncssh/opentelemetry/stackhand.app.api or unrelated app submodules.
     config_probe = (
         "import sys; "
         "import stackhand.app.config; "
+        "assert 'sqlalchemy' not in sys.modules, 'sqlalchemy unexpectedly loaded on config import'; "
         "forbidden = [m for m in sorted(sys.modules) if m in ("
-        "'fastapi', 'langgraph', 'asyncssh', 'opentelemetry', "
-        "'stackhand.app.api', 'stackhand.app.graph_adapter', 'stackhand.app.install', "
+        "'sqlalchemy', 'fastapi', 'langgraph', 'asyncssh', 'opentelemetry', "
+        "'stackhand.app.api', 'stackhand.app.journal', 'stackhand.app.graph_adapter', 'stackhand.app.install', "
         "'stackhand.app.metrics', 'stackhand.app.openapi_export', 'stackhand.app.operator_api', "
         "'stackhand.app.preflight', 'stackhand.app.production', 'stackhand.app.removal', "
         "'stackhand.app.replay', 'stackhand.app.schemas', 'stackhand.app.sessions', "

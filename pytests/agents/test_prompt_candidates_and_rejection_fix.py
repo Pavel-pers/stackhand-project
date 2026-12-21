@@ -688,8 +688,8 @@ def test_promoted_default_prompts_include_all_three_a10_cherry_picks() -> None:
 def test_add_graph_uses_public_build_manifest_for_intent_zero_private_calls() -> None:
     """Verify stackhand/agents/ uses only public `build_manifest_for_intent` (0 `_build_manifest_for_intent`)."""
     agents_dir = ORCHESTRATOR_PROMPT_PATH.parent.parent
-    add_graph_src = (agents_dir / "add_graph.py").read_text(encoding="utf-8")
-    assert "installer.build_manifest_for_intent(" in add_graph_src
+    add_install_src = (agents_dir / "_add_install.py").read_text(encoding="utf-8")
+    assert "installer.build_manifest_for_intent(" in add_install_src
     for py_file in agents_dir.rglob("*.py"):
         src = py_file.read_text(encoding="utf-8")
         assert "_build_manifest_for_intent" not in src, f"Private _build_manifest_for_intent found in {py_file}"

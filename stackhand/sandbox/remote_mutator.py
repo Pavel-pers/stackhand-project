@@ -53,6 +53,11 @@ DOCKER_DIR_PATH = "/var/lib/docker"
 DOCKER_SANDBOX_MARKER_PATH = "/var/lib/docker/.stackhand-sandbox-marker"
 DOCKER_SOCK_PATH = "/var/run/docker.sock"
 
+_SANDBOX_STATE_FILE_PATH = "/var/lib/stackhand-sandbox/state.json"
+_PORTS_SERVICE_NAME = "stackhand-sandbox-ports.service"
+_PORTS_WORKER_PATH = "/usr/local/libexec/stackhand-sandbox-ports.py"
+_SANDBOX_PHP_RESPONDER_PATH = "/var/www/site/sandbox_responder.php"
+
 # Never stop/modify transport or core access units via sandbox service toggles.
 _PROTECTED_SYSTEMD_UNITS: frozenset[str] = frozenset(
     {
@@ -644,7 +649,7 @@ def build_host_mutation_payload(
                     "key_path": WEB01_SSL_KEY_PATH,
                     "cert_pem": cert_pem,
                     "key_pem": key_pem,
-                    "php_responder_path": "/var/www/site/sandbox_responder.php"
+                    "php_responder_path": _SANDBOX_PHP_RESPONDER_PATH
                     if web_live.response_delay_ms > 50
                     else None,
                     "php_responder_content": (
@@ -733,46 +738,12 @@ def build_host_mutation_payload(
     }
 
 
-_REMOTE_APPLY_RUNNER_BODY = r'''#!/usr/bin/env python3
-"""Stackhand Sandbox batched reversible host mutator (executed as root via eval-seed sudo)."""
-from __future__ import annotations
-
-import base64
-import glob
-import json
-import os
-import pwd
-import shutil
-import subprocess
-import sys
-import time
-import zlib
-from pathlib import Path
-from typing import Any
-
-PAYLOAD_B64 = __PAYLOAD_B64__
-STATE_FILE = Path("/var/lib/stackhand-sandbox/state.json")
-PROTECTED_USERS = {"root", "eval-seed", "evalbot"}
-SSHD_DROPIN = Path("/etc/ssh/sshd_config.d/10-stackhand-sandbox.conf")
-DOCKER_DIR = Path("/var/lib/docker")
-DOCKER_MARKER = Path("/var/lib/docker/.stackhand-sandbox-marker")
-DOCKER_SOCK = Path("/var/run/docker.sock")
-LOAD_SERVICE = "stackhand-sandbox-load.service"
-LOAD_WORKER = Path("/usr/local/libexec/stackhand-sandbox-load.py")
-PORTS_SERVICE = "stackhand-sandbox-ports.service"
-PORTS_WORKER = Path("/usr/local/libexec/stackhand-sandbox-ports.py")
-
+_SHARED_CLEANUP_HELPERS_BODY = r'''
 
 def _run(cmd: list[str], *, check: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=check)
-
-
-def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.sandbox-tmp.{os.getpid()}")
-    tmp.write_text(content, encoding="utf-8")
-    os.chmod(tmp, mode)
-    os.replace(tmp, path)
+    env = dict(os.environ)
+    env["DEBIAN_FRONTEND"] = "noninteractive"
+    return subprocess.run(cmd, capture_output=True, text=True, check=check, env=env)
 
 
 def _load_prev_state() -> dict[str, Any]:
@@ -841,7 +812,7 @@ def _reversible_cleanup(prev_state: dict[str, Any]) -> None:
             except OSError:
                 pass
 
-    # Always ensure /var/log/stackhand is readable before rewriting
+    # Always ensure /var/log/stackhand is readable before rewriting or purging
     log_dir = Path("/var/log/stackhand")
     if log_dir.is_dir():
         try:
@@ -869,10 +840,9 @@ def _reversible_cleanup(prev_state: dict[str, Any]) -> None:
                 p.unlink()
             except OSError:
                 pass
-    responder = Path("/var/www/site/sandbox_responder.php")
-    if responder.is_file():
+    if SANDBOX_RESPONDER.is_file():
         try:
-            responder.unlink()
+            SANDBOX_RESPONDER.unlink()
         except OSError:
             pass
 
@@ -884,6 +854,57 @@ def _reversible_cleanup(prev_state: dict[str, Any]) -> None:
             pass
         if not DOCKER_SOCK.exists() and not shutil.which("docker"):
             shutil.rmtree(DOCKER_DIR, ignore_errors=True)
+'''
+
+
+def _render_shared_cleanup_snippet() -> str:
+    """Render shared remote constants, ``_run``/``_reload_sshd`` helpers, and 7-step reversible cleanup."""
+    protected_users_literal = "{" + ", ".join(json.dumps(u) for u in PROTECTED_SSH_ACCOUNTS) + "}"
+    constants_block = "\n".join(
+        (
+            f"STATE_FILE = Path({json.dumps(_SANDBOX_STATE_FILE_PATH)})",
+            f"PROTECTED_USERS = {protected_users_literal}",
+            f"SSHD_DROPIN = Path({json.dumps(SSHD_SANDBOX_DROPIN_PATH)})",
+            f"DOCKER_DIR = Path({json.dumps(DOCKER_DIR_PATH)})",
+            f"DOCKER_MARKER = Path({json.dumps(DOCKER_SANDBOX_MARKER_PATH)})",
+            f"DOCKER_SOCK = Path({json.dumps(DOCKER_SOCK_PATH)})",
+            f"LOAD_SERVICE = {json.dumps(LOAD_SERVICE_NAME)}",
+            f"LOAD_WORKER = Path({json.dumps(LOAD_WORKER_PATH)})",
+            f"PORTS_SERVICE = {json.dumps(_PORTS_SERVICE_NAME)}",
+            f"PORTS_WORKER = Path({json.dumps(_PORTS_WORKER_PATH)})",
+            f"SANDBOX_RESPONDER = Path({json.dumps(_SANDBOX_PHP_RESPONDER_PATH)})",
+        )
+    )
+    return constants_block + _SHARED_CLEANUP_HELPERS_BODY
+
+
+_REMOTE_APPLY_RUNNER_BODY = r'''#!/usr/bin/env python3
+"""Stackhand Sandbox batched reversible host mutator (executed as root via eval-seed sudo)."""
+from __future__ import annotations
+
+import base64
+import glob
+import json
+import os
+import pwd
+import shutil
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+from typing import Any
+
+PAYLOAD_B64 = __PAYLOAD_B64__
+__SHARED_CLEANUP_SNIPPET__
+
+
+def _atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.sandbox-tmp.{os.getpid()}")
+    tmp.write_text(content, encoding="utf-8")
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
 
 
 def _record_and_restrict(path: Path, new_mode: int, restricted: list[dict[str, Any]]) -> None:
@@ -1258,7 +1279,12 @@ def render_remote_mutator_script(payload: Mapping[str, Any]) -> str:
     """Embed compressed mutation payload into the single self-contained remote Python mutator script."""
     raw_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     compressed_b64 = base64.b64encode(zlib.compress(raw_bytes, level=6)).decode("ascii")
-    return _REMOTE_APPLY_RUNNER_BODY.replace("__PAYLOAD_B64__", repr(compressed_b64))
+    return (
+        _REMOTE_APPLY_RUNNER_BODY.replace("__PAYLOAD_B64__", repr(compressed_b64)).replace(
+            "__SHARED_CLEANUP_SNIPPET__",
+            _render_shared_cleanup_snippet(),
+        )
+    )
 
 
 def decode_embedded_payload(script_source: str) -> dict[str, Any]:
@@ -1273,14 +1299,8 @@ def decode_embedded_payload(script_source: str) -> dict[str, Any]:
     return decoded
 
 
-def render_restore_stand_i_script(host_name: str) -> str:
-    """Render reversible Stand I cleanup + full ``telegraf`` purge script for one allowed live VPS.
-
-    Never touches ``wg-stand``, ``bastion-svc``, or ``clean-probe``.
-    """
-    assert_allowed_live_target(host_name)
-    return f'''#!/usr/bin/env python3
-"""Stackhand Sandbox Stand I restore & full telegraf purge script for {host_name}."""
+_RESTORE_STAND_I_RUNNER_BODY = r'''#!/usr/bin/env python3
+"""Stackhand Sandbox Stand I restore & full telegraf purge script for __HOST_NAME_DOC__."""
 from __future__ import annotations
 
 import glob
@@ -1290,102 +1310,17 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
-HOST_NAME = {host_name!r}
-STATE_FILE = Path("/var/lib/stackhand-sandbox/state.json")
-PROTECTED_USERS = {{"root", "eval-seed", "evalbot"}}
-SSHD_DROPIN = Path("/etc/ssh/sshd_config.d/10-stackhand-sandbox.conf")
-
-
-def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ)
-    env["DEBIAN_FRONTEND"] = "noninteractive"
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
-
-
-def _reload_sshd() -> None:
-    for unit in ("ssh", "sshd"):
-        if _run(["systemctl", "reload", unit]).returncode == 0:
-            return
+HOST_NAME = __HOST_NAME__
+__SHARED_CLEANUP_SNIPPET__
 
 
 def main() -> int:
-    prev_state = {{}}
-    if STATE_FILE.is_file():
-        try:
-            prev_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            prev_state = {{}}
+    prev_state = _load_prev_state()
+    _reversible_cleanup(prev_state)
 
-    # 1. Stop/remove sandbox load & extra port services
-    for svc, worker in (
-        ("stackhand-sandbox-load.service", Path("/usr/local/libexec/stackhand-sandbox-load.py")),
-        ("stackhand-sandbox-ports.service", Path("/usr/local/libexec/stackhand-sandbox-ports.py")),
-    ):
-        _run(["systemctl", "stop", svc])
-        _run(["systemctl", "disable", svc])
-        unit_file = Path("/etc/systemd/system") / svc
-        if unit_file.exists():
-            unit_file.unlink()
-        if worker.exists():
-            worker.unlink()
-
-    # 2. Remove sandbox cron drop-ins
-    for cron_file in glob.glob("/etc/cron.d/stackhand-sandbox-*"):
-        try:
-            os.unlink(cron_file)
-        except OSError:
-            pass
-
-    # 3. Remove sshd sandbox drop-in and restore sshd config readability
-    if SSHD_DROPIN.exists():
-        SSHD_DROPIN.unlink()
-        if _run(["/usr/sbin/sshd", "-t"]).returncode == 0:
-            _reload_sshd()
-    for cfg in (Path("/etc/ssh/sshd_config"), Path("/etc/ssh/sshd_config.d/50-cloud-init.conf")):
-        if cfg.is_file():
-            try:
-                os.chmod(cfg, 0o644)
-            except OSError:
-                pass
-
-    # 4. Restore previously restricted modes & clean disposable users & fixtures
-    for item in prev_state.get("restricted_modes", []):
-        if isinstance(item, dict):
-            p = Path(str(item.get("path", "")))
-            if p.exists():
-                try:
-                    os.chmod(p, int(item.get("mode", 0o644)))
-                except OSError:
-                    pass
-    for uname in prev_state.get("disposable_users", []):
-        if isinstance(uname, str) and uname not in PROTECTED_USERS:
-            _run(["userdel", "-r", uname])
-    for fpath in prev_state.get("fixture_files", []):
-        p = Path(str(fpath))
-        if p.is_file():
-            try:
-                p.unlink()
-            except OSError:
-                pass
-    responder = Path("/var/www/site/sandbox_responder.php")
-    if responder.is_file():
-        try:
-            responder.unlink()
-        except OSError:
-            pass
-
-    # 5. Remove sandbox-only /var/lib/docker marker if no real docker socket
-    docker_marker = Path("/var/lib/docker/.stackhand-sandbox-marker")
-    if docker_marker.exists():
-        try:
-            docker_marker.unlink()
-        except OSError:
-            pass
-        if not Path("/var/run/docker.sock").exists() and not shutil.which("docker"):
-            shutil.rmtree(Path("/var/lib/docker"), ignore_errors=True)
-
-    # 6. Full telegraf purge & toolkit removal (Stand I baseline: telegraf STRICTLY ABSENT)
+    # Full telegraf purge & toolkit removal (Stand I baseline: telegraf STRICTLY ABSENT)
     _run(["systemctl", "stop", "telegraf"])
     _run(["systemctl", "disable", "telegraf"])
     _run(["apt-get", "purge", "-y", "telegraf"])
@@ -1405,13 +1340,26 @@ def main() -> int:
             pass
     _run(["systemctl", "daemon-reload"])
 
-    print(json.dumps({{"ok": True, "host": HOST_NAME, "restored_stand": "I", "telegraf_purged": True}}))
+    print(json.dumps({"ok": True, "host": HOST_NAME, "restored_stand": "I", "telegraf_purged": True}))
     return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
 '''
+
+
+def render_restore_stand_i_script(host_name: str) -> str:
+    """Render reversible Stand I cleanup + full ``telegraf`` purge script for one allowed live VPS.
+
+    Never touches ``wg-stand``, ``bastion-svc``, or ``clean-probe``.
+    """
+    assert_allowed_live_target(host_name)
+    return (
+        _RESTORE_STAND_I_RUNNER_BODY.replace("__HOST_NAME_DOC__", host_name)
+        .replace("__HOST_NAME__", repr(host_name))
+        .replace("__SHARED_CLEANUP_SNIPPET__", _render_shared_cleanup_snippet())
+    )
 
 
 class RemoteMutator:

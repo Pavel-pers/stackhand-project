@@ -9,7 +9,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
-from stackhand.app.journal import assert_no_secrets
+from stackhand.observability.redaction import assert_no_secrets
 from stackhand.observability.safe_log import (
     SAFE_LOG_EXTRA_ATTR,
     SafeJsonLoggingFilter,

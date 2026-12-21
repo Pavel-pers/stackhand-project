@@ -58,13 +58,20 @@ from stackhand.inference import (
     TurnRunner,
 )
 
+from .checkpoints import (
+    pending_wait_call_from_dict,
+    pending_wait_call_to_dict,
+    wait_state_from_dict,
+    wait_state_to_dict,
+    work_state_from_dict,
+    work_state_to_dict,
+)
 from .context import InstructionTemplate
 from .dispatch import ReplyInspection, ResolvedDelegateTarget, ServerResolverSource
 from .executor import (
     DispatchDecision,
     DispatchEventSink,
     HandleReplayCallContext,
-    PendingWaitCall,
     ReplayHandleHandler,
     TurnMetadata,
     apply_delegate_result,
@@ -99,7 +106,6 @@ from .observability import (
     make_journal_turn_event_sink,
 )
 from .projections import (
-    CardFields,
     LocalAgentServerProjection,
     OrchestratorServerProjection,
     project_local_agent_server,
@@ -119,11 +125,7 @@ from .runtime import (
 from .serialization import dumps_model_json
 from .state import (
     ConsecutiveFailures,
-    DeliveredReplyEvent,
-    ExecutedActionEvent,
-    OrchestratorEvent,
     OrchestratorQuotas,
-    RejectedAttemptEvent,
     SubsequentPromptEvent,
     WaitResolutionEvent,
     WaitState,
@@ -134,7 +136,6 @@ from .types import (
     GraphMode,
     HandleCatalogSource,
     InvalidStateError,
-    RoleName,
     WaitKind,
 )
 
@@ -245,267 +246,8 @@ class PendingDelegateCall:
 # ---------------------------------------------------------------------------
 # Pure JSON-Native Checkpoint Serialization Helpers (Strict Msgpack Safe)
 # ---------------------------------------------------------------------------
-
-
-def wait_state_to_dict(wait: WaitState | None) -> dict[str, Any] | None:
-    if wait is None:
-        return None
-    return {
-        "wait_kind": wait.wait_kind,
-        "wait_target_role": wait.wait_target_role,
-        "wait_id": wait.wait_id,
-        "wait_payload": deepcopy(dict(wait.wait_payload)),
-    }
-
-
-def wait_state_from_dict(data: Mapping[str, Any] | None) -> WaitState | None:
-    if data is None:
-        return None
-    return WaitState(
-        wait_kind=cast(WaitKind, data["wait_kind"]),
-        wait_target_role=cast(RoleName, data["wait_target_role"]),
-        wait_id=str(data["wait_id"]),
-        wait_payload=deepcopy(dict(data.get("wait_payload", {}))),
-    )
-
-
-def _event_to_dict(event: OrchestratorEvent) -> dict[str, Any]:
-    if isinstance(event, SubsequentPromptEvent):
-        return {
-            "kind": "subsequent_prompt",
-            "text": event.text,
-            "received_at": event.received_at,
-        }
-    if isinstance(event, ExecutedActionEvent):
-        return {
-            "kind": "executed_action",
-            "call_id": event.call_id,
-            "name": event.name,
-            "arguments": deepcopy(dict(event.arguments)),
-            "result_content": event.result_content,
-            "thinking": event.thinking,
-            "raw_ollama_tool_calls": (
-                [deepcopy(item) for item in event.raw_ollama_tool_calls]
-                if event.raw_ollama_tool_calls is not None
-                else None
-            ),
-            "local_tool_call_ids": (
-                dict(event.local_tool_call_ids)
-                if event.local_tool_call_ids is not None
-                else None
-            ),
-        }
-    if isinstance(event, WaitResolutionEvent):
-        return {
-            "kind": "wait_resolution",
-            "call_id": event.call_id,
-            "action_name": event.action_name,
-            "action_arguments": deepcopy(dict(event.action_arguments)),
-            "input_kind": event.input_kind,
-            "text": event.text,
-            "received_at": event.received_at,
-            "thinking": event.thinking,
-            "raw_ollama_tool_calls": (
-                [deepcopy(item) for item in event.raw_ollama_tool_calls]
-                if event.raw_ollama_tool_calls is not None
-                else None
-            ),
-            "local_tool_call_ids": (
-                dict(event.local_tool_call_ids)
-                if event.local_tool_call_ids is not None
-                else None
-            ),
-        }
-    if isinstance(event, DeliveredReplyEvent):
-        return {
-            "kind": "delivered_reply",
-            "action_name": event.action_name,
-            "text": event.text,
-            "thinking": event.thinking,
-        }
-    if isinstance(event, RejectedAttemptEvent):
-        return {
-            "kind": "rejected_attempt",
-            "count": event.count,
-            "name": event.name,
-            "arguments": (
-                deepcopy(dict(event.arguments)) if event.arguments is not None else None
-            ),
-            "thinking": event.thinking,
-        }
-    raise InvalidStateError(f"Unsupported orchestrator event type: {type(event).__name__}")
-
-
-def _event_from_dict(data: Mapping[str, Any]) -> OrchestratorEvent:
-    kind = data.get("kind")
-    if kind == "subsequent_prompt":
-        return SubsequentPromptEvent(
-            text=str(data["text"]),
-            received_at=str(data["received_at"]),
-        )
-    if kind == "executed_action":
-        raw_calls = data.get("raw_ollama_tool_calls")
-        local_ids = data.get("local_tool_call_ids")
-        return ExecutedActionEvent(
-            call_id=str(data["call_id"]),
-            name=str(data["name"]),
-            arguments=deepcopy(dict(data["arguments"])),
-            result_content=str(data["result_content"]),
-            thinking=data.get("thinking"),
-            raw_ollama_tool_calls=(
-                tuple(deepcopy(item) for item in raw_calls) if raw_calls is not None else None
-            ),
-            local_tool_call_ids=dict(local_ids) if local_ids is not None else None,
-        )
-    if kind == "wait_resolution":
-        raw_calls = data.get("raw_ollama_tool_calls")
-        local_ids = data.get("local_tool_call_ids")
-        return WaitResolutionEvent(
-            call_id=str(data["call_id"]),
-            action_name=cast(Literal["ask-user", "QA", "confirmation"], data["action_name"]),
-            action_arguments=deepcopy(dict(data["action_arguments"])),
-            input_kind=cast(Literal["reply", "remark"], data["input_kind"]),
-            text=str(data["text"]),
-            received_at=str(data["received_at"]),
-            thinking=data.get("thinking"),
-            raw_ollama_tool_calls=(
-                tuple(deepcopy(item) for item in raw_calls) if raw_calls is not None else None
-            ),
-            local_tool_call_ids=dict(local_ids) if local_ids is not None else None,
-        )
-    if kind == "delivered_reply":
-        return DeliveredReplyEvent(
-            action_name=cast(Literal["answer-user", "reject"], data["action_name"]),
-            text=str(data["text"]),
-            thinking=data.get("thinking"),
-        )
-    if kind == "rejected_attempt":
-        args = data.get("arguments")
-        return RejectedAttemptEvent(
-            count=int(data["count"]),
-            name=data.get("name"),
-            arguments=deepcopy(dict(args)) if isinstance(args, Mapping) else None,
-            thinking=data.get("thinking"),
-        )
-    raise InvalidStateError(f"Unsupported serialized orchestrator event kind: {kind!r}")
-
-
-def work_state_to_dict(state: WorkGraphState) -> dict[str, Any]:
-    """Serialize ``WorkGraphState`` into a pure JSON-native dict safe for LangGraph checkpointers."""
-    return {
-        "thread_id": state.thread_id,
-        "initial_prompt": state.initial_prompt,
-        "initial_prompt_received_at": state.initial_prompt_received_at,
-        "servers": [s.to_wire_dict() for s in state.servers],
-        "history": [_event_to_dict(ev) for ev in state.history],
-        "quotas": {
-            "delegate_remaining": state.quotas.delegate_remaining,
-            "ask_user_remaining": state.quotas.ask_user_remaining,
-            "final_reply_remaining": state.quotas.final_reply_remaining,
-            "delivered_final_replies": state.quotas.delivered_final_replies,
-        },
-        "consecutive_failures": {
-            "consecutive_invalid": state.consecutive_failures.consecutive_invalid,
-            "consecutive_quota_refusal": state.consecutive_failures.consecutive_quota_refusal,
-        },
-        "session_model_calls": state.session_model_calls,
-        "wait": wait_state_to_dict(state.wait),
-        "active_diagnostic": state.active_diagnostic,
-        "closed_reason": state.closed_reason,
-        "model_call_limit": state.model_call_limit,
-    }
-
-
-def work_state_from_dict(data: Mapping[str, Any]) -> WorkGraphState:
-    """Reconstruct ``WorkGraphState`` losslessly from a pure JSON-native dict."""
-    q = data["quotas"]
-    cf = data["consecutive_failures"]
-    return WorkGraphState(
-        thread_id=str(data["thread_id"]),
-        initial_prompt=str(data["initial_prompt"]),
-        initial_prompt_received_at=str(data["initial_prompt_received_at"]),
-        servers=tuple(
-            project_orchestrator_server(item) for item in data.get("servers", ())
-        ),
-        history=[_event_from_dict(ev) for ev in data.get("history", ())],
-        quotas=OrchestratorQuotas(
-            delegate_remaining=int(q["delegate_remaining"]),
-            ask_user_remaining=int(q["ask_user_remaining"]),
-            final_reply_remaining=int(q["final_reply_remaining"]),
-            delivered_final_replies=int(q["delivered_final_replies"]),
-        ),
-        consecutive_failures=ConsecutiveFailures(
-            consecutive_invalid=int(cf["consecutive_invalid"]),
-            consecutive_quota_refusal=int(cf["consecutive_quota_refusal"]),
-        ),
-        session_model_calls=int(data.get("session_model_calls", 0)),
-        wait=wait_state_from_dict(data.get("wait")),
-        active_diagnostic=data.get("active_diagnostic"),
-        closed_reason=cast(CloseReason | None, data.get("closed_reason")),
-        model_call_limit=int(data.get("model_call_limit", 100)),
-    )
-
-
-def pending_wait_call_to_dict(pending: PendingWaitCall | None) -> dict[str, Any] | None:
-    if pending is None:
-        return None
-    data: dict[str, Any] = {
-        "call_id": pending.call_id,
-        "action_name": pending.action_name,
-        "arguments": deepcopy(dict(pending.arguments)),
-        "wait_kind": pending.wait_kind,
-        "wait_target_role": pending.wait_target_role,
-        "thinking": pending.thinking,
-        "raw_ollama_tool_calls": (
-            [deepcopy(item) for item in pending.raw_ollama_tool_calls]
-            if pending.raw_ollama_tool_calls is not None
-            else None
-        ),
-        "local_tool_call_ids": (
-            dict(pending.local_tool_call_ids)
-            if pending.local_tool_call_ids is not None
-            else None
-        ),
-    }
-    if pending.card is not None:
-        data["card"] = pending.card.to_wire_dict()
-    if pending.card_revision is not None:
-        data["card_revision"] = pending.card_revision
-    return data
-
-
-def pending_wait_call_from_dict(data: Mapping[str, Any] | None) -> PendingWaitCall | None:
-    if data is None:
-        return None
-    raw_calls = data.get("raw_ollama_tool_calls")
-    local_ids = data.get("local_tool_call_ids")
-    raw_card = data.get("card")
-    card: CardFields | None = (
-        CardFields(
-            server_name=str(raw_card["server-name"]),
-            short_desc=str(raw_card["short-desc"]),
-            tags=tuple(str(t) for t in raw_card["tags"]),
-            tags_short_desc={str(k): str(v) for k, v in raw_card["tags-short-desc"].items()},
-        )
-        if isinstance(raw_card, Mapping)
-        else None
-    )
-    raw_rev = data.get("card_revision")
-    card_revision = int(raw_rev) if type(raw_rev) is int else None
-    return PendingWaitCall(
-        call_id=str(data["call_id"]),
-        action_name=cast(Literal["ask-user", "QA", "confirmation"], data["action_name"]),
-        arguments=deepcopy(dict(data["arguments"])),
-        wait_kind=cast(WaitKind, data["wait_kind"]),
-        wait_target_role=cast(RoleName, data["wait_target_role"]),
-        thinking=data.get("thinking"),
-        raw_ollama_tool_calls=(
-            tuple(deepcopy(item) for item in raw_calls) if raw_calls is not None else None
-        ),
-        local_tool_call_ids=dict(local_ids) if local_ids is not None else None,
-        card=card,
-        card_revision=card_revision,
-    )
+# Shared wait/state/pending-wait helpers are defined canonically in `.checkpoints`
+# and re-exported here (`wait_state_*`, `work_state_*`, `pending_wait_call_*`).
 
 
 def pending_delegate_to_dict(pending: PendingDelegateCall | None) -> dict[str, Any] | None:

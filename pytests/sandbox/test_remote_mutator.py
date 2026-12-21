@@ -41,6 +41,8 @@ from stackhand.sandbox.remote_mutator import (
     DOCKER_DIR_PATH,
     DOCKER_SANDBOX_MARKER_PATH,
     DOCKER_SOCK_PATH,
+    LOAD_SERVICE_NAME,
+    PROTECTED_SSH_ACCOUNTS,
     SSHD_SANDBOX_DROPIN_MODE,
     SSHD_SANDBOX_DROPIN_PATH,
     WEB01_SSL_CERT_PATH,
@@ -51,6 +53,7 @@ from stackhand.sandbox.remote_mutator import (
     render_load_worker_script,
     render_nginx_site_config,
     render_remote_mutator_script,
+    render_restore_stand_i_script,
     render_sshd_dropin,
     should_run_load_worker,
 )
@@ -416,3 +419,91 @@ async def test_forbidden_hosts_rejected_before_ssh(tmp_path: Path) -> None:
         await mutator.restore_host_stand_i(host_name="rogue-01", ip="10.0.1.99")
 
     assert len(runner.calls) == 0
+
+
+def test_shared_reversible_cleanup_snippet_in_apply_and_restore_scripts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SB-04: Apply and Stand I restore scripts share one canonical 7-step cleanup & helper snippet."""
+    stand_m = build_stand_defaults("M")
+    web01 = next(s for s in stand_m.servers if s.host_name == "web-01")
+    anchor = datetime(2026, 12, 10, 12, 0, 0, tzinfo=UTC)
+    payload = build_host_mutation_payload(web01, anchor, build_host_history_bundle(web01, anchor))
+
+    apply_script = render_remote_mutator_script(payload)
+    restore_script = render_restore_stand_i_script("web-01")
+
+    for label, src in (("apply", apply_script), ("restore", restore_script)):
+        ast.parse(src)
+        assert LOAD_SERVICE_NAME in src
+        assert SSHD_SANDBOX_DROPIN_PATH in src
+        assert DOCKER_DIR_PATH in src
+        assert DOCKER_SANDBOX_MARKER_PATH in src
+        assert DOCKER_SOCK_PATH in src
+        assert "wg-stand" not in src
+
+        mod = _load_script_module(src, tmp_path, f"sb04_cleanup_{label}")
+        assert mod.PROTECTED_USERS == set(PROTECTED_SSH_ACCOUNTS)
+
+        # Sandbox isolated paths for executing _reversible_cleanup safely in tmp_path
+        case_dir = tmp_path / label
+        case_dir.mkdir()
+        fake_dropin = case_dir / "10-stackhand-sandbox.conf"
+        fake_dropin.write_text("AllowUsers root eval-seed evalbot\n", encoding="utf-8")
+        fake_fixture = case_dir / "fixture.dat"
+        fake_fixture.write_text("x", encoding="utf-8")
+        fake_restricted = case_dir / "restricted.log"
+        fake_restricted.write_text("log", encoding="utf-8")
+        fake_restricted.chmod(0o000)
+        fake_responder = case_dir / "sandbox_responder.php"
+        fake_responder.write_text("<?php", encoding="utf-8")
+        fake_docker_dir = case_dir / "docker_dir"
+        fake_docker_dir.mkdir()
+        fake_docker_marker = fake_docker_dir / ".stackhand-sandbox-marker"
+        fake_docker_marker.write_text("marker\n", encoding="utf-8")
+        fake_docker_sock = case_dir / "docker.sock"
+
+        monkeypatch.setattr(mod, "SSHD_DROPIN", fake_dropin)
+        monkeypatch.setattr(mod, "SANDBOX_RESPONDER", fake_responder)
+        monkeypatch.setattr(mod, "DOCKER_DIR", fake_docker_dir)
+        monkeypatch.setattr(mod, "DOCKER_MARKER", fake_docker_marker)
+        monkeypatch.setattr(mod, "DOCKER_SOCK", fake_docker_sock)
+        monkeypatch.setattr(mod, "LOAD_WORKER", case_dir / "load.py")
+        monkeypatch.setattr(mod, "PORTS_WORKER", case_dir / "ports.py")
+        monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+        monkeypatch.setattr(mod.glob, "glob", lambda _pat: [])
+
+        calls: list[list[str]] = []
+
+        def _make_fake_run(
+            recorded: list[list[str]],
+        ) -> Any:
+            def _fake_run(cmd: list[str], *, check: bool = False) -> subprocess.CompletedProcess[str]:
+                del check
+                recorded.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+
+            return _fake_run
+
+        monkeypatch.setattr(mod, "_run", _make_fake_run(calls))
+
+        mod._reversible_cleanup(
+            {
+                "restricted_modes": [{"path": str(fake_restricted), "mode": 0o644}],
+                "disposable_users": ["root", "eval-seed", "evalbot", "sandbox-temp"],
+                "fixture_files": [str(fake_fixture)],
+            }
+        )
+
+        assert not fake_dropin.exists()
+        assert not fake_fixture.exists()
+        assert not fake_responder.exists()
+        assert not fake_docker_marker.exists()
+        assert not fake_docker_dir.exists()
+        assert (fake_restricted.stat().st_mode & 0o777) == 0o644
+        assert ["/usr/sbin/sshd", "-t"] in calls
+        assert ["systemctl", "reload", "ssh"] in calls
+        assert ["userdel", "-r", "sandbox-temp"] in calls
+        for protected in PROTECTED_SSH_ACCOUNTS:
+            assert ["userdel", "-r", protected] not in calls

@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from "react";
 
 import type { ServerListItem } from "../api/types";
 import { useStackhand } from "../state/store";
-import { handleFocusTrapKeyDown } from "../utils/focusTrap";
+import { ConfirmAlertDialog } from "./ConfirmAlertDialog";
 import { Icon } from "./Icons";
 
 export function DeleteServerModal({
@@ -16,73 +16,23 @@ export function DeleteServerModal({
   onCancel: () => void;
   onConfirm: () => void;
 }): React.ReactElement {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    cancelBtnRef.current?.focus({ preventScroll: true });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (!deleting) {
-          onCancel();
-        }
-        return;
-      }
-      handleFocusTrapKeyDown(event, dialogRef.current);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [deleting, onCancel]);
-
   return (
-    <div className="sh-warningboard registry-overlay">
-      <div
-        className="registry-shade"
-        aria-hidden="true"
-        onClick={() => {
-          if (!deleting) {
-            onCancel();
-          }
-        }}
-      />
-      <div
-        ref={dialogRef}
-        className="sh-dialog registry-confirm"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="registry-delete-title"
-        aria-describedby="registry-delete-ip"
-      >
-        <div className="sh-alert-head">
-          <span>
-            <Icon name="trash" size={21} />
-          </span>
-        </div>
-        <h2 id="registry-delete-title">Удалить сервер {server.server_name}?</h2>
-        <p id="registry-delete-ip">IP-адрес {server.ip}</p>
-        <div className="sh-action">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="sh-btn sh-secondary"
-            disabled={deleting}
-            onClick={onCancel}
-          >
-            Нет
-          </button>
-          <button
-            type="button"
-            className="sh-btn sh-danger"
-            disabled={deleting}
-            onClick={onConfirm}
-          >
-            Да
-          </button>
-        </div>
-      </div>
-    </div>
+    <ConfirmAlertDialog
+      dialogClassName="registry-confirm"
+      titleId="registry-delete-title"
+      descriptionId="registry-delete-ip"
+      iconName="trash"
+      iconSize={21}
+      title={`Удалить сервер ${server.server_name}?`}
+      confirming={deleting}
+      cancelLabel="Нет"
+      confirmLabel="Да"
+      confirmVariant="danger"
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <p id="registry-delete-ip">IP-адрес {server.ip}</p>
+    </ConfirmAlertDialog>
   );
 }
 

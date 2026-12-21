@@ -24,7 +24,7 @@ from stackhand.app.journal import (
     VALID_MODEL_FINISHED_STATUSES,
     VALID_ROLES,
     StoredJournalEvent,
-    _canonical_json,
+    canonical_json,
 )
 from stackhand.observability.contracts import (
     TOOL_CLASSES,
@@ -323,7 +323,7 @@ def _is_non_neg_number(value: Any) -> bool:
     return math.isfinite(float(value)) and float(value) >= 0.0
 
 
-def _is_non_neg_int(value: Any) -> TypeGuard[int]:
+def is_non_neg_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
@@ -379,7 +379,7 @@ def _build_latency_series(
     )
 
 
-def _extract_measured_gpu_seconds(payload: Mapping[str, Any]) -> float | None:
+def extract_measured_gpu_seconds(payload: Mapping[str, Any]) -> float | None:
     """Extract strictly measured GPU execution duration in seconds.
 
     NEVER substitutes client ``elapsed_ns``, Ollama ``total_duration``/``load_duration``/
@@ -422,7 +422,7 @@ def _extract_input_tokens(payload: Mapping[str, Any]) -> int | None:
     """Read input token length for role sizing (KT-4 §9.6)."""
     for key in ("input_tokens", "input_length", "prompt_eval_count"):
         val = payload.get(key)
-        if _is_non_neg_int(val):
+        if is_non_neg_int(val):
             return val
     return None
 
@@ -883,13 +883,13 @@ def compute_resource_stats(
 
             if scope_kind == "session":
                 session_total_attempts[scope_id] += 1
-                gpu_s = _extract_measured_gpu_seconds(payload)
+                gpu_s = extract_measured_gpu_seconds(payload)
                 if gpu_s is not None:
                     session_attempt_gpu_sec[scope_id].append(gpu_s)
                     session_measured_attempts[scope_id] += 1
 
         elif kind == "session.closed" and scope_kind == "session":
-            gpu_s = _extract_measured_gpu_seconds(payload)
+            gpu_s = extract_measured_gpu_seconds(payload)
             if gpu_s is not None:
                 session_closed_gpu_sec[scope_id] = gpu_s
                 session_has_session_level_gpu[scope_id] = True
@@ -1218,7 +1218,7 @@ class OperatorOverviewReport:
         return data
 
 
-def _classify_tool_name(name: str | None, explicit_class: Any = None) -> str:
+def classify_tool_name(name: str | None, explicit_class: Any = None) -> str:
     """Classify tool/action name into the 5 canonical O-03 tool classes."""
     if isinstance(explicit_class, str) and explicit_class in TOOL_CLASSES:
         return explicit_class
@@ -1244,7 +1244,7 @@ def _classify_tool_name(name: str | None, explicit_class: Any = None) -> str:
     return "role_action"
 
 
-def _coerce_binary_flag(val: Any) -> bool | None | object:
+def coerce_binary_flag(val: Any) -> bool | None | object:
     if val is None:
         return None
     if type(val) is bool:
@@ -1254,14 +1254,14 @@ def _coerce_binary_flag(val: Any) -> bool | None | object:
     return _INVALID_FLAG_SENTINEL
 
 
-def _extract_ttft_ns(payload: Mapping[str, Any]) -> tuple[int | None, str | None]:
+def extract_ttft_ns(payload: Mapping[str, Any]) -> tuple[int | None, str | None]:
     """Extract strictly verified O-02 server TTFT in nanoseconds; NEVER substitute full latency."""
     raw_reason = payload.get("ttft_missing_reason")
     if isinstance(raw_reason, str) and raw_reason.strip():
         return None, raw_reason.strip()
 
     raw_ttft = payload.get("ttft_ns")
-    if _is_non_neg_int(raw_ttft):
+    if is_non_neg_int(raw_ttft):
         return int(raw_ttft), None
     if raw_ttft is not None:
         return None, "invalid_timestamp_format"
@@ -1275,7 +1275,7 @@ def _extract_ttft_ns(payload: Mapping[str, Any]) -> tuple[int | None, str | None
             return None, "start_mark_missing"
         if first_ns is None:
             return None, "first_token_mark_missing"
-        if not (_is_non_neg_int(start_ns) and _is_non_neg_int(first_ns)):
+        if not (is_non_neg_int(start_ns) and is_non_neg_int(first_ns)):
             return None, "invalid_timestamp_format"
         if clock is None:
             return None, "clock_missing"
@@ -1294,16 +1294,16 @@ def _extract_ttft_ns(payload: Mapping[str, Any]) -> tuple[int | None, str | None
     return None, "both_marks_missing"
 
 
-def _extract_usage_counts(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
+def extract_usage_counts(payload: Mapping[str, Any]) -> tuple[int | None, int | None]:
     """Extract actual Ollama usage counters (``prompt_eval_count``, ``eval_count``) without fabricating 0."""
     prompt_cnt = payload.get("prompt_eval_count")
     eval_cnt = payload.get("eval_count")
-    p_val = int(prompt_cnt) if _is_non_neg_int(prompt_cnt) else None
-    e_val = int(eval_cnt) if _is_non_neg_int(eval_cnt) else None
+    p_val = int(prompt_cnt) if is_non_neg_int(prompt_cnt) else None
+    e_val = int(eval_cnt) if is_non_neg_int(eval_cnt) else None
     return p_val, e_val
 
 
-def _normalize_raw_event(
+def normalize_raw_event(
     raw: Mapping[str, Any] | StoredJournalEvent,
     *,
     default_schema_version: int = 2,
@@ -1375,12 +1375,12 @@ def _normalize_raw_event(
     seq_val = int(raw_seq) if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) else 0
 
     raw_att = raw.get("attempt_no")
-    if raw_att is None and _is_non_neg_int(payload.get("attempt_no")):
+    if raw_att is None and is_non_neg_int(payload.get("attempt_no")):
         raw_att = payload["attempt_no"]
     att_val = int(raw_att) if isinstance(raw_att, int) and not isinstance(raw_att, bool) else None
 
     raw_dur = raw.get("duration_ns")
-    dur_val = int(raw_dur) if _is_non_neg_int(raw_dur) else None
+    dur_val = int(raw_dur) if is_non_neg_int(raw_dur) else None
 
     raw_scope_kind = str(raw.get("scope_kind") or "session")
     raw_scope_id = str(raw.get("scope_id") or "")
@@ -1470,10 +1470,10 @@ def _event_dedup_signature(ev: Mapping[str, Any]) -> str:
         "duration_reason": ev["duration_reason"],
         "payload": ev["payload"],
     }
-    return _canonical_json(sig_obj)
+    return canonical_json(sig_obj)
 
 
-def _resolve_event_utc(ev: Mapping[str, Any]) -> tuple[str | None, str | None]:
+def resolve_event_utc(ev: Mapping[str, Any]) -> tuple[str | None, str | None]:
     """Resolve effective real UTC timestamp for windowing (05.1 / O-05-T09).
 
     - Uses ``observed_at_utc`` when present (invariant to shifting scenario ``ts``!).
@@ -1522,7 +1522,7 @@ def _extract_build_hashes_from_event(ev: Mapping[str, Any]) -> set[str]:
     return found
 
 
-def _infer_task_path(
+def infer_task_path(
     *,
     request_kind: str | None,
     scope_kind: str,
@@ -1587,17 +1587,17 @@ def _reconstruct_request_records(
             "trace_mode": str(raw["trace_mode"]) if raw.get("trace_mode") is not None else None,
             "process_instance_id": str(raw["process_instance_id"]) if raw.get("process_instance_id") is not None else None,
             "started_at_utc": str(raw["started_at_utc"]) if raw.get("started_at_utc") is not None else None,
-            "started_mono_ns": raw.get("started_mono_ns") if _is_non_neg_int(raw.get("started_mono_ns")) else None,
+            "started_mono_ns": raw.get("started_mono_ns") if is_non_neg_int(raw.get("started_mono_ns")) else None,
             "ended_at_utc": str(raw["ended_at_utc"]) if raw.get("ended_at_utc") is not None else None,
-            "ended_mono_ns": raw.get("ended_mono_ns") if _is_non_neg_int(raw.get("ended_mono_ns")) else None,
+            "ended_mono_ns": raw.get("ended_mono_ns") if is_non_neg_int(raw.get("ended_mono_ns")) else None,
             "outcome": str(raw["outcome"]) if raw.get("outcome") is not None else None,
             "close_reason": str(raw["close_reason"]) if raw.get("close_reason") is not None else None,
             "response_message_id": str(raw["response_message_id"]) if raw.get("response_message_id") is not None else None,
-            "duration_ns": int(raw["duration_ns"]) if _is_non_neg_int(raw.get("duration_ns")) else None,
+            "duration_ns": int(raw["duration_ns"]) if is_non_neg_int(raw.get("duration_ns")) else None,
             "duration_reason": str(raw["duration_reason"]) if raw.get("duration_reason") is not None else None,
-            "wait_ns": int(raw["wait_ns"]) if _is_non_neg_int(raw.get("wait_ns")) else None,
+            "wait_ns": int(raw["wait_ns"]) if is_non_neg_int(raw.get("wait_ns")) else None,
             "wait_reason": str(raw["wait_reason"]) if raw.get("wait_reason") is not None else None,
-            "minimal_e2e_ns": int(raw["minimal_e2e_ns"]) if _is_non_neg_int(raw.get("minimal_e2e_ns")) else None,
+            "minimal_e2e_ns": int(raw["minimal_e2e_ns"]) if is_non_neg_int(raw.get("minimal_e2e_ns")) else None,
             "minimal_e2e_reason": str(raw["minimal_e2e_reason"]) if raw.get("minimal_e2e_reason") is not None else None,
             "minimal_e2e_method": str(raw["minimal_e2e_method"]) if raw.get("minimal_e2e_method") is not None else None,
             "sli_excluded": bool(raw.get("sli_excluded", False)),
@@ -1611,7 +1611,7 @@ def _reconstruct_request_records(
             rid = ev.get("request_id") or p.get("request_id")
             if not isinstance(rid, str) or not rid.strip():
                 continue
-            eff_utc, _ = _resolve_event_utc(ev)
+            eff_utc, _ = resolve_event_utc(ev)
             rec = records.setdefault(
                 rid,
                 {
@@ -1627,7 +1627,7 @@ def _reconstruct_request_records(
                     "trace_mode": ev["trace_mode"] or p.get("trace_mode"),
                     "process_instance_id": p.get("process_instance_id"),
                     "started_at_utc": eff_utc,
-                    "started_mono_ns": p.get("started_mono_ns") if _is_non_neg_int(p.get("started_mono_ns")) else None,
+                    "started_mono_ns": p.get("started_mono_ns") if is_non_neg_int(p.get("started_mono_ns")) else None,
                     "ended_at_utc": None,
                     "ended_mono_ns": None,
                     "outcome": None,
@@ -1652,7 +1652,7 @@ def _reconstruct_request_records(
             rid = ev.get("request_id") or p.get("request_id")
             if not isinstance(rid, str) or not rid.strip():
                 continue
-            eff_utc, _ = _resolve_event_utc(ev)
+            eff_utc, _ = resolve_event_utc(ev)
             rec = records.setdefault(
                 rid,
                 {
@@ -1692,7 +1692,7 @@ def _reconstruct_request_records(
                 rec["ended_at_utc"] = eff_utc
             if rec["duration_ns"] is None:
                 raw_d = ev.get("duration_ns") if ev.get("duration_ns") is not None else p.get("duration_ns")
-                if _is_non_neg_int(raw_d):
+                if is_non_neg_int(raw_d):
                     rec["duration_ns"] = int(raw_d)
                     rec["duration_reason"] = None
             if rec["duration_ns"] is None and rec["duration_reason"] in (None, "unterminated"):
@@ -1701,14 +1701,14 @@ def _reconstruct_request_records(
                     rec["duration_reason"] = dr
             if "wait_ns" in p:
                 raw_w = p.get("wait_ns")
-                if _is_non_neg_int(raw_w):
+                if is_non_neg_int(raw_w):
                     rec["wait_ns"] = int(raw_w)
                     rec["wait_reason"] = None
                 elif raw_w is None:
                     rec["wait_ns"] = None
                     if isinstance(p.get("wait_reason"), str):
                         rec["wait_reason"] = p["wait_reason"]
-            if rec["minimal_e2e_ns"] is None and _is_non_neg_int(p.get("minimal_e2e_ns")):
+            if rec["minimal_e2e_ns"] is None and is_non_neg_int(p.get("minimal_e2e_ns")):
                 rec["minimal_e2e_ns"] = int(p["minimal_e2e_ns"])
                 rec["minimal_e2e_reason"] = None
                 if isinstance(p.get("minimal_e2e_method"), str):
@@ -1720,7 +1720,7 @@ def _reconstruct_request_records(
             rid = p.get("request_id") or ev.get("request_id")
             if isinstance(rid, str) and rid in records:
                 rec = records[rid]
-                if _is_non_neg_int(p.get("minimal_e2e_ns")):
+                if is_non_neg_int(p.get("minimal_e2e_ns")):
                     rec["minimal_e2e_ns"] = int(p["minimal_e2e_ns"])
                     rec["minimal_e2e_reason"] = None
                 elif rec["minimal_e2e_ns"] is None and isinstance(p.get("minimal_e2e_reason"), str):
@@ -1731,13 +1731,13 @@ def _reconstruct_request_records(
     # Optional O-04 clocks.json original_timing fallback when exactly one request record lacks timing.
     if isinstance(clocks_timing, Mapping) and len(records) == 1:
         only_rec = next(iter(records.values()))
-        if only_rec["duration_ns"] is None and _is_non_neg_int(clocks_timing.get("duration_ns")):
+        if only_rec["duration_ns"] is None and is_non_neg_int(clocks_timing.get("duration_ns")):
             only_rec["duration_ns"] = int(clocks_timing["duration_ns"])
             only_rec["duration_reason"] = None
-        if only_rec["wait_ns"] is None and _is_non_neg_int(clocks_timing.get("wait_ns")):
+        if only_rec["wait_ns"] is None and is_non_neg_int(clocks_timing.get("wait_ns")):
             only_rec["wait_ns"] = int(clocks_timing["wait_ns"])
             only_rec["wait_reason"] = None
-        if only_rec["minimal_e2e_ns"] is None and _is_non_neg_int(clocks_timing.get("minimal_e2e_ns")):
+        if only_rec["minimal_e2e_ns"] is None and is_non_neg_int(clocks_timing.get("minimal_e2e_ns")):
             only_rec["minimal_e2e_ns"] = int(clocks_timing["minimal_e2e_ns"])
             only_rec["minimal_e2e_reason"] = None
         if only_rec["ended_at_utc"] is None and isinstance(clocks_timing.get("observed_at_utc"), str):
@@ -1760,7 +1760,7 @@ def _compute_wait_from_wait_rows(wait_rows: Sequence[Mapping[str, Any]]) -> tupl
             procs.add(proc)
         s = row.get("presented_mono_ns")
         e = row.get("resolved_mono_ns")
-        if not (_is_non_neg_int(s) and _is_non_neg_int(e)) or int(e) < int(s):
+        if not (is_non_neg_int(s) and is_non_neg_int(e)) or int(e) < int(s):
             return None, "wait_boundary_lost"
         intervals.append((int(s), int(e)))
     if len(procs) > 1:
@@ -1865,7 +1865,7 @@ def compute_operator_overview_from_events(
     duplicate_events_collapsed = 0
 
     for raw_ev in events:
-        norm_ev = _normalize_raw_event(
+        norm_ev = normalize_raw_event(
             raw_ev,
             default_schema_version=default_schema_version,
             default_env=env,
@@ -1916,10 +1916,10 @@ def compute_operator_overview_from_events(
             "scope_kind": sk,
             "scope_id": sid,
             "model_call_id": mcid,
-            "format_valid": _coerce_binary_flag(raw_mdv.get("format_valid")),
-            "fmt_json": _coerce_binary_flag(raw_mdv.get("fmt_json")),
-            "fmt_schema": _coerce_binary_flag(raw_mdv.get("fmt_schema")),
-            "executed": _coerce_binary_flag(raw_mdv.get("executed")),
+            "format_valid": coerce_binary_flag(raw_mdv.get("format_valid")),
+            "fmt_json": coerce_binary_flag(raw_mdv.get("fmt_json")),
+            "fmt_schema": coerce_binary_flag(raw_mdv.get("fmt_schema")),
+            "executed": coerce_binary_flag(raw_mdv.get("executed")),
             "linked_event_id": raw_mdv.get("linked_event_id"),
         }
         prev = mdv_by_key.get(mkey)
@@ -2129,7 +2129,7 @@ def compute_operator_overview_from_events(
     unconfirmed_utc_event_ids: list[str] = []
     event_effective_utc: dict[str, str | None] = {}
     for ev in dedup_events:
-        eff_utc, utc_gap = _resolve_event_utc(ev)
+        eff_utc, utc_gap = resolve_event_utc(ev)
         event_effective_utc[ev["event_id"]] = eff_utc
         if utc_gap is not None:
             tkey_ev = event_to_task.get(ev["event_id"])
@@ -2212,7 +2212,7 @@ def compute_operator_overview_from_events(
                     req_kind = str(e["payload"]["request_kind"])
                     break
         sess_mode = session_modes.get(sess_id) if sess_id else None
-        t_path = _infer_task_path(
+        t_path = infer_task_path(
             request_kind=req_kind,
             scope_kind=scope_kind,
             session_mode=sess_mode,
@@ -2390,10 +2390,10 @@ def compute_operator_overview_from_events(
             fev = t_finished_att.get(akey)
             if fev is None:
                 continue
-            ttft_ns_val, _ = _extract_ttft_ns(fev["payload"])
+            ttft_ns_val, _ = extract_ttft_ns(fev["payload"])
             if ttft_ns_val is not None:
                 t_ttft_ms_vals.append(ttft_ns_val / 1e6)
-            gpu_s = _extract_measured_gpu_seconds(fev["payload"])
+            gpu_s = extract_measured_gpu_seconds(fev["payload"])
             if gpu_s is not None:
                 t_gpu_secs.append(gpu_s)
 
@@ -2455,7 +2455,7 @@ def compute_operator_overview_from_events(
             rep_ev = f_ev or s_ev or r_ev
             assert rep_ev is not None
             t_name = rep_ev["payload"].get("name")
-            t_cls = _classify_tool_name(t_name, rep_ev["payload"].get("tool_class"))
+            t_cls = classify_tool_name(t_name, rep_ev["payload"].get("tool_class"))
             t_is_fix = bool(
                 (f_ev and (f_ev["is_fixture"] or f_ev["payload"].get("is_fixture") is True))
                 or (s_ev and s_ev["is_fixture"])
@@ -2522,12 +2522,12 @@ def compute_operator_overview_from_events(
             min_e2e_reason = opt_rr.get("minimal_e2e_reason") if min_e2e_ns is None else None
         elif req_fin_ev is not None:
             raw_d = req_fin_ev.get("duration_ns") if req_fin_ev.get("duration_ns") is not None else req_fin_ev["payload"].get("duration_ns")
-            if _is_non_neg_int(raw_d):
+            if is_non_neg_int(raw_d):
                 dur_ns = int(raw_d)
             else:
                 dur_reason = req_fin_ev["payload"].get("duration_reason") or req_fin_ev.get("duration_reason") or "not_measured"
             raw_w = req_fin_ev["payload"].get("wait_ns")
-            if _is_non_neg_int(raw_w):
+            if is_non_neg_int(raw_w):
                 wait_ns_val = int(raw_w)
             elif raw_w is None and "wait_ns" in req_fin_ev["payload"]:
                 wait_reason_val = req_fin_ev["payload"].get("wait_reason") or "wait_boundary_lost"
@@ -2535,9 +2535,9 @@ def compute_operator_overview_from_events(
                 wait_ns_val = 0
         else:
             # Legacy task: only accept monotonic session_duration_ns if explicitly recorded; NEVER subtract ts!
-            if sess_close_ev is not None and _is_non_neg_int(sess_close_ev["payload"].get("session_duration_ns")):
+            if sess_close_ev is not None and is_non_neg_int(sess_close_ev["payload"].get("session_duration_ns")):
                 dur_ns = int(sess_close_ev["payload"]["session_duration_ns"])
-            elif sess_close_ev is not None and _is_non_neg_int(sess_close_ev.get("duration_ns")):
+            elif sess_close_ev is not None and is_non_neg_int(sess_close_ev.get("duration_ns")):
                 dur_ns = int(sess_close_ev["duration_ns"])
             else:
                 dur_reason = "not_measured"
@@ -2727,7 +2727,7 @@ def compute_operator_overview_from_events(
         if status != "ok":
             continue
 
-        exp_tool = _coerce_binary_flag(p.get("expected_tool"))
+        exp_tool = coerce_binary_flag(p.get("expected_tool"))
         if exp_tool is None or exp_tool is _INVALID_FLAG_SENTINEL:
             format_valid_invalid_reasons.append("missing_or_invalid_expected_tool")
             fmt_json_invalid_reasons.append("missing_or_invalid_expected_tool")
@@ -2796,10 +2796,10 @@ def compute_operator_overview_from_events(
                 ex = None
 
             # Cross-check against event payload flags (when explicitly recorded on event).
-            ev_fv = _coerce_binary_flag(p.get("format_valid"))
-            ev_fj = _coerce_binary_flag(p.get("fmt_json"))
-            ev_fs = _coerce_binary_flag(p.get("fmt_schema"))
-            ev_ex = _coerce_binary_flag(p.get("executed"))
+            ev_fv = coerce_binary_flag(p.get("format_valid"))
+            ev_fj = coerce_binary_flag(p.get("fmt_json"))
+            ev_fs = coerce_binary_flag(p.get("fmt_schema"))
+            ev_ex = coerce_binary_flag(p.get("executed"))
 
             if isinstance(fv, bool) and isinstance(ev_fv, bool) and fv != ev_fv:
                 conflict_fields.append("format_valid")
@@ -2813,9 +2813,9 @@ def compute_operator_overview_from_events(
             # Cross-check against tool.rejected flags for the same model_call_id.
             for rej_ev in rejected_by_mc.get(mf_mkey, ()):
                 rp = rej_ev["payload"]
-                r_fv = _coerce_binary_flag(rp.get("format_valid"))
-                r_fj = _coerce_binary_flag(rp.get("fmt_json"))
-                r_fs = _coerce_binary_flag(rp.get("fmt_schema"))
+                r_fv = coerce_binary_flag(rp.get("format_valid"))
+                r_fj = coerce_binary_flag(rp.get("fmt_json"))
+                r_fs = coerce_binary_flag(rp.get("fmt_schema"))
                 if isinstance(fv, bool) and isinstance(r_fv, bool) and fv != r_fv:
                     conflict_fields.append("format_valid")
                 if isinstance(fj, bool) and isinstance(r_fj, bool) and fj != r_fj:
@@ -2876,7 +2876,7 @@ def compute_operator_overview_from_events(
                 fmt_schema_invalid_reasons.append("missing_fmt_schema_validation")
         else:
             # Legacy schema_version == 1 fallback for format_valid ONLY (never fabricating split flags).
-            ev_fv = mdv["format_valid"] if mdv is not None else _coerce_binary_flag(p.get("format_valid"))
+            ev_fv = mdv["format_valid"] if mdv is not None else coerce_binary_flag(p.get("format_valid"))
             if isinstance(ev_fv, bool):
                 if ev_fv:
                     valid_num += 1
@@ -2888,8 +2888,8 @@ def compute_operator_overview_from_events(
                     event_id=mf["event_id"],
                     model_call_id=mf_mcid,
                 )
-            ev_fj = mdv["fmt_json"] if mdv is not None else _coerce_binary_flag(p.get("fmt_json"))
-            ev_fs = mdv["fmt_schema"] if mdv is not None else _coerce_binary_flag(p.get("fmt_schema"))
+            ev_fj = mdv["fmt_json"] if mdv is not None else coerce_binary_flag(p.get("fmt_json"))
+            ev_fs = mdv["fmt_schema"] if mdv is not None else coerce_binary_flag(p.get("fmt_schema"))
             if isinstance(ev_fj, bool):
                 fmt_json_known_denom += 1
                 if not ev_fj:
@@ -3098,13 +3098,13 @@ def compute_operator_overview_from_events(
         elif status == "cancelled":
             cancelled_attempts += 1
 
-        ttft_ns_val, ttft_miss = _extract_ttft_ns(p)
+        ttft_ns_val, ttft_miss = extract_ttft_ns(p)
         if ttft_ns_val is not None:
             ttft_values_ms.append(ttft_ns_val / 1e6)
         else:
             ttft_missing_reasons[ttft_miss or "both_marks_missing"] += 1
 
-        p_tok, e_tok = _extract_usage_counts(p)
+        p_tok, e_tok = extract_usage_counts(p)
         if p_tok is not None:
             prompt_tokens_sum += p_tok
             prompt_measured_att += 1
@@ -3114,7 +3114,7 @@ def compute_operator_overview_from_events(
         if p_tok is not None and e_tok is not None:
             both_usage_measured_att += 1
 
-        gpu_s = _extract_measured_gpu_seconds(p)
+        gpu_s = extract_measured_gpu_seconds(p)
         if gpu_s is not None:
             attempt_gpu_by_key[akey] = gpu_s
             if akey[0] == "session":
@@ -3222,7 +3222,7 @@ def compute_operator_overview_from_events(
         rep_ev = f_ev or s_ev or r_ev
         assert rep_ev is not None
         t_name = rep_ev["payload"].get("name")
-        t_cls = _classify_tool_name(t_name, rep_ev["payload"].get("tool_class"))
+        t_cls = classify_tool_name(t_name, rep_ev["payload"].get("tool_class"))
         cs = class_stats[t_cls]
 
         if s_ev is not None:
@@ -3499,9 +3499,9 @@ def compute_operator_overview_from_events(
     session_mono_missing = 0
     for ce in sli_closures:
         sd = ce["payload"].get("session_duration_ns")
-        if not _is_non_neg_int(sd):
+        if not is_non_neg_int(sd):
             sd = ce.get("duration_ns")
-        if _is_non_neg_int(sd):
+        if is_non_neg_int(sd):
             session_mono_durs_s.append(float(sd) / 1e9)
         else:
             session_mono_missing += 1
@@ -3520,7 +3520,7 @@ def compute_operator_overview_from_events(
     # Reconcile session.closed GPU totals diagnostically (NEVER add to attempt totals!).
     for ce in sli_closures:
         sid = ce["scope_id"]
-        closed_gpu_s = _extract_measured_gpu_seconds(ce["payload"])
+        closed_gpu_s = extract_measured_gpu_seconds(ce["payload"])
         if closed_gpu_s is None:
             continue
         att_flags = session_attempt_counts.get(sid, [])
@@ -4261,6 +4261,18 @@ def compute_operator_overview_from_bundle(
     )
 
 
+# Backwards-compatible private aliases for existing tests/callers (BK-05).
+_classify_tool_name = classify_tool_name
+_coerce_binary_flag = coerce_binary_flag
+_extract_measured_gpu_seconds = extract_measured_gpu_seconds
+_extract_ttft_ns = extract_ttft_ns
+_extract_usage_counts = extract_usage_counts
+_infer_task_path = infer_task_path
+_is_non_neg_int = is_non_neg_int
+_normalize_raw_event = normalize_raw_event
+_resolve_event_utc = resolve_event_utc
+
+
 __all__ = [
     "COMPLETED_PCT_BUDGET",
     "COMPLETED_PCT_TARGET",
@@ -4279,6 +4291,8 @@ __all__ = [
     "RoleInputLengthStats",
     "SessionGpuCost",
     "SliReport",
+    "classify_tool_name",
+    "coerce_binary_flag",
     "compute_latency_stats",
     "compute_operator_overview",
     "compute_operator_overview_from_bundle",
@@ -4286,6 +4300,13 @@ __all__ = [
     "compute_percentile",
     "compute_resource_stats",
     "compute_sli_report",
+    "extract_measured_gpu_seconds",
+    "extract_ttft_ns",
+    "extract_usage_counts",
+    "infer_task_path",
+    "is_non_neg_int",
     "list_operator_requests",
     "load_operator_snapshot_tables",
+    "normalize_raw_event",
+    "resolve_event_utc",
 ]

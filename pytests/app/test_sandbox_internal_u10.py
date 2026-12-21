@@ -1996,8 +1996,12 @@ async def test_u10_reset_guard_serializes_concurrent_session_start(tmp_path: Pat
 
 
 def test_u10_api_uses_only_public_reset_methods() -> None:
-    """Confirm `stackhand/app/api.py` never touches private `_` caches of Groups H or A."""
+    """Confirm `stackhand/app/api.py` and `_routers/sandbox.py` never touch private `_` caches of Groups H or A."""
     api_source = (_REPO_ROOT / "stackhand" / "app" / "api.py").read_text(encoding="utf-8")
+    sandbox_source = (
+        _REPO_ROOT / "stackhand" / "app" / "_routers" / "sandbox.py"
+    ).read_text(encoding="utf-8")
+    combined_source = f"{api_source}\n{sandbox_source}"
     for forbidden_private_attr in (
         "_op_locks",
         "_confirmed_receipts",
@@ -2006,7 +2010,7 @@ def test_u10_api_uses_only_public_reset_methods() -> None:
         "_install_start_counts",
         "_budgets",
     ):
-        assert forbidden_private_attr not in api_source
-    assert "reset_runtime_state" in api_source
-    assert "clear_runtime_state" in api_source
-    assert ".clear()" in api_source
+        assert forbidden_private_attr not in combined_source
+    assert "reset_runtime_state" in sandbox_source
+    assert "clear_runtime_state" in sandbox_source
+    assert ".clear()" in sandbox_source

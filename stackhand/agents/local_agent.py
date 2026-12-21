@@ -19,11 +19,8 @@ Implements:
 
 from __future__ import annotations
 
-import asyncio
-import inspect
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from copy import deepcopy
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, TypedDict, cast, runtime_checkable
@@ -35,20 +32,9 @@ from langgraph.graph import END, START, StateGraph
 
 from stackhand.app.journal import JournalStore, redact_secrets
 from stackhand.handles import (
-    Arguments,
-    HandleError,
-    HandleExecutor,
-    HandleImpl,
-    HandleResult,
     HostReader,
     HostRuntimeContext,
-    Observation,
-    TransportFailure,
-    ValidationContext,
     available,
-    get_handle,
-    infra_error,
-    validate_handle_arguments,
 )
 from stackhand.inference import (
     AttemptAdmission,
@@ -57,6 +43,7 @@ from stackhand.inference import (
     TurnRunner,
 )
 
+from .checkpoints import local_agent_state_from_dict, local_agent_state_to_dict
 from .context import InstructionTemplate
 from .executor import (
     ActionExecutionRequest,
@@ -66,19 +53,19 @@ from .executor import (
     ReplayHandleHandler,
     ReplayHandleReturn,
 )
+from .handle_dispatch import (
+    FixtureHandleOverride,
+    LocalHandleDispatcher,
+    TypeAHandleHook,
+)
 from .observability import (
     PROCESS_INSTANCE_ID,
     RoleTurnEventSink,
     TelemetryParentContext,
-    build_validation_error_meta,
-    collect_ssh_attempts_compat,
+    _compose_sinks,
     compose_turn_event_sinks,
-    extract_telemetry_meta_dict,
     invoke_flexible_id_factory,
     make_journal_turn_event_sink,
-    mark_replay_propagating_exception,
-    normalize_role_name,
-    normalize_ssh_attempt_record,
 )
 from .projections import project_local_agent_server
 from .prompts import load_local_agent_prompt
@@ -93,11 +80,7 @@ from .runtime import (
 from .serialization import dumps_model_json
 from .state import (
     ConsecutiveFailures,
-    ExecutedActionEvent,
-    LocalAgentEvent,
-    LocalAgentQuotas,
     LocalAgentRunState,
-    RejectedAttemptEvent,
     WorkGraphState,
 )
 from .types import (
@@ -395,500 +378,10 @@ def make_journal_agent_run_sink(
 
 def compose_agent_run_sinks(*sinks: AgentRunEventSink | None) -> AgentRunEventSink | None:
     """Combine non-None agent run sinks while flattening composites and deduplicating identical sinks/stores."""
-    unique: list[AgentRunEventSink] = []
-    seen_ids: set[int] = set()
-    seen_stores: dict[int, int] = {}
-
-    def _add(item: AgentRunEventSink | None) -> None:
-        if item is None:
-            return
-        if isinstance(item, CompositeAgentRunSink):
-            for child in item._sinks:
-                _add(child)
-            return
-        if isinstance(item, JournalStoreAgentRunSink):
-            store_key = id(item.store)
-            if store_key in seen_stores:
-                existing_idx = seen_stores[store_key]
-                existing = unique[existing_idx]
-                if (
-                    isinstance(existing, JournalStoreAgentRunSink)
-                    and existing.clock_fn is None
-                    and item.clock_fn is not None
-                ):
-                    unique[existing_idx] = item
-                return
-            seen_stores[store_key] = len(unique)
-        obj_key = id(item)
-        if obj_key in seen_ids:
-            return
-        seen_ids.add(obj_key)
-        unique.append(item)
-
-    for sink in sinks:
-        _add(sink)
-    if not unique:
-        return None
-    if len(unique) == 1:
-        return unique[0]
-    return CompositeAgentRunSink(tuple(unique))
-
-
-# ---------------------------------------------------------------------------
-# Handle Execution Bridge (Real H-P2 HandleExecutor + Extensible Type A Hook)
-# ---------------------------------------------------------------------------
-
-
-TypeAHandleHook = Callable[
-    [str, Arguments, HostReader | None, HostRuntimeContext, float],
-    Awaitable[HandleResult | None] | HandleResult | None,
-]
-
-
-@dataclass(frozen=True)
-class FixtureHandleOverride:
-    """Explicit fixture override for one catalog handle, tagged `is_fixture=True` in U02."""
-
-    handler: HandleImpl | None = None
-    fixture_ref: str = "fixture://handle"
-    context_handler: ReplayHandleHandler | None = None
-
-    def __post_init__(self) -> None:
-        if self.handler is None and self.context_handler is None:
-            raise ValueError("FixtureHandleOverride requires either 'handler' or 'context_handler'.")
-
-
-def _build_replay_call_context(
-    request: ActionExecutionRequest,
-    *,
-    handle_name: str,
-) -> HandleReplayCallContext:
-    return HandleReplayCallContext(
-        scope_kind=request.scope_kind,
-        scope_id=request.session_id or "",
-        run_id=request.run_id,
-        call_id=request.call_id,
-        parent_call_id=request.parent_call_id,
-        turn_id=request.turn_id or "",
-        model_call_id=request.model_call_id or "",
-        server_id=request.server_id,
-        role=normalize_role_name(request.role),
-        handle_name=handle_name,
-        arguments=deepcopy(dict(request.arguments)),
-    )
-
-
-def _normalize_context_handler_output(
-    raw_out: Any,
-    *,
-    handle_name: str,
-    default_fixture_ref: str,
-    ssh_attempts: Sequence[Mapping[str, Any]] = (),
-) -> HandleExecutionOutput:
-    if isinstance(raw_out, HandleExecutionOutput):
-        res = raw_out.result
-        eff_ref = raw_out.fixture_ref or default_fixture_ref
-        eff_meta = (
-            raw_out.telemetry_meta
-            if raw_out.telemetry_meta is not None
-            else extract_telemetry_meta_dict(res)
-        )
-        eff_attempts = raw_out.ssh_attempts if raw_out.ssh_attempts else tuple(ssh_attempts)
-        return HandleExecutionOutput(
-            result=res,
-            is_fixture=True,
-            fixture_ref=eff_ref,
-            telemetry_meta=eff_meta,
-            ssh_attempts=eff_attempts,
-        )
-    if isinstance(raw_out, (Observation, HandleError)):
-        return HandleExecutionOutput(
-            result=raw_out,
-            is_fixture=True,
-            fixture_ref=default_fixture_ref,
-            telemetry_meta=extract_telemetry_meta_dict(raw_out),
-            ssh_attempts=tuple(ssh_attempts),
-        )
-    raise TypeError(
-        f"Context/replay handle handler for {handle_name!r} returned unsupported type "
-        f"{type(raw_out).__name__}; expected HandleResult or HandleExecutionOutput."
-    )
-
-
-class LocalHandleDispatcher:
-    """Executes local-agent handles via real H-P2 `HandleExecutor` with clean Type A & O-04 replay hooks.
-
-    Execution order:
-    1. Canonical catalog lookup & strict `available("local", server_tags)` tag/role gate.
-    2. Strict Pydantic argument validation against `handle.arguments`.
-    3. Strict O-04 `replay_handle_handler` when configured (runs real `validate_handle_arguments`
-       BEFORE invoking the handler; NEVER falls back to live `HandleExecutor`; marks and propagates
-       handler exceptions cleanly; tags substituted outputs `is_fixture=True`).
-    4. Explicit `fixture_handle_overrides` (runs real `validate_handle_arguments` + timeout +
-       `TransportFailure` mapping + token trimming, and tags `is_fixture=True`).
-    5. Explicit `type_a_handler` fixture hook when set and `handle.kind == "A"` (runs real
-       `validate_handle_arguments` BEFORE calling the hook, takes precedence over
-       `HandleExecutor` even after H-P5 registers Type A handles, and tags `is_fixture=True`).
-    6. Real `HandleExecutor.execute(...)` for all implemented handles (all 10 Type B handles,
-       plus H-P5 Type A handles when `type_a_handler is None`), tagged `is_fixture=False`.
-    """
-
-    def __init__(
-        self,
-        *,
-        handle_executor: HandleExecutor | None = None,
-        fixture_handle_overrides: Mapping[str, HandleImpl | FixtureHandleOverride] | None = None,
-        type_a_handler: TypeAHandleHook | None = None,
-        replay_handle_handler: ReplayHandleHandler | None = None,
-        default_fixture_ref: str = "fixture://handle",
-    ) -> None:
-        self._executor = handle_executor if handle_executor is not None else HandleExecutor()
-        self._overrides: dict[str, FixtureHandleOverride] = {}
-        if fixture_handle_overrides is not None:
-            for name, raw in fixture_handle_overrides.items():
-                if isinstance(raw, FixtureHandleOverride):
-                    self._overrides[name] = raw
-                else:
-                    self._overrides[name] = FixtureHandleOverride(
-                        handler=raw,
-                        fixture_ref=f"{default_fixture_ref}/{name}",
-                    )
-        self._type_a_handler = type_a_handler
-        self._replay_handle_handler = replay_handle_handler
-        self._default_fixture_ref = default_fixture_ref
-
-    @property
-    def handle_executor(self) -> HandleExecutor:
-        return self._executor
-
-    @property
-    def replay_handle_handler(self) -> ReplayHandleHandler | None:
-        return self._replay_handle_handler
-
-    async def execute(
-        self,
-        request: ActionExecutionRequest,
-        *,
-        reader: HostReader | None,
-        context: HostRuntimeContext,
-        server_tags: Sequence[str],
-    ) -> HandleExecutionOutput:
-        """Execute one admitted local-agent handle and return result with per-observation fixture tags."""
-        handle_name = request.name
-        handle = get_handle(handle_name)
-
-        allowed = available("local", server_tags)
-        if handle_name not in allowed:
-            raise PermissionError(
-                f"Ручка {handle_name!r} недоступна для локального агента с тегами {tuple(server_tags)!r}."
-            )
-
-        if isinstance(request.parsed_model, handle.arguments):
-            typed_args: Arguments = request.parsed_model
-        else:
-            typed_args = handle.arguments.model_validate(request.arguments)
-
-        effective_timeout = float(handle.timeout_s)
-        pre_ctx = ValidationContext(
-            backup_paths=context.backup_paths,
-            configured_https_sites=frozenset(context.https_sites.keys()),
-        )
-
-        # 0. Strict O-04 offline replay handle handler (pre-validation first; ZERO fallback to live HandleExecutor!)
-        if self._replay_handle_handler is not None:
-            pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
-            if pre_err is not None:
-                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
-                annotated_err = pre_err.with_telemetry_meta(err_meta)
-                return HandleExecutionOutput(
-                    result=annotated_err,
-                    is_fixture=False,
-                    fixture_ref=None,
-                    telemetry_meta=err_meta.to_safe_dict(),
-                    ssh_attempts=(),
-                )
-            replay_ctx = _build_replay_call_context(request, handle_name=handle_name)
-            try:
-                maybe_replay = self._replay_handle_handler(replay_ctx)
-                raw_replay_out = (
-                    await maybe_replay if inspect.isawaitable(maybe_replay) else maybe_replay
-                )
-                return _normalize_context_handler_output(
-                    raw_replay_out,
-                    handle_name=handle_name,
-                    default_fixture_ref=f"replay://handle/{handle_name}",
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                mark_replay_propagating_exception(exc)
-                raise
-
-        # 1. Explicit fixture handle override (runs real pre-SSH semantic validation first!)
-        override = self._overrides.get(handle_name)
-        if override is not None:
-            pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
-            if pre_err is not None:
-                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
-                annotated_err = pre_err.with_telemetry_meta(err_meta)
-                return HandleExecutionOutput(
-                    result=annotated_err,
-                    is_fixture=False,
-                    fixture_ref=None,
-                    telemetry_meta=err_meta.to_safe_dict(),
-                    ssh_attempts=(),
-                )
-            if override.context_handler is not None:
-                ctx_handler = override.context_handler
-                override_ctx = _build_replay_call_context(request, handle_name=handle_name)
-                with collect_ssh_attempts_compat() as ssh_attempts:
-                    timeout_cm = asyncio.timeout(effective_timeout)
-                    try:
-                        async with timeout_cm:
-                            maybe_ctx_out = ctx_handler(override_ctx)
-                            raw_ctx_out: Any = (
-                                await maybe_ctx_out
-                                if inspect.isawaitable(maybe_ctx_out)
-                                else maybe_ctx_out
-                            )
-                    except TransportFailure as exc:
-                        raw_ctx_out = exc.error
-                    except TimeoutError:
-                        if timeout_cm.expired():
-                            raw_ctx_out = infra_error(
-                                subcode="timeout",
-                                comment=f"Время выполнения ручки {handle_name} истекло ({effective_timeout:g} с).",
-                                example="Операция чтения не завершилась за отведённый таймаут.",
-                            )
-                        else:
-                            raise
-                if isinstance(raw_ctx_out, Observation) and context.count_tokens is not None:
-                    raw_ctx_out = raw_ctx_out.bounded(context.count_tokens, limit=context.token_limit)
-                return _normalize_context_handler_output(
-                    raw_ctx_out,
-                    handle_name=handle_name,
-                    default_fixture_ref=override.fixture_ref,
-                    ssh_attempts=ssh_attempts,
-                )
-            assert override.handler is not None
-            override_fn = override.handler
-            with collect_ssh_attempts_compat() as ssh_attempts:
-                res = await self._run_with_timeout_and_budget(
-                    handle_name=handle_name,
-                    timeout_s=effective_timeout,
-                    context=context,
-                    coro_factory=lambda: override_fn(
-                        typed_args,
-                        cast(HostReader, reader),
-                        context,
-                        effective_timeout,
-                    ),
-                )
-            return HandleExecutionOutput(
-                result=res,
-                is_fixture=True,
-                fixture_ref=override.fixture_ref,
-                telemetry_meta=extract_telemetry_meta_dict(res),
-                ssh_attempts=tuple(ssh_attempts),
-            )
-
-        # 2. Explicit Type A fixture hook (only for kind == "A"; runs real validate_handle_arguments
-        # first and takes precedence over HandleExecutor even after H-P5 registers Type A handles).
-        if self._type_a_handler is not None and handle.kind == "A":
-            pre_err = validate_handle_arguments(handle_name, typed_args, pre_ctx)
-            if pre_err is not None:
-                err_meta = build_validation_error_meta(handle_name, typed_args, pre_err)
-                annotated_err = pre_err.with_telemetry_meta(err_meta)
-                return HandleExecutionOutput(
-                    result=annotated_err,
-                    is_fixture=False,
-                    fixture_ref=None,
-                    telemetry_meta=err_meta.to_safe_dict(),
-                    ssh_attempts=(),
-                )
-
-            async def _invoke_hook() -> HandleResult:
-                assert self._type_a_handler is not None
-                maybe = self._type_a_handler(
-                    handle_name,
-                    typed_args,
-                    reader,
-                    context,
-                    effective_timeout,
-                )
-                out = await maybe if inspect.isawaitable(maybe) else maybe
-                if out is None:
-                    raise NotImplementedError(
-                        f"Реализация ручки {handle_name!r} не зарегистрирована в исполнителе."
-                    )
-                return out
-
-            with collect_ssh_attempts_compat() as ssh_attempts:
-                hook_res = await self._run_with_timeout_and_budget(
-                    handle_name=handle_name,
-                    timeout_s=effective_timeout,
-                    context=context,
-                    coro_factory=_invoke_hook,
-                )
-            return HandleExecutionOutput(
-                result=hook_res,
-                is_fixture=True,
-                fixture_ref=f"{self._default_fixture_ref}/{handle_name}",
-                telemetry_meta=extract_telemetry_meta_dict(hook_res),
-                ssh_attempts=tuple(ssh_attempts),
-            )
-
-        # 3. Real HandleExecutor (all 10 Type B handles, plus H-P5 Type A handles when type_a_handler is None)
-        if self._executor.is_implemented(handle_name):
-            if reader is None:
-                raise InvalidStateError(
-                    f"Real HandleExecutor requires a HostReader to execute {handle_name!r}"
-                )
-            outcome = await self._executor.execute_with_telemetry(
-                handle_name,
-                typed_args,
-                reader,
-                context,
-                role="local",
-                tags=server_tags,
-                timeout_s=effective_timeout,
-            )
-            return HandleExecutionOutput(
-                result=outcome.result,
-                is_fixture=False,
-                fixture_ref=None,
-                telemetry_meta=outcome.meta.to_safe_dict(),
-                ssh_attempts=tuple(
-                    normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
-                ),
-            )
-
-        raise NotImplementedError(
-            f"Реализация ручки {handle_name!r} не зарегистрирована в исполнителе."
-        )
-
-    @staticmethod
-    async def _run_with_timeout_and_budget(
-        *,
-        handle_name: str,
-        timeout_s: float,
-        context: HostRuntimeContext,
-        coro_factory: Callable[[], Awaitable[HandleResult]],
-    ) -> HandleResult:
-        timeout_cm = asyncio.timeout(timeout_s)
-        try:
-            async with timeout_cm:
-                result = await coro_factory()
-        except TransportFailure as exc:
-            return exc.error
-        except TimeoutError:
-            if timeout_cm.expired():
-                return infra_error(
-                    subcode="timeout",
-                    comment=f"Время выполнения ручки {handle_name} истекло ({timeout_s:g} с).",
-                    example="Операция чтения не завершилась за отведённый таймаут.",
-                )
-            raise
-
-        if isinstance(result, Observation) and context.count_tokens is not None:
-            result = result.bounded(context.count_tokens, limit=context.token_limit)
-        return result
-
-
-# ---------------------------------------------------------------------------
-# Pure JSON-Native Serialization for `LocalAgentRunState` (Strict Msgpack Safe)
-# ---------------------------------------------------------------------------
-
-
-def _local_event_to_dict(event: LocalAgentEvent) -> dict[str, Any]:
-    if isinstance(event, ExecutedActionEvent):
-        return {
-            "kind": "executed_action",
-            "call_id": event.call_id,
-            "name": event.name,
-            "arguments": deepcopy(dict(event.arguments)),
-            "result_content": event.result_content,
-            "thinking": event.thinking,
-            "raw_ollama_tool_calls": (
-                [deepcopy(item) for item in event.raw_ollama_tool_calls]
-                if event.raw_ollama_tool_calls is not None
-                else None
-            ),
-            "local_tool_call_ids": (
-                dict(event.local_tool_call_ids)
-                if event.local_tool_call_ids is not None
-                else None
-            ),
-        }
-    if isinstance(event, RejectedAttemptEvent):
-        return {
-            "kind": "rejected_attempt",
-            "count": event.count,
-            "name": event.name,
-            "arguments": (
-                deepcopy(dict(event.arguments)) if event.arguments is not None else None
-            ),
-            "thinking": event.thinking,
-        }
-    raise InvalidStateError(f"Unsupported local_agent event type: {type(event).__name__}")
-
-
-def _local_event_from_dict(data: Mapping[str, Any]) -> LocalAgentEvent:
-    kind = data.get("kind")
-    if kind == "executed_action":
-        raw_calls = data.get("raw_ollama_tool_calls")
-        local_ids = data.get("local_tool_call_ids")
-        return ExecutedActionEvent(
-            call_id=str(data["call_id"]),
-            name=str(data["name"]),
-            arguments=deepcopy(dict(data["arguments"])),
-            result_content=str(data["result_content"]),
-            thinking=data.get("thinking"),
-            raw_ollama_tool_calls=(
-                tuple(deepcopy(item) for item in raw_calls) if raw_calls is not None else None
-            ),
-            local_tool_call_ids=dict(local_ids) if local_ids is not None else None,
-        )
-    if kind == "rejected_attempt":
-        args = data.get("arguments")
-        return RejectedAttemptEvent(
-            count=int(data["count"]),
-            name=data.get("name"),
-            arguments=deepcopy(dict(args)) if isinstance(args, Mapping) else None,
-            thinking=data.get("thinking"),
-        )
-    raise InvalidStateError(f"Unsupported serialized local_agent event kind: {kind!r}")
-
-
-def local_agent_state_to_dict(state: LocalAgentRunState) -> dict[str, Any]:
-    """Serialize `LocalAgentRunState` into a pure JSON-native dict safe for LangGraph checkpointers."""
-    return {
-        "thread_id": state.thread_id,
-        "run_id": state.run_id,
-        "parent_call_id": state.parent_call_id,
-        "prompt": state.prompt,
-        "server_projection": state.server_projection.to_wire_dict(),
-        "server_tags": list(state.server_tags),
-        "server_id": state.server_id,
-        "history": [_local_event_to_dict(ev) for ev in state.history],
-        "read_remaining": state.quotas.read_remaining,
-        "active_diagnostic": state.active_diagnostic,
-    }
-
-
-def local_agent_state_from_dict(data: Mapping[str, Any]) -> LocalAgentRunState:
-    """Reconstruct `LocalAgentRunState` losslessly from a pure JSON-native dict."""
-    return LocalAgentRunState(
-        thread_id=str(data["thread_id"]),
-        run_id=str(data["run_id"]),
-        parent_call_id=str(data["parent_call_id"]),
-        prompt=str(data["prompt"]),
-        server_projection=project_local_agent_server(data["server_projection"]),
-        server_tags=tuple(str(t) for t in data.get("server_tags", ())),
-        server_id=data.get("server_id"),
-        history=[_local_event_from_dict(ev) for ev in data.get("history", ())],
-        quotas=LocalAgentQuotas(read_remaining=int(data.get("read_remaining", 20))),
-        active_diagnostic=data.get("active_diagnostic"),
+    return _compose_sinks(
+        sinks,
+        composite_cls=CompositeAgentRunSink,
+        journal_cls=JournalStoreAgentRunSink,
     )
 
 

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { type PendingAddReplace, useStackhand } from "../state/store";
-import { handleFocusTrapKeyDown } from "../utils/focusTrap";
 import { normalizeClientIp } from "../utils/ip";
+import { ConfirmAlertDialog } from "./ConfirmAlertDialog";
 import { Icon } from "./Icons";
 
 type FormFieldName = "ip" | "user" | "key" | "description";
@@ -18,80 +18,27 @@ export function ReplaceChatModal({
   onCancel: () => void;
   onConfirm: () => void;
 }): React.ReactElement {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    cancelBtnRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (!confirming) {
-          onCancel();
-        }
-        return;
-      }
-      handleFocusTrapKeyDown(event, dialogRef.current);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [confirming, onCancel]);
-
   return (
-    <div className="sh-warningboard registry-overlay">
-      <div
-        className="registry-shade"
-        aria-hidden="true"
-        onClick={() => {
-          if (!confirming) {
-            onCancel();
-          }
-        }}
-      />
-      <div
-        ref={dialogRef}
-        className="sh-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="replace-title"
-      >
-        <div className="sh-alert-head">
-          <span>
-            <Icon name="alert" size={22} />
-          </span>
-        </div>
-        <h2 id="replace-title">Прервать текущий чат?</h2>
-        <p>
-          Чтобы начать осмотр сервера, придётся закрыть текущий чат. Переписка останется в истории.
-        </p>
-        <div className="sh-waiting">
-          <Icon name="chat" size={18} />
-          {pending.targetTitle}
-        </div>
-        <div className="sh-action">
-          <button
-            ref={cancelBtnRef}
-            type="button"
-            className="sh-btn sh-secondary"
-            disabled={confirming}
-            onClick={onCancel}
-          >
-            Отмена
-          </button>
-          <button
-            type="button"
-            className="sh-btn sh-primary"
-            disabled={confirming}
-            onClick={onConfirm}
-          >
-            Прервать и добавить
-          </button>
-        </div>
+    <ConfirmAlertDialog
+      titleId="replace-title"
+      iconName="alert"
+      iconSize={22}
+      title="Прервать текущий чат?"
+      confirming={confirming}
+      cancelLabel="Отмена"
+      confirmLabel="Прервать и добавить"
+      confirmVariant="primary"
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <p>
+        Чтобы начать осмотр сервера, придётся закрыть текущий чат. Переписка останется в истории.
+      </p>
+      <div className="sh-waiting">
+        <Icon name="chat" size={18} />
+        {pending.targetTitle}
       </div>
-    </div>
+    </ConfirmAlertDialog>
   );
 }
 

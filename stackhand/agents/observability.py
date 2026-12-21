@@ -1338,30 +1338,38 @@ def make_journal_turn_event_sink(
     return JournalStoreRoleTurnEventSink(journal, clock_fn=clock_fn)
 
 
-def compose_turn_event_sinks(*sinks: RoleTurnEventSink | None) -> RoleTurnEventSink | None:
-    """Combine non-None turn sinks while flattening composites and deduplicating identical sinks/stores."""
-    unique: list[RoleTurnEventSink] = []
+def _compose_sinks[T](
+    items: Sequence[T | None],
+    *,
+    composite_cls: type[Any],
+    journal_cls: type[Any],
+    children_attr: str = "_sinks",
+    prefer_clock_fn: bool = True,
+) -> T | None:
+    """Combine non-None sinks/observers while flattening composites and deduplicating instances/stores."""
+    unique: list[T] = []
     seen_ids: set[int] = set()
     seen_stores: dict[int, int] = {}
 
-    def _add(item: RoleTurnEventSink | None) -> None:
+    def _add(item: T | None) -> None:
         if item is None:
             return
-        if isinstance(item, CompositeRoleTurnEventSink):
-            for child in item._sinks:
+        if isinstance(item, composite_cls):
+            for child in getattr(item, children_attr):
                 _add(child)
             return
-        if isinstance(item, JournalStoreRoleTurnEventSink):
+        if isinstance(item, journal_cls):
             store_key = id(item.store)
             if store_key in seen_stores:
-                existing_idx = seen_stores[store_key]
-                existing = unique[existing_idx]
-                if (
-                    isinstance(existing, JournalStoreRoleTurnEventSink)
-                    and existing.clock_fn is None
-                    and item.clock_fn is not None
-                ):
-                    unique[existing_idx] = item
+                if prefer_clock_fn:
+                    existing_idx = seen_stores[store_key]
+                    existing = unique[existing_idx]
+                    if (
+                        isinstance(existing, journal_cls)
+                        and getattr(existing, "clock_fn", None) is None
+                        and getattr(item, "clock_fn", None) is not None
+                    ):
+                        unique[existing_idx] = item
                 return
             seen_stores[store_key] = len(unique)
         obj_key = id(item)
@@ -1370,13 +1378,22 @@ def compose_turn_event_sinks(*sinks: RoleTurnEventSink | None) -> RoleTurnEventS
         seen_ids.add(obj_key)
         unique.append(item)
 
-    for sink in sinks:
+    for sink in items:
         _add(sink)
     if not unique:
         return None
     if len(unique) == 1:
         return unique[0]
-    return CompositeRoleTurnEventSink(tuple(unique))
+    return cast(T, composite_cls(tuple(unique)))
+
+
+def compose_turn_event_sinks(*sinks: RoleTurnEventSink | None) -> RoleTurnEventSink | None:
+    """Combine non-None turn sinks while flattening composites and deduplicating identical sinks/stores."""
+    return _compose_sinks(
+        sinks,
+        composite_cls=CompositeRoleTurnEventSink,
+        journal_cls=JournalStoreRoleTurnEventSink,
+    )
 
 
 def emit_ssh_attempts_to_sink(
