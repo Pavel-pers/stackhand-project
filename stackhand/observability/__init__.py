@@ -1,9 +1,9 @@
 """Stackhand Group O shared observability contracts and client-safe pure helpers.
 
 IMPORTANT IMPORT FIREWALL:
-This package ``__init__`` re-exports ONLY client-safe helpers from ``contracts``, ``safe_log``,
-``pointer``, and ``ttft``. Eval-only modules (``stackhand.observability.openinference`` and
-``stackhand.observability.phoenix``) are intentionally NOT imported here so importing
+This package ``__init__`` re-exports ONLY client-safe helpers from ``contracts``, ``redaction``,
+``safe_log``, ``pointer``, and ``ttft``. Eval-only modules (``stackhand.observability.openinference``
+and ``stackhand.observability.phoenix``) are intentionally NOT imported here so importing
 ``stackhand.observability`` in ``env="client"`` never loads ``openinference`` or ``phoenix``.
 """
 
@@ -13,6 +13,7 @@ from stackhand.observability.contracts import (
     AGENT_OUTCOME_KINDS,
     CLOCK_SOURCES,
     CORRELATION_STATUSES,
+    DEFAULT_PHOENIX_PROJECT,
     DURATION_REASONS,
     NORMALIZED_ROLES,
     OBSERVABILITY_SCHEMA_VERSION,
@@ -22,6 +23,7 @@ from stackhand.observability.contracts import (
     TRACE_MODES,
     TTFT_CANONICAL_CLOCK,
     TTFT_CANONICAL_MEASURER,
+    TTFT_CANONICAL_MEASURER_PREFIX,
     TTFT_HEADER_ATTEMPT_ID,
     TTFT_HEADER_CLOCK,
     TTFT_HEADER_FIRST_TOKEN_MONOTONIC_NS,
@@ -65,6 +67,17 @@ from stackhand.observability.pointer import (
     strict_json_equal,
     verify_evidence_value,
 )
+from stackhand.observability.redaction import (
+    FORBIDDEN_SECRET_KEYS,
+    PEM_OR_OPENSSH_RE,
+    PRIVATE_KEY_FIELD_NAMES,
+    SSH_PUBLIC_KEY_RE,
+    SecretLeakageError,
+    assert_no_secrets,
+    redact_secrets,
+    scrub_private_keys_value,
+    scrub_secret_text,
+)
 from stackhand.observability.safe_log import (
     FORBIDDEN_EXPORT_KEYS,
     LOG_SCHEMA_VERSION,
@@ -83,7 +96,9 @@ from stackhand.observability.safe_log import (
     validate_span_name,
 )
 from stackhand.observability.ttft import (
+    EXPECTED_TTFT_MEASURER_PREFIX,
     TtftMeasurement,
+    TtftReasonStyle,
     build_ttft_request_headers,
     make_attempt_correlation_id,
     parse_ttft_response_headers,
@@ -93,19 +108,26 @@ __all__ = [
     "AGENT_OUTCOME_KINDS",
     "CLOCK_SOURCES",
     "CORRELATION_STATUSES",
+    "DEFAULT_PHOENIX_PROJECT",
     "DURATION_REASONS",
+    "EXPECTED_TTFT_MEASURER_PREFIX",
     "FORBIDDEN_EXPORT_KEYS",
+    "FORBIDDEN_SECRET_KEYS",
     "LOG_SCHEMA_VERSION",
     "MISSING",
     "NORMALIZED_ROLES",
     "OBSERVABILITY_SCHEMA_VERSION",
+    "PEM_OR_OPENSSH_RE",
+    "PRIVATE_KEY_FIELD_NAMES",
     "REQUEST_KINDS",
     "SAFE_LOG_EXTRA_ATTR",
     "SSH_ATTEMPT_OUTCOMES",
+    "SSH_PUBLIC_KEY_RE",
     "TOOL_CLASSES",
     "TRACE_MODES",
     "TTFT_CANONICAL_CLOCK",
     "TTFT_CANONICAL_MEASURER",
+    "TTFT_CANONICAL_MEASURER_PREFIX",
     "TTFT_HEADER_ATTEMPT_ID",
     "TTFT_HEADER_CLOCK",
     "TTFT_HEADER_FIRST_TOKEN_MONOTONIC_NS",
@@ -128,6 +150,7 @@ __all__ = [
     "SafeJsonPassthroughFormatter",
     "SafeLogRecord",
     "SafeSpanAttributes",
+    "SecretLeakageError",
     "SpanTreeVerificationResult",
     "SpanTriple",
     "SshAttemptOutcome",
@@ -139,6 +162,8 @@ __all__ = [
     "TraceMode",
     "TtftMeasurement",
     "TtftMissingReason",
+    "TtftReasonStyle",
+    "assert_no_secrets",
     "build_json_pointer",
     "build_rejected_log_record",
     "build_ttft_request_headers",
@@ -156,7 +181,10 @@ __all__ = [
     "make_local_trace_id",
     "normalize_role_name",
     "parse_ttft_response_headers",
+    "redact_secrets",
     "resolve_evidence_pointer",
+    "scrub_private_keys_value",
+    "scrub_secret_text",
     "strict_json_equal",
     "validate_span_event_attributes",
     "validate_span_name",

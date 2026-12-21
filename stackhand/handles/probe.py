@@ -20,7 +20,6 @@ import asyncio
 import hashlib
 import json
 import math
-import shlex
 import statistics
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
@@ -28,17 +27,23 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, TypeGuard
+from typing import Any, Literal
 
-import asyncssh
-
+from ._common import format_utc_iso, is_finite_number, is_non_empty_str
+from .boundaries import (
+    EvidenceRecordKind,
+    FileBoundary,
+    FirstRecordEvidence,
+    ObservedSourceFile,
+    SourceFileBoundaries,
+    extract_new_bytes_beyond_boundary,
+)
 from .profiles import is_archive_filename_for_src
 from .ssh import CommandResult, DirEntry, HostReader, HostSession, InstallPolicy, TransportFailure
 
 H05ProfileName = Literal["host", "host-web", "host-docker", "host-web-docker"]
 H05ActionName = Literal["check", "apply", "rollback"]
 InputCollectionMode = Literal["periodic", "event"]
-EvidenceRecordKind = Literal["periodic", "event", "coverage_open"]
 ProbeTrialOutcome = Literal[
     "ready",
     "preflight_denied",
@@ -140,23 +145,8 @@ def get_h05_probe_argv(profile: H05ProfileName, action: H05ActionName) -> tuple[
     return actions[action]
 
 
-def _is_finite_number(value: Any) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
-
-
-def _is_non_empty_str(value: Any) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(value.strip())
-
-
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _format_utc_iso_from_unix(timestamp: float) -> str:
-    dt = datetime.fromtimestamp(float(timestamp), tz=UTC)
-    if dt.microsecond == 0:
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return dt.isoformat().replace("+00:00", "Z")
 
 
 @dataclass(frozen=True)
@@ -173,17 +163,17 @@ class FirstRecordRequirement:
     input: str | None = None
 
     def __post_init__(self) -> None:
-        if not _is_non_empty_str(self.src):
+        if not is_non_empty_str(self.src):
             raise ValueError("Имя источника src не может быть пустым.")
-        if not _is_non_empty_str(self.kind):
+        if not is_non_empty_str(self.kind):
             raise ValueError("Вид записи kind не может быть пустым.")
-        if not _is_non_empty_str(self.v):
+        if not is_non_empty_str(self.v):
             raise ValueError("Версия тулкита v не может быть пустой.")
-        if self.site is not None and not _is_non_empty_str(self.site):
+        if self.site is not None and not is_non_empty_str(self.site):
             raise ValueError("Идентификатор сайта site при указании не может быть пустым.")
-        if self.target is not None and not _is_non_empty_str(self.target):
+        if self.target is not None and not is_non_empty_str(self.target):
             raise ValueError("Идентификатор цели target при указании не может быть пустым.")
-        if self.input is not None and not _is_non_empty_str(self.input):
+        if self.input is not None and not is_non_empty_str(self.input):
             raise ValueError("Идентификатор входа input при указании не может быть пустым.")
 
     @property
@@ -334,122 +324,6 @@ H05_PROFILE_SPECS: Mapping[H05ProfileName, H05ProfileSpec] = MappingProxyType(
 
 
 @dataclass(frozen=True)
-class FileBoundary:
-    """Pre-start or observed metadata boundary for one JSONL file or rotated archive."""
-
-    path: str
-    exists: bool
-    size_bytes: int = 0
-    inode: int | None = None
-    dev: int | None = None
-    mtime_epoch: float | None = None
-    content_sha256: str | None = None
-    is_archive: bool = False
-
-    def __post_init__(self) -> None:
-        if not self.exists:
-            if self.size_bytes != 0:
-                raise ValueError("Для отсутствующего файла граница size_bytes должна быть равна 0.")
-        elif self.size_bytes < 0:
-            raise ValueError("Размер файла size_bytes не может быть отрицательным.")
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "path": self.path,
-            "exists": self.exists,
-            "size_bytes": self.size_bytes,
-            "inode": self.inode,
-            "dev": self.dev,
-            "mtime_epoch": self.mtime_epoch,
-            "content_sha256": self.content_sha256,
-            "is_archive": self.is_archive,
-        }
-
-
-@dataclass(frozen=True)
-class SourceFileBoundaries:
-    """Pre-start boundary snapshot for one logical ``src`` (active file + existing archives)."""
-
-    src: str
-    active_path: str
-    active: FileBoundary
-    archives: tuple[FileBoundary, ...] = ()
-
-    def all_existing(self) -> tuple[FileBoundary, ...]:
-        items: list[FileBoundary] = []
-        if self.active.exists:
-            items.append(self.active)
-        items.extend(arch for arch in self.archives if arch.exists)
-        return tuple(items)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "src": self.src,
-            "active_path": self.active_path,
-            "active": self.active.to_dict(),
-            "archives": [arch.to_dict() for arch in self.archives],
-        }
-
-
-@dataclass(frozen=True)
-class ObservedSourceFile:
-    """Observed state and raw bytes of one active or archived JSONL file after ``apply``."""
-
-    boundary: FileBoundary
-    content: bytes
-
-
-@dataclass(frozen=True)
-class FirstRecordEvidence:
-    """Verified first valid record of the current installation beyond the pre-start file boundary."""
-
-    requirement_id: str
-    profile: str
-    src: str
-    kind: str
-    v: str
-    observed: str
-    new_write: bool
-    record_kind: EvidenceRecordKind
-    confirmed_mono_s: float
-    file_path: str
-    byte_offset: int
-    raw_record: dict[str, Any]
-    site: str | None = None
-    target: str | None = None
-    input: str | None = None
-
-    def to_receipt_record(self) -> dict[str, Any]:
-        """Serialize strictly to the toolkit-lifecycle receipt ``records`` entry format."""
-        entry: dict[str, Any] = {
-            "profile": self.profile,
-            "src": self.src,
-            "kind": self.kind,
-            "v": self.v,
-            "observed": self.observed,
-            "new_write": self.new_write,
-        }
-        if self.site is not None:
-            entry["site"] = self.site
-        if self.target is not None:
-            entry["target"] = self.target
-        if self.input is not None:
-            entry["input"] = self.input
-        return entry
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            **self.to_receipt_record(),
-            "requirement_id": self.requirement_id,
-            "record_kind": self.record_kind,
-            "confirmed_mono_s": round(self.confirmed_mono_s, 6),
-            "file_path": self.file_path,
-            "byte_offset": self.byte_offset,
-            "raw_record": self.raw_record,
-        }
-
-
-@dataclass(frozen=True)
 class FirstRecordCheckResult:
     """Aggregate result of checking all mandatory requirements of an ``H05ProfileSpec``."""
 
@@ -467,73 +341,6 @@ class FirstRecordCheckResult:
         }
 
 
-def extract_new_bytes_beyond_boundary(
-    current: ObservedSourceFile,
-    pre_source: SourceFileBoundaries | None,
-) -> tuple[bytes, int]:
-    """Return ``(new_bytes, base_byte_offset)`` written strictly after ``pre_source`` boundaries.
-
-    Rejects:
-    - Old bytes at or before a pre-existing file's ``size_bytes``;
-    - Renamed/rotated old archives matching any pre-existing file/archive by POSIX ``(dev, inode)``
-      or exact pre-start ``content_sha256`` (SFTP-only fallback).
-    """
-    raw = current.content
-    if not current.boundary.exists or not raw:
-        return b"", 0
-
-    if pre_source is None:
-        return raw, 0
-
-    known_pre = pre_source.all_existing()
-    if not known_pre:
-        return raw, 0
-
-    cur_dev = current.boundary.dev
-    cur_ino = current.boundary.inode
-
-    # 1. Exact POSIX (dev, inode) match against any pre-existing active file or archive
-    if cur_dev is not None and cur_ino is not None:
-        for pre in known_pre:
-            if pre.dev == cur_dev and pre.inode == cur_ino:
-                if len(raw) <= pre.size_bytes:
-                    return b"", pre.size_bytes
-                if pre.content_sha256 is not None:
-                    if _sha256_bytes(raw[: pre.size_bytes]) == pre.content_sha256:
-                        return raw[pre.size_bytes :], pre.size_bytes
-                    # File was rewritten in place on the same inode: still reject if identical to any pre file
-                    cur_sha = _sha256_bytes(raw)
-                    if any(p.content_sha256 == cur_sha and p.size_bytes == len(raw) for p in known_pre):
-                        return b"", 0
-                    if current.boundary.is_archive:
-                        return b"", 0
-                    return raw, 0
-                return raw[pre.size_bytes :], pre.size_bytes
-
-    # 2. Content/prefix identity check (catches renamed/copied old archives even without inodes)
-    cur_sha = _sha256_bytes(raw)
-    for pre in known_pre:
-        if pre.content_sha256 is None or pre.size_bytes <= 0:
-            continue
-        if len(raw) == pre.size_bytes and cur_sha == pre.content_sha256:
-            # Exact unchanged pre-existing file or renamed old archive -> 0 new bytes
-            return b"", pre.size_bytes
-        if len(raw) > pre.size_bytes and _sha256_bytes(raw[: pre.size_bytes]) == pre.content_sha256:
-            # Same prefix as a pre-existing file (appended in SFTP-only mode or copied+appended)
-            return raw[pre.size_bytes :], pre.size_bytes
-
-    # 3. Same path in SFTP-only mode (no inode and no sha256)
-    if cur_ino is None:
-        for pre in known_pre:
-            if pre.path == current.boundary.path and pre.content_sha256 is None:
-                if len(raw) <= pre.size_bytes:
-                    return b"", pre.size_bytes
-                return raw[pre.size_bytes :], pre.size_bytes
-
-    # Brand-new file created by the new logger instance
-    return raw, 0
-
-
 def _validate_telegraf_envelope(record: Any) -> tuple[str, dict[str, Any], dict[str, Any], float] | None:
     if not isinstance(record, dict):
         return None
@@ -541,14 +348,14 @@ def _validate_telegraf_envelope(record: Any) -> tuple[str, dict[str, Any], dict[
     tags = record.get("tags")
     fields = record.get("fields")
     timestamp = record.get("timestamp")
-    if not _is_non_empty_str(name):
+    if not is_non_empty_str(name):
         return None
     if not isinstance(tags, dict) or not isinstance(fields, dict) or not fields:
         return None
-    if not _is_finite_number(timestamp) or float(timestamp) <= 0:
+    if not is_finite_number(timestamp) or float(timestamp) <= 0:
         return None
     for req_tag in ("kind", "src", "v"):
-        if not _is_non_empty_str(tags.get(req_tag)):
+        if not is_non_empty_str(tags.get(req_tag)):
             return None
     return name, tags, fields, float(timestamp)
 
@@ -571,13 +378,13 @@ def _validate_coverage_open(fields: Mapping[str, Any]) -> bool:
     from_ts = fields.get("from")
     through_ts = fields.get("through")
     position = fields.get("position")
-    if not _is_finite_number(from_ts) or not _is_finite_number(through_ts):
+    if not is_finite_number(from_ts) or not is_finite_number(through_ts):
         return False
     if float(from_ts) <= 0 or float(through_ts) <= 0:
         return False
     if float(from_ts) != float(through_ts):
         return False
-    return _is_non_empty_str(position)
+    return is_non_empty_str(position)
 
 
 def _validate_periodic_fields(
@@ -593,35 +400,35 @@ def _validate_periodic_fields(
         # Telegraf inputs.cpu emits percentage fields only on the 2nd counter sample.
         for key in _CPU_PERCENT_FIELDS:
             val = fields.get(key)
-            if _is_finite_number(val) and 0.0 <= float(val) <= 100.0:
+            if is_finite_number(val) and 0.0 <= float(val) <= 100.0:
                 return True
         return False
 
     if req.src == "mem":
-        return any(_is_finite_number(fields.get(key)) for key in _MEM_FIELDS)
+        return any(is_finite_number(fields.get(key)) for key in _MEM_FIELDS)
 
     if req.src == "diskio":
-        return any(_is_finite_number(fields.get(key)) for key in _DISKIO_FIELDS)
+        return any(is_finite_number(fields.get(key)) for key in _DISKIO_FIELDS)
 
     if req.src == "volumes":
-        return any(_is_finite_number(fields.get(key)) for key in _VOLUME_FIELDS)
+        return any(is_finite_number(fields.get(key)) for key in _VOLUME_FIELDS)
 
     if req.src == "dirs":
         return any(
-            _is_finite_number(fields.get(key))
+            is_finite_number(fields.get(key))
             for key in ("size_bytes", "size", "count", "logical_bytes")
         )
 
     if req.src == "process":
         return any(
-            _is_finite_number(val) for key, val in fields.items() if key not in {"record_class"}
+            is_finite_number(val) for key, val in fields.items() if key not in {"record_class"}
         )
 
     if req.src == "jobs":
         # Complete empty list of scheduled jobs is a valid snapshot (telegraf-profiles.md).
         if isinstance(fields.get("jobs"), list):
             return True
-        if _is_finite_number(fields.get("jobs_count")) and float(fields["jobs_count"]) >= 0:
+        if is_finite_number(fields.get("jobs_count")) and float(fields["jobs_count"]) >= 0:
             return True
         if isinstance(fields.get("jobs_json"), str):
             try:
@@ -633,7 +440,7 @@ def _validate_periodic_fields(
 
     if req.src == "web_probe":
         return any(
-            key in fields and (_is_finite_number(fields[key]) or _is_non_empty_str(fields[key]))
+            key in fields and (is_finite_number(fields[key]) or is_non_empty_str(fields[key]))
             for key in _WEB_PROBE_FIELDS
         )
 
@@ -642,27 +449,27 @@ def _validate_periodic_fields(
         # confirms a full empty snapshot; absence of container rows or `n_containers_running=0` alone does NOT.
         if name == "docker":
             n_containers = fields.get("n_containers")
-            return _is_finite_number(n_containers) and float(n_containers) >= 0
+            return is_finite_number(n_containers) and float(n_containers) >= 0
         if name == "docker_container_status":
             return any(
-                _is_finite_number(val) or isinstance(val, bool) or _is_non_empty_str(val)
+                is_finite_number(val) or isinstance(val, bool) or is_non_empty_str(val)
                 for val in fields.values()
             )
         if (
             name in _DOCKER_CONTAINER_MEASUREMENTS
-            or _is_non_empty_str(tags.get("container_name"))
-            or _is_non_empty_str(tags.get("container_id"))
+            or is_non_empty_str(tags.get("container_name"))
+            or is_non_empty_str(tags.get("container_id"))
         ):
-            return any(_is_finite_number(val) for val in fields.values())
+            return any(is_finite_number(val) for val in fields.values())
         return False
 
-    return any(_is_finite_number(val) or _is_non_empty_str(val) for val in fields.values())
+    return any(is_finite_number(val) or is_non_empty_str(val) for val in fields.values())
 
 
 def _validate_subject_event_fields(fields: Mapping[str, Any]) -> bool:
     if fields.get("record_class") == "coverage":
         return False
-    return any(_is_finite_number(val) or _is_non_empty_str(val) for val in fields.values())
+    return any(is_finite_number(val) or is_non_empty_str(val) for val in fields.values())
 
 
 def _match_record_for_requirement(
@@ -752,7 +559,7 @@ def verify_first_records_from_files(
                 src=req.src,
                 kind=req.kind,
                 v=req.v,
-                observed=_format_utc_iso_from_unix(ts),
+                observed=format_utc_iso(ts),
                 new_write=True,
                 record_kind=rec_kind,
                 confirmed_mono_s=now_mono_s,
@@ -790,54 +597,6 @@ def verify_first_records_from_files(
 # ---------------------------------------------------------------------------
 
 
-async def _run_raw_in_session(session: HostSession, argv: tuple[str, ...]) -> CommandResult:
-    command = shlex.join(argv)
-    try:
-        completed = await session._conn.run(command, check=False)
-    except (asyncssh.DisconnectError, ConnectionError):
-        raise TransportFailure(
-            "unreachable",
-            "SSH-соединение потеряно во время шага пробы H05.",
-            "Не удалось завершить операцию пробы на выбранном сервере.",
-        ) from None
-    except asyncssh.ChannelOpenError:
-        raise TransportFailure(
-            "command-failed",
-            "Не удалось открыть SSH-канал для шага пробы H05.",
-            "Повторите проверку доступности стендового хоста.",
-        ) from None
-    except asyncssh.Error:
-        raise TransportFailure(
-            "command-failed",
-            "Операция пробы H05 завершилась транспортной ошибкой SSH.",
-            "Не удалось получить результат выполнения команды пробы.",
-        ) from None
-
-    if completed.exit_status is None:
-        raise TransportFailure(
-            "unreachable",
-            "SSH-сессия прервалась до завершения команды пробы H05.",
-            "Соединение было закрыто сервером во время пробы.",
-        )
-
-    stdout = (
-        completed.stdout.decode("utf-8", errors="replace")
-        if isinstance(completed.stdout, bytes)
-        else str(completed.stdout or "")
-    )
-    stderr = (
-        completed.stderr.decode("utf-8", errors="replace")
-        if isinstance(completed.stderr, bytes)
-        else str(completed.stderr or "")
-    )
-    return CommandResult(
-        argv=argv,
-        exit_status=int(completed.exit_status),
-        stdout=stdout,
-        stderr=stderr,
-    )
-
-
 async def run_h05_probe_step(
     reader: HostReader,
     profile: H05ProfileName,
@@ -854,29 +613,7 @@ async def run_h05_probe_step(
         raise ValueError(f"Команда не входит в 12 канонических argv пробы H05: {step_argv!r}.")
     exec_argv = ("/usr/bin/sudo", "-n", "-u", H05_PROBE_RUN_AS, "--", *step_argv)
     async with reader.open_session(timeout_s=timeout_s) as session:
-        return await _run_raw_in_session(session, exec_argv)
-
-
-async def _stat_remote_posix(
-    session: HostSession,
-    path: str,
-) -> tuple[int | None, int | None, int | None, float | None]:
-    """Read-only POSIX ``stat`` query for ``(dev, inode, size, mtime)``, returning Nones if unavailable."""
-    if not path.startswith("/") or "\x00" in path:
-        raise ValueError("Путь для stat должен быть абсолютным путём Linux без U+0000.")
-    try:
-        res = await _run_raw_in_session(session, ("/usr/bin/stat", "-c", "%d %i %s %Y", "--", path))
-    except TransportFailure:
-        return None, None, None, None
-    if res.exit_status != 0:
-        return None, None, None, None
-    parts = res.stdout.strip().split()
-    if len(parts) != 4:
-        return None, None, None, None
-    try:
-        return int(parts[0]), int(parts[1]), int(parts[2]), float(parts[3])
-    except ValueError:
-        return None, None, None, None
+        return await session._run_stdin_command(exec_argv, op_label="шага пробы H05")
 
 
 async def _inspect_remote_entry(
@@ -889,7 +626,7 @@ async def _inspect_remote_entry(
 ) -> ObservedSourceFile:
     path = entry.path
     if need_posix_stat:
-        dev, inode, stat_size, stat_mtime = await _stat_remote_posix(session, path)
+        dev, inode, stat_size, stat_mtime = await session.stat_posix(path)
     else:
         dev, inode, stat_size, stat_mtime = None, None, None, None
     raw = b""
@@ -1056,26 +793,6 @@ async def _read_observed_in_session(
     for (src, _coro), obs in zip(tasks, inspected, strict=True):
         grouped[src].append(obs)
     return {src: tuple(items) for src, items in grouped.items()}
-
-
-async def read_observed_source_files(
-    reader: HostReader,
-    spec: H05ProfileSpec,
-    *,
-    log_dir: str = H05_LOG_DIR,
-    timeout_s: float = 30.0,
-    only_sources: Collection[str] | None = None,
-    pre_boundaries: Mapping[str, SourceFileBoundaries] | None = None,
-) -> dict[str, tuple[ObservedSourceFile, ...]]:
-    """Read current active and archived JSONL files for all required sources in ``spec``."""
-    async with reader.open_session(timeout_s=timeout_s) as session:
-        return await _read_observed_in_session(
-            session,
-            spec,
-            log_dir=log_dir,
-            only_sources=only_sources,
-            pre_boundaries=pre_boundaries,
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1514,17 +1231,17 @@ async def run_h05_trial(
         raw_steps = apply_payload.get("applied_steps")
         if isinstance(raw_steps, list):
             applied_steps = tuple(str(step) for step in raw_steps)
-        if _is_non_empty_str(apply_payload.get("telegraf_version")):
+        if is_non_empty_str(apply_payload.get("telegraf_version")):
             telegraf_version = str(apply_payload["telegraf_version"])
-        if _is_non_empty_str(apply_payload.get("apt_cache_state")):
+        if is_non_empty_str(apply_payload.get("apt_cache_state")):
             apt_cache_state = str(apply_payload["apt_cache_state"])
 
         raw_pkg_s = apply_payload.get("packages_done_s")
-        if _is_finite_number(raw_pkg_s) and float(raw_pkg_s) >= 0:
+        if is_finite_number(raw_pkg_s) and float(raw_pkg_s) >= 0:
             packages_done_mono_s = min(apply_done_mono_s, install_start_mono_s + float(raw_pkg_s))
 
         raw_log_s = apply_payload.get("logger_started_s")
-        if _is_finite_number(raw_log_s) and float(raw_log_s) >= 0:
+        if is_finite_number(raw_log_s) and float(raw_log_s) >= 0:
             logger_started_mono_s = min(apply_done_mono_s, install_start_mono_s + float(raw_log_s))
 
         if apply_res.exit_status != 0 or apply_payload.get("ok") is False:
@@ -1973,7 +1690,6 @@ __all__ = [
     "extract_new_bytes_beyond_boundary",
     "get_h05_probe_argv",
     "propose_install_timeout",
-    "read_observed_source_files",
     "run_h05_probe_step",
     "run_h05_trial",
     "verify_first_records_from_files",

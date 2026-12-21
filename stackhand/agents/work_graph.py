@@ -108,6 +108,7 @@ from .projections import (
 from .prompts import load_local_agent_prompt, load_orchestrator_prompt
 from .runtime import (
     SessionBudgetRegistry,
+    SpeakerKind,
     compose_dispatch_sinks,
     compose_turn_observers,
     execute_role_turn,
@@ -722,7 +723,7 @@ class WorkLangGraphState(TypedDict, total=False):
     # Terminal completion fields (matching `stackhand.app.graph_adapter._parse_graph_output`)
     close_reason: CloseReason | None
     final_message: str | None
-    final_speaker: Literal["assistant", "system"]
+    final_speaker: SpeakerKind
     assistant_reply_before_close: str | None
     step_name: str | None
     needs_reconciliation: bool

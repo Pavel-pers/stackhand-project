@@ -131,7 +131,6 @@ from .observability import (
     RoleTurnEventSink,
     TelemetryParentContext,
     build_validation_error_meta,
-    call_method_with_supported_kwargs,
     collect_ssh_attempts_compat,
     compose_turn_event_sinks,
     emit_ssh_attempts_to_sink,
@@ -157,6 +156,7 @@ from .runtime import (
     DENY_CLOSE_MESSAGE,
     INSPECTION_ACCESS_LOST_MESSAGE,
     SessionBudgetRegistry,
+    SpeakerKind,
     compose_dispatch_sinks,
     compose_turn_observers,
     execute_role_turn,
@@ -359,7 +359,7 @@ class ConsentHandoffResult:
 
     close_reason: CloseReason | None = None
     final_message: str | None = None
-    final_speaker: Literal["assistant", "system"] = "system"
+    final_speaker: SpeakerKind = "system"
     step_name: str | None = "consent_handoff"
     needs_reconciliation: bool = False
 
@@ -590,43 +590,23 @@ class InspectorHandleDispatcher:
                 f"Real HandleExecutor requires a HostReader to execute {req.name!r}"
             )
 
-        exec_with_tel = getattr(self._handle_executor, "execute_with_telemetry", None)
-        if callable(exec_with_tel):
-            outcome = await exec_with_tel(
-                req.name,
-                dict(req.arguments),
-                reader,
-                host_context,
-                role="inspector",
-                tags=(),
-                timeout_s=timeout_s,
-            )
-            return HandleExecutionOutput(
-                result=outcome.result,
-                is_fixture=False,
-                fixture_ref=None,
-                telemetry_meta=outcome.meta.to_safe_dict(),
-                ssh_attempts=tuple(
-                    normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
-                ),
-            )
-
-        with collect_ssh_attempts_compat() as ssh_attempts:
-            res = await self._handle_executor.execute(
-                req.name,
-                dict(req.arguments),
-                reader,
-                host_context,
-                role="inspector",
-                tags=(),
-                timeout_s=timeout_s,
-            )
+        outcome = await self._handle_executor.execute_with_telemetry(
+            req.name,
+            dict(req.arguments),
+            reader,
+            host_context,
+            role="inspector",
+            tags=(),
+            timeout_s=timeout_s,
+        )
         return HandleExecutionOutput(
-            result=res,
+            result=outcome.result,
             is_fixture=False,
             fixture_ref=None,
-            telemetry_meta=extract_telemetry_meta_dict(res),
-            ssh_attempts=tuple(ssh_attempts),
+            telemetry_meta=outcome.meta.to_safe_dict(),
+            ssh_attempts=tuple(
+                normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
+            ),
         )
 
 
@@ -1167,7 +1147,7 @@ class AddLangGraphState(TypedDict, total=False):
     # Terminal completion fields (matching `stackhand.app.graph_adapter._parse_graph_output`)
     close_reason: CloseReason | None
     final_message: str | None
-    final_speaker: Literal["assistant", "system"]
+    final_speaker: SpeakerKind
     assistant_reply_before_close: str | None
     step_name: str | None
     needs_reconciliation: bool
@@ -1594,9 +1574,7 @@ def _safe_journal_add_step(
     if details is not None:
         clean_details = _scrub_value_for_credentials(dict(details), credentials)
     try:
-        call_method_with_supported_kwargs(
-            journal,
-            "record_add_step",
+        journal.record_add_step(
             scope_kind="session",
             scope_id=session_id,
             step=step,
@@ -1891,7 +1869,7 @@ def _closed_add_update(
     *,
     reason: CloseReason,
     final_message: str | None = None,
-    final_speaker: Literal["assistant", "system"] = "system",
+    final_speaker: SpeakerKind = "system",
     step_name: str | None = None,
     needs_reconciliation: bool = False,
 ) -> dict[str, Any]:

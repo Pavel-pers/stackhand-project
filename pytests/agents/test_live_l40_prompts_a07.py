@@ -78,10 +78,13 @@ from .helpers_a03 import get_real_qwen38_gate
 LIVE_L40_ENABLED = os.getenv("STACKHAND_LIVE_L40") == "1"
 OLLAMA_BASE_URL = os.getenv("STACKHAND_OLLAMA_URL", "http://127.0.0.1:11434")
 
-pytestmark = pytest.mark.skipif(
-    not LIVE_L40_ENABLED,
-    reason="Live L40 Ollama verification is opt-in (set STACKHAND_LIVE_L40=1).",
-)
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.skipif(
+        not LIVE_L40_ENABLED,
+        reason="Live L40 Ollama verification is opt-in (set STACKHAND_LIVE_L40=1).",
+    ),
+]
 
 _INTERNAL_HANDLE_RE = re.compile(r"\b(?:host|web|docker|insp)\.[a-z_]+\b")
 logger = logging.getLogger(__name__)

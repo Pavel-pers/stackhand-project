@@ -30,6 +30,12 @@ from stackhand.observability.contracts import (
     is_safe_technical_id,
     is_valid_trace_id,
 )
+from stackhand.observability.redaction import (
+    PEM_OR_OPENSSH_RE,
+    SSH_PUBLIC_KEY_RE,
+    contains_raw_secret_fragment,
+    is_secret_object,
+)
 
 LOG_SCHEMA_VERSION: Literal[1] = 1
 SAFE_LOG_EXTRA_ATTR: str = "stackhand_safe_log"
@@ -110,13 +116,8 @@ _FORBIDDEN_KEY_SUBSTRINGS: tuple[str, ...] = (
     "exc_info",
 )
 
-_PEM_OR_OPENSSH_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"OPENSSH PRIVATE KEY",
-    re.IGNORECASE,
-)
-_SSH_PUBLIC_KEY_RE = re.compile(r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}")
+_PEM_OR_OPENSSH_RE = PEM_OR_OPENSSH_RE
+_SSH_PUBLIC_KEY_RE = SSH_PUBLIC_KEY_RE
 _AUTH_HEADER_RE = re.compile(r"\bauthorization\s*[:=]\s*(?:bearer|basic)\s+\S+", re.IGNORECASE)
 _BEARER_TOKEN_RE = re.compile(
     r"\bbearer(?=\s+([A-Za-z0-9._~+/=-]{6,}+)(?=\s|$|[,;)\"'\]}]))",
@@ -133,6 +134,7 @@ _IPV4_RE = re.compile(
 # Allowlisted route templates for Uvicorn access log projection (dynamic IDs folded safely).
 _UVICORN_ROUTE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^/$"), "/"),
+    (re.compile(r"^/favicon\.ico$"), "/favicon.ico"),
     (re.compile(r"^/healthz$"), "/healthz"),
     (re.compile(r"^/api/healthz$"), "/api/healthz"),
     (re.compile(r"^/sessions$"), "/sessions"),
@@ -143,9 +145,13 @@ _UVICORN_ROUTE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"^/servers$"), "/servers"),
     (re.compile(r"^/servers/preflight$"), "/servers/preflight"),
     (re.compile(r"^/servers/[^/?#]+$"), "/servers/{server_id}"),
-    (re.compile(r"^/sandbox/status$"), "/sandbox/status"),
-    (re.compile(r"^/sandbox/reset$"), "/sandbox/reset"),
-    (re.compile(r"^/ops/[^/?#]+$"), "/ops/{resource}"),
+    (re.compile(r"^/internal/sandbox/status$"), "/internal/sandbox/status"),
+    (re.compile(r"^/internal/sandbox/reset$"), "/internal/sandbox/reset"),
+    (re.compile(r"^/api/operator/overview$"), "/api/operator/overview"),
+    (re.compile(r"^/api/operator/requests$"), "/api/operator/requests"),
+    (re.compile(r"^/api/operator/traces/[^/?#]+$"), "/api/operator/traces/{trace_id}"),
+    (re.compile(r"^/operator/?$"), "/operator"),
+    (re.compile(r"^/operator/[^?#]+$"), "/operator/{subpath}"),
     (re.compile(r"^/assets/[^/?#]+$"), "/assets/{asset}"),
 )
 
@@ -254,19 +260,7 @@ def _string_contains_secret_or_forbidden(
                 return True
             except ValueError:
                 pass
-    for raw_secret in raw_secrets:
-        if not isinstance(raw_secret, str) or not raw_secret:
-            continue
-        if len(raw_secret) >= 8 and raw_secret in text:
-            return True
-        stripped_secret = raw_secret.strip()
-        if len(stripped_secret) >= 8 and stripped_secret in text:
-            return True
-        for line in raw_secret.splitlines():
-            frag = line.strip()
-            if len(frag) >= 8 and frag in text:
-                return True
-    return False
+    return contains_raw_secret_fragment(text, raw_secrets)
 
 
 def contains_secret_or_forbidden_material(
@@ -278,8 +272,7 @@ def contains_secret_or_forbidden_material(
     """Second-line recursive scanner for secrets, PEM keys, Bearer tokens, IPv4s, and forbidden keys."""
     if value is None or isinstance(value, (bool, int, float)):
         return False
-    cls_name = type(value).__name__
-    if cls_name in ("SecretStr", "SecretBytes", "TransportCredentials") or hasattr(value, "get_secret_value"):
+    if is_secret_object(value):
         return True
     if isinstance(value, str):
         return _string_contains_secret_or_forbidden(

@@ -26,7 +26,21 @@ from typing import Any, TypeGuard
 
 from pydantic import JsonValue
 
+from ._common import (
+    attach_validation_meta,
+    ctx_or_default,
+    format_utc_iso,
+    is_fatal_transport,
+    is_finite_number,
+    is_non_empty_str,
+)
 from ._context import HostRuntimeContext
+from .boundaries import (
+    FileBoundary,
+    ObservedSourceFile,
+    SourceFileBoundaries,
+    extract_new_bytes_beyond_boundary,
+)
 from .catalog import (
     Arguments,
     AuthEventsArgs,
@@ -41,7 +55,6 @@ from .catalog import (
     Window,
     Window24hArgs,
 )
-from .inspection import _is_fatal_transport
 from .observations import (
     CoverageEvaluation,
     CoverageInterval,
@@ -51,23 +64,16 @@ from .observations import (
     evaluate_periodic_coverage,
     parse_observation_stream,
 )
-from .probe import (
-    FileBoundary,
-    ObservedSourceFile,
-    SourceFileBoundaries,
-    extract_new_bytes_beyond_boundary,
-)
 from .profiles import (
     TOOLKIT_VERSION,
     is_archive_filename_for_src,
     rotation_archives_for_source,
 )
-from .results import HandleError, HandleResult, Observation, infra_error, no_data
+from .results import HandleResult, Observation, infra_error, no_data
 from .ssh import DirEntry, HostReader, HostSession, TransportFailure
 from .telemetry import (
     SafeCoverageBounds,
     build_handle_telemetry_meta,
-    build_validation_error_meta,
     safe_coverage_bounds_from_evaluations,
     safe_snapshot_coverage_bounds,
 )
@@ -89,10 +95,6 @@ _TELEGRAF_ARCHIVE_TS_RE = re.compile(r"\.(\d{4}-\d{2}-\d{2})-(\d+)\.jsonl\Z")
 _SUFFIX_DIGITS_RE = re.compile(r"\.jsonl\.(\d+)\Z")
 
 
-def _ctx_or_default(ctx: HostRuntimeContext | None) -> HostRuntimeContext:
-    return ctx if ctx is not None else HostRuntimeContext()
-
-
 def _attach_history_meta(
     handle_name: str,
     arguments: Arguments,
@@ -109,24 +111,8 @@ def _attach_history_meta(
     return result.with_telemetry_meta(meta)
 
 
-def _attach_validation_meta(
-    handle_name: str,
-    arguments: Arguments,
-    error: HandleError,
-) -> HandleError:
-    return error.with_telemetry_meta(build_validation_error_meta(handle_name, arguments, error))
-
-
-def _is_finite_number(value: Any) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
-
-
 def _is_strict_int(value: Any) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _is_non_empty_str(value: Any) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(value.strip())
 
 
 def _json_int(value: JsonValue, default: int = 0) -> int:
@@ -135,13 +121,6 @@ def _json_int(value: JsonValue, default: int = 0) -> int:
 
 def _json_float(value: JsonValue, default: float = 0.0) -> float:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
-
-
-def _fmt_utc(ts: float) -> str:
-    dt = datetime.fromtimestamp(float(ts), tz=UTC)
-    if dt.microsecond == 0:
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return dt.isoformat().replace("+00:00", "Z")
 
 
 def _ts_to_dt(ts: float) -> datetime:
@@ -188,11 +167,11 @@ def _json_str_list(items: Iterable[str]) -> list[JsonValue]:
 
 
 def _format_interval_list(intervals: Sequence[CoverageInterval]) -> list[JsonValue]:
-    return [{"start": _fmt_utc(iv.start), "end": _fmt_utc(iv.end)} for iv in intervals]
+    return [{"start": format_utc_iso(iv.start), "end": format_utc_iso(iv.end)} for iv in intervals]
 
 
 def _format_intervals_text(intervals: Sequence[CoverageInterval]) -> str:
-    return ", ".join(f"{_fmt_utc(iv.start)}–{_fmt_utc(iv.end)}" for iv in intervals)
+    return ", ".join(f"{format_utc_iso(iv.start)}–{format_utc_iso(iv.end)}" for iv in intervals)
 
 
 def _resolve_grouping_tz(window: Window) -> tuple[timezone, str]:
@@ -274,13 +253,13 @@ class SourceParseIssue:
         loc = f"Источник {self.src} ({self.filename}, строка {self.issue.line_number}"
         if self.approx_start_ts is not None and self.approx_end_ts is not None:
             if self.approx_start_ts == self.approx_end_ts:
-                loc += f", отметка {_fmt_utc(self.approx_start_ts)}"
+                loc += f", отметка {format_utc_iso(self.approx_start_ts)}"
             else:
-                loc += f", участок {_fmt_utc(self.approx_start_ts)}–{_fmt_utc(self.approx_end_ts)}"
+                loc += f", участок {format_utc_iso(self.approx_start_ts)}–{format_utc_iso(self.approx_end_ts)}"
         elif self.approx_start_ts is not None:
-            loc += f", после {_fmt_utc(self.approx_start_ts)}"
+            loc += f", после {format_utc_iso(self.approx_start_ts)}"
         elif self.approx_end_ts is not None:
-            loc += f", до {_fmt_utc(self.approx_end_ts)}"
+            loc += f", до {format_utc_iso(self.approx_end_ts)}"
         loc += ")"
         return f"{loc}: {self.issue.detail}"
 
@@ -407,7 +386,7 @@ def _extract_raw_timestamp(raw_line: str) -> float | None:
         return None
     if isinstance(decoded, dict):
         ts = decoded.get("timestamp")
-        if _is_finite_number(ts) and float(ts) > 0:
+        if is_finite_number(ts) and float(ts) > 0:
             return float(ts)
     return None
 
@@ -528,7 +507,7 @@ def _apply_installation_filters(
                 ev_ts = item.effective_ts
                 if item.src == "job_runs":
                     raw_started = item.fields.get("started_at")
-                    if _is_finite_number(raw_started) and float(raw_started) > 0:
+                    if is_finite_number(raw_started) and float(raw_started) > 0:
                         ev_ts = float(raw_started)
                 if ev_ts < install_ts:
                     continue
@@ -582,9 +561,9 @@ def _detect_uncertain_cross_file_repeats(
     uncertain_times = sorted({ts_by_sig[sig] for sig, files in seen_files_by_sig.items() if len(files) > 1})
     if uncertain_times:
         if len(uncertain_times) == 1:
-            span = _fmt_utc(uncertain_times[0])
+            span = format_utc_iso(uncertain_times[0])
         else:
-            span = f"{_fmt_utc(uncertain_times[0])}–{_fmt_utc(uncertain_times[-1])}"
+            span = f"{format_utc_iso(uncertain_times[0])}–{format_utc_iso(uncertain_times[-1])}"
         warnings.append(
             f"Источник {loaded.src}: на участке {span} найдены совпадающие события без source_pos/cursor "
             "в разных файлах ротации; происхождение повтора не доказано, точный количественный итог ограничен."
@@ -656,7 +635,7 @@ def _obs_domain_ts(obs: ParsedObservation) -> float:
     """Return domain timestamp consistent with handle filtering (``started_at`` for ``job_runs``)."""
     if obs.src == "job_runs" and obs.event_ts is None:
         raw_started = obs.fields.get("started_at")
-        if _is_finite_number(raw_started) and float(raw_started) > 0:
+        if is_finite_number(raw_started) and float(raw_started) > 0:
             return float(raw_started)
     return obs.effective_ts
 
@@ -822,7 +801,7 @@ async def load_source_observations(
     keys (class 1 numeric or class 2 timestamped), reads newest-to-oldest in bounded concurrent
     waves and stops early ONLY when provably equivalent to full reading.
     """
-    if not _is_finite_number(safety_margin_s) or float(safety_margin_s) < 0:
+    if not is_finite_number(safety_margin_s) or float(safety_margin_s) < 0:
         raise ValueError("safety_margin_s не может быть отрицательным.")
 
     log_dir = context.log_dir.rstrip("/") or "/"
@@ -838,7 +817,7 @@ async def load_source_observations(
             error_cache=_dir_errors,
         )
     except TransportFailure as exc:
-        if _is_fatal_transport(exc):
+        if is_fatal_transport(exc):
             raise
         if exc.error.subcode == "permission-denied":
             if required:
@@ -940,7 +919,7 @@ async def load_source_observations(
         # Re-raise fatal TransportFailure deterministically in canonical ascending `selected` order.
         for idx in sorted(wave_indices):
             res = wave_map[idx]
-            if isinstance(res, TransportFailure) and _is_fatal_transport(res):
+            if isinstance(res, TransportFailure) and is_fatal_transport(res):
                 raise res
 
         for idx in wave_indices:
@@ -1076,12 +1055,12 @@ async def load_source_observations(
 
 def _extract_cpu_pct(obs: ParsedObservation) -> float | None:
     idle = obs.fields.get("usage_idle")
-    if _is_finite_number(idle):
+    if is_finite_number(idle):
         val = 100.0 - float(idle)
         if 0.0 <= val <= 100.0:
             return val
     active = obs.fields.get("usage_active")
-    if _is_finite_number(active):
+    if is_finite_number(active):
         val = float(active)
         if 0.0 <= val <= 100.0:
             return val
@@ -1090,11 +1069,11 @@ def _extract_cpu_pct(obs: ParsedObservation) -> float | None:
 
 def _extract_mem_pct(obs: ParsedObservation) -> float | None:
     pct = obs.fields.get("used_percent")
-    if _is_finite_number(pct) and 0.0 <= float(pct) <= 100.0:
+    if is_finite_number(pct) and 0.0 <= float(pct) <= 100.0:
         return float(pct)
     used = obs.fields.get("used")
     total = obs.fields.get("total")
-    if _is_finite_number(used) and _is_finite_number(total) and float(total) > 0:
+    if is_finite_number(used) and is_finite_number(total) and float(total) > 0:
         val = 100.0 * float(used) / float(total)
         if 0.0 <= val <= 100.0:
             return val
@@ -1104,7 +1083,7 @@ def _extract_mem_pct(obs: ParsedObservation) -> float | None:
 def _extract_gpu_pct(obs: ParsedObservation) -> float | None:
     for key in ("utilization_gpu", "gpu_busy_percent", "usage_pct", "gpu_pct"):
         val = obs.fields.get(key)
-        if _is_finite_number(val) and 0.0 <= float(val) <= 100.0:
+        if is_finite_number(val) and 0.0 <= float(val) <= 100.0:
             return float(val)
     return None
 
@@ -1165,7 +1144,7 @@ def _extract_diskio_device_series(
         if not (w_start <= ts < w_end):
             continue
         io_time = obs.fields.get("io_time")
-        if not _is_finite_number(io_time):
+        if not is_finite_number(io_time):
             continue
         dev = obs.tags.get("name") or obs.tags.get("device") or str(obs.fields.get("name") or "disk")
         by_device[dev][ts] = float(io_time)
@@ -1225,13 +1204,13 @@ def _summarize_processes_for_interval(
         raw_pid = obs.fields.get("pid")
         if _is_strict_int(raw_pid):
             pid = raw_pid
-        elif _is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
+        elif is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
             pid = int(obs.tags["pid"])
         else:
             continue
         created = obs.fields.get("created_at")
         created_key: int | str | None = (
-            int(created) if _is_strict_int(created) else (str(created) if _is_non_empty_str(created) else None)
+            int(created) if _is_strict_int(created) else (str(created) if is_non_empty_str(created) else None)
         )
         grouped[(pid, created_key)].append(obs)
 
@@ -1243,7 +1222,7 @@ def _summarize_processes_for_interval(
             or str(items[-1].fields.get("process_name") or items[-1].fields.get("comm") or f"pid-{pid}")
         )
         if resource == "mem":
-            vals = [float(o.fields["memory_rss"]) for o in items if _is_finite_number(o.fields.get("memory_rss"))]
+            vals = [float(o.fields["memory_rss"]) for o in items if is_finite_number(o.fields.get("memory_rss"))]
             if not vals:
                 continue
             avg_rss = round(_mean(vals))
@@ -1252,8 +1231,8 @@ def _summarize_processes_for_interval(
             pts = [
                 (o.effective_ts, float(o.fields["disk_read_bytes"]), float(o.fields["disk_write_bytes"]))
                 for o in items
-                if _is_finite_number(o.fields.get("disk_read_bytes"))
-                and _is_finite_number(o.fields.get("disk_write_bytes"))
+                if is_finite_number(o.fields.get("disk_read_bytes"))
+                and is_finite_number(o.fields.get("disk_write_bytes"))
             ]
             total_delta = 0.0
             total_dt = 0.0
@@ -1271,18 +1250,18 @@ def _summarize_processes_for_interval(
                 float(o.fields[k])
                 for o in items
                 for k in ("gpu_usage", "gpu_pct", "utilization_gpu")
-                if _is_finite_number(o.fields.get(k))
+                if is_finite_number(o.fields.get(k))
             ]
             if gpu_vals:
                 avg_gpu = _round_stat(_mean(gpu_vals), 2)
                 rows.append((avg_gpu, {"pid": pid, "process_name": pname, "avg_gpu_pct": avg_gpu}))
             else:
-                cpu_vals = [float(o.fields["cpu_usage"]) for o in items if _is_finite_number(o.fields.get("cpu_usage"))]
+                cpu_vals = [float(o.fields["cpu_usage"]) for o in items if is_finite_number(o.fields.get("cpu_usage"))]
                 if cpu_vals:
                     avg_cpu = _round_stat(_mean(cpu_vals), 2)
                     rows.append((avg_cpu, {"pid": pid, "process_name": pname, "avg_cpu_pct": avg_cpu}))
         else:
-            vals = [float(o.fields["cpu_usage"]) for o in items if _is_finite_number(o.fields.get("cpu_usage"))]
+            vals = [float(o.fields["cpu_usage"]) for o in items if is_finite_number(o.fields.get("cpu_usage"))]
             if not vals:
                 continue
             avg_cpu = _round_stat(_mean(vals), 2)
@@ -1307,9 +1286,9 @@ async def host_load_peaks(
         raise TypeError(f"Для host.load_peaks ожидается LoadPeaksArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.load_peaks", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.load_peaks", arguments, pre_err)
+        return attach_validation_meta("host.load_peaks", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -1576,8 +1555,8 @@ async def host_load_peaks(
 
         row: dict[str, JsonValue] = {
             "resource": resource,
-            "start": _fmt_utc(p_start),
-            "end": _fmt_utc(p_end),
+            "start": format_utc_iso(p_start),
+            "end": format_utc_iso(p_end),
             "avg_pct": _round_stat(_mean(vals), 2),
             "max_pct": _round_stat(max(vals), 2),
             "sample_count": len(vals),
@@ -1688,9 +1667,9 @@ async def host_load_profile(
         raise TypeError(f"Для host.load_profile ожидается LoadProfileArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.load_profile", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.load_profile", arguments, pre_err)
+        return attach_validation_meta("host.load_profile", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -1863,9 +1842,9 @@ async def host_volumes_usage(
         raise TypeError(f"Для host.volumes_usage ожидается VolumesUsageArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.volumes_usage", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.volumes_usage", arguments, pre_err)
+        return attach_validation_meta("host.volumes_usage", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -1890,7 +1869,7 @@ async def host_volumes_usage(
         total = obs.fields.get("total")
         used = obs.fields.get("used")
         free = obs.fields.get("free")
-        if not (_is_finite_number(total) and _is_finite_number(used) and _is_finite_number(free)):
+        if not (is_finite_number(total) and is_finite_number(used) and is_finite_number(free)):
             continue
         if float(total) <= 0 or float(used) < 0 or float(free) < 0:
             continue
@@ -1900,7 +1879,7 @@ async def host_volumes_usage(
         device = obs.tags.get("device") or ""
         fstype = obs.tags.get("fstype") or ""
         raw_pct = obs.fields.get("used_percent")
-        used_pct = float(raw_pct) if _is_finite_number(raw_pct) else (100.0 * float(used) / float(total))
+        used_pct = float(raw_pct) if is_finite_number(raw_pct) else (100.0 * float(used) / float(total))
         by_volume[(mountpoint, device)][ts] = _VolumePoint(
             ts=ts,
             total=int(total),
@@ -1971,7 +1950,7 @@ async def host_volumes_usage(
         else:
             raw_days = last.free / growth_bytes_per_day
             forecast_days = _round_stat(raw_days, 2)
-            forecast_full_at = _fmt_utc(last.ts + raw_days * _SECONDS_PER_DAY)
+            forecast_full_at = format_utc_iso(last.ts + raw_days * _SECONDS_PER_DAY)
 
         row: dict[str, JsonValue] = {
             "mountpoint": mountpoint,
@@ -1981,9 +1960,9 @@ async def host_volumes_usage(
             "used_bytes": last.used,
             "free_bytes": last.free,
             "used_pct": _round_stat(last.used_pct, 2),
-            "latest_snapshot_at": _fmt_utc(last.ts),
-            "observed_from": _fmt_utc(first.ts),
-            "observed_to": _fmt_utc(last.ts),
+            "latest_snapshot_at": format_utc_iso(last.ts),
+            "observed_from": format_utc_iso(first.ts),
+            "observed_to": format_utc_iso(last.ts),
             "snapshot_count": len(snaps),
             "observation_horizon_days": _round_stat(horizon_days, 4),
             "growth_bytes_per_day": (
@@ -2022,7 +2001,7 @@ async def host_dir_sizes(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
 
     async with reader.open_session(timeout_s) as session:
         loaded = await load_source_observations(session, "dirs", ctx, required=True)
@@ -2038,7 +2017,7 @@ async def host_dir_sizes(
         if not dir_path:
             continue
         raw_size = obs.fields.get("size_bytes", obs.fields.get("size", obs.fields.get("logical_bytes")))
-        if not _is_finite_number(raw_size) or float(raw_size) < 0:
+        if not is_finite_number(raw_size) or float(raw_size) < 0:
             continue
         valid_entries.append((obs.effective_ts, dir_path, obs, int(raw_size)))
 
@@ -2067,7 +2046,7 @@ async def host_dir_sizes(
     for dir_path, (ts, obs, size_bytes) in latest_by_path.items():
         incomplete = bool(obs.fields.get("incomplete"))
         inacc_count_raw = obs.fields.get("inaccessible_count")
-        inacc_count = int(inacc_count_raw) if _is_finite_number(inacc_count_raw) else 0
+        inacc_count = int(inacc_count_raw) if is_finite_number(inacc_count_raw) else 0
         if inacc_count > 0:
             incomplete = True
 
@@ -2091,17 +2070,17 @@ async def host_dir_sizes(
         row: dict[str, JsonValue] = {
             "path": dir_path,
             "size_bytes": size_bytes,
-            "snapshot_at": _fmt_utc(ts),
+            "snapshot_at": format_utc_iso(ts),
             "incomplete": incomplete,
         }
-        if _is_finite_number(obs.fields.get("count")):
+        if is_finite_number(obs.fields.get("count")):
             row["file_count"] = int(obs.fields["count"])
         if inacc_paths:
             row["inaccessible_paths"] = inacc_paths
         rows.append(row)
 
     rows.sort(key=lambda r: (-_json_int(r["size_bytes"]), str(r["path"])))
-    obs_at = _fmt_utc(latest_ts)
+    obs_at = format_utc_iso(latest_ts)
     incomplete_count = sum(1 for r in rows if r.get("incomplete") is True)
     has_snap_issues = (
         bool(loaded.read_warnings)
@@ -2138,7 +2117,7 @@ async def host_dir_sizes(
 def _extract_proc_gpu_pct(obs: ParsedObservation) -> float | None:
     for key in ("gpu_usage", "gpu_pct", "utilization_gpu", "gpu_busy_percent"):
         val = obs.fields.get(key)
-        if _is_finite_number(val) and 0.0 <= float(val) <= 100.0:
+        if is_finite_number(val) and 0.0 <= float(val) <= 100.0:
             return float(val)
     return None
 
@@ -2153,9 +2132,9 @@ async def host_process_top(
         raise TypeError(f"Для host.process_top ожидается ProcessTopArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.process_top", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.process_top", arguments, pre_err)
+        return attach_validation_meta("host.process_top", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -2226,7 +2205,7 @@ async def host_process_top(
             raw_pid = obs.fields.get("pid")
             if _is_strict_int(raw_pid):
                 pid = raw_pid
-            elif _is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
+            elif is_non_empty_str(obs.tags.get("pid")) and str(obs.tags.get("pid")).isdigit():
                 pid = int(obs.tags["pid"])
             else:
                 continue
@@ -2234,7 +2213,7 @@ async def host_process_top(
             created_key: int | str | None = (
                 int(raw_created)
                 if _is_strict_int(raw_created)
-                else (str(raw_created) if _is_non_empty_str(raw_created) else None)
+                else (str(raw_created) if is_non_empty_str(raw_created) else None)
             )
             instances[(pid, created_key)].append(obs)
 
@@ -2278,11 +2257,11 @@ async def host_process_top(
                 ordered[-1].tags.get("process_name")
                 or str(ordered[-1].fields.get("process_name") or ordered[-1].fields.get("comm") or f"pid-{pid}")
             )
-            obs_from = _fmt_utc(ordered[0].effective_ts)
-            obs_to = _fmt_utc(ordered[-1].effective_ts)
+            obs_from = format_utc_iso(ordered[0].effective_ts)
+            obs_to = format_utc_iso(ordered[-1].effective_ts)
 
             if resource == "cpu":
-                vals = [float(o.fields["cpu_usage"]) for o in ordered if _is_finite_number(o.fields.get("cpu_usage"))]
+                vals = [float(o.fields["cpu_usage"]) for o in ordered if is_finite_number(o.fields.get("cpu_usage"))]
                 if not vals:
                     continue
                 avg_v = _round_stat(_mean(vals), 2)
@@ -2303,7 +2282,7 @@ async def host_process_top(
                 rows.append((True, avg_v, row))
 
             elif resource == "mem":
-                vals = [float(o.fields["memory_rss"]) for o in ordered if _is_finite_number(o.fields.get("memory_rss"))]
+                vals = [float(o.fields["memory_rss"]) for o in ordered if is_finite_number(o.fields.get("memory_rss"))]
                 if not vals:
                     continue
                 avg_rss = round(_mean(vals))
@@ -2348,8 +2327,8 @@ async def host_process_top(
                 pts = [
                     (o.effective_ts, float(o.fields["disk_read_bytes"]), float(o.fields["disk_write_bytes"]))
                     for o in ordered
-                    if _is_finite_number(o.fields.get("disk_read_bytes"))
-                    and _is_finite_number(o.fields.get("disk_write_bytes"))
+                    if is_finite_number(o.fields.get("disk_read_bytes"))
+                    and is_finite_number(o.fields.get("disk_write_bytes"))
                 ]
                 if not pts:
                     continue
@@ -2484,9 +2463,9 @@ async def host_service_events(
         raise TypeError(f"Для host.service_events ожидается Window24hArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.service_events", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.service_events", arguments, pre_err)
+        return attach_validation_meta("host.service_events", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -2546,11 +2525,11 @@ async def host_service_events(
             if _is_confirmed_service_restart(ev, transition):
                 restarts += 1
             entry: dict[str, JsonValue] = {
-                "event_ts": _fmt_utc(ev.effective_ts),
+                "event_ts": format_utc_iso(ev.effective_ts),
                 "transition": transition,
             }
             msg = ev.fields.get("message")
-            if _is_non_empty_str(msg):
+            if is_non_empty_str(msg):
                 entry["message"] = msg
             ev_items.append(entry)
         rows.append(
@@ -2611,9 +2590,9 @@ async def host_auth_events(
         raise TypeError(f"Для host.auth_events ожидается AuthEventsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.auth_events", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.auth_events", arguments, pre_err)
+        return attach_validation_meta("host.auth_events", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -2679,7 +2658,7 @@ async def host_auth_events(
             success_rows.append(
                 {
                     "outcome": "success",
-                    "event_ts": _fmt_utc(ev.effective_ts),
+                    "event_ts": format_utc_iso(ev.effective_ts),
                     "user": user,
                     "remote_ip": remote_ip,
                     "method": method,
@@ -2697,8 +2676,8 @@ async def host_auth_events(
                 "remote_ip": remote_ip,
                 "user": user,
                 "count": len(times),
-                "first": _fmt_utc(times[0]),
-                "last": _fmt_utc(times[-1]),
+                "first": format_utc_iso(times[0]),
+                "last": format_utc_iso(times[-1]),
             }
         )
     failed_rows.sort(key=lambda r: (-_json_int(r["count"]), str(r["remote_ip"]), str(r["user"])))
@@ -2761,9 +2740,9 @@ def _extract_latest_schedule_snapshot(
                 ),
                 "source": str(raw_item.get("source") or ""),
             }
-            if _is_non_empty_str(raw_item.get("command")):
+            if is_non_empty_str(raw_item.get("command")):
                 entry["command"] = str(raw_item["command"])
-            if _is_non_empty_str(raw_item.get("schedule_tz")):
+            if is_non_empty_str(raw_item.get("schedule_tz")):
                 entry["schedule_tz"] = str(raw_item["schedule_tz"])
             items.append(entry)
         return latest.effective_ts, items
@@ -2784,9 +2763,9 @@ def _extract_latest_schedule_snapshot(
             "target": str(obs.fields.get("target_path") or obs.fields.get("target") or obs.fields.get("command") or ""),
             "source": str(obs.fields.get("source") or "schedule"),
         }
-        if _is_non_empty_str(obs.fields.get("command")):
+        if is_non_empty_str(obs.fields.get("command")):
             entry["command"] = str(obs.fields["command"])
-        if _is_non_empty_str(obs.fields.get("schedule_tz")):
+        if is_non_empty_str(obs.fields.get("schedule_tz")):
             entry["schedule_tz"] = str(obs.fields["schedule_tz"])
         items.append(entry)
     return latest_ts, items
@@ -2799,7 +2778,7 @@ def _normalize_job_run_observations(observations: Sequence[ParsedObservation]) -
         item = obs
         if item.is_domain and item.event_ts is None:
             started_at = item.fields.get("started_at")
-            if _is_finite_number(started_at) and float(started_at) > 0:
+            if is_finite_number(started_at) and float(started_at) > 0:
                 item = replace(item, event_ts=float(started_at))
         normalized.append(item)
     return normalized
@@ -2815,9 +2794,9 @@ async def host_sched_jobs(
         raise TypeError(f"Для host.sched_jobs ожидается SchedJobsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.sched_jobs", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.sched_jobs", arguments, pre_err)
+        return attach_validation_meta("host.sched_jobs", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -2951,23 +2930,23 @@ async def host_sched_jobs(
                 continue
             run_entry: dict[str, JsonValue] = {
                 "job": jname,
-                "started_at": _fmt_utc(ev.effective_ts),
+                "started_at": format_utc_iso(ev.effective_ts),
             }
-            if _is_finite_number(ev.fields.get("finished_at")):
-                run_entry["finished_at"] = _fmt_utc(float(ev.fields["finished_at"]))
-            if _is_finite_number(ev.fields.get("duration_s")):
+            if is_finite_number(ev.fields.get("finished_at")):
+                run_entry["finished_at"] = format_utc_iso(float(ev.fields["finished_at"]))
+            if is_finite_number(ev.fields.get("duration_s")):
                 run_entry["duration_s"] = _round_stat(float(ev.fields["duration_s"]), 2)
             if _is_strict_int(ev.fields.get("exit_code")):
                 run_entry["exit_code"] = int(ev.fields["exit_code"])
-            if _is_non_empty_str(ev.fields.get("action")):
+            if is_non_empty_str(ev.fields.get("action")):
                 run_entry["action"] = str(ev.fields["action"])
             excerpt = ev.fields.get("output_tail") or ev.fields.get("message")
-            if _is_non_empty_str(excerpt):
+            if is_non_empty_str(excerpt):
                 run_entry["output_excerpt"] = str(excerpt)[:300]
             run_rows.append(run_entry)
 
     payload: dict[str, JsonValue] = {
-        "schedule_snapshot_at": _fmt_utc(schedule_ts) if schedule_ts is not None else None,
+        "schedule_snapshot_at": format_utc_iso(schedule_ts) if schedule_ts is not None else None,
         "scheduled_jobs": list(scheduled_jobs),
         "runs": run_rows,
         "runs_coverage_complete": bool(runs_cov.full_coverage) if runs_cov is not None else False,
@@ -3017,14 +2996,14 @@ async def host_backup_files(
 ) -> HandleResult:
     if not isinstance(arguments, BackupFilesArgs):
         raise TypeError(f"Для host.backup_files ожидается BackupFilesArgs, получено {type(arguments).__name__}.")
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     pre_err = validate_handle_arguments(
         "host.backup_files",
         arguments,
         ValidationContext(backup_paths=ctx.backup_paths),
     )
     if pre_err is not None:
-        return _attach_validation_meta("host.backup_files", arguments, pre_err)
+        return attach_validation_meta("host.backup_files", arguments, pre_err)
 
     explicit_path = arguments.path is not None
     target_dirs = (
@@ -3055,7 +3034,7 @@ async def host_backup_files(
 
         if dir_tag:
             norm_d = _norm_dir_path(dir_tag)
-            if _is_non_empty_str(raw_kind) and raw_kind.lower() not in {"dir", "directory"}:
+            if is_non_empty_str(raw_kind) and raw_kind.lower() not in {"dir", "directory"}:
                 non_dir_metadata[norm_d] = raw_kind.lower()
             elif status_val in {"not_a_directory", "not_dir"}:
                 non_dir_metadata[norm_d] = "file"
@@ -3069,13 +3048,13 @@ async def host_backup_files(
                         parsed_files = json.loads(fields["files_json"])
                         if isinstance(parsed_files, list):
                             for item in parsed_files:
-                                if isinstance(item, dict) and _is_non_empty_str(item.get("path")):
+                                if isinstance(item, dict) and is_non_empty_str(item.get("path")):
                                     known_regular_file_paths.add(_norm_dir_path(str(item["path"])))
                     except json.JSONDecodeError:
                         pass
                 elif isinstance(fields.get("files"), list):
                     for item in fields["files"]:
-                        if isinstance(item, dict) and _is_non_empty_str(item.get("path")):
+                        if isinstance(item, dict) and is_non_empty_str(item.get("path")):
                             known_regular_file_paths.add(_norm_dir_path(str(item["path"])))
             continue
 
@@ -3083,7 +3062,7 @@ async def host_backup_files(
         fpath = fields.get("path")
         fsize = fields.get("size_bytes")
         fmtime = fields.get("mtime")
-        if _is_non_empty_str(fpath) and _is_finite_number(fsize) and _is_finite_number(fmtime):
+        if is_non_empty_str(fpath) and is_finite_number(fsize) and is_finite_number(fmtime):
             norm_f = _norm_dir_path(fpath)
             known_regular_file_paths.add(norm_f)
             per_row_files.append((obs.effective_ts, norm_f, int(fsize), int(fmtime)))
@@ -3149,7 +3128,7 @@ async def host_backup_files(
                             "name": fname,
                             "path": fpath_str,
                             "size_bytes": fsize_val,
-                            "mtime": _fmt_utc(fmtime_val),
+                            "mtime": format_utc_iso(fmtime_val),
                         },
                     )
                 )
@@ -3160,10 +3139,10 @@ async def host_backup_files(
             rows.append(
                 {
                     "directory": tdir,
-                    "snapshot_at": _fmt_utc(snap_ts),
+                    "snapshot_at": format_utc_iso(snap_ts),
                     "file_count": len(norm_files),
                     "files": [item[2] for item in norm_files],
-                    "newest_file_mtime": _fmt_utc(newest_mtime) if newest_mtime is not None else None,
+                    "newest_file_mtime": format_utc_iso(newest_mtime) if newest_mtime is not None else None,
                     "newest_file_age_days": (
                         _round_stat((snap_ts - newest_mtime) / _SECONDS_PER_DAY, 2)
                         if newest_mtime is not None
@@ -3198,7 +3177,7 @@ async def host_backup_files(
                             "name": rel_name,
                             "path": fpath_str,
                             "size_bytes": fsize_val,
-                            "mtime": _fmt_utc(fmtime_val),
+                            "mtime": format_utc_iso(fmtime_val),
                         },
                     )
                 )
@@ -3207,10 +3186,10 @@ async def host_backup_files(
             rows.append(
                 {
                     "directory": tdir,
-                    "snapshot_at": _fmt_utc(snap_ts),
+                    "snapshot_at": format_utc_iso(snap_ts),
                     "file_count": len(norm_files),
                     "files": [item[2] for item in norm_files],
-                    "newest_file_mtime": _fmt_utc(newest_mtime),
+                    "newest_file_mtime": format_utc_iso(newest_mtime),
                     "newest_file_age_days": _round_stat((snap_ts - newest_mtime) / _SECONDS_PER_DAY, 2),
                     "daily_creation_proven": False,
                     "restorability_proven": False,
@@ -3248,7 +3227,7 @@ async def host_backup_files(
         warnings.append(f"Для каталога резервных копий {d} отсутствует снимок в backup_files.")
 
     latest_overall = max(snapshot_timestamps)
-    obs_at = _fmt_utc(latest_overall)
+    obs_at = format_utc_iso(latest_overall)
     has_backup_issues = (
         bool(loaded.read_warnings)
         or bool(loaded.all_issue_warnings())
@@ -3289,14 +3268,14 @@ async def host_log_errors(
 ) -> HandleResult:
     if not isinstance(arguments, LogErrorsArgs):
         raise TypeError(f"Для host.log_errors ожидается LogErrorsArgs, получено {type(arguments).__name__}.")
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     pre_err = validate_handle_arguments(
         "host.log_errors",
         arguments,
         ValidationContext(observed_units=ctx.observed_units),
     )
     if pre_err is not None:
-        return _attach_validation_meta("host.log_errors", arguments, pre_err)
+        return attach_validation_meta("host.log_errors", arguments, pre_err)
 
     if arguments.window is not None:
         window = arguments.window
@@ -3372,8 +3351,8 @@ async def host_log_errors(
                 "unit": ev_unit,
                 "priority": prio,
                 "count": len(times),
-                "first": _fmt_utc(times[0]),
-                "last": _fmt_utc(times[-1]),
+                "first": format_utc_iso(times[0]),
+                "last": format_utc_iso(times[-1]),
             }
         )
 
@@ -3407,9 +3386,9 @@ async def web_errors(
         raise TypeError(f"Для web.errors ожидается WebErrorsArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("web.errors", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("web.errors", arguments, pre_err)
+        return attach_validation_meta("web.errors", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -3500,14 +3479,14 @@ async def web_errors(
             url_counts: Counter[str] = Counter()
             for ev in evs:
                 raw_url = ev.fields.get("url")
-                if _is_non_empty_str(raw_url):
+                if is_non_empty_str(raw_url):
                     url_counts[raw_url] += 1
             row: dict[str, JsonValue] = {
                 "site": site_label,
                 "status": code,
                 "count": len(evs),
-                "first": _fmt_utc(evs[0].effective_ts),
-                "last": _fmt_utc(evs[-1].effective_ts),
+                "first": format_utc_iso(evs[0].effective_ts),
+                "last": format_utc_iso(evs[-1].effective_ts),
                 "covered_intervals": covered_serialized,
                 "coverage_complete": site_cov.full_coverage,
             }
@@ -3550,7 +3529,7 @@ def _classify_web_probe(obs: ParsedObservation) -> tuple[bool, str | None, float
     """Return ``(is_success, failure_reason, latency_ms_or_None)`` for one ``web_probe`` record."""
     fields = obs.fields
     rt = fields.get("response_time")
-    latency_ms = float(rt) * 1000.0 if _is_finite_number(rt) and float(rt) >= 0 else None
+    latency_ms = float(rt) * 1000.0 if is_finite_number(rt) and float(rt) >= 0 else None
 
     result_code = fields.get("result_code")
     result_type = str(
@@ -3559,7 +3538,7 @@ def _classify_web_probe(obs: ParsedObservation) -> tuple[bool, str | None, float
     http_code = fields.get("http_response_code")
     if not _is_strict_int(http_code) and _is_strict_int(fields.get("status_code")):
         http_code = fields.get("status_code")
-    if not _is_strict_int(http_code) and _is_non_empty_str(obs.tags.get("status_code")):
+    if not _is_strict_int(http_code) and is_non_empty_str(obs.tags.get("status_code")):
         raw_sc = str(obs.tags["status_code"])
         if raw_sc.isdigit():
             http_code = int(raw_sc)
@@ -3587,9 +3566,9 @@ async def web_probes(
         raise TypeError(f"Для web.probes ожидается Window24hArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("web.probes", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("web.probes", arguments, pre_err)
+        return attach_validation_meta("web.probes", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -3681,8 +3660,8 @@ async def web_probes(
                 if cur_fail_start is not None and cur_fail_end is not None:
                     fail_intervals.append(
                         {
-                            "start": _fmt_utc(cur_fail_start),
-                            "end": _fmt_utc(cur_fail_end),
+                            "start": format_utc_iso(cur_fail_start),
+                            "end": format_utc_iso(cur_fail_end),
                             "failed_probes": cur_fail_count,
                             "reasons": _json_str_list(sorted(set(cur_fail_reasons))),
                         }
@@ -3701,8 +3680,8 @@ async def web_probes(
                     if cur_fail_start is not None and cur_fail_end is not None:
                         fail_intervals.append(
                             {
-                                "start": _fmt_utc(cur_fail_start),
-                                "end": _fmt_utc(cur_fail_end),
+                                "start": format_utc_iso(cur_fail_start),
+                                "end": format_utc_iso(cur_fail_end),
                                 "failed_probes": cur_fail_count,
                                 "reasons": _json_str_list(sorted(set(cur_fail_reasons))),
                             }
@@ -3714,8 +3693,8 @@ async def web_probes(
         if cur_fail_start is not None and cur_fail_end is not None:
             fail_intervals.append(
                 {
-                    "start": _fmt_utc(cur_fail_start),
-                    "end": _fmt_utc(cur_fail_end),
+                    "start": format_utc_iso(cur_fail_start),
+                    "end": format_utc_iso(cur_fail_end),
                     "failed_probes": cur_fail_count,
                     "reasons": _json_str_list(sorted(set(cur_fail_reasons))),
                 }
@@ -3769,9 +3748,9 @@ async def docker_container_events(
         )
     pre_err = validate_handle_arguments("docker.container_events", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("docker.container_events", arguments, pre_err)
+        return attach_validation_meta("docker.container_events", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -3836,7 +3815,7 @@ async def docker_container_events(
             (
                 str(e.fields.get("container_name") or e.tags.get("container_name") or e.fields.get("name"))
                 for e in reversed(evs)
-                if _is_non_empty_str(e.fields.get("container_name") or e.tags.get("container_name") or e.fields.get("name"))
+                if is_non_empty_str(e.fields.get("container_name") or e.tags.get("container_name") or e.fields.get("name"))
             ),
             "",
         )
@@ -3864,14 +3843,14 @@ async def docker_container_events(
                     last_die_ts = None
 
             ev_dict: dict[str, JsonValue] = {
-                "event_ts": _fmt_utc(ts),
+                "event_ts": format_utc_iso(ts),
                 "action": action,
                 "name": str(
                     ev.fields.get("container_name") or ev.tags.get("container_name") or ev.fields.get("name") or cname
                 ),
                 "container_id": cid,
             }
-            if _is_non_empty_str(ev.fields.get("image")):
+            if is_non_empty_str(ev.fields.get("image")):
                 ev_dict["image"] = str(ev.fields["image"])
             event_items.append(ev_dict)
 
@@ -3881,8 +3860,8 @@ async def docker_container_events(
                 "name": cname,
                 "restart_count": restart_count,
                 "event_count": len(event_items),
-                "first_event_at": _fmt_utc(evs[0].effective_ts),
-                "last_event_at": _fmt_utc(evs[-1].effective_ts),
+                "first_event_at": format_utc_iso(evs[0].effective_ts),
+                "last_event_at": format_utc_iso(evs[-1].effective_ts),
                 "events": event_items,
             }
         )
@@ -3942,9 +3921,9 @@ async def docker_container_resources(
         )
     pre_err = validate_handle_arguments("docker.container_resources", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("docker.container_resources", arguments, pre_err)
+        return attach_validation_meta("docker.container_resources", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     window = arguments.window
     w_start = window.start_utc.timestamp()
     w_end = window.end_utc.timestamp()
@@ -4005,7 +3984,7 @@ async def docker_container_resources(
         for obs in window_domain:
             if obs.name == "docker" and "n_containers" in obs.fields:
                 nc = obs.fields.get("n_containers")
-                if _is_finite_number(nc) and int(nc) == 0:
+                if is_finite_number(nc) and int(nc) == 0:
                     empty_engine_confirmed = True
                 continue
             if obs.name == "docker" and not (
@@ -4061,7 +4040,7 @@ async def docker_container_resources(
             (
                 str(o.tags.get("container_name") or o.fields.get("name"))
                 for o in reversed(obs_list)
-                if _is_non_empty_str(o.tags.get("container_name") or o.fields.get("name"))
+                if is_non_empty_str(o.tags.get("container_name") or o.fields.get("name"))
             ),
             "",
         )
@@ -4087,39 +4066,39 @@ async def docker_container_resources(
             # CPU (%)
             if obs.name == "docker_container_cpu":
                 cpu_v = f.get("usage_percent")
-                if not _is_finite_number(cpu_v):
+                if not is_finite_number(cpu_v):
                     cpu_v = f.get("cpu_usage")
-                if _is_finite_number(cpu_v):
+                if is_finite_number(cpu_v):
                     cpu_vals.append(float(cpu_v))
-            elif _is_finite_number(f.get("cpu_usage")):
+            elif is_finite_number(f.get("cpu_usage")):
                 cpu_vals.append(float(f["cpu_usage"]))
 
             # Memory (bytes)
             if obs.name == "docker_container_mem":
                 mem_v = f.get("usage")
-                if not _is_finite_number(mem_v):
+                if not is_finite_number(mem_v):
                     mem_v = f.get("mem_usage")
-                if _is_finite_number(mem_v):
+                if is_finite_number(mem_v):
                     mem_bytes_vals.append(float(mem_v))
-            elif _is_finite_number(f.get("mem_usage")):
+            elif is_finite_number(f.get("mem_usage")):
                 mem_bytes_vals.append(float(f["mem_usage"]))
 
             # Cumulative Block IO counters (bytes); prefer device="total" when Telegraf emits both total & per-device
             if not (has_blkio_total and obs.name == "docker_container_blkio" and obs.tags.get("device") != "total"):
                 for rk in ("io_service_bytes_recursive_read", "blkio_read_bytes", "read_bytes"):
-                    if _is_finite_number(f.get(rk)):
+                    if is_finite_number(f.get(rk)):
                         blkio_read_pts.append((ts, float(f[rk])))
                         break
                 for wk in ("io_service_bytes_recursive_write", "blkio_write_bytes", "write_bytes"):
-                    if _is_finite_number(f.get(wk)):
+                    if is_finite_number(f.get(wk)):
                         blkio_write_pts.append((ts, float(f[wk])))
                         break
 
             # Cumulative Network counters (bytes); prefer network="total" when Telegraf emits both total & per-iface
             if not (has_net_total and obs.name == "docker_container_net" and obs.tags.get("network") != "total"):
-                if _is_finite_number(f.get("rx_bytes")):
+                if is_finite_number(f.get("rx_bytes")):
                     net_rx_pts.append((ts, float(f["rx_bytes"])))
-                if _is_finite_number(f.get("tx_bytes")):
+                if is_finite_number(f.get("tx_bytes")):
                     net_tx_pts.append((ts, float(f["tx_bytes"])))
 
         ctr_cov = evaluate_periodic_coverage(
@@ -4133,8 +4112,8 @@ async def docker_container_resources(
         row: dict[str, JsonValue] = {
             "container_id": cid,
             "name": cname,
-            "observed_from": _fmt_utc(obs_list[0].effective_ts),
-            "observed_to": _fmt_utc(obs_list[-1].effective_ts),
+            "observed_from": format_utc_iso(obs_list[0].effective_ts),
+            "observed_to": format_utc_iso(obs_list[-1].effective_ts),
             "covered_intervals": _format_interval_list(ctr_cov.covered_intervals),
         }
         if cpu_vals:

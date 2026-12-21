@@ -15,6 +15,7 @@ from typing import Any
 from cryptography import x509
 from pydantic import JsonValue
 
+from ._common import attach_validation_meta, ctx_or_default, is_fatal_transport
 from ._context import HostRuntimeContext, WebAccessLogConfig, WebTargetConfig
 from .catalog import (
     Arguments,
@@ -29,18 +30,17 @@ from .catalog import (
     parse_iso_datetime,
 )
 from .inspection import (
-    _is_fatal_transport,
-    _parse_meminfo,
-    _parse_nginx_config,
-    _strip_nginx_comment,
     collect_hardware,
     collect_os_info,
     collect_packages,
     collect_web_configs,
+    parse_meminfo,
+    parse_nginx_config,
+    strip_nginx_comment,
 )
-from .results import HandleError, HandleResult, Observation, excerpt_entry, invalid_param
+from .results import HandleResult, Observation, excerpt_entry, invalid_param
 from .ssh import HostReader, HostSession, TransportFailure
-from .telemetry import build_handle_telemetry_meta, build_validation_error_meta
+from .telemetry import build_handle_telemetry_meta
 from .validation import INVALID_PARAM_MESSAGES, ValidationContext, validate_handle_arguments
 
 
@@ -56,14 +56,6 @@ def _attach_oneshot_meta(
         source_kind="oneshot_ssh",
     )
     return result.with_telemetry_meta(meta)
-
-
-def _attach_validation_meta(
-    handle_name: str,
-    arguments: Arguments,
-    error: HandleError,
-) -> HandleError:
-    return error.with_telemetry_meta(build_validation_error_meta(handle_name, arguments, error))
 
 # ---------------------------------------------------------------------------
 # Timestamp parsing for log excerpts (locale-independent)
@@ -119,10 +111,6 @@ _PEM_CERT_RE = re.compile(
     rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",
     re.DOTALL,
 )
-
-
-def _ctx_or_default(ctx: HostRuntimeContext | None) -> HostRuntimeContext:
-    return ctx if ctx is not None else HostRuntimeContext()
 
 
 def _parse_tz_offset(raw: str) -> timezone:
@@ -237,7 +225,7 @@ async def host_now_resources(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
     first_error: TransportFailure | None = None
     any_data = False
@@ -272,7 +260,7 @@ async def host_now_resources(
                 else:
                     warnings.append("Счётчики CPU в /proc/stat не изменились за интервал разового замера.")
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             first_error = first_error or exc
             warnings.append(f"Не удалось измерить загрузку CPU из /proc/stat: {exc.error.comment}")
@@ -280,7 +268,7 @@ async def host_now_resources(
         # 2. Memory from /proc/meminfo
         try:
             raw_mem = await session.read_file("/proc/meminfo")
-            mem_info = _parse_meminfo(raw_mem.decode("utf-8", errors="replace"))
+            mem_info = parse_meminfo(raw_mem.decode("utf-8", errors="replace"))
             total_b = mem_info.get("MemTotal")
             if total_b is not None and total_b > 0:
                 avail_b = mem_info.get("MemAvailable")
@@ -299,7 +287,7 @@ async def host_now_resources(
             else:
                 warnings.append("Не удалось определить объём памяти из /proc/meminfo.")
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             first_error = first_error or exc
             warnings.append(f"Не удалось прочитать /proc/meminfo: {exc.error.comment}")
@@ -382,7 +370,7 @@ async def host_now_inventory(
 ) -> HandleResult:
     if not isinstance(arguments, NowInventoryArgs):
         raise TypeError(f"Для host.now_inventory ожидается NowInventoryArgs, получено {type(arguments).__name__}.")
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     section = arguments.section
     warnings: list[str] = []
 
@@ -429,9 +417,9 @@ async def host_path_size(
         raise TypeError(f"Для host.path_size ожидается PathSizeArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.path_size", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.path_size", arguments, pre_err)
+        return attach_validation_meta("host.path_size", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     root_path = arguments.path
     warnings: list[str] = []
     partial = False
@@ -462,7 +450,7 @@ async def host_path_size(
             try:
                 entries = await session.list_dir(current)
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if current == root_path:
                     raise
@@ -542,9 +530,9 @@ async def host_log_excerpt(
         raise TypeError(f"Для host.log_excerpt ожидается HostLogExcerptArgs, получено {type(arguments).__name__}.")
     pre_err = validate_handle_arguments("host.log_excerpt", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("host.log_excerpt", arguments, pre_err)
+        return attach_validation_meta("host.log_excerpt", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     target_path = arguments.path
     warnings: list[str] = []
 
@@ -633,7 +621,7 @@ async def _read_nginx_conf_fallback(
             raw_conf = await session.read_file("/etc/nginx/nginx.conf")
             return raw_conf.decode("utf-8", errors="replace")
     except TransportFailure as exc:
-        if _is_fatal_transport(exc):
+        if is_fatal_transport(exc):
             raise
         if exc.error.subcode == "permission-denied":
             warnings.append("Нет прав на чтение конфигурации nginx /etc/nginx/nginx.conf.")
@@ -654,7 +642,7 @@ async def _collect_web_configs_with_nginx_fallback(
         nginx_conf_checked = True
         nginx_conf_text = await _read_nginx_conf_fallback(session, warnings)
         if nginx_conf_text is not None:
-            n_sites, n_logs = _parse_nginx_config(nginx_conf_text, "/etc/nginx/nginx.conf")
+            n_sites, n_logs = parse_nginx_config(nginx_conf_text, "/etc/nginx/nginx.conf")
             raw_sites.extend(n_sites)
             raw_logs.extend(n_logs)
     return raw_sites, raw_logs, warnings, nginx_conf_text, nginx_conf_checked
@@ -804,7 +792,7 @@ def _extract_nginx_global_access_logs(text: str) -> list[str]:
             global_logs.append(path)
 
     for raw_line in text.splitlines():
-        clean = _strip_nginx_comment(raw_line)
+        clean = strip_nginx_comment(raw_line)
         for ch in clean:
             if ch == "{":
                 block_head = buf_stmt.strip().split()
@@ -942,7 +930,7 @@ async def web_now_probe(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
 
     probe_timeout = max(1, math.ceil(min(ctx.web_probe_timeout_s, timeout_s)))
     warnings: list[str] = []
@@ -1029,9 +1017,9 @@ async def web_access_excerpt(
         )
     pre_err = validate_handle_arguments("web.access_excerpt", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("web.access_excerpt", arguments, pre_err)
+        return attach_validation_meta("web.access_excerpt", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
     first_error: TransportFailure | None = None
     readable_logs: list[WebAccessLogConfig] = []
@@ -1068,7 +1056,7 @@ async def web_access_excerpt(
                     )
                 raw_bytes = await session.read_file(log_cfg.path)
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 first_error = first_error or exc
                 warnings.append(
@@ -1143,7 +1131,7 @@ async def docker_now_containers(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1225,9 +1213,9 @@ async def docker_log_excerpt(
         )
     pre_err = validate_handle_arguments("docker.log_excerpt", arguments)
     if pre_err is not None:
-        return _attach_validation_meta("docker.log_excerpt", arguments, pre_err)
+        return attach_validation_meta("docker.log_excerpt", arguments, pre_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1511,7 +1499,7 @@ async def host_ssh_access(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     now_dt = ctx.now()
     today_epoch_days = int((now_dt - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds() // 86400)
     warnings: list[str] = []
@@ -1541,12 +1529,12 @@ async def host_ssh_access(
                                 raw_drop = await session.read_file(entry.path)
                                 config_chunks.append(raw_drop.decode("utf-8", errors="replace"))
                             except TransportFailure as exc:
-                                if _is_fatal_transport(exc):
+                                if is_fatal_transport(exc):
                                     raise
                                 if exc.error.subcode == "permission-denied":
                                     raise
             except TransportFailure as exc:
-                if _is_fatal_transport(exc) or exc.error.subcode == "permission-denied":
+                if is_fatal_transport(exc) or exc.error.subcode == "permission-denied":
                     raise
 
             try:
@@ -1555,7 +1543,7 @@ async def host_ssh_access(
                 directives, has_match_blocks = _parse_sshd_directives("\n".join(config_chunks))
                 policy_source = "/etc/ssh/sshd_config"
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied" or sshd_denied:
                     raise TransportFailure(
@@ -1592,7 +1580,7 @@ async def host_ssh_access(
             raw_group = await session.read_file("/etc/group")
             gid_to_name, user_groups = _parse_groups(raw_group.decode("utf-8", errors="replace"))
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             groups_readable = False
             warnings.append("Файл /etc/group недоступен для чтения: групповые правила SSH могут быть неполными.")
@@ -1603,7 +1591,7 @@ async def host_ssh_access(
             raw_shadow = await session.read_file("/etc/shadow")
             shadow_map = _parse_shadow(raw_shadow.decode("utf-8", errors="replace"), today_epoch_days)
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             shadow_map = None
 
@@ -1707,7 +1695,7 @@ async def host_ssh_access(
                         raw_keys = await session.read_file(kpath)
                         total_keys += _count_valid_ssh_keys(raw_keys.decode("utf-8", errors="replace"))
                     except TransportFailure as exc:
-                        if _is_fatal_transport(exc):
+                        if is_fatal_transport(exc):
                             raise
                         if exc.error.subcode == "permission-denied":
                             auth_uncertain_reasons.append(f"нет прав на чтение файла ключей {kpath}")
@@ -1859,7 +1847,7 @@ async def web_cert_expiry(
     if not isinstance(arguments, WebCertExpiryArgs):
         raise TypeError(f"Для web.cert_expiry ожидается WebCertExpiryArgs, получено {type(arguments).__name__}.")
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
     first_error: TransportFailure | None = None
     loaded_certs: list[tuple[str, x509.Certificate]] = []
@@ -1872,7 +1860,7 @@ async def web_cert_expiry(
             ValidationContext(configured_https_sites=frozenset(ctx.https_sites.keys())),
         )
         if pre_err is not None:
-            return _attach_validation_meta("web.cert_expiry", arguments, pre_err)
+            return attach_validation_meta("web.cert_expiry", arguments, pre_err)
 
         effective_sites: Mapping[str, str] = ctx.https_sites
         target_sites = [arguments.site] if arguments.site is not None else sorted(effective_sites.keys())
@@ -1885,7 +1873,7 @@ async def web_cert_expiry(
                     cert = _load_leaf_certificate(raw_cert, site_id)
                     loaded_certs.append((site_id, cert))
                 except TransportFailure as exc:
-                    if _is_fatal_transport(exc) or len(target_sites) == 1:
+                    if is_fatal_transport(exc) or len(target_sites) == 1:
                         raise
                     first_error = first_error or exc
                     warnings.append(
@@ -1935,7 +1923,7 @@ async def web_cert_expiry(
                     cert = _load_leaf_certificate(raw_cert, site_id)
                     loaded_certs.append((site_id, cert))
                 except TransportFailure as exc:
-                    if _is_fatal_transport(exc) or len(target_sites) == 1:
+                    if is_fatal_transport(exc) or len(target_sites) == 1:
                         raise
                     first_error = first_error or exc
                     warnings.append(

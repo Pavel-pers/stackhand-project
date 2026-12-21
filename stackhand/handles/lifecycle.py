@@ -21,7 +21,6 @@ import hashlib
 import inspect
 import json
 import os
-import shlex
 import tempfile
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
@@ -32,9 +31,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
-import asyncssh
-
 from ._context import HostRuntimeContext
+from .boundaries import FileBoundary, ObservedSourceFile, SourceFileBoundaries
 from .collectors import DEFAULT_ADVANCE_INTERVAL_S, render_collectors_for_manifest
 from .installer_script import (
     TOOLKIT_COLLECTORS_DIR,
@@ -46,7 +44,6 @@ from .installer_script import (
     render_inline_installer_invocation,
 )
 from .observations import verify_manifest_readiness
-from .probe import FileBoundary, ObservedSourceFile, SourceFileBoundaries
 from .profiles import (
     PINNED_TELEGRAF_VERSION,
     TOOLKIT_INSTALL_TIMEOUT_S,
@@ -68,7 +65,7 @@ from .ssh import (
     ProfileInstallPolicies,
     TransportFailure,
 )
-from .telemetry import _reject_replay_sentinel
+from .telemetry import reject_replay_sentinel
 
 if TYPE_CHECKING:
     from stackhand.app.graph_adapter import InstallReceipt, ServerRemovalResult
@@ -574,52 +571,20 @@ class AsyncSSHScriptExecutor:
         *,
         timeout_s: float,
     ) -> dict[str, Any]:
-        _reject_replay_sentinel(connection)
+        reject_replay_sentinel(connection)
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError("Таймаут выполнения скрипта должен быть положительным числом.")
         reader = HostReader(connection, retry_delay_s=min(self.retry_delay_s, max(0.0, timeout_s / 4.0)))
         argv, stdin_payload = self._build_command_and_stdin(connection, request)
-        command = shlex.join(argv)
 
         async with reader.open_session(timeout_s=float(timeout_s)) as session:
-            try:
-                completed = await session._conn.run(command, input=stdin_payload, check=False)
-            except (asyncssh.DisconnectError, ConnectionError):
-                raise TransportFailure(
-                    "unreachable",
-                    "SSH-соединение потеряно во время выполнения операции тулкита.",
-                    "Повторите сверку состояния хоста без автоматической переустановки.",
-                ) from None
-            except asyncssh.ChannelOpenError:
-                raise TransportFailure(
-                    "command-failed",
-                    "Не удалось открыть SSH-канал для операции тулкита.",
-                    "Проверьте доступность хоста и повторите сверку.",
-                ) from None
-            except asyncssh.Error:
-                raise TransportFailure(
-                    "command-failed",
-                    "Операция тулкита завершилась транспортной ошибкой SSH.",
-                    "Проверьте состояние подключения и выполните сверку.",
-                ) from None
-
-            if completed.exit_status is None:
-                raise TransportFailure(
-                    "unreachable",
-                    "SSH-сессия прервалась до завершения команды тулкита.",
-                    "Исход операции на хосте требует сверки.",
-                )
-
-            stdout = (
-                completed.stdout.decode("utf-8", errors="replace")
-                if isinstance(completed.stdout, bytes)
-                else str(completed.stdout or "")
+            completed = await session._run_stdin_command(
+                argv,
+                stdin_payload=stdin_payload,
+                op_label="выполнения операции тулкита",
             )
-            stderr = (
-                completed.stderr.decode("utf-8", errors="replace")
-                if isinstance(completed.stderr, bytes)
-                else str(completed.stderr or "")
-            )
+            stdout = completed.stdout
+            stderr = completed.stderr
 
         lines = [line.strip() for line in stdout.splitlines() if line.strip()]
         if not lines:
@@ -654,33 +619,6 @@ class AsyncSSHScriptExecutor:
         return parsed
 
 
-async def _stat_remote_posix(
-    session: HostSession,
-    path: str,
-) -> tuple[int | None, int | None, int | None, float | None]:
-    if not path.startswith("/") or "\x00" in path:
-        return None, None, None, None
-    command = shlex.join(("/usr/bin/stat", "-c", "%d %i %s %Y", "--", path))
-    try:
-        completed = await session._conn.run(command, check=False)
-    except (asyncssh.Error, ConnectionError, OSError):
-        return None, None, None, None
-    if completed.exit_status != 0:
-        return None, None, None, None
-    out = (
-        completed.stdout.decode("utf-8", errors="replace")
-        if isinstance(completed.stdout, bytes)
-        else str(completed.stdout or "")
-    )
-    parts = out.strip().split()
-    if len(parts) != 4:
-        return None, None, None, None
-    try:
-        return int(parts[0]), int(parts[1]), int(parts[2]), float(parts[3])
-    except ValueError:
-        return None, None, None, None
-
-
 async def _read_single_observed_file(
     session: HostSession,
     entry: DirEntry,
@@ -692,7 +630,7 @@ async def _read_single_observed_file(
     inode: int | None = None
     stat_mtime: float | None = None
     if need_posix_stat:
-        dev, inode, _stat_size, stat_mtime = await _stat_remote_posix(session, entry.path)
+        dev, inode, _stat_size, stat_mtime = await session.stat_posix(entry.path)
     try:
         raw = await session.read_file(entry.path)
     except TransportFailure as exc:
@@ -1064,7 +1002,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> InstallReceipt:
         """Install toolkit at most once for ``(operation_id, server_id)`` with strict readiness checks."""
-        _reject_replay_sentinel(credentials)
+        reject_replay_sentinel(credentials)
         op_key = (intent.operation_id, intent.server_id)
         lock = self._lock_for(intent.operation_id, intent.server_id)
         async with lock:
@@ -1477,7 +1415,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> InstallReceipt:
         """Read-only reconciliation for ``(operation_id, server_id)`` (NEVER runs ``install``)."""
-        _reject_replay_sentinel(credentials)
+        reject_replay_sentinel(credentials)
         op_key = (intent.operation_id, intent.server_id)
         cached = self._confirmed_receipts.get(op_key)
         if cached is not None and cached.outcome in ("ready", "failed_clean", "failed_residual"):
@@ -1675,7 +1613,7 @@ class SystemToolkitInstaller:
         credentials: TransportCredentials,
     ) -> CompensationReceipt:
         """Roll back ONLY the host changes owned by ``(intent.operation_id, intent.server_id)``."""
-        _reject_replay_sentinel(credentials)
+        reject_replay_sentinel(credentials)
         raw_key = credentials.get_ssh_key()
         try:
             with self._resolve_connections(credentials) as (priv_conn, _sftp_conn):
@@ -1839,7 +1777,7 @@ class SystemServerRemover:
         tags: tuple[str, ...] = ("host",),
     ) -> ServerRemovalResult:
         """Remove toolkit resources owned by ``server_id`` using ``manifest_version`` instructions."""
-        _reject_replay_sentinel(credentials)
+        reject_replay_sentinel(credentials)
         raw_key = credentials.get_ssh_key()
         req = {
             "command": "uninstall",

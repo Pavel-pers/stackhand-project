@@ -9,15 +9,15 @@ Shared foundation for:
 from __future__ import annotations
 
 import json
-import math
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any, Literal, TypeGuard
+from typing import Any, Literal
 
-from .probe import (
+from ._common import format_utc_iso, is_finite_number, is_non_empty_str
+from .boundaries import (
     FirstRecordEvidence,
     ObservedSourceFile,
     SourceFileBoundaries,
@@ -87,29 +87,14 @@ _DOCKER_CONTAINER_MEASUREMENTS = frozenset(
 )
 
 
-def _is_finite_number(value: Any) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
-
-
-def _is_non_empty_str(value: Any) -> TypeGuard[str]:
-    return isinstance(value, str) and bool(value.strip())
-
-
 def _to_unix_seconds(value: float | datetime, label: str) -> float:
     if isinstance(value, datetime):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError(f"{label} должен быть datetime с часовым поясом.")
         return value.astimezone(UTC).timestamp()
-    if _is_finite_number(value):
+    if is_finite_number(value):
         return float(value)
     raise TypeError(f"{label} должен быть числом Unix UTC или timezone-aware datetime.")
-
-
-def _format_utc_iso(ts: float) -> str:
-    dt = datetime.fromtimestamp(float(ts), tz=UTC)
-    if dt.microsecond == 0:
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return dt.isoformat().replace("+00:00", "Z")
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +163,7 @@ class ParsedObservation:
     def source_pos(self) -> str | None:
         for key in ("source_pos", "cursor"):
             val = self.fields.get(key)
-            if _is_non_empty_str(val):
+            if is_non_empty_str(val):
                 return val
         return None
 
@@ -223,13 +208,13 @@ def parse_observation_line(
     fields = decoded.get("fields")
     timestamp = decoded.get("timestamp")
 
-    if not _is_non_empty_str(name):
+    if not is_non_empty_str(name):
         return None, ParseIssue(line_number, "schema_error", "Отсутствует непустое поле name.", stripped)
     if not isinstance(tags, dict):
         return None, ParseIssue(line_number, "schema_error", "Отсутствует объект tags.", stripped)
     if not isinstance(fields, dict) or not fields:
         return None, ParseIssue(line_number, "schema_error", "Отсутствует непустой объект fields.", stripped)
-    if not _is_finite_number(timestamp) or float(timestamp) <= 0:
+    if not is_finite_number(timestamp) or float(timestamp) <= 0:
         return None, ParseIssue(
             line_number, "schema_error", "Поле timestamp должно быть положительным числом Unix UTC.", stripped
         )
@@ -243,7 +228,7 @@ def parse_observation_line(
         normalized_tags[tk] = tv
 
     for req_tag in ("kind", "src", "v"):
-        if not _is_non_empty_str(normalized_tags.get(req_tag)):
+        if not is_non_empty_str(normalized_tags.get(req_tag)):
             return None, ParseIssue(
                 line_number, "schema_error", f"Отсутствует обязательный непустой тег tags.{req_tag}.", stripped
             )
@@ -256,17 +241,17 @@ def parse_observation_line(
         return None, ParseIssue(
             line_number,
             "unsupported_version",
-            f"Неподдерживаемая версия тулкита v={v!r} на метке {_format_utc_iso(float(timestamp))} "
+            f"Неподдерживаемая версия тулкита v={v!r} на метке {format_utc_iso(float(timestamp))} "
             f"(поддерживаются: {', '.join(supported_versions)}).",
             stripped,
         )
 
-    site = normalized_tags.get("site") if _is_non_empty_str(normalized_tags.get("site")) else None
-    target = normalized_tags.get("target") if _is_non_empty_str(normalized_tags.get("target")) else None
-    input_id = normalized_tags.get("input") if _is_non_empty_str(normalized_tags.get("input")) else None
+    site = normalized_tags.get("site") if is_non_empty_str(normalized_tags.get("site")) else None
+    target = normalized_tags.get("target") if is_non_empty_str(normalized_tags.get("target")) else None
+    input_id = normalized_tags.get("input") if is_non_empty_str(normalized_tags.get("input")) else None
 
     record_class_raw = fields.get("record_class")
-    record_class: str | None = str(record_class_raw) if _is_non_empty_str(record_class_raw) else None
+    record_class: str | None = str(record_class_raw) if is_non_empty_str(record_class_raw) else None
     cov_state: CoverageState | None = None
     cov_from: float | None = None
     cov_through: float | None = None
@@ -282,7 +267,7 @@ def parse_observation_line(
             )
         raw_from = fields.get("from")
         raw_through = fields.get("through")
-        if not _is_finite_number(raw_from) or not _is_finite_number(raw_through):
+        if not is_finite_number(raw_from) or not is_finite_number(raw_through):
             return None, ParseIssue(
                 line_number, "schema_error", "В служебной строке coverage обязательны числовые fields.from и fields.through.", stripped
             )
@@ -295,9 +280,9 @@ def parse_observation_line(
         cov_through = float(raw_through)
 
         raw_pos = fields.get("position")
-        cov_position = raw_pos if _is_non_empty_str(raw_pos) else None
+        cov_position = raw_pos if is_non_empty_str(raw_pos) else None
         raw_reason = fields.get("reason")
-        cov_reason = raw_reason if _is_non_empty_str(raw_reason) else None
+        cov_reason = raw_reason if is_non_empty_str(raw_reason) else None
 
         if cov_state == "open":
             if cov_from != cov_through:
@@ -319,7 +304,7 @@ def parse_observation_line(
             )
     else:
         raw_ev_ts = fields.get("event_ts")
-        if _is_finite_number(raw_ev_ts) and float(raw_ev_ts) > 0:
+        if is_finite_number(raw_ev_ts) and float(raw_ev_ts) > 0:
             event_ts = float(raw_ev_ts)
 
     obs = ParsedObservation(
@@ -377,7 +362,7 @@ class CoverageInterval:
     end: float
 
     def __post_init__(self) -> None:
-        if not _is_finite_number(self.start) or not _is_finite_number(self.end) or self.end < self.start:
+        if not is_finite_number(self.start) or not is_finite_number(self.end) or self.end < self.start:
             raise ValueError(f"Некорректный интервал покрытия [{self.start}, {self.end}).")
 
     @property
@@ -386,8 +371,8 @@ class CoverageInterval:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "start": _format_utc_iso(self.start),
-            "end": _format_utc_iso(self.end),
+            "start": format_utc_iso(self.start),
+            "end": format_utc_iso(self.end),
             "start_unix": self.start,
             "end_unix": self.end,
         }
@@ -407,8 +392,8 @@ class CoverageGap:
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
-            "start": _format_utc_iso(self.start),
-            "end": _format_utc_iso(self.end),
+            "start": format_utc_iso(self.start),
+            "end": format_utc_iso(self.end),
             "reason": self.reason,
         }
         if self.src is not None:
@@ -648,22 +633,22 @@ def evaluate_event_coverage(
     for gap in all_gaps:
         if gap.start == gap.end:
             warnings.append(
-                f"Разрыв наблюдения на отметке {_format_utc_iso(gap.start)}: {gap.reason}"
+                f"Разрыв наблюдения на отметке {format_utc_iso(gap.start)}: {gap.reason}"
             )
         else:
             warnings.append(
-                f"Разрыв наблюдения за {_format_utc_iso(gap.start)}–{_format_utc_iso(gap.end)}: {gap.reason}"
+                f"Разрыв наблюдения за {format_utc_iso(gap.start)}–{format_utc_iso(gap.end)}: {gap.reason}"
             )
 
     if not cov_records:
         warnings.append(
             f"Нет служебных записей покрытия (coverage) за окно "
-            f"{_format_utc_iso(w_start)}–{_format_utc_iso(w_end)}; непрерывность не подтверждена."
+            f"{format_utc_iso(w_start)}–{format_utc_iso(w_end)}; непрерывность не подтверждена."
         )
     elif uncovered:
         for iv in uncovered:
             warnings.append(
-                f"Непокрытый участок окна: {_format_utc_iso(iv.start)}–{_format_utc_iso(iv.end)}."
+                f"Непокрытый участок окна: {format_utc_iso(iv.start)}–{format_utc_iso(iv.end)}."
             )
     elif len(covered) > 1 and not all_gaps:
         warnings.append(
@@ -709,9 +694,9 @@ def evaluate_periodic_coverage(
     w_end = _to_unix_seconds(window_end, "window_end")
     if w_end <= w_start:
         raise ValueError("window_end должен быть строго больше window_start.")
-    if not _is_finite_number(expected_step_s) or float(expected_step_s) <= 0:
+    if not is_finite_number(expected_step_s) or float(expected_step_s) <= 0:
         raise ValueError("expected_step_s должен быть положительным числом секунд.")
-    if not _is_finite_number(tolerance_factor) or float(tolerance_factor) < 1.0:
+    if not is_finite_number(tolerance_factor) or float(tolerance_factor) < 1.0:
         raise ValueError("tolerance_factor должен быть не меньше 1.0.")
 
     step = float(expected_step_s)
@@ -735,7 +720,7 @@ def evaluate_periodic_coverage(
 
     if not domain_events:
         warnings.append(
-            f"Нет периодических наблюдений за окно {_format_utc_iso(w_start)}–{_format_utc_iso(w_end)}."
+            f"Нет периодических наблюдений за окно {format_utc_iso(w_start)}–{format_utc_iso(w_end)}."
         )
         return CoverageEvaluation(
             window_start=w_start,
@@ -757,7 +742,7 @@ def evaluate_periodic_coverage(
     if seg_start > w_start:
         warnings.append(
             f"Начало окна не покрыто периодическими замерами: "
-            f"{_format_utc_iso(w_start)}–{_format_utc_iso(seg_start)}."
+            f"{format_utc_iso(w_start)}–{format_utc_iso(seg_start)}."
         )
 
     prev = timestamps[0]
@@ -771,7 +756,7 @@ def evaluate_periodic_coverage(
             )
             gaps.append(CoverageGap(start=prev, end=ts, reason=reason, src=src, site=site, target=target))
             warnings.append(
-                f"Разрыв периодического ряда {_format_utc_iso(prev)}–{_format_utc_iso(ts)}: {reason}"
+                f"Разрыв периодического ряда {format_utc_iso(prev)}–{format_utc_iso(ts)}: {reason}"
             )
             seg_start = ts
         prev = ts
@@ -782,7 +767,7 @@ def evaluate_periodic_coverage(
     if seg_end < w_end:
         warnings.append(
             f"Конец окна не покрыт периодическими замерами: "
-            f"{_format_utc_iso(seg_end)}–{_format_utc_iso(w_end)}."
+            f"{format_utc_iso(seg_end)}–{format_utc_iso(w_end)}."
         )
 
     covered = tuple(segments)
@@ -858,32 +843,32 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
     if entry.src == "cpu":
         # H-P4-T04: percentage CPU requires 2nd comparable sample (usage_* in 0..100).
         return any(
-            _is_finite_number(fields.get(k)) and 0.0 <= float(fields[k]) <= 100.0
+            is_finite_number(fields.get(k)) and 0.0 <= float(fields[k]) <= 100.0
             for k in _CPU_PERCENT_FIELDS
         )
 
     if entry.src == "mem":
-        return any(_is_finite_number(fields.get(k)) for k in _MEM_FIELDS)
+        return any(is_finite_number(fields.get(k)) for k in _MEM_FIELDS)
 
     if entry.src == "diskio":
-        return any(_is_finite_number(fields.get(k)) for k in _DISKIO_FIELDS)
+        return any(is_finite_number(fields.get(k)) for k in _DISKIO_FIELDS)
 
     if entry.src == "gpu":
-        return any(_is_finite_number(fields.get(k)) for k in _GPU_FIELDS)
+        return any(is_finite_number(fields.get(k)) for k in _GPU_FIELDS)
 
     if entry.src == "volumes":
-        return any(_is_finite_number(fields.get(k)) for k in _VOLUME_FIELDS)
+        return any(is_finite_number(fields.get(k)) for k in _VOLUME_FIELDS)
 
     if entry.src == "dirs":
-        return any(_is_finite_number(fields.get(k)) for k in ("size_bytes", "size", "count", "logical_bytes"))
+        return any(is_finite_number(fields.get(k)) for k in ("size_bytes", "size", "count", "logical_bytes"))
 
     if entry.src == "process":
-        return any(_is_finite_number(val) for key, val in fields.items() if key != "record_class")
+        return any(is_finite_number(val) for key, val in fields.items() if key != "record_class")
 
     if entry.src == "jobs":
         if isinstance(fields.get("jobs"), list):
             return True
-        if _is_finite_number(fields.get("jobs_count")) and float(fields["jobs_count"]) >= 0:
+        if is_finite_number(fields.get("jobs_count")) and float(fields["jobs_count"]) >= 0:
             return True
         if isinstance(fields.get("jobs_json"), str):
             try:
@@ -896,7 +881,7 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
         # H-P4-T04: readable empty dir emits status="ok" & file_count=0; unreadable dir emits no valid snapshot.
         if fields.get("status") != "ok":
             return False
-        if _is_finite_number(fields.get("file_count")) and float(fields["file_count"]) >= 0:
+        if is_finite_number(fields.get("file_count")) and float(fields["file_count"]) >= 0:
             return True
         if isinstance(fields.get("files_json"), str):
             try:
@@ -907,7 +892,7 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
 
     if entry.src == "web_probe":
         return any(
-            k in fields and (_is_finite_number(fields[k]) or _is_non_empty_str(fields[k]))
+            k in fields and (is_finite_number(fields[k]) or is_non_empty_str(fields[k]))
             for k in _WEB_PROBE_FIELDS
         )
 
@@ -915,21 +900,21 @@ def _validate_entry_periodic_observation(obs: ParsedObservation, entry: SourceMa
         # Empty Docker Engine requires fresh `docker` metric with `n_containers >= 0` (NOT just n_containers_running=0).
         if obs.name == "docker":
             n_containers = fields.get("n_containers")
-            return _is_finite_number(n_containers) and float(n_containers) >= 0
+            return is_finite_number(n_containers) and float(n_containers) >= 0
         if obs.name == "docker_container_status":
             return any(
-                _is_finite_number(val) or isinstance(val, bool) or _is_non_empty_str(val)
+                is_finite_number(val) or isinstance(val, bool) or is_non_empty_str(val)
                 for val in fields.values()
             )
         if (
             obs.name in _DOCKER_CONTAINER_MEASUREMENTS
-            or _is_non_empty_str(obs.tags.get("container_name"))
-            or _is_non_empty_str(obs.tags.get("container_id"))
+            or is_non_empty_str(obs.tags.get("container_name"))
+            or is_non_empty_str(obs.tags.get("container_id"))
         ):
-            return any(_is_finite_number(val) for val in fields.values())
+            return any(is_finite_number(val) for val in fields.values())
         return False
 
-    return any(_is_finite_number(v) or _is_non_empty_str(v) for v in fields.values())
+    return any(is_finite_number(v) or is_non_empty_str(v) for v in fields.values())
 
 
 def _lookup_boundary(
@@ -1032,7 +1017,7 @@ def verify_manifest_readiness(
                 if obs.is_coverage:
                     if obs.coverage_state == "open":
                         record_kind = "coverage_open"
-                elif any(_is_finite_number(v) or _is_non_empty_str(v) for v in obs.fields.values()):
+                elif any(is_finite_number(v) or is_non_empty_str(v) for v in obs.fields.values()):
                     record_kind = "event"
 
             if record_kind is None:
@@ -1044,7 +1029,7 @@ def verify_manifest_readiness(
                 src=entry.src,
                 kind=entry.kind,
                 v=entry.v,
-                observed=_format_utc_iso(obs.effective_ts),
+                observed=format_utc_iso(obs.effective_ts),
                 new_write=True,
                 record_kind=record_kind,
                 confirmed_mono_s=mono,
@@ -1163,13 +1148,13 @@ def project_monthly_volume(
     threshold triggers first and ``estimated_depth_days`` drops strictly below ``max_archives``
     calendar days (``depth_less_than_archive_days = True``).
     """
-    if not _is_finite_number(elapsed_seconds) or float(elapsed_seconds) <= 0:
+    if not is_finite_number(elapsed_seconds) or float(elapsed_seconds) <= 0:
         raise ValueError("elapsed_seconds должен быть положительным числом секунд.")
     if isinstance(rotation_max_size_bytes, bool) or rotation_max_size_bytes <= 0:
         raise ValueError("rotation_max_size_bytes должен быть положительным целым числом.")
     if isinstance(rotation_interval_seconds, bool) or rotation_interval_seconds <= 0:
         raise ValueError("rotation_interval_seconds должен быть положительным целым числом.")
-    if not _is_finite_number(days_per_month) or float(days_per_month) <= 0:
+    if not is_finite_number(days_per_month) or float(days_per_month) <= 0:
         raise ValueError("days_per_month должен быть положительным числом.")
 
     elapsed = float(elapsed_seconds)

@@ -281,6 +281,8 @@ from .projections import (
 )
 from .prompts import (
     AVAILABLE_PROMPT_CANDIDATES,
+    BASELINE_PROMPT_CANDIDATE_ALIASES,
+    BASELINE_PROMPT_CANDIDATE_LABEL,
     CURATOR_PROMPT_PATH,
     INSPECTOR_PROMPT_PATH,
     LOCAL_AGENT_PROMPT_PATH,
@@ -288,6 +290,7 @@ from .prompts import (
     PROMPT_CANDIDATE_ENV_VAR,
     PROMPT_CANDIDATES_DIR,
     PROMPTS_DIR,
+    discover_prompt_candidates,
     list_prompt_candidates,
     load_curator_prompt,
     load_inspector_prompt,
@@ -297,6 +300,7 @@ from .prompts import (
     load_prompt_set,
     load_role_prompt,
     resolve_prompt_candidate,
+    resolve_prompt_candidate_label,
 )
 from .roles import (
     GRAPH_SPECS,
@@ -437,6 +441,8 @@ __all__ = [
     "ADDED_CLOSE_MESSAGE",
     "ANSWER_LIMIT_USER_MESSAGE",
     "AVAILABLE_PROMPT_CANDIDATES",
+    "BASELINE_PROMPT_CANDIDATE_ALIASES",
+    "BASELINE_PROMPT_CANDIDATE_LABEL",
     "CARD_DECLINED_USER_MESSAGE",
     "CLOSE_TECHNICAL_MESSAGES",
     "CONSENT_HANDOFF_A05_MESSAGE",
@@ -686,6 +692,7 @@ __all__ = [
     "consent_payload_to_dict",
     "count_words",
     "create_initial_add_state",
+    "discover_prompt_candidates",
     "dispatch_turn",
     "drive_wait_step",
     "dumps_diagnostic_json",
@@ -763,6 +770,7 @@ __all__ = [
     "project_orchestrator_servers",
     "resolve_delegate_target",
     "resolve_prompt_candidate",
+    "resolve_prompt_candidate_label",
     "resolve_schema_node",
     "role_action_schemas",
     "role_action_validators",

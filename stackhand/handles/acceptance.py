@@ -19,21 +19,15 @@ from typing import Any, Literal, cast
 
 from .catalog import HANDLES_BY_NAME, HandleKind, TagFamily
 from .installer_script import (
-    INFLUXDATA_APT_LIST_PATH,
-    INFLUXDATA_KEYRING_PATH,
     PROTECTED_PATHS,
     TOOLKIT_COLLECTORS_DIR,
-    TOOLKIT_CONFIG_DIR,
-    TOOLKIT_CURSOR_DIR,
     TOOLKIT_INSTANCE_STATE_PATH,
     TOOLKIT_LOG_DIR,
     TOOLKIT_MANIFEST_PATH,
-    TOOLKIT_STATE_DIR,
     TOOLKIT_TELEGRAF_DROPIN_PATH,
-    TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
 )
 from .observations import parse_observation_line
-from .profiles import ALL_17_SOURCES, ToolkitManifest
+from .profiles import ALL_17_SOURCES, toolkit_owned_file_inventory
 from .results import HandleError, Observation
 
 H15_LEDGER_SCHEMA_VERSION = "h15-acceptance-ledger-v1"
@@ -87,15 +81,6 @@ _VALID_INPUT_ORIGINS: frozenset[str] = frozenset(
 )
 _VALID_OUTCOME_KINDS: frozenset[str] = frozenset({"observation", "handle_error"})
 _VALID_H12_NAMES: frozenset[str] = frozenset(H12_PROMOTED_HANDLES)
-
-_COLLECTOR_FILENAMES: tuple[str, ...] = (
-    "stackhand-dirs.py",
-    "stackhand-jobs.py",
-    "stackhand-backup-files.py",
-    "stackhand-journal-execd.py",
-    "stackhand-web-errors-execd.py",
-    "stackhand-docker-events-execd.py",
-)
 
 _PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _SHADOW_HASH_RE = re.compile(r"\$(?:1|2[aby]?|5|6|y)\$[A-Za-z0-9./$+=]{12,}")
@@ -151,40 +136,6 @@ def assert_no_ledger_secrets(payload: Any, *, context: str = "ledger") -> None:
     if isinstance(payload, (list, tuple)):
         for idx, item in enumerate(payload):
             assert_no_ledger_secrets(item, context=f"{context}[{idx}]")
-
-
-def toolkit_owned_file_inventory(manifest: ToolkitManifest | None = None) -> tuple[str, ...]:
-    """Return canonical sorted paths owned by the Stackhand toolkit for Group E cleanup auditing.
-
-    Guaranteed to exclude all ``PROTECTED_PATHS`` (E07/H05 stand stubs and sudoers).
-    """
-    paths: set[str] = {
-        INFLUXDATA_KEYRING_PATH,
-        INFLUXDATA_APT_LIST_PATH,
-        TOOLKIT_CONFIG_DIR,
-        TOOLKIT_MANIFEST_PATH,
-        TOOLKIT_STATE_DIR,
-        TOOLKIT_INSTANCE_STATE_PATH,
-        TOOLKIT_CURSOR_DIR,
-        TOOLKIT_COLLECTORS_DIR,
-        TOOLKIT_LOG_DIR,
-        TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
-        TOOLKIT_TELEGRAF_DROPIN_PATH,
-    }
-    for script_name in _COLLECTOR_FILENAMES:
-        paths.add(f"{TOOLKIT_COLLECTORS_DIR}/{script_name}")
-
-    sources = (
-        manifest.active_sources
-        if manifest is not None
-        else tuple(spec.src for spec in ALL_17_SOURCES)
-    )
-    log_dir = manifest.log_dir if manifest is not None else TOOLKIT_LOG_DIR
-    for src in sources:
-        paths.add(f"{log_dir}/{src}.jsonl")
-
-    paths.difference_update(PROTECTED_PATHS)
-    return tuple(sorted(paths))
 
 
 @dataclass(frozen=True)

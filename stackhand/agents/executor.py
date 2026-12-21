@@ -44,8 +44,6 @@ from .observability import (
     ToolClass,
     build_safe_tool_input,
     build_safe_tool_output,
-    call_method_with_supported_kwargs,
-    call_with_supported_kwargs,
     classify_tool_name,
     emit_ssh_attempts_to_sink,
     extract_telemetry_meta_dict,
@@ -631,9 +629,7 @@ class JournalStoreDispatchSink:
         eff_parent = parent_context if parent_context is not None else (
             meta.parent_context if meta is not None else None
         )
-        call_method_with_supported_kwargs(
-            self._store,
-            "record_tool_started",
+        self._store.record_tool_started(
             session_id,
             call_id=call_id,
             name=name,
@@ -683,9 +679,7 @@ class JournalStoreDispatchSink:
         eff_parent = parent_context if parent_context is not None else (
             meta.parent_context if meta is not None else None
         )
-        call_method_with_supported_kwargs(
-            self._store,
-            "record_tool_rejected",
+        self._store.record_tool_rejected(
             session_id,
             reason=reason,
             format_valid=format_valid,
@@ -743,9 +737,7 @@ class JournalStoreDispatchSink:
             meta.parent_context if meta is not None else None
         )
         safe_wire = str(redact_secrets(wire_str)) if wire_str is not None else None
-        pos = call_method_with_supported_kwargs(
-            self._store,
-            "record_tool_finished",
+        pos = self._store.record_tool_finished(
             session_id,
             call_id=call_id,
             name=name,
@@ -1257,8 +1249,7 @@ def _handle_pre_execution(
     if at_model_call_ceiling:
         if event_sink is not None:
             rej_name = inspection.recognized_name or inspection.raw_name
-            call_with_supported_kwargs(
-                event_sink.on_tool_rejected,
+            event_sink.on_tool_rejected(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1324,8 +1315,7 @@ def _handle_pre_execution(
 
         if event_sink is not None:
             rej_name = inspection.recognized_name or inspection.raw_name
-            call_with_supported_kwargs(
-                event_sink.on_tool_rejected,
+            event_sink.on_tool_rejected(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1425,8 +1415,7 @@ def _handle_pre_execution(
     # Special transition 7a: Orchestrator 8th valid ask-user -> question_limit before showing
     if role == "orchestrator" and action_name == "ask-user" and remaining == 0:
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_rejected,
+            event_sink.on_tool_rejected(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1477,8 +1466,7 @@ def _handle_pre_execution(
         and state.curator_branch == "after_third_card_remark"
     ):
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_rejected,
+            event_sink.on_tool_rejected(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1528,8 +1516,7 @@ def _handle_pre_execution(
         quota_prob = problem_quota_exceeded()
 
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_rejected,
+            event_sink.on_tool_rejected(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1726,8 +1713,7 @@ def _finalize_admitted_execution(
             telemetry_meta=telemetry_meta,
         )
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1807,8 +1793,7 @@ def _finalize_admitted_execution(
             error_dict = json.loads(wire_str)
             safe_output = build_safe_tool_output(action_name, "error", error=error_dict)
             if event_sink is not None:
-                call_with_supported_kwargs(
-                    event_sink.on_tool_finished,
+                event_sink.on_tool_finished(
                     session_id=session_id,
                     role=role,
                     turn_id=turn_id,
@@ -1873,8 +1858,7 @@ def _finalize_admitted_execution(
 
         safe_output = build_safe_tool_output(action_name, "ok", result=res_obj)
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -1942,8 +1926,7 @@ def _finalize_admitted_execution(
             "delivered_count": state.quotas.delivered_final_replies,
         }
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2010,8 +1993,7 @@ def _finalize_admitted_execution(
         question_text = str(raw_args["question"])
         res_payload_q = {"question": question_text}
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2068,8 +2050,7 @@ def _finalize_admitted_execution(
         if esc_kind is not None:
             res_payload["kind"] = esc_kind
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2118,8 +2099,7 @@ def _finalize_admitted_execution(
         state.handoff_to_curator(artifact)
         res_payload_submit = {"artifact": artifact.to_wire_dict()}
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2163,8 +2143,7 @@ def _finalize_admitted_execution(
         revision = state.curator_quotas.shown_cards
         res_payload_card = {"revision": revision, "card": card.to_public_dict()}
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2223,8 +2202,7 @@ def _finalize_admitted_execution(
         _set_session_closed(state, session_state, "deny")
         res_payload_deny = {"reason": reason_text}
         if event_sink is not None:
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role=role,
                 turn_id=turn_id,
@@ -2444,8 +2422,7 @@ def _prepare_admitted_execution(
 
     started_mono_ns = time.monotonic_ns()
     if event_sink is not None:
-        call_with_supported_kwargs(
-            event_sink.on_tool_started,
+        event_sink.on_tool_started(
             session_id=session_id,
             role=role,
             turn_id=turn_id,
@@ -2710,8 +2687,7 @@ def apply_delegate_result(
         )
         if error is not None:
             error_dict = json.loads(error.wire())
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role="orchestrator",
                 turn_id=turn_id,
@@ -2744,8 +2720,7 @@ def apply_delegate_result(
                     ),
                 }
             )
-            call_with_supported_kwargs(
-                event_sink.on_tool_finished,
+            event_sink.on_tool_finished(
                 session_id=session_id,
                 role="orchestrator",
                 turn_id=turn_id,

@@ -7,10 +7,9 @@ Directly integrates:
 - H-P14 (`stackhand.handles.telemetry`): `collect_ssh_attempts`, `SshConnectAttempt`,
   `HandleTelemetryMeta`, `SafeCoverageBounds`, `HandleExecutionOutcome`,
   `build_validation_error_meta`.
-- U (`stackhand.app.journal.JournalStore`): forward-compatible signature-checked dispatch to
+- U (`stackhand.app.journal.JournalStore`): direct statically-typed dispatch to
   `record_turn_started`, `record_turn_finished`, `record_state_read`, `record_state_write`,
-  `record_ssh_attempt`, `close_interrupted_tool_span`, and extended kwargs on existing `record_*`
-  methods (automatically activating full U methods once Group U merges).
+  `record_ssh_attempt`, and `close_interrupted_tool_span`.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import hashlib
 import inspect
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -242,13 +240,6 @@ _SAFE_TELEMETRY_META_KEYS: tuple[str, ...] = (
     "pre_execution_invalid_param",
 )
 
-# Local fallback SSH-attempt collector used alongside H-P14 `collect_ssh_attempts()`.
-_LOCAL_SSH_ATTEMPTS: ContextVar[list[dict[str, Any]] | None] = ContextVar(
-    "_stackhand_agents_local_ssh_attempts",
-    default=None,
-)
-
-
 def is_replay_sentinel_credentials(creds: Any) -> bool:
     """Return True iff ``creds`` is an explicit 04.6 in-memory replay sentinel."""
     if creds is None:
@@ -294,44 +285,16 @@ def normalize_ssh_attempt_record(raw: Any) -> dict[str, Any]:
     }
 
 
-def record_local_ssh_attempt(
-    *,
-    attempt_no: int,
-    outcome: str,
-    duration_ns: int | None = None,
-    terminates_retry: bool = False,
-    error_code: str | None = None,
-) -> None:
-    """Append an SSH attempt to the active local collector (useful in unit tests / pre-H-P14)."""
-    bucket = _LOCAL_SSH_ATTEMPTS.get()
-    if bucket is not None:
-        bucket.append(
-            normalize_ssh_attempt_record(
-                {
-                    "attempt_no": attempt_no,
-                    "outcome": outcome,
-                    "duration_ns": duration_ns,
-                    "terminates_retry": terminates_retry,
-                    "error_code": error_code,
-                }
-            )
-        )
-
-
 @contextmanager
 def collect_ssh_attempts_compat() -> Iterator[list[dict[str, Any]]]:
-    """Collect normalized SSH connect attempts from H-P14 ``collect_ssh_attempts`` and local collector."""
+    """Collect normalized SSH connect attempts from H-P14 ``collect_ssh_attempts``."""
     collected: list[dict[str, Any]] = []
 
     def _on_handle_attempt(attempt: SshConnectAttempt) -> None:
         collected.append(normalize_ssh_attempt_record(attempt))
 
-    token = _LOCAL_SSH_ATTEMPTS.set(collected)
-    try:
-        with collect_ssh_attempts(observer=_on_handle_attempt):
-            yield collected
-    finally:
-        _LOCAL_SSH_ATTEMPTS.reset(token)
+    with collect_ssh_attempts(observer=_on_handle_attempt):
+        yield collected
 
 
 def extract_telemetry_meta_dict(raw_result: Any) -> dict[str, Any] | None:
@@ -577,66 +540,6 @@ def build_safe_tool_output(
 
     assert_no_secrets(safe)
     return safe
-
-
-# ---------------------------------------------------------------------------
-# Feature-Detected Safe Invocation Helper for JournalStore / External Sinks
-# ---------------------------------------------------------------------------
-
-
-def call_with_supported_kwargs(
-    fn: Callable[..., Any],
-    *args: Any,
-    **kwargs: Any,
-) -> Any:
-    """Invoke ``fn(*args, **filtered_kwargs)``, dropping unsupported kwargs when target predates OD-002."""
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return fn(*args, **kwargs)
-
-    params = sig.parameters
-    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return fn(*args, **kwargs)
-
-    accepted = {k: v for k, v in kwargs.items() if k in params}
-    return fn(*args, **accepted)
-
-
-def call_method_with_supported_kwargs(
-    obj: Any,
-    method_name: str,
-    *args: Any,
-    **kwargs: Any,
-) -> Any:
-    """Invoke ``getattr(obj, method_name)(*args, **filtered_kwargs)``, handling monkeypatched ``**kwargs`` wrappers."""
-    fn = getattr(obj, method_name)
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return fn(*args, **kwargs)
-
-    params = sig.parameters
-    if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        accepted = {k: v for k, v in kwargs.items() if k in params}
-        return fn(*args, **accepted)
-
-    # If the instance attribute was monkeypatched with a `(*args, **kwargs)` wrapper around the
-    # underlying class method, inspect the class method signature so unsupported OD-002 kwargs
-    # are filtered BEFORE invoking the wrapper.
-    cls_fn = getattr(type(obj), method_name, None)
-    if callable(cls_fn) and cls_fn is not fn:
-        try:
-            cls_sig = inspect.signature(cls_fn)
-        except (TypeError, ValueError):
-            cls_sig = None
-        if cls_sig is not None and not any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in cls_sig.parameters.values()
-        ):
-            accepted = {k: v for k, v in kwargs.items() if k in cls_sig.parameters}
-            return fn(*args, **accepted)
-
-    return fn(*args, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -1160,11 +1063,7 @@ class JournalStoreRoleTurnEventSink:
         ts: datetime | str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> Any:
-        fn = getattr(self._store, "record_turn_started", None)
-        if not callable(fn):
-            return None
-        return call_with_supported_kwargs(
-            fn,
+        return self._store.record_turn_started(
             scope_kind,
             scope_id,
             role=normalize_role_name(role),
@@ -1206,11 +1105,7 @@ class JournalStoreRoleTurnEventSink:
         ts: datetime | str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> Any:
-        fn = getattr(self._store, "record_turn_finished", None)
-        if not callable(fn):
-            return None
-        return call_with_supported_kwargs(
-            fn,
+        return self._store.record_turn_finished(
             scope_kind,
             scope_id,
             role=normalize_role_name(role),
@@ -1254,11 +1149,7 @@ class JournalStoreRoleTurnEventSink:
         ts: datetime | str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> Any:
-        fn = getattr(self._store, "record_state_read", None)
-        if not callable(fn):
-            return None
-        return call_with_supported_kwargs(
-            fn,
+        return self._store.record_state_read(
             scope_kind,
             scope_id,
             scope=scope,
@@ -1298,16 +1189,12 @@ class JournalStoreRoleTurnEventSink:
         ts: datetime | str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> Any:
-        fn = getattr(self._store, "record_state_write", None)
-        if not callable(fn):
-            return None
-        return call_with_supported_kwargs(
-            fn,
+        return self._store.record_state_write(
             scope_kind,
             scope_id,
             scope=scope,
             role=normalize_role_name(role),
-            turn_id=turn_id,
+            turn_id=cast(str, turn_id),
             run_id=run_id,
             call_id=call_id,
             phase=phase,
@@ -1340,9 +1227,6 @@ class JournalStoreRoleTurnEventSink:
         ts: datetime | str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> Any:
-        fn = getattr(self._store, "record_ssh_attempt", None)
-        if not callable(fn):
-            return None
         norm = normalize_ssh_attempt_record(
             {
                 "attempt_no": attempt_no,
@@ -1352,8 +1236,7 @@ class JournalStoreRoleTurnEventSink:
                 "error_code": error_code,
             }
         )
-        return call_with_supported_kwargs(
-            fn,
+        return self._store.record_ssh_attempt(
             scope_kind,
             scope_id,
             attempt_no=norm["attempt_no"],
@@ -1378,19 +1261,16 @@ class JournalStoreRoleTurnEventSink:
         run_id: str | None = None,
         closed_event_id: str | None = None,
     ) -> bool:
-        fn = getattr(self._store, "close_interrupted_tool_span", None)
-        if not callable(fn):
-            return False
-        res = call_with_supported_kwargs(
-            fn,
-            scope_kind,
-            scope_id,
-            run_id=run_id,
-            call_id=call_id,
-            close_reason=close_reason,
-            closed_event_id=closed_event_id,
+        return bool(
+            self._store.close_interrupted_tool_span(
+                scope_kind,
+                scope_id,
+                run_id=run_id,
+                call_id=call_id,
+                close_reason=close_reason,
+                closed_event_id=closed_event_id,
+            )
         )
-        return bool(res)
 
 
 class CompositeRoleTurnEventSink:
@@ -1624,8 +1504,6 @@ __all__ = [
     "build_safe_tool_input",
     "build_safe_tool_output",
     "build_validation_error_meta",
-    "call_method_with_supported_kwargs",
-    "call_with_supported_kwargs",
     "classify_tool_name",
     "collect_ssh_attempts",
     "collect_ssh_attempts_compat",
@@ -1642,7 +1520,6 @@ __all__ = [
     "normalize_role_name",
     "normalize_ssh_attempt_outcome",
     "normalize_ssh_attempt_record",
-    "record_local_ssh_attempt",
     "role_scope_for_role",
     "safe_summary_sha256",
 ]

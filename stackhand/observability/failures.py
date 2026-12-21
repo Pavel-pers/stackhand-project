@@ -45,6 +45,12 @@ from stackhand.observability.pointer import (
     resolve_evidence_pointer,
     strict_json_equal,
 )
+from stackhand.observability.redaction import (
+    PEM_BLOCK_RE,
+    PEM_OR_OPENSSH_RE,
+    PEM_TRUNCATED_RE,
+    SSH_PUBLIC_KEY_WITH_COMMENT_RE,
+)
 from stackhand.observability.safe_log import contains_secret_or_forbidden_material
 
 # ---------------------------------------------------------------------------
@@ -71,27 +77,10 @@ _IPV4_RE = re.compile(
 _IPV4_SANITIZE_RE = re.compile(
     r"(?<!\d)(?<!\d\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\d)(?!\.\d)"
 )
-_PEM_BLOCK_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----"
-    r".*?"
-    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----",
-    re.IGNORECASE | re.DOTALL,
-)
-_PEM_TRUNCATED_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----"
-    r"(?:[ \t]*\r?\n[A-Za-z0-9+/=]{16,})*",
-    re.IGNORECASE,
-)
-_PEM_OR_OPENSSH_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"OPENSSH PRIVATE KEY",
-    re.IGNORECASE,
-)
-_SSH_PUBLIC_KEY_SANITIZE_RE = re.compile(
-    r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}"
-    r"(?:[ \t]+[A-Za-z0-9._%+-]+@[A-Za-z0-9._-]+)?"
-)
+_PEM_BLOCK_RE = PEM_BLOCK_RE
+_PEM_TRUNCATED_RE = PEM_TRUNCATED_RE
+_PEM_OR_OPENSSH_RE = PEM_OR_OPENSSH_RE
+_SSH_PUBLIC_KEY_SANITIZE_RE = SSH_PUBLIC_KEY_WITH_COMMENT_RE
 _AUTH_HEADER_SANITIZE_RE = re.compile(
     r"\bauthorization\s*[:=]\s*(?:bearer|basic)\s+(\S+)",
     re.IGNORECASE,

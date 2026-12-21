@@ -68,7 +68,6 @@ from .observability import (
     StateWritePhase,
     TelemetryParentContext,
     build_child_parent_context,
-    call_with_supported_kwargs,
     compose_turn_event_sinks,
     is_replay_propagating_exception,
     make_journal_turn_event_sink,
@@ -326,19 +325,19 @@ class CompositeDispatchEventSink:
 
     def on_tool_started(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_tool_started, **kwargs)
+            sink.on_tool_started(**kwargs)
 
     def on_tool_rejected(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_tool_rejected, **kwargs)
+            sink.on_tool_rejected(**kwargs)
 
     def on_tool_finished(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_tool_finished, **kwargs)
+            sink.on_tool_finished(**kwargs)
 
     def on_system_error(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_system_error, **kwargs)
+            sink.on_system_error(**kwargs)
 
 
 def compose_turn_observers(*observers: TurnObserver | None) -> TurnObserver | None:
@@ -996,21 +995,9 @@ def begin_role_turn(
 
     started_event_id = _extract_event_id(started_res)
     turn_span_id = getattr(started_res, "span_id", None) if not isinstance(started_res, str) else None
-    turn_span_obj: Any = None
-    if journal is not None:
-        lookup_fn = getattr(journal, "get_active_turn_span", None)
-        if callable(lookup_fn):
-            turn_span_obj = call_with_supported_kwargs(
-                lookup_fn,
-                scope_kind=scope_kind,
-                scope_id=session_id,
-                run_id=run_id,
-                turn_id=turn_id,
-            )
     child_parent_ctx = build_child_parent_context(
         parent_context,
         span_id=turn_span_id if isinstance(turn_span_id, str) else None,
-        span_obj=turn_span_obj,
     )
     return RoleTurnHandle(
         scope_kind=scope_kind,
@@ -1296,8 +1283,7 @@ async def execute_role_turn(
         )
 
     # IMPORTANT (O-02 п. 1): Never stuff parent_context trace_id/span_id into child trace_id/span_id!
-    turn_context = call_with_supported_kwargs(
-        TurnContext,
+    turn_context = TurnContext(
         session_id=session_id,
         role=role,
         turn_id=turn_id,
@@ -1313,7 +1299,6 @@ async def execute_role_turn(
         fixture_ref=fixture_ref,
         trace_id=trace_id,
         span_id=span_id,
-        parent_context=turn_handle.child_parent_context,
     )
 
     # Step 2: Run I-3 TurnRunner (context gate -> atomic admission -> POST + max 1 network retry).

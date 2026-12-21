@@ -82,7 +82,7 @@ HandleLookupCallable = Callable[
 HandleCatalogSource = HandleCatalogProtocol | HandleLookupCallable
 
 
-def normalize_working_handle_families(tags: Iterable[str]) -> frozenset[str]:
+def normalize_working_handle_families(tags: Iterable[str]) -> frozenset[HandleFamily]:
     """Resolve supported H01 working handle families from server tags.
 
     `host` is always present for any onboarded Linux server.
@@ -90,7 +90,7 @@ def normalize_working_handle_families(tags: Iterable[str]) -> frozenset[str]:
     `docker` enables `docker`.
     `unsupported:*` and unknown tags add zero handle families.
     """
-    families: set[str] = {"host"}
+    families: set[HandleFamily] = {"host"}
     for tag in tags:
         if tag in WEB_COMPATIBLE_TAGS:
             families.add("web")

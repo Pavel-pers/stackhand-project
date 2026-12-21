@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import MappingProxyType
 
+from .boundaries import FileBoundary, SourceFileBoundaries
 from .catalog import format_iso_datetime
-from .probe import FileBoundary, SourceFileBoundaries
 from .profiles import DEFAULT_LOG_DIR, SOURCES_BY_NAME
 from .ssh import InstallPolicy, ProfileInstallPolicies
 

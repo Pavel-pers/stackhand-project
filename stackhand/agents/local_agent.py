@@ -71,8 +71,6 @@ from .observability import (
     RoleTurnEventSink,
     TelemetryParentContext,
     build_validation_error_meta,
-    call_method_with_supported_kwargs,
-    call_with_supported_kwargs,
     collect_ssh_attempts_compat,
     compose_turn_event_sinks,
     extract_telemetry_meta_dict,
@@ -311,9 +309,7 @@ class JournalStoreAgentRunSink:
         fixture_ref: str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        call_method_with_supported_kwargs(
-            self._store,
-            "record_agent_started",
+        self._store.record_agent_started(
             session_id,
             run_id=run_id,
             parent_call_id=parent_call_id,
@@ -349,9 +345,7 @@ class JournalStoreAgentRunSink:
         duration_reason: str | None = None,
         parent_context: TelemetryParentContext | None = None,
     ) -> None:
-        call_method_with_supported_kwargs(
-            self._store,
-            "record_agent_finished",
+        self._store.record_agent_finished(
             session_id,
             run_id=run_id,
             parent_call_id=parent_call_id,
@@ -381,11 +375,11 @@ class CompositeAgentRunSink:
 
     def on_agent_started(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_agent_started, **kwargs)
+            sink.on_agent_started(**kwargs)
 
     def on_agent_finished(self, **kwargs: Any) -> None:
         for sink in self._sinks:
-            call_with_supported_kwargs(sink.on_agent_finished, **kwargs)
+            sink.on_agent_finished(**kwargs)
 
 
 def make_journal_agent_run_sink(
@@ -750,42 +744,23 @@ class LocalHandleDispatcher:
                 raise InvalidStateError(
                     f"Real HandleExecutor requires a HostReader to execute {handle_name!r}"
                 )
-            exec_with_tel = getattr(self._executor, "execute_with_telemetry", None)
-            if callable(exec_with_tel):
-                outcome = await exec_with_tel(
-                    handle_name,
-                    typed_args,
-                    reader,
-                    context,
-                    role="local",
-                    tags=server_tags,
-                    timeout_s=effective_timeout,
-                )
-                return HandleExecutionOutput(
-                    result=outcome.result,
-                    is_fixture=False,
-                    fixture_ref=None,
-                    telemetry_meta=outcome.meta.to_safe_dict(),
-                    ssh_attempts=tuple(
-                        normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
-                    ),
-                )
-            with collect_ssh_attempts_compat() as ssh_attempts:
-                real_res = await self._executor.execute(
-                    handle_name,
-                    typed_args,
-                    reader,
-                    context,
-                    role="local",
-                    tags=server_tags,
-                    timeout_s=effective_timeout,
-                )
+            outcome = await self._executor.execute_with_telemetry(
+                handle_name,
+                typed_args,
+                reader,
+                context,
+                role="local",
+                tags=server_tags,
+                timeout_s=effective_timeout,
+            )
             return HandleExecutionOutput(
-                result=real_res,
+                result=outcome.result,
                 is_fixture=False,
                 fixture_ref=None,
-                telemetry_meta=extract_telemetry_meta_dict(real_res),
-                ssh_attempts=tuple(ssh_attempts),
+                telemetry_meta=outcome.meta.to_safe_dict(),
+                ssh_attempts=tuple(
+                    normalize_ssh_attempt_record(item) for item in outcome.ssh_attempts
+                ),
             )
 
         raise NotImplementedError(
@@ -1305,8 +1280,7 @@ def build_local_agent_subgraph(
         _, _, agent_sink, _, parent_context = _resolve_sinks(exec_ctx)
         run_started_mono_ns = time.monotonic_ns()
         if agent_sink is not None:
-            call_with_supported_kwargs(
-                agent_sink.on_agent_started,
+            agent_sink.on_agent_started(
                 session_id=session_id,
                 run_id=run_id,
                 parent_call_id=parent_call_id,
@@ -1528,8 +1502,7 @@ def build_local_agent_subgraph(
         exec_ctx = _extract_exec_ctx(config)
         _, _, agent_sink, _, parent_context = _resolve_sinks(exec_ctx)
         if agent_sink is not None:
-            call_with_supported_kwargs(
-                agent_sink.on_agent_finished,
+            agent_sink.on_agent_finished(
                 session_id=session_id,
                 run_id=run_id,
                 parent_call_id=parent_call_id,

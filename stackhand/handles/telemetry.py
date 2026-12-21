@@ -15,9 +15,9 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._common import format_utc_iso
 from .catalog import Arguments, Window, get_handle
 
 if TYPE_CHECKING:
@@ -60,19 +60,12 @@ _REPLAY_SENTINEL_ERROR_MSG = (
 )
 
 
-def _format_utc_iso(ts: float) -> str:
-    dt = datetime.fromtimestamp(float(ts), tz=UTC)
-    if dt.microsecond == 0:
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    return dt.isoformat().replace("+00:00", "Z")
-
-
 def _require_non_negative_int(value: int, field_name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ValueError(f"Поле {field_name} должно быть неотрицательным целым числом.")
 
 
-def _reject_replay_sentinel(obj: object) -> None:
+def reject_replay_sentinel(obj: object) -> None:
     """Duck-typed 04.6 guard rejecting ``ReplaySentinelCredentials`` before any live SSH/toolkit I/O.
 
     Avoids importing ``stackhand.observability`` so Group H remains decoupled while immediately
@@ -94,6 +87,9 @@ def _reject_replay_sentinel(obj: object) -> None:
                 inner_creds = getattr(nested, "credentials", None)
                 if inner_creds is not None and getattr(inner_creds, "is_replay_sentinel", False) is True:
                     raise ValueError(_REPLAY_SENTINEL_ERROR_MSG)
+
+
+_reject_replay_sentinel = reject_replay_sentinel
 
 
 @dataclass(frozen=True)
@@ -280,17 +276,17 @@ def safe_coverage_bounds_from_evaluations(
         total_gaps += stream_gaps
 
     covered_iso_pairs = tuple(
-        (_format_utc_iso(s), _format_utc_iso(e)) for s, e in sorted(raw_covered_pairs)
+        (format_utc_iso(s), format_utc_iso(e)) for s, e in sorted(raw_covered_pairs)
     )
     uncovered_iso_pairs = tuple(
-        (_format_utc_iso(s), _format_utc_iso(e)) for s, e in sorted(raw_uncovered_pairs)
+        (format_utc_iso(s), format_utc_iso(e)) for s, e in sorted(raw_uncovered_pairs)
     )
 
     if streams_full == streams_total:
         return SafeCoverageBounds(
             coverage_status="full",
-            covered_from=_format_utc_iso(min(covered_starts)) if covered_starts else None,
-            covered_to=_format_utc_iso(max(covered_ends)) if covered_ends else None,
+            covered_from=format_utc_iso(min(covered_starts)) if covered_starts else None,
+            covered_to=format_utc_iso(max(covered_ends)) if covered_ends else None,
             gaps_count=0,
             has_gap=False,
             segments_count=segments_count,
@@ -324,8 +320,8 @@ def safe_coverage_bounds_from_evaluations(
     has_gap = effective_gaps > 0 or streams_partial > 0 or streams_no_data > 0
     return SafeCoverageBounds(
         coverage_status="partial",
-        covered_from=_format_utc_iso(min(covered_starts)) if covered_starts else None,
-        covered_to=_format_utc_iso(max(covered_ends)) if covered_ends else None,
+        covered_from=format_utc_iso(min(covered_starts)) if covered_starts else None,
+        covered_to=format_utc_iso(max(covered_ends)) if covered_ends else None,
         gaps_count=effective_gaps,
         has_gap=has_gap,
         segments_count=segments_count,
@@ -498,11 +494,6 @@ class HandleExecutionOutcome:
 
     def __post_init__(self) -> None:
         _require_non_negative_int(self.duration_ns, "duration_ns")
-
-
-def tool_class_for_handle_class(handle_class: HandleClass) -> ToolClass:
-    """Map Group H ``HandleClass`` to cross-group ``OD-002`` ``ToolClass``."""
-    return _HANDLE_TO_TOOL_CLASS[handle_class]
 
 
 def classify_handle(handle_name: str) -> tuple[HandleClass, SourceKind]:
@@ -778,7 +769,6 @@ __all__ = [
     "SshConnectAttempt",
     "SshConnectOutcome",
     "ToolClass",
-    "_reject_replay_sentinel",
     "build_handle_telemetry_meta",
     "build_validation_error_meta",
     "classify_handle",
@@ -787,7 +777,7 @@ __all__ = [
     "emit_ssh_attempt",
     "extract_safe_requested_window",
     "is_observation_empty",
+    "reject_replay_sentinel",
     "safe_coverage_bounds_from_evaluations",
     "safe_snapshot_coverage_bounds",
-    "tool_class_for_handle_class",
 ]

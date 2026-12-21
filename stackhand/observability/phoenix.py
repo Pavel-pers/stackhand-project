@@ -25,7 +25,11 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from stackhand.observability.contracts import SpanTreeVerificationResult, SpanTriple
+from stackhand.observability.contracts import (
+    DEFAULT_PHOENIX_PROJECT,
+    SpanTreeVerificationResult,
+    SpanTriple,
+)
 
 ALLOWED_PHOENIX_HEADERS: frozenset[str] = frozenset({"authorization", "accept", "x-api-key"})
 
@@ -51,15 +55,19 @@ class PhoenixFetchResult:
     span_node_ids: Mapping[str, str] = field(default_factory=dict)
 
 
-def _normalize_phoenix_base_url(base_url: str) -> str:
+def normalize_phoenix_base_url(base_url: str) -> str:
+    """Normalize an Arize Phoenix HTTP/HTTPS base or OTLP ``/v1/traces`` URL."""
     if not isinstance(base_url, str) or not base_url.strip():
         raise ValueError("base_url must be a non-empty http:// or https:// URL.")
     stripped = base_url.strip()
     parsed = urlsplit(stripped)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("base_url must be a valid http:// or https:// URL.")
-    path = parsed.path.rstrip("/").removesuffix("/v1/traces")
+    path = parsed.path.rstrip("/").removesuffix("/v1/traces").rstrip("/")
     return f"{parsed.scheme}://{parsed.netloc}{path}"
+
+
+_normalize_phoenix_base_url = normalize_phoenix_base_url
 
 
 def _sanitize_phoenix_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -403,7 +411,7 @@ def _fetch_via_phoenix_client(
 def fetch_phoenix_trace_spans(
     base_url: str,
     *,
-    project_identifier: str = "default",
+    project_identifier: str = DEFAULT_PHOENIX_PROJECT,
     trace_id: str,
     limit: int | None = None,
     timeout_s: float = 5.0,
@@ -413,7 +421,7 @@ def fetch_phoenix_trace_spans(
     max_pages: int = 200,
 ) -> PhoenixFetchResult:
     """Fetch spans for ``trace_id`` from Phoenix without ambient proxies, redirects, or env headers."""
-    clean_base = _normalize_phoenix_base_url(base_url)
+    clean_base = normalize_phoenix_base_url(base_url)
     if not isinstance(project_identifier, str) or not project_identifier.strip():
         raise ValueError("project_identifier must be a non-empty string.")
     norm_trace_id = _normalize_hex_id(trace_id, expected_bytes=16, allow_none=False)
@@ -724,7 +732,7 @@ def verify_span_tree(
 def verify_phoenix_span_exists(
     base_url: str,
     *,
-    project_identifier: str = "default",
+    project_identifier: str = DEFAULT_PHOENIX_PROJECT,
     trace_id: str,
     span_id: str,
     timeout_s: float = 5.0,
@@ -777,7 +785,7 @@ def verify_phoenix_span_exists(
 def resolve_phoenix_project_node_id(
     base_url: str,
     *,
-    project_name: str = "default",
+    project_name: str = DEFAULT_PHOENIX_PROJECT,
     timeout_s: float = 3.0,
     headers: Mapping[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
@@ -793,7 +801,7 @@ def resolve_phoenix_project_node_id(
     if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
         return None
     try:
-        clean_base = _normalize_phoenix_base_url(base_url)
+        clean_base = normalize_phoenix_base_url(base_url)
         sanitized_headers = _sanitize_phoenix_headers(headers)
     except ValueError:
         return None
@@ -858,7 +866,7 @@ def build_phoenix_trace_url(
     span_node_id: str | None = None,
 ) -> str:
     """Build an Arize Phoenix 22.x Relay trace (and optional span deep-link) UI URL."""
-    clean_base = _normalize_phoenix_base_url(base_url)
+    clean_base = normalize_phoenix_base_url(base_url)
     if not isinstance(project_node_id, str) or not project_node_id.strip():
         raise ValueError("project_node_id must be a non-empty string.")
     if not isinstance(trace_id, str) or not trace_id.strip():
@@ -875,9 +883,11 @@ def build_phoenix_trace_url(
 
 __all__ = [
     "ALLOWED_PHOENIX_HEADERS",
+    "DEFAULT_PHOENIX_PROJECT",
     "PhoenixFetchResult",
     "build_phoenix_trace_url",
     "fetch_phoenix_trace_spans",
+    "normalize_phoenix_base_url",
     "normalize_phoenix_span",
     "resolve_phoenix_project_node_id",
     "verify_phoenix_span_exists",

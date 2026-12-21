@@ -10,6 +10,7 @@ Implements the canonical source catalog and manifest contract from:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -17,9 +18,13 @@ from typing import Any, Literal
 
 from .catalog import HANDLES_BY_NAME, LocalTagFamily, normalize_tags
 from .installer_script import (
+    INFLUXDATA_APT_LIST_PATH,
+    INFLUXDATA_KEYRING_PATH,
+    PROTECTED_PATHS,
     TOOLKIT_COLLECTORS_DIR,
     TOOLKIT_CONFIG_DIR,
     TOOLKIT_CURSOR_DIR,
+    TOOLKIT_INSTANCE_STATE_PATH,
     TOOLKIT_LOG_DIR,
     TOOLKIT_MANIFEST_PATH,
     TOOLKIT_STATE_DIR,
@@ -111,6 +116,63 @@ _COLLECTOR_SCRIPT_NAMES = {
     "web_errors": "stackhand-web-errors-execd.py",
     "container_events": "stackhand-docker-events-execd.py",
 }
+
+_BACKUP_CLAUSE_RE = re.compile(
+    r"(?:бэкап|резервн|backup|дамп|dump|nas)",
+    re.IGNORECASE,
+)
+_POSIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9_.\-/])(/[A-Za-z0-9_.\-/]+)")
+_NEGATED_PREFIX_RE = re.compile(
+    r"(?:не\s+в|не\s+из|не\s+на|не|вместо|отсутств\w*|нет\s+в|устарел\w*)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _clean_extracted_path(raw: str) -> str | None:
+    cleaned = raw.rstrip(".,;:!?)\"'»")
+    if not cleaned.startswith("/") or cleaned == "/" or "\x00" in cleaned:
+        return None
+    if "//" in cleaned:
+        cleaned = re.sub(r"/{2,}", "/", cleaned)
+    return cleaned.rstrip("/") or None
+
+
+def extract_backup_dirs_from_passport(
+    full_desc: str = "",
+    tags_full_desc: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """Conservatively extract declared backup directories from confirmed passport descriptions.
+
+    Scans sentences mentioning backups/dumps/NAS and skips paths explicitly negated
+    (e.g. ``(а не в /backup)``), preserving first-seen order without duplicates.
+    """
+    texts: list[str] = []
+    if isinstance(full_desc, str) and full_desc.strip():
+        texts.append(full_desc)
+    if isinstance(tags_full_desc, Mapping):
+        for val in tags_full_desc.values():
+            if isinstance(val, str) and val.strip():
+                texts.append(val)
+
+    found: list[str] = []
+    seen: set[str] = set()
+    for block in texts:
+        for sentence in re.split(r"[\n;]+|(?<=[.!?])\s+", block):
+            if not _BACKUP_CLAUSE_RE.search(sentence):
+                continue
+            for match in _POSIX_PATH_RE.finditer(sentence):
+                prefix = sentence[max(0, match.start() - 32) : match.start()]
+                if _NEGATED_PREFIX_RE.search(prefix):
+                    continue
+                candidate = _clean_extracted_path(match.group(1))
+                if candidate is None or candidate in seen:
+                    continue
+                # Skip common non-backup system config/log directories unless explicitly under /mnt or /backup.
+                if candidate.startswith(("/etc", "/usr", "/var/log", "/proc", "/sys", "/dev")):
+                    continue
+                seen.add(candidate)
+                found.append(candidate)
+    return tuple(found)
 
 
 def _validate_non_empty_str(value: str, label: str) -> None:
@@ -1592,6 +1654,40 @@ def render_telegraf_config(
     return "\n".join(blocks)
 
 
+def toolkit_owned_file_inventory(manifest: ToolkitManifest | None = None) -> tuple[str, ...]:
+    """Return canonical sorted paths owned by the Stackhand toolkit for Group E cleanup auditing.
+
+    Guaranteed to exclude all ``PROTECTED_PATHS`` (E07/H05 stand stubs and sudoers).
+    """
+    paths: set[str] = {
+        INFLUXDATA_KEYRING_PATH,
+        INFLUXDATA_APT_LIST_PATH,
+        TOOLKIT_CONFIG_DIR,
+        TOOLKIT_MANIFEST_PATH,
+        TOOLKIT_STATE_DIR,
+        TOOLKIT_INSTANCE_STATE_PATH,
+        TOOLKIT_CURSOR_DIR,
+        TOOLKIT_COLLECTORS_DIR,
+        TOOLKIT_LOG_DIR,
+        TOOLKIT_TELEGRAF_MAIN_CONF_PATH,
+        TOOLKIT_TELEGRAF_DROPIN_PATH,
+    }
+    for script_name in _COLLECTOR_SCRIPT_NAMES.values():
+        paths.add(f"{TOOLKIT_COLLECTORS_DIR}/{script_name}")
+
+    sources = (
+        manifest.active_sources
+        if manifest is not None
+        else tuple(spec.src for spec in ALL_17_SOURCES)
+    )
+    log_dir = manifest.log_dir if manifest is not None else TOOLKIT_LOG_DIR
+    for src in sources:
+        paths.add(f"{log_dir}/{src}.jsonl")
+
+    paths.difference_update(PROTECTED_PATHS)
+    return tuple(sorted(paths))
+
+
 __all__ = [
     "ALL_17_SOURCES",
     "DEFAULT_ARCHIVE_COUNT",
@@ -1637,7 +1733,9 @@ __all__ = [
     "WebProbeTargetSpec",
     "WebSiteLogSpec",
     "build_toolkit_manifest",
+    "extract_backup_dirs_from_passport",
     "is_archive_filename_for_src",
     "render_telegraf_config",
     "rotation_archives_for_source",
+    "toolkit_owned_file_inventory",
 ]

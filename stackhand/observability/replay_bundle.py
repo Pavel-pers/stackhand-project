@@ -49,6 +49,13 @@ from stackhand.observability.contracts import (
     is_safe_technical_id,
 )
 from stackhand.observability.pointer import strict_json_equal
+from stackhand.observability.redaction import (
+    PEM_OR_OPENSSH_RE,
+    SSH_PUBLIC_KEY_RE,
+    contains_raw_secret_fragment,
+    is_forbidden_secret_key,
+    is_secret_object,
+)
 from stackhand.observability.safe_log import (
     contains_secret_or_forbidden_material,
     has_auth_scheme_secret,
@@ -148,13 +155,8 @@ _BUNDLE_FORBIDDEN_KEY_SUBSTRINGS: tuple[str, ...] = (
     "passphrase",
     "authorization",
 )
-_PEM_OR_OPENSSH_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"-----END [A-Z0-9 ]*(?:PRIVATE|OPENSSH) KEY-----|"
-    r"OPENSSH PRIVATE KEY",
-    re.IGNORECASE,
-)
-_SSH_PUBLIC_KEY_RE = re.compile(r"\b(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]{16,}")
+_PEM_OR_OPENSSH_RE = PEM_OR_OPENSSH_RE
+_SSH_PUBLIC_KEY_RE = SSH_PUBLIC_KEY_RE
 
 _NO_REPLY_FAILURE_KINDS: frozenset[str] = frozenset(
     {"network", "timeout", "transport", "transport_error", "cancelled", "not_sent", "preflight_rejected"}
@@ -281,6 +283,8 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 def _is_bundle_forbidden_secret_key(key: Any) -> bool:
+    if is_forbidden_secret_key(key):
+        return True
     if not isinstance(key, str):
         return False
     norm = key.strip().lower().replace("-", "_").replace(".", "_")
@@ -296,19 +300,7 @@ def _string_has_bundle_secret(text: str, *, raw_secrets: Sequence[str] = ()) -> 
         return True
     if has_auth_scheme_secret(text):
         return True
-    for raw_secret in raw_secrets:
-        if not isinstance(raw_secret, str) or not raw_secret:
-            continue
-        if len(raw_secret) >= 8 and raw_secret in text:
-            return True
-        stripped = raw_secret.strip()
-        if len(stripped) >= 8 and stripped in text:
-            return True
-        for line in raw_secret.splitlines():
-            frag = line.strip()
-            if len(frag) >= 8 and frag in text:
-                return True
-    return False
+    return contains_raw_secret_fragment(text, raw_secrets)
 
 
 def _find_bundle_secret_violation(
@@ -322,8 +314,7 @@ def _find_bundle_secret_violation(
         return None
     if is_replay_sentinel_credentials(value):
         return None
-    cls_name = type(value).__name__
-    if cls_name in ("SecretStr", "SecretBytes", "TransportCredentials") or hasattr(value, "get_secret_value"):
+    if is_secret_object(value):
         return f"secret_object:{path}"
     if isinstance(value, str):
         if _string_has_bundle_secret(value, raw_secrets=raw_secrets):

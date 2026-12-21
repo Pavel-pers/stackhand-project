@@ -121,6 +121,7 @@ class TestClientImportFirewallAndContracts:
             "import sys\n"
             "import stackhand.observability\n"
             "import stackhand.observability.contracts\n"
+            "import stackhand.observability.redaction\n"
             "import stackhand.observability.safe_log\n"
             "import stackhand.observability.pointer\n"
             "import stackhand.observability.ttft\n"

@@ -14,7 +14,7 @@ import shlex
 import stat as stat_mod
 import time
 from collections.abc import AsyncIterator, Iterable, Mapping
-from contextlib import asynccontextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -27,9 +27,9 @@ from .results import HandleError, InfraSubcode, infra_error
 from .telemetry import (
     SshAttemptObserver,
     SshConnectAttempt,
-    _reject_replay_sentinel,
     collect_ssh_attempts,
     emit_ssh_attempt,
+    reject_replay_sentinel,
 )
 from .validation import PathKind
 
@@ -65,7 +65,7 @@ _FORBIDDEN_CURL_FLAGS = frozenset(
     }
 )
 
-_PASSWD_REQUIRED_RE = re.compile(
+PASSWD_REQUIRED_RE = re.compile(
     r"(?<![A-Z])PASSWD\s*:|password\s+is\s+required|not\s+allowed\s+to\s+execute|sorry,\s+user",
     re.IGNORECASE,
 )
@@ -94,7 +94,7 @@ class Connection:
     port: int = 22
 
     def __post_init__(self) -> None:
-        _reject_replay_sentinel(self)
+        reject_replay_sentinel(self)
         if not isinstance(self.host, str) or not self.host.strip():
             raise ValueError("Адрес хоста подключения не может быть пустым.")
         if not isinstance(self.user, str) or not self.user.strip():
@@ -347,7 +347,7 @@ def _validate_fixed_argv(argv: tuple[str, ...]) -> None:
     raise ValueError(f"Исполняемый файл {binary!r} не входит в белый список фиксированных операций чтения.")
 
 
-def _normalize_policies_mapping(
+def normalize_policies_mapping(
     policies: ProfileInstallPolicies | Mapping[str, InstallPolicy],
 ) -> dict[LocalTagFamily, InstallPolicy]:
     if isinstance(policies, ProfileInstallPolicies):
@@ -560,36 +560,54 @@ class HostSession:
         entries.sort(key=lambda entry: entry.name)
         return entries
 
-    async def run_fixed(self, argv: tuple[str, ...]) -> CommandResult:
-        """Run one allowlisted read-only fixed argv command using ``shlex.join`` (never a shell)."""
-        _validate_fixed_argv(argv)
+    async def _run_stdin_command(
+        self,
+        argv: tuple[str, ...],
+        *,
+        stdin_payload: str | bytes | None = None,
+        op_label: str = "операции чтения",
+    ) -> CommandResult:
+        """Internal low-level argv runner via ``shlex.join`` (never exposed as public shell API).
+
+        Preserves H04 single-session / 0-mid-session-retry semantics and leaves
+        ``run_fixed``'s strict read-only allowlist untouched.
+        """
+        if not isinstance(argv, tuple) or not argv:
+            raise ValueError("Аргументы команды должны задаваться непустым кортежем argv.")
+        for part in argv:
+            if not isinstance(part, str) or not part or "\x00" in part:
+                raise ValueError("Все аргументы команды должны быть непустыми строками без U+0000.")
+
         command = shlex.join(argv)
         try:
-            completed = await self._conn.run(command, check=False)
+            if stdin_payload is None:
+                completed = await self._conn.run(command, check=False)
+            else:
+                completed = await self._conn.run(command, input=stdin_payload, check=False)
         except (asyncssh.DisconnectError, ConnectionError):
             raise TransportFailure(
                 "unreachable",
-                "SSH-соединение потеряно во время операции чтения.",
-                "Не удалось завершить чтение с выбранного сервера.",
+                f"SSH-соединение потеряно во время {op_label}.",
+                "Не удалось завершить операцию на выбранном сервере.",
             ) from None
         except asyncssh.ChannelOpenError:
             raise TransportFailure(
                 "command-failed",
-                "Не удалось открыть канал чтения на сервере.",
+                f"Не удалось открыть SSH-канал для {op_label}.",
                 "Повторите проверку доступности хоста позже.",
             ) from None
         except asyncssh.Error:
             raise TransportFailure(
                 "command-failed",
-                "Операция чтения на сервере завершилась транспортной ошибкой.",
-                "Не удалось получить результат операции чтения.",
+                f"Выполнение {op_label} на сервере завершилось транспортной ошибкой SSH.",
+                "Не удалось получить результат выполнения команды.",
             ) from None
 
         if completed.exit_status is None:
             raise TransportFailure(
                 "unreachable",
-                "SSH-сессия прервалась до завершения операции чтения.",
-                "Соединение было закрыто сервером во время чтения.",
+                f"SSH-сессия прервалась до завершения {op_label}.",
+                "Соединение было закрыто сервером во время операции.",
             )
 
         stdout = (
@@ -608,6 +626,35 @@ class HostSession:
             stdout=stdout,
             stderr=stderr,
         )
+
+    async def stat_posix(
+        self,
+        path: str,
+    ) -> tuple[int | None, int | None, int | None, float | None]:
+        """Read-only POSIX ``stat`` query returning ``(dev, inode, size, mtime)``, or all ``None`` if unavailable."""
+        if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
+            raise ValueError("Путь для stat должен быть абсолютным путём Linux без U+0000.")
+        try:
+            res = await self._run_stdin_command(
+                ("/usr/bin/stat", "-c", "%d %i %s %Y", "--", path),
+                op_label="проверки POSIX stat",
+            )
+        except TransportFailure:
+            return None, None, None, None
+        if res.exit_status != 0:
+            return None, None, None, None
+        parts = res.stdout.strip().split()
+        if len(parts) != 4:
+            return None, None, None, None
+        try:
+            return int(parts[0]), int(parts[1]), int(parts[2]), float(parts[3])
+        except ValueError:
+            return None, None, None, None
+
+    async def run_fixed(self, argv: tuple[str, ...]) -> CommandResult:
+        """Run one allowlisted read-only fixed argv command using ``shlex.join`` (never a shell)."""
+        _validate_fixed_argv(argv)
+        return await self._run_stdin_command(argv, op_label="операции чтения")
 
 
 class HostReader:
@@ -642,13 +689,21 @@ class HostReader:
     ) -> None:
         emit_ssh_attempt(attempt, local_observers=(self._attempt_observer, attempt_observer))
 
+    def _attempt_scope(
+        self,
+        attempt_observer: SshAttemptObserver | None,
+    ) -> AbstractContextManager[object]:
+        if attempt_observer is not None and attempt_observer is not self._attempt_observer:
+            return collect_ssh_attempts(observer=attempt_observer)
+        return nullcontext()
+
     async def _connect(
         self,
         connect_timeout_s: float,
         *,
         attempt_observer: SshAttemptObserver | None = None,
     ) -> asyncssh.SSHClientConnection:
-        _reject_replay_sentinel(self.connection)
+        reject_replay_sentinel(self.connection)
         target = self.connection
         key_bytes = (
             target.private_key.encode("utf-8")
@@ -821,7 +876,7 @@ class HostReader:
         After the session is established, transport/read failures raise ``TransportFailure``
         immediately without retrying.
         """
-        _reject_replay_sentinel(self.connection)
+        reject_replay_sentinel(self.connection)
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
             raise ValueError("Таймаут операции должен быть положительным числом.")
         timeout_val = float(timeout_s)
@@ -859,13 +914,8 @@ class HostReader:
         attempt_observer: SshAttemptObserver | None = None,
     ) -> None:
         """Verify SSH reachability and authentication ONLY (no sudo checks) before local-agent delegate."""
-        _reject_replay_sentinel(self.connection)
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        reject_replay_sentinel(self.connection)
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s):
                 pass
 
@@ -954,7 +1004,7 @@ class HostReader:
                         "Убедитесь, что sudo установлен и доступен учётке подключения.",
                     )
                 combined = f"{check.stdout}\n{check.stderr}"
-                if check.exit_status != 0 or _PASSWD_REQUIRED_RE.search(combined):
+                if check.exit_status != 0 or PASSWD_REQUIRED_RE.search(combined):
                     raise TransportFailure(
                         "permission-denied",
                         f"Не подтверждено беспарольное право на шаг установки: {step[0]}.",
@@ -973,18 +1023,13 @@ class HostReader:
 
         Does NOT execute installation commands and leaves no changes on the host.
         """
-        _reject_replay_sentinel(self.connection)
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        reject_replay_sentinel(self.connection)
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 if isinstance(policies, InstallPolicy):
                     selected_policies: list[InstallPolicy] = [policies]
                 else:
-                    policies_map = _normalize_policies_mapping(policies)
+                    policies_map = normalize_policies_mapping(policies)
                     if applicable_tags is not None:
                         families = normalize_tags(applicable_tags)
                         selected_families = [fam for fam in ("host", "web", "docker") if fam in families]
@@ -1013,8 +1058,8 @@ class HostReader:
         Unsupported tags (e.g. ``unsupported:1c``, ``unsupported:db``) require no extra loggers and
         are ignored.
         """
-        _reject_replay_sentinel(self.connection)
-        policies_map = _normalize_policies_mapping(policies_by_tag)
+        reject_replay_sentinel(self.connection)
+        policies_map = normalize_policies_mapping(policies_by_tag)
         families = normalize_tags(selected_tags)
         selected_policies: list[InstallPolicy] = []
         for fam in ("host", "web", "docker"):
@@ -1023,12 +1068,7 @@ class HostReader:
                 if policy is None:
                     raise ValueError(f"Отсутствует политика установки для выбранного тега {fam!r}.")
                 selected_policies.append(policy)
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 await self._verify_policies_in_session(session, selected_policies)
 
@@ -1040,12 +1080,7 @@ class HostReader:
         attempt_observer: SshAttemptObserver | None = None,
     ) -> bytes:
         path = self._sources[source_id]
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 return await session.read_file(path)
 
@@ -1058,12 +1093,7 @@ class HostReader:
         timeout_s: float = 30.0,
         attempt_observer: SshAttemptObserver | None = None,
     ) -> bytes:
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 return await session.read_file(path, max_bytes=max_bytes, known_size=known_size)
 
@@ -1075,12 +1105,7 @@ class HostReader:
         timeout_s: float = 30.0,
         attempt_observer: SshAttemptObserver | None = None,
     ) -> PathStat:
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 return await session.stat_path(path, follow_symlinks=follow_symlinks)
 
@@ -1091,12 +1116,7 @@ class HostReader:
         timeout_s: float = 30.0,
         attempt_observer: SshAttemptObserver | None = None,
     ) -> list[DirEntry]:
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 return await session.list_dir(path)
 
@@ -1107,11 +1127,6 @@ class HostReader:
         timeout_s: float = 30.0,
         attempt_observer: SshAttemptObserver | None = None,
     ) -> CommandResult:
-        scope = (
-            collect_ssh_attempts(observer=attempt_observer)
-            if attempt_observer is not None and attempt_observer is not self._attempt_observer
-            else nullcontext()
-        )
-        with scope:
+        with self._attempt_scope(attempt_observer):
             async with self.open_session(timeout_s) as session:
                 return await session.run_fixed(argv)

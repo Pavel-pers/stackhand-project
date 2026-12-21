@@ -13,6 +13,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 OBSERVABILITY_SCHEMA_VERSION: int = 2
+DEFAULT_PHOENIX_PROJECT: str = "default"
 
 # ---------------------------------------------------------------------------
 # Canonical Enums & Frozenset Constants (OD-002)
@@ -181,6 +182,7 @@ TTFT_HEADER_CLOCK: str = "X-Stackhand-Ttft-Clock"
 TTFT_HEADER_MEASURER: str = "X-Stackhand-Ttft-Measurer"
 TTFT_CANONICAL_CLOCK: str = "linux_clock_monotonic"
 TTFT_CANONICAL_MEASURER: str = "ollama_0.40.21_llamacpp_b12973_v1"
+TTFT_CANONICAL_MEASURER_PREFIX: str = "ollama_"
 
 # ---------------------------------------------------------------------------
 # Validation Helpers & ID Factories
@@ -424,6 +426,7 @@ __all__ = [
     "AGENT_OUTCOME_KINDS",
     "CLOCK_SOURCES",
     "CORRELATION_STATUSES",
+    "DEFAULT_PHOENIX_PROJECT",
     "DURATION_REASONS",
     "NORMALIZED_ROLES",
     "OBSERVABILITY_SCHEMA_VERSION",
@@ -433,6 +436,7 @@ __all__ = [
     "TRACE_MODES",
     "TTFT_CANONICAL_CLOCK",
     "TTFT_CANONICAL_MEASURER",
+    "TTFT_CANONICAL_MEASURER_PREFIX",
     "TTFT_HEADER_ATTEMPT_ID",
     "TTFT_HEADER_CLOCK",
     "TTFT_HEADER_FIRST_TOKEN_MONOTONIC_NS",

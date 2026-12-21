@@ -12,20 +12,20 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from ._common import attach_validation_meta, ctx_or_default, is_fatal_transport
 from ._context import HostRuntimeContext
 from .catalog import Arguments, InspectPathCheckArgs, format_iso_datetime
 from .checklist import unsupported_tags_for_components
 from .results import HandleResult, Observation
 from .ssh import (
-    _PASSWD_REQUIRED_RE,
+    PASSWD_REQUIRED_RE,
     HostReader,
     HostSession,
     InstallPolicy,
     ProfileInstallPolicies,
     TransportFailure,
-    _normalize_policies_mapping,
+    normalize_policies_mapping,
 )
-from .telemetry import build_validation_error_meta
 from .validation import validate_handle_arguments
 
 # ---------------------------------------------------------------------------
@@ -173,14 +173,6 @@ _SS_PROC_RE = re.compile(r'"([^"]+)",pid=(\d+)')
 _CRON_SPECIAL_RE = re.compile(r"^@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly)\b")
 
 
-def _ctx_or_default(ctx: HostRuntimeContext | None) -> HostRuntimeContext:
-    return ctx if ctx is not None else HostRuntimeContext()
-
-
-def _is_fatal_transport(exc: TransportFailure) -> bool:
-    return exc.error.subcode in {"unreachable", "timeout", "auth-rejected"}
-
-
 # ---------------------------------------------------------------------------
 # Reusable inventory collectors (shared by insp.* and host.now_inventory)
 # ---------------------------------------------------------------------------
@@ -202,7 +194,7 @@ def _parse_cpuinfo(text: str) -> tuple[str | None, int | None]:
     return model, (cores if cores > 0 else None)
 
 
-def _parse_meminfo(text: str) -> dict[str, int]:
+def parse_meminfo(text: str) -> dict[str, int]:
     values: dict[str, int] = {}
     for line in text.splitlines():
         if ":" not in line:
@@ -308,18 +300,18 @@ async def collect_hardware(session: HostSession) -> tuple[dict[str, JsonValue], 
         cpu_bytes = await session.read_file("/proc/cpuinfo")
         cpu_model, cpu_cores = _parse_cpuinfo(cpu_bytes.decode("utf-8", errors="replace"))
     except TransportFailure as exc:
-        if _is_fatal_transport(exc):
+        if is_fatal_transport(exc):
             raise
         primary_failure = exc
         warnings.append(f"Не удалось прочитать /proc/cpuinfo: {exc.error.comment}")
 
     try:
         mem_bytes = await session.read_file("/proc/meminfo")
-        mem_info = _parse_meminfo(mem_bytes.decode("utf-8", errors="replace"))
+        mem_info = parse_meminfo(mem_bytes.decode("utf-8", errors="replace"))
         mem_total_bytes = mem_info.get("MemTotal")
         swap_total_bytes = mem_info.get("SwapTotal")
     except TransportFailure as exc:
-        if _is_fatal_transport(exc):
+        if is_fatal_transport(exc):
             raise
         if primary_failure is None:
             primary_failure = exc
@@ -350,7 +342,7 @@ async def collect_hardware(session: HostSession) -> tuple[dict[str, JsonValue], 
                 if not entry.name.startswith(("loop", "ram"))
             ]
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             warnings.append("Не удалось получить список блочных устройств (lsblk и /sys/block недоступны).")
 
@@ -396,7 +388,7 @@ async def collect_hardware(session: HostSession) -> tuple[dict[str, JsonValue], 
                     virtualization = text_dmi
                     break
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
 
     payload: dict[str, JsonValue] = {
@@ -435,7 +427,7 @@ async def collect_os_info(session: HostSession) -> tuple[dict[str, JsonValue], l
             os_version = kv.get("VERSION_ID")
             break
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             os_failure = exc
 
@@ -451,7 +443,7 @@ async def collect_os_info(session: HostSession) -> tuple[dict[str, JsonValue], l
             raw_k = await session.read_file("/proc/sys/kernel/osrelease", max_bytes=256)
             kernel = raw_k.decode("utf-8", errors="replace").strip() or None
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             warnings.append("Не удалось определить версию ядра ОС.")
 
@@ -635,7 +627,7 @@ async def collect_scheduler_jobs(session: HostSession) -> tuple[list[dict[str, J
             )
             return local_jobs, local_warnings, 1, None
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             if exc.error.subcode == "source-missing":
                 return local_jobs, local_warnings, 1, None
@@ -656,7 +648,7 @@ async def collect_scheduler_jobs(session: HostSession) -> tuple[list[dict[str, J
         try:
             entries = await session.list_dir(dir_path)
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             if exc.error.subcode == "source-missing":
                 return local_jobs, local_warnings, 1, None
@@ -678,7 +670,7 @@ async def collect_scheduler_jobs(session: HostSession) -> tuple[list[dict[str, J
                 )
                 return parsed, None
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 return [], file_denied_fmt.format(path=entry.path)
 
@@ -712,7 +704,7 @@ async def collect_scheduler_jobs(session: HostSession) -> tuple[list[dict[str, J
                     )
             return local_jobs, local_warnings, 1, None
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             if exc.error.subcode == "permission-denied":
                 local_warnings.append(f"Нет прав на просмотр каталога {cdir}.")
@@ -796,7 +788,7 @@ def _extract_backup_target(text: str) -> str | None:
     return None
 
 
-def _strip_nginx_comment(line: str) -> str:
+def strip_nginx_comment(line: str) -> str:
     in_quote: str | None = None
     out: list[str] = []
     for ch in line:
@@ -815,7 +807,7 @@ def _strip_nginx_comment(line: str) -> str:
     return "".join(out)
 
 
-def _parse_nginx_config(text: str, default_source: str) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]]]:
+def parse_nginx_config(text: str, default_source: str) -> tuple[list[dict[str, JsonValue]], list[dict[str, str]]]:
     """Parse nginx configuration (either ``nginx -T`` dump or individual config files)."""
     sites: list[dict[str, JsonValue]] = []
     logs: list[dict[str, str]] = []
@@ -927,7 +919,7 @@ def _parse_nginx_config(text: str, default_source: str) -> tuple[list[dict[str, 
         if header_match:
             current_source = header_match.group(1).strip()
             continue
-        clean = _strip_nginx_comment(raw_line)
+        clean = strip_nginx_comment(raw_line)
         for ch in clean:
             if ch == "{":
                 block_head = buf_stmt.strip().split()
@@ -1077,13 +1069,13 @@ async def _scan_web_config_dirs(
                     sites.extend(parsed_sites)
                     logs.extend(parsed_logs)
                 except TransportFailure as exc:
-                    if _is_fatal_transport(exc):
+                    if is_fatal_transport(exc):
                         raise
                     if exc.error.subcode == "permission-denied":
                         denied_error = denied_error or exc
                         warnings.append(f"Нет прав на чтение конфигурации {label} {entry.path}.")
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             if exc.error.subcode == "permission-denied":
                 denied_error = denied_error or exc
@@ -1108,7 +1100,7 @@ async def collect_web_configs(
         if res.exit_status == 0 and res.stdout.strip():
             any_config_read = True
             nginx_parsed_via_cmd = True
-            n_sites, n_logs = _parse_nginx_config(res.stdout, "/etc/nginx/nginx.conf")
+            n_sites, n_logs = parse_nginx_config(res.stdout, "/etc/nginx/nginx.conf")
             sites.extend(n_sites)
             logs.extend(n_logs)
             break
@@ -1121,7 +1113,7 @@ async def collect_web_configs(
         nginx_read, nginx_denied = await _scan_web_config_dirs(
             session,
             ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d"),
-            _parse_nginx_config,
+            parse_nginx_config,
             label="nginx",
             sites=sites,
             logs=logs,
@@ -1170,7 +1162,7 @@ async def insp_hardware(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     async with reader.open_session(timeout_s) as session:
         hw, warnings = await collect_hardware(session)
     return Observation(data=[hw], observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
@@ -1183,7 +1175,7 @@ async def insp_os_packages(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     async with reader.open_session(timeout_s) as session:
         os_info, os_warnings = await collect_os_info(session)
         pkg_info, pkg_warnings = await collect_packages(session)
@@ -1203,7 +1195,7 @@ async def insp_services_processes(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
     services: list[dict[str, JsonValue]] = []
     processes: list[dict[str, JsonValue]] = []
@@ -1302,7 +1294,7 @@ async def insp_ports(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
     owners_attempted = True
 
@@ -1379,7 +1371,7 @@ async def insp_volumes(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1405,7 +1397,7 @@ async def insp_volumes(
                 if len(parts) >= 3:
                     mount_types[parts[1]] = (parts[0], parts[2])
         except TransportFailure as exc:
-            if _is_fatal_transport(exc):
+            if is_fatal_transport(exc):
                 raise
             warnings.append(f"Не удалось прочитать /proc/mounts: {exc.error.comment}")
 
@@ -1461,7 +1453,7 @@ async def insp_scheduler(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     async with reader.open_session(timeout_s) as session:
         jobs, warnings = await collect_scheduler_jobs(session)
     return Observation(data=jobs, observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
@@ -1474,7 +1466,7 @@ async def insp_backup_jobs(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     backup_rows: list[dict[str, JsonValue]] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1502,7 +1494,7 @@ async def insp_backup_jobs(
                 raw_script = await session.read_file(path, max_bytes=32768)
                 return path, raw_script.decode("utf-8", errors="replace")
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
             return path, ""
 
@@ -1553,7 +1545,7 @@ async def insp_web_sites(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     async with reader.open_session(timeout_s) as session:
         sites, _logs, warnings = await collect_web_configs(session)
     return Observation(data=sites, observed_at=ctx.now_iso(), warnings=warnings, truncated=False)
@@ -1566,7 +1558,7 @@ async def insp_web_logs(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     log_rows: list[dict[str, JsonValue]] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1578,7 +1570,7 @@ async def insp_web_logs(
             try:
                 st = await session.stat_path(path, follow_symlinks=True)
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied":
                     log_rows.append(
@@ -1619,7 +1611,7 @@ async def insp_web_logs(
             try:
                 await session.read_file(path, max_bytes=1)
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied":
                     readable = False
@@ -1715,7 +1707,7 @@ async def insp_docker_containers(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     warnings: list[str] = []
 
     async with reader.open_session(timeout_s) as session:
@@ -1799,9 +1791,9 @@ async def insp_path_check(
         raise TypeError(f"Для insp.path_check ожидается InspectPathCheckArgs, получено {type(arguments).__name__}.")
     sem_err = validate_handle_arguments("insp.path_check", arguments)
     if sem_err is not None:
-        return sem_err.with_telemetry_meta(build_validation_error_meta("insp.path_check", arguments, sem_err))
+        return attach_validation_meta("insp.path_check", arguments, sem_err)
 
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     target_path = arguments.path
     warnings: list[str] = []
 
@@ -1845,7 +1837,7 @@ async def insp_path_check(
                         }
                     )
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied":
                     warnings.append(
@@ -1892,7 +1884,7 @@ async def _check_install_policy_readonly(
                 "detail": "Утилита sudo недоступна на сервере.",
             }
         combined = f"{res.stdout}\n{res.stderr}"
-        if res.exit_status != 0 or _PASSWD_REQUIRED_RE.search(combined):
+        if res.exit_status != 0 or PASSWD_REQUIRED_RE.search(combined):
             return {
                 "operation": f"install:{tag}",
                 "allowed": False,
@@ -1912,7 +1904,7 @@ async def insp_account_rights(
     timeout_s: float = 30.0,
 ) -> HandleResult:
     _ = arguments
-    ctx = _ctx_or_default(context)
+    ctx = ctx_or_default(context)
     rows: list[dict[str, JsonValue]] = []
     warnings: list[str] = []
 
@@ -1972,7 +1964,7 @@ async def insp_account_rights(
                     "detail": f"Объект {path} доступен (вид: {st.kind}).",
                 }
             except TransportFailure as exc:
-                if _is_fatal_transport(exc):
+                if is_fatal_transport(exc):
                     raise
                 if exc.error.subcode == "permission-denied":
                     return {"operation": op_name, "allowed": False, "detail": f"Нет прав на доступ к {path}."}
@@ -1986,7 +1978,7 @@ async def insp_account_rights(
             policies_map = (
                 ctx.install_policies.as_mapping()
                 if isinstance(ctx.install_policies, ProfileInstallPolicies)
-                else _normalize_policies_mapping(ctx.install_policies)
+                else normalize_policies_mapping(ctx.install_policies)
             )
             policy_rows = await asyncio.gather(
                 *(

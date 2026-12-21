@@ -57,11 +57,11 @@ from .ssh import HostReader, TransportFailure
 from .telemetry import (
     HandleExecutionOutcome,
     SshAttemptObserver,
-    _reject_replay_sentinel,
     build_handle_telemetry_meta,
     build_validation_error_meta,
     classify_handle,
     collect_ssh_attempts,
+    reject_replay_sentinel,
 )
 from .validation import ValidationContext, validate_handle_arguments
 
@@ -218,7 +218,7 @@ class HandleExecutor:
             )
 
         with collect_ssh_attempts(observer=attempt_observer) as captured_attempts:
-            _reject_replay_sentinel(reader)
+            reject_replay_sentinel(reader)
             timeout_cm = asyncio.timeout(effective_timeout)
             try:
                 async with timeout_cm:
